@@ -1,0 +1,199 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {
+  bucketCompetitorsByRadius,
+  computeEnrichedCleanbiGrade,
+  haversineMiles,
+  isLikelyLaundromat,
+  runLiveCleanbiLookup,
+} from './cleanbi-maps.ts';
+import { evaluateAddressFreeGrade } from '../src/engines/cleanbi-free-grade.ts';
+
+test('haversineMiles calculates accurate statute mile distances', () => {
+  // Dallas downtown to roughly 1 mile north
+  const d = haversineMiles(32.7767, -96.797, 32.7912, -96.797);
+  assert.ok(d > 0.95 && d < 1.05, `Expected ~1.0 mile, got ${d}`);
+  assert.equal(haversineMiles(32.7767, -96.797, 32.7767, -96.797), 0);
+});
+
+test('isLikelyLaundromat excludes carpet, gutter, insulation, and janitorial contractors', () => {
+  assert.equal(isLikelyLaundromat('Midtown Coin Laundry'), true);
+  assert.equal(isLikelyLaundromat('Washateria Express & Wash-Dry-Fold'), true);
+  assert.equal(isLikelyLaundromat('Gold Star Carpet Service'), false);
+  assert.equal(isLikelyLaundromat('Sunset Gutter Cleaning Dallas'), false);
+  assert.equal(isLikelyLaundromat('Dallas PrairieShield Insulation Contractor'), false);
+  assert.equal(isLikelyLaundromat('Texas Cleaning Services'), false);
+});
+
+test('bucketCompetitorsByRadius sorts by distance, excludes closed/non-laundromat/out-of-range, and counts 1/3/5 mi', () => {
+  const origin = { lat: 32.7767, lng: -96.797 };
+  const rawPlaces = [
+    {
+      id: 'p-3mi',
+      displayName: { text: 'Midtown Coin Laundry' },
+      formattedAddress: '100 Main St, Dallas, TX',
+      location: { latitude: 32.812, longitude: -96.797 }, // ~2.44 mi
+      rating: 4.3,
+      userRatingCount: 112,
+      businessStatus: 'OPERATIONAL',
+    },
+    {
+      id: 'p-1mi',
+      displayName: { text: 'Oak Express Wash' },
+      formattedAddress: '500 Oak Ave, Dallas, TX',
+      location: { latitude: 32.785, longitude: -96.797 }, // ~0.57 mi
+      rating: 4.7,
+      userRatingCount: 84,
+      businessStatus: 'OPERATIONAL',
+    },
+    {
+      id: 'p-carpet',
+      displayName: { text: 'Gold Star Carpet Service' },
+      formattedAddress: '200 Elm St, Dallas, TX',
+      location: { latitude: 32.779, longitude: -96.797 },
+      businessStatus: 'OPERATIONAL',
+    },
+    {
+      id: 'p-5mi',
+      displayName: { text: 'Northside Suds' },
+      formattedAddress: '900 North St, Dallas, TX',
+      location: { latitude: 32.842, longitude: -96.797 }, // ~4.51 mi
+      rating: 3.9,
+      userRatingCount: 42,
+      businessStatus: 'OPERATIONAL',
+    },
+    {
+      id: 'p-closed',
+      displayName: { text: 'Old Closed Mat' },
+      formattedAddress: '10 Closed St, Dallas, TX',
+      location: { latitude: 32.778, longitude: -96.797 },
+      businessStatus: 'CLOSED_PERMANENTLY',
+    },
+    {
+      id: 'p-too-far',
+      displayName: { text: 'Far Away Wash' },
+      formattedAddress: '999 Far Rd, Plano, TX',
+      location: { latitude: 32.95, longitude: -96.797 }, // >11 mi
+      businessStatus: 'OPERATIONAL',
+    },
+  ];
+
+  const { competitors, radiusCounts } = bucketCompetitorsByRadius(origin, rawPlaces);
+  assert.equal(competitors.length, 3);
+  assert.equal(competitors[0].placeId, 'p-1mi');
+  assert.equal(competitors[1].placeId, 'p-3mi');
+  assert.equal(competitors[2].placeId, 'p-5mi');
+  assert.deepEqual(radiusCounts, {
+    within1Mile: 1,
+    within3Miles: 2,
+    within5Miles: 3,
+  });
+});
+
+test('runLiveCleanbiLookup fails cleanly with transparent fallback when API key is missing', async () => {
+  const result = await runLiveCleanbiLookup('410 Oak Ave, Dallas, TX 75201', '');
+  assert.equal(result.enrichmentMode, 'fallback_no_key');
+  assert.equal(result.coordinates, null);
+  assert.equal(result.competitors.length, 0);
+  assert.equal(result.radiusCounts, null);
+  assert.match(result.statusMessage, /GOOGLE_MAPS_API_KEY/);
+  assert.ok(result.gradeResult.score >= 58 && result.gradeResult.score <= 94);
+});
+
+test('runLiveCleanbiLookup executes geocoding + Places API (New) Text Search and enriches CLEANBI grade', async () => {
+  const calls: Array<{ url: string; method: string; fieldMask?: string; body?: string }> = [];
+  const mockFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    const headers = (init?.headers ?? {}) as Record<string, string>;
+    calls.push({
+      url,
+      method: init?.method || 'GET',
+      fieldMask: headers['X-Goog-FieldMask'],
+      body: typeof init?.body === 'string' ? init.body : undefined,
+    });
+
+    if (url.includes('maps.googleapis.com/maps/api/geocode/json')) {
+      return new Response(
+        JSON.stringify({
+          status: 'OK',
+          results: [
+            {
+              formatted_address: '410 Oak Ave, Dallas, TX 75201, USA',
+              geometry: { location: { lat: 32.7815, lng: -96.7995 } },
+            },
+          ],
+        }),
+        { status: 200 }
+      );
+    }
+
+    if (url.includes('places.googleapis.com/v1/places:searchText')) {
+      return new Response(
+        JSON.stringify({
+          places: [
+            {
+              id: 'place_1',
+              displayName: { text: 'Dallas Spin & Fold Laundromat' },
+              formattedAddress: '455 Oak Ave, Dallas, TX 75201',
+              location: { latitude: 32.785, longitude: -96.7995 },
+              rating: 4.5,
+              userRatingCount: 95,
+              businessStatus: 'OPERATIONAL',
+            },
+            {
+              id: 'place_noise',
+              displayName: { text: 'Sunset Gutter Cleaning Dallas' },
+              formattedAddress: '460 Oak Ave, Dallas, TX 75201',
+              location: { latitude: 32.784, longitude: -96.7995 },
+              rating: 4.9,
+              userRatingCount: 120,
+              businessStatus: 'OPERATIONAL',
+            },
+          ],
+        }),
+        { status: 200 }
+      );
+    }
+
+    return new Response('Not Found', { status: 404 });
+  }) as typeof fetch;
+
+  const result = await runLiveCleanbiLookup(
+    '410 Oak Ave, Dallas, TX',
+    'test-key-123',
+    mockFetch
+  );
+
+  assert.equal(result.enrichmentMode, 'live_google_maps');
+  assert.equal(result.formattedAddress, '410 Oak Ave, Dallas, TX 75201, USA');
+  assert.deepEqual(result.coordinates, { lat: 32.7815, lng: -96.7995 });
+  assert.deepEqual(result.radiusCounts, {
+    within1Mile: 1,
+    within3Miles: 1,
+    within5Miles: 1,
+  });
+  assert.equal(result.competitors.length, 1);
+  assert.equal(result.competitors[0].name, 'Dallas Spin & Fold Laundromat');
+  assert.ok(result.gradeResult.verifyNext.some((v) => v.includes('Dallas Spin & Fold Laundromat')));
+  assert.equal(calls.length, 2);
+  assert.ok(calls[1].url.includes('places:searchText'));
+  assert.ok(calls[1].fieldMask?.includes('places.displayName'));
+  assert.ok(calls[1].body?.includes('"textQuery":"laundromat"'));
+});
+
+test('computeEnrichedCleanbiGrade penalizes hyper-saturated 1-mile markets vs low-saturation markets', () => {
+  const base = evaluateAddressFreeGrade('100 Test St, Austin, TX 78701');
+  const lowSat = computeEnrichedCleanbiGrade(
+    '100 Test St, Austin, TX 78701',
+    base,
+    { within1Mile: 1, within3Miles: 2, within5Miles: 4 },
+    []
+  );
+  const highSat = computeEnrichedCleanbiGrade(
+    '100 Test St, Austin, TX 78701',
+    base,
+    { within1Mile: 6, within3Miles: 12, within5Miles: 18 },
+    []
+  );
+  assert.ok(lowSat.score > highSat.score);
+});

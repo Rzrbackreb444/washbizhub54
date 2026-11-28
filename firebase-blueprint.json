@@ -1,0 +1,333 @@
+{
+  "entities": {
+    "SellerDeal": {
+      "title": "SellerDeal",
+      "description": "Confidential laundromat seller listing managed in WashBizHub Broker Desk with optional GSE CRM sync status.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "workspaceScope": { "type": "string", "enum": ["broker_admin"] },
+        "codeName": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "city": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "state": { "type": "string", "minLength": 2, "maxLength": 2, "pattern": "^[A-Z]{2}$" },
+        "archetype": {
+          "type": "string",
+          "enum": ["zombie_mat", "modernized_high_spin", "real_estate_included"]
+        },
+        "stage": {
+          "type": "string",
+          "enum": ["fb_lead", "bov_issued", "pre_sale_prep", "under_loi", "due_diligence", "closing"]
+        },
+        "crmSyncStatus": { "type": "string", "enum": ["washbizhub_only", "pushed_to_gse"] },
+        "gseDealId": { "type": "string", "maxLength": 64 },
+        "askingPrice": { "type": "number" },
+        "annualGross": { "type": "number" },
+        "annualSde": { "type": "number" },
+        "monthlyRent": { "type": "number" },
+        "leaseYearsRemaining": { "type": "number" },
+        "machineCount": { "type": "number" },
+        "sqFt": { "type": "number" },
+        "cleanbiScore": { "type": "number" },
+        "coBrokerName": { "type": "string", "maxLength": 120 },
+        "address": { "type": "string", "maxLength": 220 },
+        "needValuation": { "type": "boolean" },
+        "washerCount": { "type": "number" },
+        "dryerCount": { "type": "number" },
+        "avgEquipmentAgeYears": { "type": "number" },
+        "realEstateIncluded": { "type": "boolean" },
+        "sellerName": { "type": "string", "maxLength": 120 },
+        "sellerEmail": { "type": "string", "maxLength": 160 },
+        "sellerPhone": { "type": "string", "maxLength": 40 },
+        "sellingTimeline": {
+          "type": "string",
+          "enum": ["immediate_30d", "3_6_months", "6_18_months", "exploring"]
+        },
+        "sellerInterests": { "type": "array" },
+        "motivatedSeller": { "type": "boolean" },
+        "source": { "type": "string", "enum": ["broker_desk", "public_intake"] },
+        "emailDeliveryStatus": { "type": "string", "enum": ["sent", "failed", "pending"] },
+        "emailDeliveryError": { "type": "string", "maxLength": 600 },
+        "notes": { "type": "string", "maxLength": 2000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "workspaceScope", "codeName", "city", "state", "archetype", "stage",
+        "crmSyncStatus", "gseDealId", "askingPrice", "annualGross", "annualSde",
+        "monthlyRent", "leaseYearsRemaining", "machineCount", "sqFt", "cleanbiScore",
+        "coBrokerName", "notes", "createdAt", "updatedAt"
+      ]
+    },
+    "VerifiedBuyer": {
+      "title": "VerifiedBuyer",
+      "description": "Laundromat buyer lead or verified acquisition buyer captured via Broker Desk or public /buyers intake form.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "workspaceScope": { "type": "string", "enum": ["broker_admin"] },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "contact": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "email": { "type": "string", "maxLength": 160 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "targetLocation": { "type": "string", "maxLength": 140 },
+        "targetStates": { "type": "array" },
+        "minBudget": { "type": "number" },
+        "maxBudget": { "type": "number" },
+        "budgetTier": { "type": "string", "maxLength": 60 },
+        "liquidCapital": { "type": "number" },
+        "liquidCashTier": { "type": "string", "maxLength": 60 },
+        "qualification": { "type": "string", "enum": ["unverified", "pof_verified", "sba_prequal"] },
+        "pipelineStatus": { "type": "string", "enum": ["new", "contacted", "pof_verified", "matched"] },
+        "timeline": {
+          "type": "string",
+          "enum": ["immediate_30d", "1_3_months", "3_6_months", "6_12_months", "exploring", "flexible"]
+        },
+        "hotBuyer": { "type": "boolean" },
+        "serviceInterests": { "type": "array" },
+        "preferredArchetypes": { "type": "array" },
+        "crmSyncStatus": { "type": "string", "enum": ["washbizhub_only", "pushed_to_gse"] },
+        "gseDealId": { "type": "string", "maxLength": 64 },
+        "source": { "type": "string", "enum": ["broker_desk", "public_intake"] },
+        "emailDeliveryStatus": { "type": "string", "enum": ["sent", "failed", "pending"] },
+        "emailDeliveryError": { "type": "string", "maxLength": 600 },
+        "notes": { "type": "string", "maxLength": 2000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "workspaceScope", "name", "contact", "email", "phone", "targetLocation",
+        "targetStates", "minBudget", "maxBudget", "liquidCapital", "qualification",
+        "timeline", "serviceInterests", "preferredArchetypes", "crmSyncStatus",
+        "gseDealId", "source", "notes", "createdAt", "updatedAt"
+      ]
+    },
+    "Location": {
+      "title": "Location",
+      "description": "Owned or tracked laundromat store location.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "workspaceScope": { "type": "string", "enum": ["broker_admin"] },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "address": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "status": { "type": "string", "enum": ["active", "setup", "maintenance"] },
+        "monthlyRent": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "workspaceScope", "name", "address", "status", "monthlyRent", "createdAt", "updatedAt"]
+    },
+    "Equipment": {
+      "title": "Equipment",
+      "description": "Tracked commercial laundry machine or floor asset.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "workspaceScope": { "type": "string", "enum": ["broker_admin"] },
+        "locationId": { "type": "string", "maxLength": 128 },
+        "label": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "category": { "type": "string", "enum": ["Washer", "Dryer", "Payment Terminal", "Water Heater", "Other"] },
+        "capacity": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "status": { "type": "string", "enum": ["operational", "service_due", "out_of_service"] },
+        "vendPrice": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "workspaceScope", "locationId", "label", "category", "capacity", "status", "vendPrice", "createdAt", "updatedAt"]
+    },
+    "FunnelEvent": {
+      "title": "FunnelEvent",
+      "description": "Public homepage conversion funnel analytics event.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "workspaceScope": { "type": "string", "enum": ["broker_admin"] },
+        "eventType": {
+          "type": "string",
+          "enum": ["home_address_submitted", "free_grade_viewed", "price_ladder_clicked", "checkout_started", "purchase_completed"]
+        },
+        "address": { "type": "string", "maxLength": 200 },
+        "tierId": { "type": "string", "maxLength": 64 },
+        "grade": { "type": "string", "maxLength": 8 },
+        "sessionId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "workspaceScope", "eventType", "address", "tierId", "grade", "sessionId", "createdAt"]
+    },
+    "PublicMetric": {
+      "title": "PublicMetric",
+      "description": "Publicly readable live reports-run counter document.",
+      "type": "object",
+      "properties": {
+        "count": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["count", "updatedAt"]
+    },
+    "EmailLog": {
+      "title": "EmailLog",
+      "description": "Audit log of automated transactional and drip emails dispatched via Resend.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "workspaceScope": { "type": "string", "enum": ["broker_admin"] },
+        "templateKey": {
+          "type": "string",
+          "enum": [
+            "buyer_intake_autoresponder",
+            "buyer_intake_admin_alert",
+            "seller_intake_autoresponder",
+            "seller_intake_admin_alert",
+            "free_grade_day0",
+            "free_grade_day2",
+            "free_grade_day5",
+            "purchase_receipt"
+          ]
+        },
+        "to": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "subject": { "type": "string", "minLength": 1, "maxLength": 220 },
+        "status": { "type": "string", "enum": ["sent", "failed", "queued"] },
+        "provider": { "type": "string", "enum": ["resend"] },
+        "providerMessageId": { "type": "string", "maxLength": 128 },
+        "errorMessage": { "type": "string", "maxLength": 600 },
+        "metadataSummary": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "workspaceScope", "templateKey", "to", "subject", "status",
+        "provider", "providerMessageId", "errorMessage", "metadataSummary", "createdAt"
+      ]
+    },
+    "EmailSequence": {
+      "title": "EmailSequence",
+      "description": "Free Grade Day 0 / Day 2 / Day 5 drip sequence enrollment with unsubscribe state.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "workspaceScope": { "type": "string", "enum": ["broker_admin"] },
+        "recipientEmail": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "address": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "grade": { "type": "string", "minLength": 1, "maxLength": 8 },
+        "score": { "type": "number" },
+        "sequenceType": { "type": "string", "enum": ["free_grade_drip"] },
+        "status": { "type": "string", "enum": ["active", "unsubscribed", "completed"] },
+        "day0Status": { "type": "string", "enum": ["sent", "failed", "queued"] },
+        "day2Status": { "type": "string", "enum": ["sent", "failed", "queued", "cancelled"] },
+        "day5Status": { "type": "string", "enum": ["sent", "failed", "queued", "cancelled"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "workspaceScope", "recipientEmail", "address", "grade", "score",
+        "sequenceType", "status", "day0Status", "day2Status", "day5Status",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "BrokerDossier": {
+      "title": "BrokerDossier",
+      "description": "Saved Live Deal Dossier reconnaissance, underwriting summary, and active 4-mode strategy with GSE CRM sync tracking.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "workspaceScope": { "type": "string", "enum": ["broker_admin"] },
+        "address": { "type": "string", "minLength": 1, "maxLength": 220 },
+        "formattedAddress": { "type": "string", "minLength": 1, "maxLength": 220 },
+        "city": { "type": "string", "maxLength": 100 },
+        "state": { "type": "string", "maxLength": 10 },
+        "zipCode": { "type": "string", "maxLength": 12 },
+        "crmSyncStatus": { "type": "string", "enum": ["washbizhub_only", "pushed_to_gse"] },
+        "gseDealId": { "type": "string", "maxLength": 64 },
+        "cleanbiGrade": { "type": "string", "maxLength": 8 },
+        "cleanbiScore": { "type": "number" },
+        "askingPrice": { "type": "number" },
+        "claimedAnnualGross": { "type": "number" },
+        "verifiedAnnualSde": { "type": "number" },
+        "sba7aDscr": { "type": "number" },
+        "rentToRevenuePercent": { "type": "number" },
+        "capexRetoolRisk": { "type": "string", "enum": ["low", "moderate", "high", "critical"] },
+        "activeStrategyMode": { "type": "string", "enum": ["buyer", "seller", "exit_strategy", "consulting"] },
+        "strategyHeadline": { "type": "string", "maxLength": 300 },
+        "notes": { "type": "string", "maxLength": 2000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "workspaceScope", "address", "formattedAddress", "city", "state", "zipCode",
+        "crmSyncStatus", "gseDealId", "cleanbiGrade", "cleanbiScore", "askingPrice",
+        "claimedAnnualGross", "verifiedAnnualSde", "sba7aDscr", "rentToRevenuePercent",
+        "capexRetoolRisk", "activeStrategyMode", "strategyHeadline", "notes", "createdAt", "updatedAt"
+      ]
+    },
+    "BrokerSettings": {
+      "title": "BrokerSettings",
+      "description": "Admin-only email routing and custom HTTPS webhook forwarding settings for buyer & seller leads.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "enum": ["lead_routing"] },
+        "workspaceScope": { "type": "string", "enum": ["broker_admin"] },
+        "alertEmail": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "webhookUrl": { "type": "string", "maxLength": 500 },
+        "webhookEnabled": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "workspaceScope", "alertEmail", "webhookUrl", "webhookEnabled", "updatedAt"]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Explicitly authorized broker admin user record.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/seller_deals/{dealId}": {
+      "schema": { "$ref": "#/entities/SellerDeal" },
+      "description": "Seller deal pipeline. Public /sellers intake may create strictly validated WashBizHub Only fb_lead records; reads, updates, and deletes are admin-only."
+    },
+    "/verified_buyers/{buyerId}": {
+      "schema": { "$ref": "#/entities/VerifiedBuyer" },
+      "description": "Verified buyer roster. Public intake may create strictly validated WashBizHub Only unverified leads; reads, updates, and deletes are admin-only."
+    },
+    "/locations/{locationId}": {
+      "schema": { "$ref": "#/entities/Location" },
+      "description": "Admin-only tracked laundromat locations."
+    },
+    "/equipment/{equipmentId}": {
+      "schema": { "$ref": "#/entities/Equipment" },
+      "description": "Admin-only tracked floor equipment."
+    },
+    "/funnel_events/{eventId}": {
+      "schema": { "$ref": "#/entities/FunnelEvent" },
+      "description": "Public write-only conversion funnel events; admin-only reads and cleanup."
+    },
+    "/public_metrics/{metricId}": {
+      "schema": { "$ref": "#/entities/PublicMetric" },
+      "description": "Live public counter for CLEANBI reports run (cleanbi_reports)."
+    },
+    "/email_logs/{logId}": {
+      "schema": { "$ref": "#/entities/EmailLog" },
+      "description": "Email delivery audit logs. Strictly validated creates; reads, updates, and deletes are admin-only."
+    },
+    "/email_sequences/{sequenceId}": {
+      "schema": { "$ref": "#/entities/EmailSequence" },
+      "description": "Free-grade drip enrollments. Strictly validated creates; reads, updates, and deletes are admin-only."
+    },
+    "/broker_dossiers/{dossierId}": {
+      "schema": { "$ref": "#/entities/BrokerDossier" },
+      "description": "Admin-only saved Live Deal Dossiers with real-time underwriting metrics and GSE CRM sync status."
+    },
+    "/broker_settings/{settingId}": {
+      "schema": { "$ref": "#/entities/BrokerSettings" },
+      "description": "Admin-only lead alert email and custom HTTPS webhook forwarding configuration."
+    },
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Admin role allowlist managed by bootstrapped broker admin."
+    }
+  }
+}
