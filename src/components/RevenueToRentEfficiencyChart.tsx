@@ -15,11 +15,15 @@ import {
   buildRevenueToRentEfficiencyMetrics,
   type StoreRentEfficiencyMetric,
 } from '../engines/portfolio-analytics';
+import { buildPortfolioChartSignature } from '../engines/portfolio-dashboard-metrics';
 import type { EquipmentRecord, LocationRecord } from '../types/washbiz';
 
 interface RevenueToRentEfficiencyChartProps {
   locations: LocationRecord[];
   equipment: EquipmentRecord[];
+  totalLocationsCount?: number;
+  isFiltered?: boolean;
+  onResetFilters?: () => void;
 }
 
 type EfficiencyViewMode = 'comparison' | 'rent_per_machine';
@@ -45,6 +49,9 @@ function barColorForVerdict(metric: StoreRentEfficiencyMetric): string {
 export default function RevenueToRentEfficiencyChart({
   locations,
   equipment,
+  totalLocationsCount,
+  isFiltered = false,
+  onResetFilters,
 }: RevenueToRentEfficiencyChartProps) {
   const [viewMode, setViewMode] = useState<EfficiencyViewMode>('comparison');
 
@@ -52,6 +59,15 @@ export default function RevenueToRentEfficiencyChart({
     () => buildRevenueToRentEfficiencyMetrics(locations, equipment),
     [locations, equipment]
   );
+
+  const chartSignature = useMemo(
+    () => buildPortfolioChartSignature(locations, equipment),
+    [locations, equipment]
+  );
+
+  const isSubsetFiltered =
+    isFiltered ||
+    (typeof totalLocationsCount === 'number' && totalLocationsCount > locations.length);
 
   const underperformingCount = useMemo(
     () =>
@@ -83,6 +99,14 @@ export default function RevenueToRentEfficiencyChart({
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
+          {isSubsetFiltered && typeof totalLocationsCount === 'number' && totalLocationsCount > 0 && (
+            <span
+              data-testid="efficiency-filtered-indicator"
+              className="px-2.5 py-1 rounded text-xs font-mono tabular-nums font-medium bg-slate-100 border border-slate-200 text-[#0A1628] whitespace-nowrap"
+            >
+              {locations.length} of {totalLocationsCount} stores
+            </span>
+          )}
           {underperformingCount > 0 && (
             <span className="px-2.5 py-1 rounded text-xs font-semibold bg-amber-50 border border-amber-200 text-amber-800 whitespace-nowrap">
               {underperformingCount} store{underperformingCount === 1 ? '' : 's'} flagged for review
@@ -125,8 +149,21 @@ export default function RevenueToRentEfficiencyChart({
       </div>
 
       {metrics.length === 0 ? (
-        <div className="p-8 text-center text-sm text-slate-500">
-          Add or import store locations and assign floor equipment to visualize Revenue-to-Rent Efficiency across your portfolio.
+        <div className="p-8 text-center text-sm text-slate-500 space-y-2.5">
+          <p>
+            {isSubsetFiltered && typeof totalLocationsCount === 'number' && totalLocationsCount > 0
+              ? 'No saved locations match your active search or status filter.'
+              : 'Add or import store locations and assign floor equipment to visualize Revenue-to-Rent Efficiency across your portfolio.'}
+          </p>
+          {isSubsetFiltered && onResetFilters && (
+            <button
+              type="button"
+              onClick={onResetFilters}
+              className="inline-flex items-center px-3 py-1.5 rounded-md border border-slate-200 bg-white text-xs font-semibold text-[#0A1628] hover:bg-slate-50"
+            >
+              Reset Filters
+            </button>
+          )}
         </div>
       ) : (
         <div className="p-5 space-y-5">
@@ -134,6 +171,7 @@ export default function RevenueToRentEfficiencyChart({
             <ResponsiveContainer width="100%" height="100%">
               {viewMode === 'comparison' ? (
                 <BarChart
+                  key={`efficiency-comparison-${chartSignature}`}
                   data={metrics}
                   margin={{ top: 12, right: 16, left: 4, bottom: 8 }}
                 >
@@ -207,6 +245,7 @@ export default function RevenueToRentEfficiencyChart({
                 </BarChart>
               ) : (
                 <BarChart
+                  key={`efficiency-rent-per-machine-${chartSignature}`}
                   data={metrics}
                   margin={{ top: 12, right: 16, left: 4, bottom: 8 }}
                 >

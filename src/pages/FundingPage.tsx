@@ -29,6 +29,7 @@ import {
   type FundingCreditTier,
   type FundingPurpose,
 } from '../../shared/schemas/fundingInquiry';
+import { parseFundingQueryParams } from '../utils/fundingPrefill';
 
 export interface FundingPageProps {
   onNavigate: (path: string) => void;
@@ -171,31 +172,64 @@ export default function FundingPage({
 }: FundingPageProps) {
   const { syncedLocation, simProInput, pricing } = useActiveDeal();
 
+  const queryPrefill = useMemo(
+    () =>
+      parseFundingQueryParams(
+        typeof window !== 'undefined' ? window.location.search : ''
+      ),
+    []
+  );
+
   const hasActiveDeal = Boolean(
-    syncedLocation?.address ||
+    queryPrefill.hasPrefill ||
+      syncedLocation?.address ||
       simProInput.askingPrice > 0 ||
       pricing.maxSbaBankableOffer > 0
   );
 
   const activePropertyLabel =
-    syncedLocation?.address || simProInput.propertyLabel?.trim() || 'Active Deal Model';
-  const activeAskingPrice = Math.max(0, Math.round(simProInput.askingPrice || 0));
+    queryPrefill.address ||
+    syncedLocation?.address ||
+    simProInput.propertyLabel?.trim() ||
+    'Active Deal Model';
+  const activeAskingPrice = Math.max(
+    0,
+    Math.round(queryPrefill.price ?? simProInput.askingPrice ?? 0)
+  );
   const activeMaxSbaLoan = Math.max(0, Math.round(pricing.maxSbaBankableOffer || 0));
   const activeRetoolCapex = Math.max(
     0,
-    Math.round(pricing.equipmentValuation.fiveYearRetoolCapexLiability || 0)
+    Math.round(
+      queryPrefill.purpose === 'Equipment' && queryPrefill.price
+        ? queryPrefill.price
+        : pricing.equipmentValuation.fiveYearRetoolCapexLiability || 0
+    )
   );
 
-  // Modal state
-  const [modalOpen, setModalOpen] = useState(false);
-  const [partnerTag, setPartnerTag] = useState<string>('General Lender Match');
+  // Modal state (auto-pre-filled when deep-linked via /funding?address=...&price=...&type=...)
+  const [modalOpen, setModalOpen] = useState<boolean>(queryPrefill.hasPrefill);
+  const [partnerTag, setPartnerTag] = useState<string>(
+    queryPrefill.hasPrefill ? queryPrefill.partnerTag : 'General Lender Match'
+  );
   const [name, setName] = useState('');
   const [email, setEmail] = useState(userEmail ?? '');
   const [phone, setPhone] = useState('');
-  const [targetAmount, setTargetAmount] = useState<string>('');
-  const [purpose, setPurpose] = useState<FundingPurpose>('Acquisition');
+  const [targetAmount, setTargetAmount] = useState<string>(
+    queryPrefill.price ? String(queryPrefill.price) : ''
+  );
+  const [purpose, setPurpose] = useState<FundingPurpose>(
+    queryPrefill.purpose ?? 'Acquisition'
+  );
   const [creditTier, setCreditTier] = useState<FundingCreditTier>('720+ (Excellent)');
-  const [notes, setNotes] = useState('');
+  const [notes, setNotes] = useState<string>(
+    queryPrefill.address
+      ? `Deal Analyzer Pre-Fill — Property: ${queryPrefill.address}${
+          queryPrefill.purpose === 'Equipment'
+            ? ' (Dexter / Continental Retool & Equipment Financing)'
+            : ' (SBA 7(a) / Acquisition Financing)'
+        }`
+      : ''
+  );
 
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);

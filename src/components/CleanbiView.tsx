@@ -24,6 +24,16 @@ import { InstitutionalEmptyState } from './InstitutionalStates';
 import { useActiveDeal } from '../context/ActiveDealContext';
 import { useCredits } from '../context/CreditsContext';
 import { auth } from '../lib/firebase';
+import { Columns3, FileDown, Lock } from 'lucide-react';
+import StoreComparisonDrawer from './StoreComparisonDrawer';
+import ContextualDealActionBar from './ContextualDealActionBar';
+import PdfPacketUnlockModal from './PdfPacketUnlockModal';
+import {
+  buildUnderwritingPdfPayload,
+  downloadUnderwritingPacketPdf,
+  hasUnderwritingPdfAccess,
+} from '../lib/pdfExport';
+import type { ComparedStoreRecord } from '../utils/comparedStores';
 import type {
   LatLngPoint,
   NearbyLaundromat,
@@ -58,25 +68,84 @@ export default function CleanbiView() {
     location: LatLngPoint | null;
   } | null>(null);
   const [analyzingCompetitorId, setAnalyzingCompetitorId] = useState<string | null>(null);
+  const [pdfUnlockModalOpen, setPdfUnlockModalOpen] = useState<boolean>(false);
+  const [pdfDownloadNotice, setPdfDownloadNotice] = useState<string | null>(null);
+  const [lastCreditRunActive, setLastCreditRunActive] = useState<boolean>(false);
 
   const {
     credits: cleanbiCredits,
     unlimited: hasUnlimitedCredits,
+    userEmail: creditsUserEmail,
     openCreditPackModal,
     setCreditsFromServer,
   } = useCredits();
 
   const {
+    syncedLocation,
+    simProInput,
+    simProOutput,
+    pricing,
+    workingCapitalReserve,
+    waterAudit,
     utilityRates,
     censusDemographics,
     intelStatus,
     confidenceBreakdown,
+    comparedStores,
+    primarySubjectStore,
+    comparisonDrawerOpen,
+    setComparisonDrawerOpen,
+    removeComparedStore,
+    clearComparedStores,
     syncCleanbiResult,
     fetchLiveLocationIntel,
     updateSimProInput,
     setMachineMixVerified,
     setFinancialsVerified,
   } = useActiveDeal();
+
+  const canDownloadPdf = hasUnderwritingPdfAccess({
+    isAdmin: hasUnlimitedCredits,
+    isProOrBroker: hasUnlimitedCredits,
+    cleanbiCredits,
+    creditRunActive: lastCreditRunActive,
+  });
+
+  function navigateAppPath(path: string) {
+    if (typeof window === 'undefined') return;
+    window.history.pushState({}, '', path);
+    window.dispatchEvent(new PopStateEvent('popstate'));
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  function handleDownloadUnderwritingPdf() {
+    if (!canDownloadPdf) {
+      setPdfUnlockModalOpen(true);
+      return;
+    }
+    const payload = buildUnderwritingPdfPayload({
+      propertyAddress: activeSiteAddress,
+      syncedLocation,
+      simProInput,
+      simProOutput,
+      pricing,
+      utilityRates,
+      censusDemographics,
+      waterAudit,
+      confidenceBreakdown,
+      workingCapitalReserve,
+      competitors: (siteLookup?.competitors ?? []).map((c) => ({
+        name: c.name,
+        address: c.formattedAddress,
+        distanceMiles: c.distanceMiles,
+        rating: c.rating,
+        reviewCount: c.userRatingCount,
+      })),
+    });
+    const filename = downloadUnderwritingPacketPdf(payload);
+    setPdfDownloadNotice(`Downloaded ${filename}`);
+    window.setTimeout(() => setPdfDownloadNotice(null), 5000);
+  }
 
   useEffect(() => {
     if (censusDemographics?.medianHouseholdIncome) {
@@ -87,7 +156,15 @@ export default function CleanbiView() {
   async function runServerCleanbiLookup(
     address: string,
     explicitLocation?: LatLngPoint | null,
-    options?: { isCompetitorSwitch?: boolean; competitorId?: string }
+    options?: {
+      isCompetitorSwitch?: boolean;
+      competitorId?: string;
+      competitorMeta?: {
+        storeName?: string | null;
+        googleRating?: number | null;
+        googleReviewCount?: number | null;
+      };
+    }
   ) {
     const trimmed = address.trim();
     if (!trimmed) return;
@@ -122,10 +199,14 @@ export default function CleanbiView() {
         const data = (await resp.json()) as CleanbiLiveLookupResponse & {
           gated?: boolean;
           reason?: string;
+          creditDeducted?: boolean;
           creditsRemaining?: number | null;
         };
         if (typeof data.creditsRemaining === 'number') {
           setCreditsFromServer(data.creditsRemaining);
+        }
+        if (data.creditDeducted) {
+          setLastCreditRunActive(true);
         }
         if (data.gated) {
           openCreditPackModal(
@@ -147,7 +228,12 @@ export default function CleanbiView() {
         if (data.gradeResult) {
           setCleanbiScore(data.gradeResult.score);
           setMedianIncome(data.gradeResult.medianHouseholdIncome);
-          syncCleanbiResult(data.gradeResult, data, resolvedCoords);
+          syncCleanbiResult(data.gradeResult, data, resolvedCoords, {
+            isCompetitor: Boolean(options?.isCompetitorSwitch),
+            storeName: options?.competitorMeta?.storeName ?? null,
+            googleRating: options?.competitorMeta?.googleRating ?? null,
+            googleReviewCount: options?.competitorMeta?.googleReviewCount ?? null,
+          });
           syncedViaGrade = true;
         }
       }
@@ -182,14 +268,40 @@ export default function CleanbiView() {
     void runServerCleanbiLookup(targetAddress, competitor.location, {
       isCompetitorSwitch: true,
       competitorId: competitor.id,
+      competitorMeta: {
+        storeName: competitor.name,
+        googleRating: competitor.rating,
+        googleReviewCount: competitor.userRatingCount,
+      },
     });
   }
 
   function handleReturnToOriginalSubject() {
-    if (!originalSubjectStore) return;
-    const saved = originalSubjectStore;
+    const savedAddress = originalSubjectStore?.address || primarySubjectStore?.address;
+    const savedLoc = originalSubjectStore?.location ?? primarySubjectStore?.coordinates ?? null;
+    if (!savedAddress) return;
     setOriginalSubjectStore(null);
-    void runServerCleanbiLookup(saved.address, saved.location);
+    void runServerCleanbiLookup(savedAddress, savedLoc);
+  }
+
+  function handleSelectComparedStore(store: ComparedStoreRecord) {
+    setActiveSiteAddress(store.address);
+    setSiteAddressInput(store.address);
+    setActiveSiteLocation(store.coordinates);
+    setCleanbiScore(store.cleanbiScore);
+    setMedianIncome(store.medianHouseholdIncome);
+    if (store.gradeResultSnapshot) {
+      syncCleanbiResult(store.gradeResultSnapshot, store.liveLookupSnapshot ?? null, store.coordinates, {
+        isCompetitor: !store.isPrimarySubject,
+        storeName: store.storeName,
+        googleRating: store.googleRating,
+        googleReviewCount: store.googleReviewCount,
+      });
+    } else {
+      void runServerCleanbiLookup(store.address, store.coordinates, {
+        isCompetitorSwitch: !store.isPrimarySubject,
+      });
+    }
   }
 
   const gradeInfo = useMemo(() => getGradeInfo(cleanbiScore), [cleanbiScore]);
@@ -223,14 +335,51 @@ export default function CleanbiView() {
 
   return (
     <div className="space-y-8">
-      <div className="border-b border-slate-200 pb-6">
-        <h1 className="text-2xl font-bold tracking-tight text-[#0A1628]">
-          CLEANBI Site Prospector & Valuation Engine
-        </h1>
-        <p className="mt-1 text-sm text-slate-600">
-          Benchmark-backed revenue, EBITDA, valuation multiple, and live Google Maps competitor mapping calibrated to store size and household income.
-        </p>
+      <div className="border-b border-slate-200 pb-6 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight text-[#0A1628]">
+            CLEANBI Site Prospector & Valuation Engine
+          </h1>
+          <p className="mt-1 text-sm text-slate-600">
+            Benchmark-backed revenue, EBITDA, valuation multiple, and live Google Maps competitor mapping calibrated to store size and household income.
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {comparedStores.length >= 2 && (
+            <button
+              type="button"
+              data-testid="cleanbi-compare-stores-btn"
+              onClick={() => setComparisonDrawerOpen(true)}
+              className="min-h-[40px] px-3.5 py-2 rounded-md bg-[#2BB5B2] hover:bg-[#239c99] text-[#0A1628] text-xs font-extrabold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+            >
+              <Columns3 className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Compare Stores ({comparedStores.length})</span>
+            </button>
+          )}
+          <button
+            type="button"
+            data-testid="cleanbi-download-pdf-btn"
+            onClick={handleDownloadUnderwritingPdf}
+            className="min-h-[40px] px-4 py-2 rounded-md bg-[#0A1628] hover:bg-[#132542] text-white border border-[#C8A661]/55 text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+          >
+            {canDownloadPdf ? (
+              <FileDown className="w-3.5 h-3.5 text-[#2BB5B2]" aria-hidden="true" />
+            ) : (
+              <Lock className="w-3.5 h-3.5 text-[#C8A661]" aria-hidden="true" />
+            )}
+            <span>1-Click Underwriting PDF</span>
+          </button>
+        </div>
       </div>
+
+      {pdfDownloadNotice && (
+        <div
+          role="status"
+          className="rounded-lg bg-emerald-50 border border-emerald-200 px-4 py-2.5 text-xs font-semibold text-emerald-900"
+        >
+          {pdfDownloadNotice}
+        </div>
+      )}
 
       {/* Live Google Maps Address Search & Nearby Laundromat Competitor Map */}
       <section className="space-y-4">
@@ -380,6 +529,8 @@ export default function CleanbiView() {
           }
           originalSubjectAddress={originalSubjectStore?.address ?? null}
           onReturnToOriginalSubject={handleReturnToOriginalSubject}
+          comparedCount={comparedStores.length}
+          onOpenComparisonDrawer={() => setComparisonDrawerOpen(true)}
         />
       </section>
 
@@ -748,6 +899,49 @@ export default function CleanbiView() {
           <p className="text-xs text-slate-500">{projection.disclaimer}</p>
         </section>
       </div>
+
+      {/* Unit 10: Contextual 3-Card Next Move Action Bar */}
+      <ContextualDealActionBar
+        address={activeSiteAddress}
+        cleanbiGrade={gradeInfo.grade}
+        cleanbiScore={cleanbiScore}
+        askingPrice={
+          laundryProj?.valuation.avg || simProInput.askingPrice || 385_000
+        }
+        estimatedRetoolCapex={
+          pricing.equipmentValuation.fiveYearRetoolCapexLiability || 150_000
+        }
+        userEmail={creditsUserEmail}
+        onNavigate={navigateAppPath}
+      />
+
+      {/* Side-by-Side Subject vs. Competitor Comparison Drawer */}
+      <StoreComparisonDrawer
+        open={comparisonDrawerOpen}
+        onClose={() => setComparisonDrawerOpen(false)}
+        stores={comparedStores}
+        activeAddress={activeSiteAddress}
+        onSelectStore={handleSelectComparedStore}
+        onReturnToOriginalSubject={
+          primarySubjectStore ? handleReturnToOriginalSubject : undefined
+        }
+        onRemoveStore={removeComparedStore}
+        onClearAll={clearComparedStores}
+      />
+
+      {/* Free-Tier PDF Unlock Modal */}
+      <PdfPacketUnlockModal
+        open={pdfUnlockModalOpen}
+        onClose={() => setPdfUnlockModalOpen(false)}
+        propertyAddress={activeSiteAddress}
+        onChooseCreditPack={() =>
+          openCreditPackModal(
+            `Unlock a 5-Grade Credit Pack ($49) to download the 3-page PDF packet for ${activeSiteAddress}.`
+          )
+        }
+        onChooseAcquisitionMemo={() => navigateAppPath('/pricing#acquisition-memo')}
+        onChooseProPlan={() => navigateAppPath('/pricing#pro')}
+      />
     </div>
   );
 }

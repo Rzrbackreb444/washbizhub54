@@ -408,6 +408,8 @@ export interface CreditPackSpec {
   priceDisplay: string;
   perGradeDisplay: string;
   envPriceKey: 'STRIPE_PRICE_PACK_5' | 'STRIPE_PRICE_PACK_15';
+  paymentLinkUrl: string;
+  qrImageUrl?: string;
   badge?: string;
   tagline: string;
   features: string[];
@@ -425,6 +427,7 @@ export const CREDIT_PACKS: Record<CreditPackId, CreditPackSpec> = {
     priceDisplay: '$49',
     perGradeDisplay: '$9.80 / store',
     envPriceKey: 'STRIPE_PRICE_PACK_5',
+    paymentLinkUrl: 'https://buy.stripe.com/6oU4gzgHV6oY8obaxe3sI0u',
     tagline: '5 CLEANBI™ full address + competitor reports — never expire',
     features: [
       '5 full CLEANBI™ address + 1-click competitor grades',
@@ -444,6 +447,8 @@ export const CREDIT_PACKS: Record<CreditPackId, CreditPackSpec> = {
     priceDisplay: '$119',
     perGradeDisplay: '$7.93 / store',
     envPriceKey: 'STRIPE_PRICE_PACK_15',
+    paymentLinkUrl: 'https://buy.stripe.com/4gM6oH9ft28IeMz48Q3sI0v',
+    qrImageUrl: '/assets/aistudio/image_d1f86b35.png',
     badge: 'Best for Market Sweeps',
     tagline: '15 CLEANBI™ full address + competitor reports — best for market sweeps',
     features: [
@@ -457,4 +462,27 @@ export const CREDIT_PACKS: Record<CreditPackId, CreditPackSpec> = {
 };
 
 export const CREDIT_PACK_ORDER: CreditPackId[] = ['pack_5', 'pack_15'];
+
+/**
+ * Builds the official WashBizHub Stripe Payment Link URL for a CLEANBI™ Credit Pack,
+ * safely attaching `client_reference_id` (Firebase UID) and `prefilled_email` so Stripe
+ * webhooks attribute credits automatically to the buyer's account.
+ */
+export function buildCreditPackPaymentLinkUrl(
+  packId: CreditPackId,
+  options: { uid?: string | null; email?: string | null } = {}
+): string {
+  const base = CREDIT_PACKS[packId].paymentLinkUrl;
+  const parsed = new URL(base);
+  const safeUid = (options.uid ?? '').trim();
+  if (safeUid && /^[a-zA-Z0-9_-]{4,128}$/.test(safeUid)) {
+    parsed.searchParams.set('client_reference_id', safeUid);
+  }
+  const safeEmail = (options.email ?? '').trim().toLowerCase();
+  if (safeEmail && safeEmail.includes('@') && safeEmail.length <= 200) {
+    parsed.searchParams.set('prefilled_email', safeEmail);
+  }
+  return parsed.toString();
+}
+
 

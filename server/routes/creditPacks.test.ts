@@ -8,8 +8,13 @@ import {
   creditPackCheckoutSchema,
   grantCreditsIdempotently,
   InMemoryCreditLedgerStore,
+  resolveCreditPackFromPaymentLinkAmount,
   sanitizeCreditReturnUrl,
 } from '../services/creditLedgerService.ts';
+import {
+  buildCreditPackPaymentLinkUrl,
+  CREDIT_PACKS,
+} from '../../src/config/pricing.ts';
 import {
   verifyAndProcessStripeWebhook,
   type StripeClientLike,
@@ -611,4 +616,212 @@ test('Webhook skips unpaid async credit pack session, fulfills on async_payment_
   assert.equal(refundDupRes.duplicate, true);
   assert.deepEqual(refunds, ['ch_ref_999']);
 });
+
+test('Stripe Payment Links map accurately to 5-Grade ($49) and 15-Grade ($119) packs with safe query params', () => {
+  assert.equal(CREDIT_PACKS.pack_5.paymentLinkUrl, 'https://buy.stripe.com/6oU4gzgHV6oY8obaxe3sI0u');
+  assert.equal(CREDIT_PACKS.pack_15.paymentLinkUrl, 'https://buy.stripe.com/4gM6oH9ft28IeMz48Q3sI0v');
+  assert.equal(CREDIT_PACKS.pack_15.qrImageUrl, '/assets/aistudio/image_d1f86b35.png');
+
+  const url5 = buildCreditPackPaymentLinkUrl('pack_5', {
+    uid: 'uid_buyer_42',
+    email: 'Buyer@WashBizHub.com',
+  });
+  assert.equal(
+    url5,
+    'https://buy.stripe.com/6oU4gzgHV6oY8obaxe3sI0u?client_reference_id=uid_buyer_42&prefilled_email=buyer%40washbizhub.com'
+  );
+
+  // Rejects invalid/injected client_reference_id characters cleanly
+  const safe15 = buildCreditPackPaymentLinkUrl('pack_15', {
+    uid: 'bad/uid?foo=bar',
+    email: 'invalid-email',
+  });
+  assert.equal(safe15, 'https://buy.stripe.com/4gM6oH9ft28IeMz48Q3sI0v');
+});
+
+test('resolveCreditPackFromPaymentLinkAmount handles single packs, $168 cross-sell bundle, and rejects unknown amounts', () => {
+  assert.deepEqual(resolveCreditPackFromPaymentLinkAmount(4900), {
+    packId: 'pack_5',
+    creditsToAdd: 5,
+  });
+  assert.deepEqual(resolveCreditPackFromPaymentLinkAmount(11900), {
+    packId: 'pack_15',
+    creditsToAdd: 15,
+  });
+  // $49 + $119 Stripe cross-sell bundle = $168 -> 20 credits
+  assert.deepEqual(resolveCreditPackFromPaymentLinkAmount(16800), {
+    packId: 'pack_15',
+    creditsToAdd: 20,
+  });
+  assert.deepEqual(resolveCreditPackFromPaymentLinkAmount(9800), {
+    packId: 'pack_5',
+    creditsToAdd: 10,
+  });
+  assert.equal(resolveCreditPackFromPaymentLinkAmount(1234), null);
+  assert.equal(resolveCreditPackFromPaymentLinkAmount(0), null);
+  assert.equal(resolveCreditPackFromPaymentLinkAmount(-4900), null);
+});
+
+test('Stripe Payment Link webhooks fulfill UID-linked orders and auto-claim email-only QR orders only for verified accounts', async () => {
+  const store = new InMemoryCreditLedgerStore();
+  const fulfilled = new Set<string>();
+
+  let currentEvent: Record<string, unknown> = {
+    id: 'evt_plink_uid',
+    type: 'checkout.session.completed',
+    data: {
+      object: {
+        id: 'cs_live_plink_bundle',
+        mode: 'payment',
+        payment_link: 'plink_15pack_live',
+        payment_status: 'paid',
+        amount_subtotal: 16800,
+        amount_total: 16800,
+        client_reference_id: 'uid_direct_link_buyer',
+        customer: 'cus_plink_1',
+        customer_details: { email: 'direct@example.com', name: 'Direct Buyer' },
+        metadata: {},
+      },
+    },
+  };
+
+  const mockStripe: StripeClientLike = {
+    customers: { list: async () => ({ data: [] }), create: async () => ({ id: 'cus_1' }) },
+    subscriptions: { list: async () => ({ data: [] }) },
+    checkout: { sessions: { create: async () => ({ id: 'cs_x', url: 'https://checkout.stripe.com/x' }) } },
+    billingPortal: { sessions: { create: async () => ({ url: 'https://billing.stripe.com/x' }) } },
+    webhooks: { constructEvent: () => currentEvent },
+  };
+
+  const invoke = () =>
+    verifyAndProcessStripeWebhook(mockStripe, {
+      rawBody: Buffer.from('{}'),
+      signature: 't=1,v1=valid',
+      webhookSecret: 'whsec_test',
+      appBaseUrl: 'https://washbizhub.com',
+      fulfilledSessionIds: fulfilled,
+      onFulfill: async () => {},
+      onCreditPackFulfill: async (order) => {
+        if (order.uid) {
+          await grantCreditsIdempotently(store, {
+            sessionId: order.sessionId,
+            uid: order.uid,
+            packId: order.packId,
+            creditsToAdd: order.creditsToAdd,
+            amountCents: order.amountTotalCents,
+            customerEmail: order.buyerEmail,
+          });
+        } else if (order.buyerEmail) {
+          await store.recordPendingEmailGrant({
+            sessionId: order.sessionId,
+            email: order.buyerEmail,
+            packId: order.packId,
+            creditsToAdd: order.creditsToAdd,
+            amountCents: order.amountTotalCents,
+          });
+        }
+      },
+    });
+
+  // 1. Payment Link with client_reference_id + $168 cross-sell grants 20 credits immediately
+  const res1 = await invoke();
+  assert.equal(res1.creditPackFulfilled, true);
+  assert.equal(await store.getBalance('uid_direct_link_buyer'), 20);
+
+  // 2. Mobile QR scan (no client_reference_id, only buyer email) queues pending grant for 15 credits
+  currentEvent = {
+    id: 'evt_plink_qr_scan',
+    type: 'checkout.session.completed',
+    data: {
+      object: {
+        id: 'cs_live_qr_15pack',
+        mode: 'payment',
+        payment_link: 'plink_15pack_qr',
+        payment_status: 'paid',
+        amount_subtotal: 11900,
+        amount_total: 11900,
+        client_reference_id: null,
+        customer: 'cus_qr_1',
+        customer_details: { email: 'qrbuyer@example.com', name: 'QR Scanner' },
+        metadata: {},
+      },
+    },
+  };
+  const res2 = await invoke();
+  assert.equal(res2.creditPackFulfilled, true);
+
+  // 3. Unverified email MUST NOT claim pending QR credits
+  const app = express();
+  app.use(express.json());
+  app.use(
+    '/api/credits',
+    createCreditPacksRouter({
+      verifyUser: async (req) => {
+        const auth = req.headers.authorization;
+        if (auth === 'Bearer unverified') {
+          return {
+            ok: true,
+            user: {
+              uid: 'uid_qr_buyer',
+              email: 'qrbuyer@example.com',
+              emailVerified: false,
+              idToken: 'tok-unverified',
+            },
+          };
+        }
+        return {
+          ok: true,
+          user: {
+            uid: 'uid_qr_buyer',
+            email: 'qrbuyer@example.com',
+            emailVerified: true,
+            idToken: 'tok-verified',
+          },
+        };
+      },
+      creditStore: store,
+      getStripeSecretKey: () => '',
+    })
+  );
+
+  await withServer(app, async (baseUrl) => {
+    const unverifiedResp = await fetch(`${baseUrl}/api/credits/balance`, {
+      headers: { Authorization: 'Bearer unverified' },
+    });
+    const unverifiedData = (await unverifiedResp.json()) as { credits: number };
+    assert.equal(unverifiedData.credits, 0);
+
+    // 4. Verified email automatically claims all 15 credits exactly once
+    const verifiedResp = await fetch(`${baseUrl}/api/credits/balance`, {
+      headers: { Authorization: 'Bearer verified' },
+    });
+    const verifiedData = (await verifiedResp.json()) as { credits: number };
+    assert.equal(verifiedData.credits, 15);
+
+    const repeatResp = await fetch(`${baseUrl}/api/credits/balance`, {
+      headers: { Authorization: 'Bearer verified' },
+    });
+    const repeatData = (await repeatResp.json()) as { credits: number };
+    assert.equal(repeatData.credits, 15, 'Pending QR grant must not double-credit on repeat reads');
+
+    // 5. Missing STRIPE_SECRET_KEY returns 503 with verified fallbackPaymentLinkUrl
+    const fallbackResp = await fetch(`${baseUrl}/api/credits/checkout`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: 'Bearer verified',
+      },
+      body: JSON.stringify({ packId: 'pack_15' }),
+    });
+    assert.equal(fallbackResp.status, 503);
+    const fallbackBody = (await fallbackResp.json()) as { fallbackPaymentLinkUrl?: string };
+    assert.ok(
+      fallbackBody.fallbackPaymentLinkUrl?.startsWith(
+        'https://buy.stripe.com/4gM6oH9ft28IeMz48Q3sI0v?'
+      )
+    );
+    assert.ok(fallbackBody.fallbackPaymentLinkUrl?.includes('client_reference_id=uid_qr_buyer'));
+  });
+});
+
 

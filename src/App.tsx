@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
@@ -106,7 +106,6 @@ import {
 import {
   buildLocationFormValues,
   countLocationsByStatus,
-  filterLocations,
   formatBatchDeleteNotice,
   formatBatchStatusNotice,
   getVisibleSelectionState,
@@ -147,6 +146,7 @@ import {
   type PortfolioDateRange,
   type PortfolioStoreMetric,
 } from './engines/portfolio-analytics';
+import { buildFilteredDashboardState } from './engines/portfolio-dashboard-metrics';
 import LocationStatusLegend, { LocationStatusBadge } from './components/LocationStatusLegend';
 import { useActiveDeal } from './context/ActiveDealContext';
 import type {
@@ -487,15 +487,30 @@ export default function App() {
     [portfolioMetrics.stores]
   );
 
-  const filteredLocations = useMemo(
-    () => filterLocations(locations, searchQuery, locationStatusFilter),
-    [locations, searchQuery, locationStatusFilter]
+  const dashboardState = useMemo(
+    () =>
+      buildFilteredDashboardState({
+        locations,
+        equipment,
+        searchQuery,
+        locationStatusFilter,
+        equipmentFilter,
+      }),
+    [locations, equipment, searchQuery, locationStatusFilter, equipmentFilter]
   );
+
+  const { filteredLocations, filteredEquipment, chartEquipment, kpis: metrics } = dashboardState;
 
   const sortedFilteredLocations = useMemo(
     () => sortLocations(filteredLocations, locationSort, performanceScoreByLocationId),
     [filteredLocations, locationSort, performanceScoreByLocationId]
   );
+
+  const resetPortfolioFilters = useCallback(() => {
+    setSearchQuery('');
+    setLocationStatusFilter('all');
+    setEquipmentFilter('all');
+  }, []);
 
   useEffect(() => {
     const existingIds = locations.map((loc) => loc.id);
@@ -530,34 +545,6 @@ export default function App() {
       selectAllLocationsRef.current.indeterminate = locationSelectionState.someSelected;
     }
   }, [locationSelectionState.someSelected]);
-
-  const filteredEquipment = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return equipment.filter((item) => {
-      if (equipmentFilter !== 'all' && item.status !== equipmentFilter) return false;
-      if (!q) return true;
-      const locationName = locationMap.get(item.locationId)?.name.toLowerCase() ?? '';
-      return (
-        item.label.toLowerCase().includes(q) ||
-        item.category.toLowerCase().includes(q) ||
-        item.capacity.toLowerCase().includes(q) ||
-        locationName.includes(q)
-      );
-    });
-  }, [equipment, equipmentFilter, searchQuery, locationMap]);
-
-  const metrics = useMemo(() => {
-    const totalRent = locations.reduce((sum, loc) => sum + loc.monthlyRent, 0);
-    const serviceNeeded = equipment.filter(
-      (item) => item.status === 'service_due' || item.status === 'out_of_service'
-    ).length;
-    return {
-      locationCount: locations.length,
-      equipmentCount: equipment.length,
-      serviceNeeded,
-      totalRent,
-    };
-  }, [locations, equipment]);
 
   async function handleGoogleSignIn() {
     setAuthError(null);
@@ -1540,13 +1527,13 @@ export default function App() {
                       />
                       <span>{item.label}</span>
                     </span>
-                    {item.id === 'overview' && metrics.locationCount > 0 && (
+                    {item.id === 'overview' && metrics.totalLocationCount > 0 && (
                       <span
                         className={`font-mono text-xs tabular-nums ${
                           isActive ? 'text-[#C8A661]' : 'text-slate-400'
                         }`}
                       >
-                        {metrics.locationCount}
+                        {metrics.totalLocationCount}
                       </span>
                     )}
                   </button>
@@ -1732,24 +1719,39 @@ export default function App() {
                   </div>
                 )}
 
-                {/* KPI Summary Strip */}
+                {/* KPI Summary Strip (Reflects Real-Time Filtered Metrics) */}
                 <section
                   aria-label="Store portfolio metrics"
+                  data-testid="my-stores-kpi-strip"
                   className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 border border-slate-200 rounded-lg divide-y sm:divide-y-0 sm:divide-x divide-slate-200 bg-white"
                 >
-                  <div className="p-5">
-                    <div className="text-xs font-medium text-slate-500">Locations</div>
+                  <div className="p-5" data-testid="kpi-card-locations">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-medium text-slate-500">Locations</span>
+                      {dashboardState.isLocationFiltered && (
+                        <span className="text-[11px] font-mono tabular-nums text-slate-400">
+                          of {metrics.totalLocationCount}
+                        </span>
+                      )}
+                    </div>
                     <div className="mt-2 text-2xl font-semibold font-mono tabular-nums text-[#0A1628]">
                       {metrics.locationCount}
                     </div>
                   </div>
-                  <div className="p-5">
-                    <div className="text-xs font-medium text-slate-500">Tracked Machines</div>
+                  <div className="p-5" data-testid="kpi-card-machines">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-medium text-slate-500">Tracked Machines</span>
+                      {dashboardState.isFiltered && (
+                        <span className="text-[11px] font-mono tabular-nums text-slate-400">
+                          of {metrics.totalEquipmentCount}
+                        </span>
+                      )}
+                    </div>
                     <div className="mt-2 text-2xl font-semibold font-mono tabular-nums text-[#0A1628]">
                       {metrics.equipmentCount}
                     </div>
                   </div>
-                  <div className="p-5">
+                  <div className="p-5" data-testid="kpi-card-service">
                     <div className="text-xs font-medium text-slate-500">Service Attention</div>
                     <div
                       className={`mt-2 text-2xl font-semibold font-mono tabular-nums ${
@@ -1759,8 +1761,16 @@ export default function App() {
                       {metrics.serviceNeeded}
                     </div>
                   </div>
-                  <div className="p-5">
-                    <div className="text-xs font-medium text-slate-500">Monthly Lease Total</div>
+                  <div className="p-5" data-testid="kpi-card-rent">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-medium text-slate-500">Monthly Lease Total</span>
+                      {dashboardState.isLocationFiltered &&
+                        metrics.totalRent !== metrics.totalPortfolioRent && (
+                          <span className="text-[11px] font-mono tabular-nums text-slate-400">
+                            Filtered
+                          </span>
+                        )}
+                    </div>
                     <div className="mt-2 text-2xl font-semibold font-mono tabular-nums text-[#C8A661]">
                       {formatCurrency(metrics.totalRent)}
                     </div>
@@ -1768,52 +1778,112 @@ export default function App() {
                 </section>
 
                 {(locations.length > 0 || equipment.length > 0) && (
-                  <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-                    <div className="relative flex-1 max-w-md">
-                      <Search
-                        className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
-                        aria-hidden="true"
-                      />
-                      <input
-                        type="search"
-                        value={searchQuery}
-                        onChange={(e) => setSearchQuery(e.target.value)}
-                        placeholder="Search your locations or machines..."
-                        className="w-full min-h-[40px] pl-9 pr-3 py-2 text-sm border border-slate-200 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-[#C8A661]"
-                      />
+                  <div className="flex flex-col gap-3">
+                    <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                      <div className="relative flex-1 max-w-md">
+                        <Search
+                          className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                          aria-hidden="true"
+                        />
+                        <input
+                          type="search"
+                          value={searchQuery}
+                          onChange={(e) => setSearchQuery(e.target.value)}
+                          placeholder="Search your locations or machines..."
+                          className="w-full min-h-[40px] pl-9 pr-3 py-2 text-sm border border-slate-200 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-[#C8A661]"
+                        />
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        <div
+                          role="group"
+                          aria-label="Filter locations by status"
+                          className="inline-flex items-center p-1 bg-slate-100 rounded-md max-w-full overflow-x-auto"
+                        >
+                          {(
+                            [
+                              ['all', `All Stores (${locations.length})`],
+                              ['active', `Active (${locationStatusCounts.active})`],
+                              ['setup', `In Setup (${locationStatusCounts.setup})`],
+                              ['maintenance', `Maintenance (${locationStatusCounts.maintenance})`],
+                            ] as const
+                          ).map(([value, label]) => (
+                            <button
+                              key={value}
+                              type="button"
+                              data-testid={`location-status-filter-${value}`}
+                              onClick={() => setLocationStatusFilter(value)}
+                              className={`min-h-[36px] px-2.5 py-1.5 text-xs font-medium rounded whitespace-nowrap shrink-0 ${
+                                locationStatusFilter === value
+                                  ? 'bg-[#0A1628] text-white'
+                                  : 'text-slate-600 hover:text-slate-900'
+                              }`}
+                            >
+                              {label}
+                            </button>
+                          ))}
+                        </div>
+
+                        <div className="inline-flex items-center p-1 bg-slate-100 rounded-md max-w-full overflow-x-auto">
+                          {(
+                            [
+                              ['all', 'All'],
+                              ['operational', 'Operational'],
+                              ['service_due', 'Service Due'],
+                              ['out_of_service', 'Out of Service'],
+                            ] as const
+                          ).map(([value, label]) => (
+                            <button
+                              key={value}
+                              type="button"
+                              onClick={() => setEquipmentFilter(value)}
+                              className={`min-h-[36px] px-3 py-1.5 text-xs font-medium rounded whitespace-nowrap shrink-0 ${
+                                equipmentFilter === value
+                                  ? 'bg-[#0A1628] text-white'
+                                  : 'text-slate-600 hover:text-slate-900'
+                              }`}
+                            >
+                              {label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
                     </div>
 
-                    <div className="inline-flex items-center p-1 bg-slate-100 rounded-md self-start max-w-full overflow-x-auto">
-                      {(
-                        [
-                          ['all', 'All'],
-                          ['operational', 'Operational'],
-                          ['service_due', 'Service Due'],
-                          ['out_of_service', 'Out of Service'],
-                        ] as const
-                      ).map(([value, label]) => (
+                    {dashboardState.isFiltered && (
+                      <div
+                        data-testid="my-stores-active-filter-bar"
+                        className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 rounded-md border border-[#C8A661]/30 bg-[#C8A661]/10 text-xs text-[#0A1628]"
+                      >
+                        <span className="font-medium">
+                          Showing real-time filtered metrics for{' '}
+                          <strong className="font-mono tabular-nums">
+                            {filteredLocations.length} of {locations.length}
+                          </strong>{' '}
+                          location{locations.length === 1 ? '' : 's'} and{' '}
+                          <strong className="font-mono tabular-nums">
+                            {filteredEquipment.length} of {equipment.length}
+                          </strong>{' '}
+                          machine{equipment.length === 1 ? '' : 's'}.
+                        </span>
                         <button
-                          key={value}
                           type="button"
-                          onClick={() => setEquipmentFilter(value)}
-                          className={`min-h-[38px] px-3 py-1.5 text-xs font-medium rounded whitespace-nowrap shrink-0 ${
-                            equipmentFilter === value
-                              ? 'bg-[#0A1628] text-white'
-                              : 'text-slate-600 hover:text-slate-900'
-                          }`}
+                          onClick={resetPortfolioFilters}
+                          className="inline-flex items-center gap-1 font-semibold text-[#0A1628] hover:text-[#9A742B] underline underline-offset-2"
                         >
-                          {label}
+                          <X className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>Reset all filters</span>
                         </button>
-                      ))}
-                    </div>
+                      </div>
+                    )}
                   </div>
                 )}
 
                 {/* Geographic Portfolio Distribution Map */}
                 <MyStoresPortfolioMap
-                  locations={locations}
+                  locations={filteredLocations}
                   totalLocationsCount={locations.length}
-                  equipment={equipment}
+                  equipment={chartEquipment}
                   selectedStoreId={selectedMapStoreId}
                   onSelectStore={(locationId) => {
                     setSelectedMapStoreId(locationId);
@@ -1825,8 +1895,8 @@ export default function App() {
 
                 {/* Maintenance Health & Portfolio Analytics */}
                 <MaintenanceHealthCard
-                  locations={locations}
-                  equipment={equipment}
+                  locations={filteredLocations}
+                  equipment={chartEquipment}
                   selectedStoreId={selectedMaintenanceStoreId}
                   onSelectStoreId={(id) => {
                     setSelectedMaintenanceStoreId(id);
@@ -1836,17 +1906,31 @@ export default function App() {
                 />
 
                 <PortfolioRevenueTrendChart
+                  locations={filteredLocations}
+                  equipment={chartEquipment}
+                  totalLocationsCount={locations.length}
+                  isFiltered={dashboardState.isFiltered}
+                  onResetFilters={resetPortfolioFilters}
                   dateRange={portfolioDateRange}
                   onDateRangeChange={setPortfolioDateRange}
                 />
 
                 <RevenueToRentEfficiencyChart
-                  locations={locations}
-                  equipment={equipment}
+                  locations={filteredLocations}
+                  equipment={chartEquipment}
+                  totalLocationsCount={locations.length}
+                  isFiltered={dashboardState.isFiltered}
+                  onResetFilters={resetPortfolioFilters}
                 />
 
                 {/* Dynamic Portfolio Valuation, CLEANBI™ Score & Annual Revenue Summary Cards */}
-                <PortfolioSummaryCards dateRange={portfolioDateRange} />
+                <PortfolioSummaryCards
+                  locations={filteredLocations}
+                  equipment={chartEquipment}
+                  totalLocationsCount={locations.length}
+                  isFiltered={dashboardState.isFiltered}
+                  dateRange={portfolioDateRange}
+                />
 
                 {/* Locations */}
                 <section className="space-y-3">

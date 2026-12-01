@@ -110,6 +110,7 @@ import {
   RECOMMENDED_STRIPE_WEBHOOK_EVENTS,
 } from './server/services/stripeCatalogSync.ts';
 import { createFundingInquiryRouter } from './server/routes/fundingInquiry.ts';
+import { createBrokerDealReviewRouter } from './server/routes/brokerDealReview.ts';
 import {
   buildSignedDownloadLinks,
   createPaidPdfGuardMiddleware,
@@ -918,27 +919,46 @@ async function startServer() {
             });
           },
           onCreditPackFulfill: async (packOrder) => {
-            const grantResult = await grantCreditsIdempotently(cleanbiCreditStore, {
-              sessionId: packOrder.sessionId,
-              uid: packOrder.uid,
-              packId: packOrder.packId,
-              creditsToAdd: packOrder.creditsToAdd,
-              amountCents: packOrder.amountTotalCents,
-              customerEmail: packOrder.buyerEmail,
-            });
+            let grantedOrQueued = false;
+            let receiptAddressLine = '';
 
-            if (grantResult.granted && packOrder.buyerEmail) {
+            if (packOrder.uid) {
+              const grantResult = await grantCreditsIdempotently(cleanbiCreditStore, {
+                sessionId: packOrder.sessionId,
+                uid: packOrder.uid,
+                packId: packOrder.packId,
+                creditsToAdd: packOrder.creditsToAdd,
+                amountCents: packOrder.amountTotalCents,
+                customerEmail: packOrder.buyerEmail,
+              });
+              grantedOrQueued = grantResult.granted;
+              receiptAddressLine = `${packOrder.creditsToAdd} CLEANBI™ Credits added (Balance: ${grantResult.balanceAfter})`;
+            } else if (packOrder.buyerEmail && cleanbiCreditStore.recordPendingEmailGrant) {
+              const pending = await cleanbiCreditStore.recordPendingEmailGrant({
+                sessionId: packOrder.sessionId,
+                email: packOrder.buyerEmail,
+                packId: packOrder.packId,
+                creditsToAdd: packOrder.creditsToAdd,
+                amountCents: packOrder.amountTotalCents,
+              });
+              grantedOrQueued = pending.queued;
+              receiptAddressLine = `${packOrder.creditsToAdd} CLEANBI™ Credits reserved — sign in with ${packOrder.buyerEmail} to claim automatically`;
+            }
+
+            if (grantedOrQueued && packOrder.buyerEmail) {
               const packLabel =
-                packOrder.packId === 'pack_15'
-                  ? '15-Grade CLEANBI™ Credit Pack'
-                  : '5-Grade CLEANBI™ Credit Pack';
+                packOrder.creditsToAdd === 20
+                  ? 'CLEANBI™ 5-Grade + 15-Grade Credit Bundle'
+                  : packOrder.packId === 'pack_15'
+                    ? '15-Grade CLEANBI™ Credit Pack'
+                    : '5-Grade CLEANBI™ Credit Pack';
               const amountDisplay = formatCentsUsd(packOrder.amountTotalCents);
               const rendered = renderPurchaseReceiptEmail({
                 orderId: `CRED-${packOrder.sessionId.slice(-8).toUpperCase()}`,
                 buyerName: packOrder.buyerName,
                 tierName: packLabel,
                 priceDisplay: amountDisplay,
-                address: `${packOrder.creditsToAdd} CLEANBI™ Credits added (Balance: ${grantResult.balanceAfter})`,
+                address: receiptAddressLine,
                 appBaseUrl,
                 isSubscription: false,
                 toolAccessUrl: `${appBaseUrl}/`,
@@ -2748,6 +2768,14 @@ async function startServer() {
   app.use(
     '/api/funding/inquiry',
     createFundingInquiryRouter({
+      resolveAppBaseUrl,
+    })
+  );
+
+  // Unit 10 Inline Pre-LOI Broker Deal Review Lead Intake (POST /api/broker/deal-review-lead)
+  app.use(
+    '/api/broker/deal-review-lead',
+    createBrokerDealReviewRouter({
       resolveAppBaseUrl,
     })
   );

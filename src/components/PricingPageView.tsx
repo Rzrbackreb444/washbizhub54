@@ -6,6 +6,7 @@ import {
   ExternalLink,
   Loader2,
   Minus,
+  QrCode,
   ShieldCheck,
   Sparkles,
   X,
@@ -17,6 +18,7 @@ import { useCredits } from '../context/CreditsContext';
 import { LEGAL_COPY, SCORE_NAME } from '../config/brand-constants';
 import {
   ALL_PRICING_TIERS_ORDER,
+  buildCreditPackPaymentLinkUrl,
   CREDIT_PACK_ORDER,
   CREDIT_PACKS,
   isTemplateTierId,
@@ -42,6 +44,8 @@ export default function PricingPageView({
     credits: cleanbiCredits,
     unlimited: hasUnlimitedCredits,
     isSignedIn: isCreditsSignedIn,
+    userUid: creditsUserUid,
+    userEmail: creditsUserEmail,
     openCreditPackModal,
     startCreditPackCheckout,
     checkoutLoadingPackId,
@@ -441,45 +445,108 @@ export default function PricingPageView({
                     </ul>
                   </div>
 
-                  <div className="mt-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <button
-                      type="button"
-                      disabled={Boolean(checkoutLoadingPackId)}
-                      onClick={() => {
-                        if (!isCreditsSignedIn) {
-                          openCreditPackModal(
-                            `Sign in with Google to purchase the ${pack.name} (${pack.priceDisplay}) and link ${pack.credits} credits to your account.`
-                          );
-                          return;
-                        }
-                        void startCreditPackCheckout(pack.id, '/pricing#credit-packs');
-                      }}
-                      className={`w-full sm:w-auto min-h-[44px] px-5 py-2.5 rounded-md text-sm font-bold inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0 transition-colors disabled:opacity-60 ${
-                        isFeatured
-                          ? 'bg-[#C8A661] hover:bg-[#b8954d] text-[#0A1628]'
-                          : 'bg-[#0A1628] hover:bg-[#1D3461] text-white'
-                      }`}
-                    >
-                      {isBusy ? (
-                        <>
-                          <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
-                          <span>Opening Stripe Checkout...</span>
-                        </>
-                      ) : (
-                        <>
-                          <span>{pack.ctaLabel}</span>
-                          <ArrowRight className="w-4 h-4 shrink-0" aria-hidden="true" />
-                        </>
-                      )}
-                    </button>
-                    <span className={`text-xs ${isFeatured ? 'text-slate-300' : 'text-slate-500'}`}>
-                      Instant Stripe Checkout · Credits never expire
-                    </span>
+                  <div className="mt-6 space-y-2.5">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <button
+                        type="button"
+                        disabled={Boolean(checkoutLoadingPackId)}
+                        onClick={() => {
+                          if (!isCreditsSignedIn) {
+                            openCreditPackModal(
+                              `Sign in with Google to purchase the ${pack.name} (${pack.priceDisplay}) and link ${pack.credits} credits to your account.`
+                            );
+                            return;
+                          }
+                          void startCreditPackCheckout(pack.id, '/pricing#credit-packs');
+                        }}
+                        className={`w-full sm:w-auto min-h-[44px] px-5 py-2.5 rounded-md text-sm font-bold inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0 transition-colors disabled:opacity-60 ${
+                          isFeatured
+                            ? 'bg-[#C8A661] hover:bg-[#b8954d] text-[#0A1628]'
+                            : 'bg-[#0A1628] hover:bg-[#1D3461] text-white'
+                        }`}
+                      >
+                        {isBusy ? (
+                          <>
+                            <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                            <span>Opening Stripe Checkout...</span>
+                          </>
+                        ) : (
+                          <>
+                            <span>{pack.ctaLabel}</span>
+                            <ArrowRight className="w-4 h-4 shrink-0" aria-hidden="true" />
+                          </>
+                        )}
+                      </button>
+
+                      <a
+                        href={buildCreditPackPaymentLinkUrl(pack.id, {
+                          uid: creditsUserUid,
+                          email: creditsUserEmail || userEmail,
+                        })}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        data-testid={`pricing-payment-link-${pack.id}`}
+                        className={`w-full sm:w-auto min-h-[40px] px-3.5 py-2 rounded-md border text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors ${
+                          isFeatured
+                            ? 'border-white/20 text-slate-100 hover:bg-white/10'
+                            : 'border-slate-200 text-[#0A1628] hover:bg-slate-50'
+                        }`}
+                      >
+                        <span>Direct Stripe Link</span>
+                        <ExternalLink className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                      </a>
+                    </div>
+                    <div className={`text-xs ${isFeatured ? 'text-slate-300' : 'text-slate-500'}`}>
+                      Instant Stripe Checkout · Card, Link &amp; Cash App Pay · Credits never expire
+                    </div>
                   </div>
                 </article>
               );
             })}
           </div>
+
+          {/* Mobile & Desktop Express QR Checkout Card (15-Grade Pack — $119) */}
+          {CREDIT_PACKS.pack_15.qrImageUrl && (
+            <div
+              data-testid="pricing-credit-pack-qr-card"
+              className="rounded-lg border border-slate-200 bg-white p-5 sm:p-6 shadow-xs flex flex-col sm:flex-row items-center justify-between gap-5"
+            >
+              <div className="flex flex-col sm:flex-row items-center gap-4 sm:gap-5 min-w-0 text-center sm:text-left">
+                <div className="w-28 sm:w-32 shrink-0 rounded-xl overflow-hidden border border-slate-200 bg-white shadow-xs">
+                  <img
+                    src={CREDIT_PACKS.pack_15.qrImageUrl}
+                    alt="Scan to pay for the 15-Grade CLEANBI Credit Pack ($119) via Stripe"
+                    className="w-full h-auto block object-contain"
+                    loading="lazy"
+                  />
+                </div>
+                <div className="space-y-1.5 min-w-0">
+                  <div className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#C8A661]">
+                    <QrCode className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    <span>Scan to Pay · Instant Mobile Checkout</span>
+                  </div>
+                  <h3 className="text-base sm:text-lg font-extrabold text-[#0A1628]">
+                    15-Grade CLEANBI™ Credit Pack ($119) — Express QR &amp; Payment Link
+                  </h3>
+                  <p className="text-xs sm:text-sm text-slate-600 leading-relaxed max-w-xl">
+                    Scan with your phone camera to check out in seconds using Card, Link, or Cash App Pay. Use your WashBizHub email at Stripe Checkout so all 15 non-expiring credits sync automatically via webhook.
+                  </p>
+                </div>
+              </div>
+              <a
+                href={buildCreditPackPaymentLinkUrl('pack_15', {
+                  uid: creditsUserUid,
+                  email: creditsUserEmail || userEmail,
+                })}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="w-full sm:w-auto min-h-[44px] px-5 py-2.5 rounded-md bg-[#0A1628] hover:bg-[#1D3461] text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0 transition-colors"
+              >
+                <span>Open 15-Grade Stripe Link</span>
+                <ExternalLink className="w-4 h-4 shrink-0" aria-hidden="true" />
+              </a>
+            </div>
+          )}
         </section>
 
         {/* Tier Row 2: Institutional Monthly Subscriptions (Pro $149/mo & Broker / Elite $399/mo) */}

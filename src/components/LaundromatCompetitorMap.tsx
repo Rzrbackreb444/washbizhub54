@@ -7,7 +7,7 @@ import {
   useMap,
   useMapsLibrary,
 } from '@vis.gl/react-google-maps';
-import { ArrowLeft, ArrowRight, ExternalLink, Loader2, MapPin, Star } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Columns3, ExternalLink, Loader2, MapPin, Star } from 'lucide-react';
 import { useMapsAvailability } from './GoogleMapsProvider';
 import {
   CompetitorRosterSkeleton,
@@ -43,6 +43,10 @@ interface LaundromatCompetitorMapProps {
   originalSubjectAddress?: string | null;
   /** Returns to the saved primary subject store without losing its state */
   onReturnToOriginalSubject?: () => void;
+  /** Number of stores queued in session comparison (max 4) */
+  comparedCount?: number;
+  /** Opens the side-by-side Subject vs. Competitor comparison drawer */
+  onOpenComparisonDrawer?: () => void;
 }
 
 function MapCameraSync({
@@ -94,6 +98,8 @@ function LaundromatCompetitorMapInner({
   creditActionLabel = 'Analyze Competitor →',
   originalSubjectAddress = null,
   onReturnToOriginalSubject,
+  comparedCount = 0,
+  onOpenComparisonDrawer,
 }: LaundromatCompetitorMapProps) {
   const placesLib = useMapsLibrary('places');
   const onCompetitorsLoadedRef = useRef(onCompetitorsLoaded);
@@ -281,7 +287,18 @@ function LaundromatCompetitorMapInner({
             {resolvedAddressLabel || 'Enter a U.S. address to map nearby laundromats'}
           </div>
         </div>
-        <div className="flex items-center gap-3 text-xs text-slate-600 shrink-0">
+        <div className="flex flex-wrap items-center gap-3 text-xs text-slate-600 shrink-0">
+          {comparedCount >= 2 && onOpenComparisonDrawer && !originalSubjectAddress && (
+            <button
+              type="button"
+              data-testid="map-compare-stores-btn"
+              onClick={onOpenComparisonDrawer}
+              className="min-h-[34px] px-3 py-1 rounded-md bg-[#0A1628] hover:bg-[#132542] text-[#E5C989] border border-[#C8A661]/55 text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+            >
+              <Columns3 className="w-3.5 h-3.5 text-[#2BB5B2]" aria-hidden="true" />
+              <span>Compare Stores ({comparedCount})</span>
+            </button>
+          )}
           <span className="inline-flex items-center gap-1.5">
             <span className="w-2.5 h-2.5 rounded-full bg-[#0A1628] border border-[#C8A661]" />
             <span>Subject Site</span>
@@ -311,14 +328,27 @@ function LaundromatCompetitorMapInner({
               Original Subject: <strong className="text-white">{originalSubjectAddress}</strong>
             </span>
           </div>
-          <button
-            type="button"
-            onClick={onReturnToOriginalSubject}
-            className="min-h-[34px] px-3 py-1 rounded-md bg-[#C8A661] hover:bg-[#b8954d] text-[#0A1628] text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Back to Original Subject Store</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {comparedCount >= 2 && onOpenComparisonDrawer && (
+              <button
+                type="button"
+                data-testid="breadcrumb-compare-stores-btn"
+                onClick={onOpenComparisonDrawer}
+                className="min-h-[34px] px-3 py-1 rounded-md bg-[#2BB5B2] hover:bg-[#239c99] text-[#0A1628] text-xs font-extrabold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
+              >
+                <Columns3 className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Compare Stores ({comparedCount})</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onReturnToOriginalSubject}
+              className="min-h-[34px] px-3 py-1 rounded-md bg-[#C8A661] hover:bg-[#b8954d] text-[#0A1628] text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Back to Original Subject Store</span>
+            </button>
+          </div>
         </div>
       )}
 

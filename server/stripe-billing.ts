@@ -23,6 +23,7 @@ import {
   type PricingTier,
   type PricingTierId,
 } from '../src/config/pricing.ts';
+import { resolveCreditPackFromPaymentLinkAmount } from './services/creditLedgerService.ts';
 
 export type PaidPricingTierId = Exclude<PricingTierId, 'free_grade'>;
 
@@ -770,8 +771,16 @@ export async function verifyAndProcessStripeWebhook(
 
     const meta = session.metadata ?? {};
 
-    // CLEANBI™ Credit Pack one-time checkout fulfillment (pack_5 | pack_15)
-    if (meta.kind === 'cleanbi_credit_pack' && meta.userId) {
+    // CLEANBI™ Credit Pack one-time checkout fulfillment (API Checkout Session OR live Stripe Payment Link)
+    const isExplicitCreditPack = meta.kind === 'cleanbi_credit_pack';
+    const paymentLinkPack =
+      !isExplicitCreditPack && session.mode === 'payment' && Boolean(session.payment_link)
+        ? resolveCreditPackFromPaymentLinkAmount(
+            session.amount_subtotal ?? session.amount_total ?? null
+          )
+        : null;
+
+    if (isExplicitCreditPack || paymentLinkPack) {
       if (session.payment_status && session.payment_status !== 'paid') {
         return {
           received: true,
@@ -780,14 +789,39 @@ export async function verifyAndProcessStripeWebhook(
         };
       }
 
-      const packId = meta.packId === 'pack_15' ? 'pack_15' : 'pack_5';
-      const serverCredits = packId === 'pack_15' ? 15 : 5;
-      const serverAmount = packId === 'pack_15' ? 11900 : 4900;
-      const buyerEmail =
+      const resolvedUid = (meta.userId || session.client_reference_id || '').trim();
+      const buyerEmail = (
         meta.buyerEmail ||
         session.customer_details?.email ||
         session.customer_email ||
-        '';
+        ''
+      )
+        .trim()
+        .toLowerCase();
+
+      if (!resolvedUid && !buyerEmail) {
+        return {
+          received: true,
+          eventType: event.type,
+          skippedReason: 'missing_credit_pack_buyer_identity',
+        };
+      }
+
+      const packId = isExplicitCreditPack
+        ? meta.packId === 'pack_15'
+          ? 'pack_15'
+          : 'pack_5'
+        : paymentLinkPack!.packId;
+      const serverCredits = isExplicitCreditPack
+        ? packId === 'pack_15'
+          ? 15
+          : 5
+        : paymentLinkPack!.creditsToAdd;
+      const serverAmount = isExplicitCreditPack
+        ? packId === 'pack_15'
+          ? 11900
+          : 4900
+        : session.amount_total ?? (packId === 'pack_15' ? 11900 : 4900);
       const buyerName =
         meta.buyerName || session.customer_details?.name || 'WashBizHub Member';
       const customerId =
@@ -800,7 +834,7 @@ export async function verifyAndProcessStripeWebhook(
       if (params.onCreditPackFulfill) {
         await params.onCreditPackFulfill({
           sessionId: session.id,
-          uid: meta.userId,
+          uid: resolvedUid,
           packId,
           creditsToAdd: serverCredits,
           buyerEmail,

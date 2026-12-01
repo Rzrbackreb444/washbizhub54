@@ -278,7 +278,8 @@ service cloud.firestore {
         'free_grade_day7',
         'purchase_receipt',
         'payment_failed_dunning',
-        'funding_inquiry_admin_alert'
+        'funding_inquiry_admin_alert',
+        'broker_deal_review_alert'
       ] &&
       data.to is string && data.to.size() >= 3 && data.to.size() <= 160 &&
       data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 220 &&
@@ -527,6 +528,28 @@ service cloud.firestore {
       data.notes is string && data.notes.size() <= 2000 &&
       data.propertyLabel is string && data.propertyLabel.size() <= 220 &&
       data.source == 'funding_hub' &&
+      data.createdAt is timestamp;
+    }
+
+    function isValidBrokerLead(data) {
+      return data.keys().hasAll([
+        'id', 'workspaceScope', 'source', 'name', 'email', 'phone',
+        'askingPrice', 'address', 'cleanbiGrade', 'cleanbiScore', 'notes', 'createdAt'
+      ]) && data.keys().hasOnly([
+        'id', 'workspaceScope', 'source', 'name', 'email', 'phone',
+        'askingPrice', 'address', 'cleanbiGrade', 'cleanbiScore', 'notes', 'createdAt'
+      ]) &&
+      isValidId(data.id) &&
+      data.workspaceScope == 'broker_admin' &&
+      data.source == 'deal_analyzer_review' &&
+      data.name is string && data.name.size() >= 2 && data.name.size() <= 120 &&
+      data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+      data.phone is string && data.phone.size() >= 7 && data.phone.size() <= 40 &&
+      data.askingPrice is number && data.askingPrice >= 0 && data.askingPrice <= 50000000 &&
+      data.address is string && data.address.size() >= 3 && data.address.size() <= 220 &&
+      data.cleanbiGrade is string && data.cleanbiGrade.size() <= 16 &&
+      data.cleanbiScore is number && data.cleanbiScore >= 0 && data.cleanbiScore <= 100 &&
+      data.notes is string && data.notes.size() <= 2000 &&
       data.createdAt is timestamp;
     }
 
@@ -942,6 +965,18 @@ service cloud.firestore {
         incoming().createdAt == request.time;
       allow update: if false;
       allow delete: if isVerifiedUser() && isValidId(sessionId) && isAdmin();
+    }
+
+    // 19. Broker Deal Review Leads (Public Write-Only Pre-LOI Review Drawer + Admin Full Read/Delete)
+    match /brokerLeads/{leadId} {
+      allow get: if isVerifiedUser() && isValidId(leadId) && isAdmin();
+      allow list: if isBootstrappedAdmin() && existing().workspaceScope == 'broker_admin';
+      allow create: if isValidId(leadId) &&
+        isValidBrokerLead(incoming()) &&
+        incoming().id == leadId &&
+        incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isVerifiedUser() && isValidId(leadId) && isAdmin();
     }
   }
 }

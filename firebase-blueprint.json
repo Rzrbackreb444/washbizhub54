@@ -194,7 +194,8 @@
             "free_grade_day7",
             "purchase_receipt",
             "payment_failed_dunning",
-            "funding_inquiry_admin_alert"
+            "funding_inquiry_admin_alert",
+            "broker_deal_review_alert"
           ]
         },
         "to": { "type": "string", "minLength": 3, "maxLength": 160 },
@@ -445,6 +446,29 @@
         "id", "workspaceScope", "uid", "packId", "creditsDelta",
         "amountCents", "customerEmail", "type", "createdAt"
       ]
+    },
+    "BrokerLead": {
+      "title": "BrokerLead",
+      "description": "Pre-LOI broker deal review lead submitted from the Contextual Deal Action Bar below an analyzed store.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "workspaceScope": { "type": "string", "enum": ["broker_admin"] },
+        "source": { "type": "string", "enum": ["deal_analyzer_review"] },
+        "name": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "email": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "phone": { "type": "string", "minLength": 7, "maxLength": 40 },
+        "askingPrice": { "type": "number" },
+        "address": { "type": "string", "minLength": 3, "maxLength": 220 },
+        "cleanbiGrade": { "type": "string", "maxLength": 16 },
+        "cleanbiScore": { "type": "number" },
+        "notes": { "type": "string", "maxLength": 2000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "workspaceScope", "source", "name", "email", "phone",
+        "askingPrice", "address", "cleanbiGrade", "cleanbiScore", "notes", "createdAt"
+      ]
     }
   },
   "firestore": {
@@ -519,6 +543,10 @@
     "/creditTransactions/{sessionId}": {
       "schema": { "$ref": "#/entities/CreditTransaction" },
       "description": "Idempotent Stripe Checkout ledger records for CLEANBI credit pack purchases. Create-only with Stripe sessionId; owner get and admin full read."
+    },
+    "/brokerLeads/{leadId}": {
+      "schema": { "$ref": "#/entities/BrokerLead" },
+      "description": "Inline Request Broker Deal Review leads submitted from analyzed properties. Public write-only strictly validated creates; admin-only reads and deletes."
     }
   }
 }

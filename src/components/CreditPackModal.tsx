@@ -1,15 +1,18 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ArrowRight,
   Check,
   Coins,
+  ExternalLink,
   Loader2,
   Lock,
+  QrCode,
   ShieldCheck,
   Sparkles,
   X,
 } from 'lucide-react';
 import {
+  buildCreditPackPaymentLinkUrl,
   CREDIT_PACKS,
   CREDIT_PACK_ORDER,
   type CreditPackId,
@@ -22,6 +25,7 @@ export interface CreditPackModalProps {
   credits: number;
   unlimited: boolean;
   isSignedIn: boolean;
+  userUid?: string | null;
   userEmail: string | null;
   contextNote?: string | null;
   checkoutLoadingPackId: CreditPackId | null;
@@ -36,6 +40,7 @@ export default function CreditPackModal({
   credits,
   unlimited,
   isSignedIn,
+  userUid = null,
   userEmail,
   contextNote,
   checkoutLoadingPackId,
@@ -45,6 +50,13 @@ export default function CreditPackModal({
 }: CreditPackModalProps) {
   const [signingIn, setSigningIn] = useState(false);
   const [signInError, setSignInError] = useState<string | null>(null);
+  const [showQrPay, setShowQrPay] = useState(false);
+  const qrPanelRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!showQrPay) return;
+    qrPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }, [showQrPay]);
 
   useEffect(() => {
     if (!open) return;
@@ -233,42 +245,122 @@ export default function CreditPackModal({
                     </ul>
                   </div>
 
-                  <button
-                    type="button"
-                    disabled={Boolean(checkoutLoadingPackId)}
-                    onClick={() => {
-                      if (!isSignedIn) {
-                        void handleSignInClick();
-                        return;
-                      }
-                      void onPurchasePack(pack.id);
-                    }}
-                    className={`mt-5 w-full min-h-[44px] px-4 py-2.5 rounded-md text-xs font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors disabled:opacity-60 ${
-                      isFeatured
-                        ? 'bg-[#C8A661] hover:bg-[#b8954d] text-[#0A1628]'
-                        : 'bg-[#0A1628] hover:bg-[#1D3461] text-white'
-                    }`}
-                  >
-                    {isLoading ? (
-                      <>
-                        <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" aria-hidden="true" />
-                        <span>Redirecting to Stripe...</span>
-                      </>
-                    ) : (
-                      <>
-                        <span>
-                          {isSignedIn
-                            ? pack.ctaLabel
-                            : `Sign In & Buy ${pack.shortName} — ${pack.priceDisplay}`}
-                        </span>
-                        <ArrowRight className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                      </>
-                    )}
-                  </button>
+                  <div className="mt-5 space-y-2">
+                    <button
+                      type="button"
+                      disabled={Boolean(checkoutLoadingPackId)}
+                      onClick={() => {
+                        if (!isSignedIn) {
+                          void handleSignInClick();
+                          return;
+                        }
+                        void onPurchasePack(pack.id);
+                      }}
+                      className={`w-full min-h-[44px] px-4 py-2.5 rounded-md text-xs font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors disabled:opacity-60 ${
+                        isFeatured
+                          ? 'bg-[#C8A661] hover:bg-[#b8954d] text-[#0A1628]'
+                          : 'bg-[#0A1628] hover:bg-[#1D3461] text-white'
+                      }`}
+                    >
+                      {isLoading ? (
+                        <>
+                          <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" aria-hidden="true" />
+                          <span>Redirecting to Stripe...</span>
+                        </>
+                      ) : (
+                        <>
+                          <span>
+                            {isSignedIn
+                              ? pack.ctaLabel
+                              : `Sign In & Buy ${pack.shortName} — ${pack.priceDisplay}`}
+                          </span>
+                          <ArrowRight className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                        </>
+                      )}
+                    </button>
+
+                    <a
+                      href={buildCreditPackPaymentLinkUrl(pack.id, {
+                        uid: userUid,
+                        email: userEmail,
+                      })}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      data-testid={`credit-pack-payment-link-${pack.id}`}
+                      className={`w-full min-h-[36px] px-3 py-1.5 rounded-md border text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 transition-colors ${
+                        isFeatured
+                          ? 'border-white/15 text-slate-200 hover:bg-white/10 hover:text-white'
+                          : 'border-slate-200 text-slate-600 hover:bg-slate-50 hover:text-[#0A1628]'
+                      }`}
+                    >
+                      <span>Express Stripe Link ({pack.priceDisplay})</span>
+                      <ExternalLink className="w-3 h-3 shrink-0" aria-hidden="true" />
+                    </a>
+                  </div>
                 </article>
               );
             })}
           </div>
+
+          {/* Collapsible Scan-to-Pay QR Option for 15-Grade Pack */}
+          {CREDIT_PACKS.pack_15.qrImageUrl && (
+            <div className="rounded-lg border border-slate-200 bg-[#F8FAFC] overflow-hidden">
+              <button
+                type="button"
+                onClick={() => setShowQrPay((prev) => !prev)}
+                aria-expanded={showQrPay}
+                data-testid="credit-pack-modal-qr-toggle"
+                className="w-full min-h-[44px] px-4 py-2.5 flex items-center justify-between gap-2 text-xs font-semibold text-[#0A1628] hover:bg-slate-100/80 transition-colors"
+              >
+                <span className="inline-flex items-center gap-2 min-w-0">
+                  <QrCode className="w-4 h-4 text-[#C8A661] shrink-0" aria-hidden="true" />
+                  <span className="truncate">
+                    Scan to Pay on Phone · 15-Grade Pack ($119 Stripe QR)
+                  </span>
+                </span>
+                <span className="text-[11px] font-bold text-[#2BB5B2] whitespace-nowrap shrink-0">
+                  {showQrPay ? 'Hide QR' : 'Show QR'}
+                </span>
+              </button>
+
+              {showQrPay && (
+                <div
+                  ref={qrPanelRef}
+                  data-testid="credit-pack-modal-qr-panel"
+                  className="px-4 pb-4 pt-2 border-t border-slate-200 flex flex-col sm:flex-row items-center gap-4 bg-white"
+                >
+                  <div className="w-32 sm:w-36 shrink-0 rounded-xl overflow-hidden border border-slate-200 bg-white shadow-xs">
+                    <img
+                      src={CREDIT_PACKS.pack_15.qrImageUrl}
+                      alt="Scan to pay for the 15-Grade CLEANBI Credit Pack ($119) via Stripe"
+                      className="w-full h-auto block object-contain"
+                      loading="lazy"
+                    />
+                  </div>
+                  <div className="space-y-2 text-center sm:text-left min-w-0">
+                    <div className="text-xs font-bold text-[#0A1628]">
+                      Instant Mobile Checkout — 15 CLEANBI™ Credits ($119)
+                    </div>
+                    <p className="text-xs text-slate-600 leading-relaxed">
+                      Point your phone camera at this Stripe QR code to pay with Card, Link, or Cash App Pay. Enter your WashBizHub account email at checkout and your 15 credits sync automatically via Stripe webhook.
+                    </p>
+                    <a
+                      href={buildCreditPackPaymentLinkUrl('pack_15', {
+                        uid: userUid,
+                        email: userEmail,
+                      })}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 text-xs font-bold text-[#0A1628] hover:text-[#C8A661] underline underline-offset-4"
+                    >
+                      <span>Open 15-Grade Stripe Payment Link</span>
+                      <ExternalLink className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    </a>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
 
           <div className="pt-3 border-t border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-slate-600">
             <span>

@@ -24,12 +24,19 @@ import {
   type PortfolioMonthlyTrendPoint,
   type PortfolioProjectedTrendPoint,
 } from '../engines/portfolio-analytics';
+import { buildPortfolioChartSignature } from '../engines/portfolio-dashboard-metrics';
+import type { EquipmentRecord, LocationRecord } from '../types/washbiz';
 import PortfolioDateRangePicker from './PortfolioDateRangePicker';
 
 type TrendMetricView = 'revenue' | 'rent';
 type TrendSeriesMode = 'historical' | 'projected';
 
 export interface PortfolioRevenueTrendChartProps {
+  locations?: LocationRecord[];
+  equipment?: EquipmentRecord[];
+  totalLocationsCount?: number;
+  isFiltered?: boolean;
+  onResetFilters?: () => void;
   dateRange?: PortfolioDateRange;
   onDateRangeChange?: (range: PortfolioDateRange) => void;
 }
@@ -273,6 +280,11 @@ function ProjectedTrendTooltip({
 }
 
 export default function PortfolioRevenueTrendChart({
+  locations,
+  equipment,
+  totalLocationsCount,
+  isFiltered = false,
+  onResetFilters,
   dateRange,
   onDateRangeChange,
 }: PortfolioRevenueTrendChartProps) {
@@ -287,6 +299,12 @@ export default function PortfolioRevenueTrendChart({
   const [metricView, setMetricView] = useState<TrendMetricView>('revenue');
   const [seriesMode, setSeriesMode] = useState<TrendSeriesMode>('historical');
   const [internalDateRange, setInternalDateRange] = useState<PortfolioDateRange>('all');
+
+  const activeLocations = locations ?? portfolioLocations;
+  const activeEquipment = equipment ?? portfolioEquipment;
+  const isSubsetFiltered =
+    isFiltered ||
+    (typeof totalLocationsCount === 'number' && totalLocationsCount > activeLocations.length);
 
   const activeDateRange = dateRange ?? internalDateRange;
   const handleDateRangeSelect = (next: PortfolioDateRange) => {
@@ -311,9 +329,14 @@ export default function PortfolioRevenueTrendChart({
     levers.valueAddChips.includes('real_estate_included') ||
     pricing.realEstateAmortizationActive;
 
+  const chartSignature = useMemo(
+    () => buildPortfolioChartSignature(activeLocations, activeEquipment),
+    [activeLocations, activeEquipment]
+  );
+
   const trend = useMemo(
     () =>
-      buildPortfolioHistoricalTrend(portfolioLocations, portfolioEquipment, {
+      buildPortfolioHistoricalTrend(activeLocations, activeEquipment, {
         syncedAddress: syncedLocation?.address ?? null,
         syncedCleanbiScore: syncedLocation?.score ?? null,
         dateRange: activeDateRange,
@@ -325,8 +348,8 @@ export default function PortfolioRevenueTrendChart({
         },
       }),
     [
-      portfolioLocations,
-      portfolioEquipment,
+      activeLocations,
+      activeEquipment,
       syncedLocation,
       activeDateRange,
       levers.cleanbiBand,
@@ -401,8 +424,11 @@ export default function PortfolioRevenueTrendChart({
                 {trend.rangeLabel} ({trend.monthCount} mo) aggregated from{' '}
                 <span className="font-mono tabular-nums font-medium text-[#0A1628]">
                   {trend.summary.locationCount}
-                </span>{' '}
-                saved location{trend.summary.locationCount === 1 ? '' : 's'} synced in your active
+                </span>
+                {isSubsetFiltered && typeof totalLocationsCount === 'number'
+                  ? ` of ${totalLocationsCount} filtered`
+                  : ' saved'}{' '}
+                location{trend.summary.locationCount === 1 ? '' : 's'} synced in your active
                 portfolio.
               </>
             )}
@@ -492,8 +518,21 @@ export default function PortfolioRevenueTrendChart({
       </div>
 
       {trend.summary.locationCount === 0 ? (
-        <div className="p-8 text-center text-sm text-slate-500">
-          Add or import store locations to populate the historical and projected portfolio trend chart.
+        <div className="p-8 text-center text-sm text-slate-500 space-y-2.5">
+          <p>
+            {isSubsetFiltered && typeof totalLocationsCount === 'number' && totalLocationsCount > 0
+              ? 'No saved locations match your active search or status filter.'
+              : 'Add or import store locations to populate the historical and projected portfolio trend chart.'}
+          </p>
+          {isSubsetFiltered && onResetFilters && (
+            <button
+              type="button"
+              onClick={onResetFilters}
+              className="inline-flex items-center px-3 py-1.5 rounded-md border border-slate-200 bg-white text-xs font-semibold text-[#0A1628] hover:bg-slate-50"
+            >
+              Reset Filters
+            </button>
+          )}
         </div>
       ) : (
         <div className="p-5 space-y-5">
@@ -616,7 +655,7 @@ export default function PortfolioRevenueTrendChart({
             <ResponsiveContainer width="100%" height="100%" minWidth={0}>
               {isProjectedMode ? (
                 <LineChart
-                  key={`projected-${metricView}-${activeDateRange}`}
+                  key={`projected-${metricView}-${activeDateRange}-${chartSignature}`}
                   data={trend.projectedSeries}
                   margin={{ top: 14, right: 20, left: 6, bottom: 8 }}
                 >
@@ -694,7 +733,7 @@ export default function PortfolioRevenueTrendChart({
                 </LineChart>
               ) : (
                 <LineChart
-                  key={`historical-${metricView}-${activeDateRange}`}
+                  key={`historical-${metricView}-${activeDateRange}-${chartSignature}`}
                   data={trend.series}
                   margin={{ top: 14, right: 20, left: 6, bottom: 8 }}
                 >

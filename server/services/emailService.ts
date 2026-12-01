@@ -13,7 +13,8 @@ export type EmailTemplateKey =
   | 'free_grade_day7'
   | 'purchase_receipt'
   | 'payment_failed_dunning'
-  | 'funding_inquiry_admin_alert';
+  | 'funding_inquiry_admin_alert'
+  | 'broker_deal_review_alert';
 
 export interface EmailLogRecord {
   id: string;
@@ -1570,4 +1571,84 @@ export function renderFundingInquiryAdminAlert(
 
   return { subject, html, text };
 }
+
+export function renderBrokerDealReviewAdminAlert(
+  payload: {
+    leadId: string;
+    name: string;
+    email: string;
+    phone: string;
+    askingPrice: number;
+    address: string;
+    cleanbiGrade?: string;
+    cleanbiScore?: number;
+    notes?: string;
+  },
+  appBaseUrl: string
+): RenderedEmail {
+  const base = normalizeBaseUrl(appBaseUrl);
+  const priceFormatted =
+    payload.askingPrice > 0
+      ? `$${Math.round(payload.askingPrice).toLocaleString('en-US')}`
+      : 'Not specified';
+  const gradeLabel = payload.cleanbiGrade
+    ? `${payload.cleanbiGrade}${typeof payload.cleanbiScore === 'number' && payload.cleanbiScore > 0 ? ` (${Math.round(payload.cleanbiScore)}/100)` : ''}`
+    : 'Pending';
+
+  const subject = `[PRE-LOI DEAL REVIEW] ${payload.name} — ${payload.address} (${priceFormatted})`;
+
+  const rows: Array<{ label: string; value: string; mono?: boolean }> = [
+    { label: 'Lead ID', value: payload.leadId, mono: true },
+    { label: 'Source', value: 'deal_analyzer_review', mono: true },
+    { label: 'Buyer / Operator', value: payload.name },
+    { label: 'Email', value: payload.email, mono: true },
+    { label: 'Phone', value: payload.phone, mono: true },
+    { label: 'Property Address', value: payload.address },
+    { label: 'Asking Price', value: priceFormatted, mono: true },
+    { label: 'CLEANBI™ Grade', value: gradeLabel, mono: true },
+  ];
+
+  const notesBlock = payload.notes?.trim()
+    ? `<div style="margin:16px 0;padding:12px 14px;background-color:#0A1628;border:1px solid #1E293B;border-radius:8px;">
+         <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:#C8A661;margin-bottom:6px;">Buyer Pre-LOI Notes</div>
+         <div style="font-size:13px;color:#E2E8F0;white-space:pre-wrap;">${escapeHtml(payload.notes.trim())}</div>
+       </div>`
+    : '';
+
+  const bodyHtml = `
+    <p style="margin:0 0 12px 0;">A buyer analyzing a laundromat on WashBizHub requested a <strong>second set of eyes before submitting an LOI</strong>.</p>
+    ${renderKeyValueRows(rows)}
+    ${notesBlock}
+  `;
+
+  const html = wrapDarkIndustrialHtml({
+    eyebrow: 'WASHBIZHUB PRE-LOI BROKER DEAL REVIEW',
+    headline: `Second Set of Eyes Requested — ${payload.address}`,
+    bodyHtml,
+    ctaLabel: 'Open Broker Desk',
+    ctaHref: `${base}/broker`,
+    secondaryCtaLabel: `Reply directly to ${payload.email}`,
+    secondaryCtaHref: `mailto:${payload.email}`,
+    footerNote: 'WashBizHub Deal Analyzer Review · Saved to Firestore brokerLeads.',
+  });
+
+  const text = [
+    'NEW WASHBIZHUB PRE-LOI BROKER DEAL REVIEW REQUEST',
+    `Lead ID: ${payload.leadId}`,
+    `Source: deal_analyzer_review`,
+    `Name: ${payload.name}`,
+    `Email: ${payload.email}`,
+    `Phone: ${payload.phone}`,
+    `Address: ${payload.address}`,
+    `Asking Price: ${priceFormatted}`,
+    `CLEANBI Grade: ${gradeLabel}`,
+    payload.notes?.trim() ? `Notes: ${payload.notes.trim()}` : '',
+    `Broker Desk: ${base}/broker`,
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  return { subject, html, text };
+}
+
 

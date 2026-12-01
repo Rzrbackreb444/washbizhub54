@@ -5,6 +5,7 @@ import {
   Building2,
   CheckCircle2,
   Coins,
+  Columns3,
   Droplets,
   FileDown,
   Lock,
@@ -59,6 +60,15 @@ import WaterBillAuditCard from './WaterBillAuditCard';
 import DealAdvisorPanel from './DealAdvisorPanel';
 import FacilityEngineeringSuite from './FacilityEngineeringSuite';
 import GoogleWorkspaceSuite from './GoogleWorkspaceSuite';
+import StoreComparisonDrawer from './StoreComparisonDrawer';
+import ContextualDealActionBar from './ContextualDealActionBar';
+import PdfPacketUnlockModal from './PdfPacketUnlockModal';
+import {
+  buildUnderwritingPdfPayload,
+  downloadUnderwritingPacketPdf,
+  hasUnderwritingPdfAccess,
+} from '../lib/pdfExport';
+import type { ComparedStoreRecord } from '../utils/comparedStores';
 
 type CalcTab =
   | 'deal_pro'
@@ -169,6 +179,22 @@ export default function CalculatorsView({
     };
   }, [isBrokerAdmin, userEmail, verifiedSub]);
 
+  const [pdfUnlockOpen, setPdfUnlockOpen] = useState(false);
+  const [pdfDownloadNotice, setPdfDownloadNotice] = useState<string | null>(null);
+
+  const canDownloadPacketPdf = hasUnderwritingPdfAccess({
+    isAdmin: proAccess.isAdmin || hasUnlimitedCredits,
+    isProOrBroker: proAccess.unlocked || hasUnlimitedCredits,
+    cleanbiCredits,
+  });
+
+  function navigateToPath(path: string) {
+    if (typeof window === 'undefined') return;
+    window.history.pushState({}, '', path);
+    window.dispatchEvent(new PopStateEvent('popstate'));
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
   function openUpgradeModal(
     featureLabel: string,
     preferredTier: 'pro_monthly' | 'broker_elite' = 'pro_monthly'
@@ -178,12 +204,30 @@ export default function CalculatorsView({
     setPaywallOpen(true);
   }
 
-  function handleOpenPdf() {
-    if (!proAccess.unlocked) {
-      openUpgradeModal('1-Click Branded Underwriting Sheet PDF Export', 'pro_monthly');
+  function handleDownloadThreePagePdf() {
+    if (!canDownloadPacketPdf) {
+      setPdfUnlockOpen(true);
       return;
     }
-    setPdfOpen(true);
+    const payload = buildUnderwritingPdfPayload({
+      propertyAddress: syncedLocation?.address || proInput.propertyLabel,
+      syncedLocation,
+      simProInput: proInput,
+      simProOutput: proOutput,
+      pricing,
+      utilityRates,
+      censusDemographics,
+      waterAudit,
+      confidenceBreakdown,
+      workingCapitalReserve,
+    });
+    const filename = downloadUnderwritingPacketPdf(payload);
+    setPdfDownloadNotice(`Downloaded 3-page lender packet: ${filename}`);
+    window.setTimeout(() => setPdfDownloadNotice(null), 5000);
+  }
+
+  function handleOpenPdf() {
+    handleDownloadThreePagePdf();
   }
 
   const {
@@ -208,6 +252,13 @@ export default function CalculatorsView({
     leaseAndTaxConfirmed,
     intelStatus,
     confidenceBreakdown,
+    comparedStores,
+    primarySubjectStore,
+    comparisonDrawerOpen,
+    setComparisonDrawerOpen,
+    removeComparedStore,
+    clearComparedStores,
+    syncCleanbiResult,
     fetchLiveLocationIntel,
     setWaterAudit,
     setLeaseAndTaxConfirmed,
@@ -216,6 +267,23 @@ export default function CalculatorsView({
     hydrateFromUrlSearch,
     resetActiveDeal,
   } = useActiveDeal();
+
+  function handleSelectComparedStore(store: ComparedStoreRecord) {
+    if (store.gradeResultSnapshot) {
+      syncCleanbiResult(store.gradeResultSnapshot, store.liveLookupSnapshot ?? null, store.coordinates, {
+        isCompetitor: !store.isPrimarySubject,
+        storeName: store.storeName,
+        googleRating: store.googleRating,
+        googleReviewCount: store.googleReviewCount,
+      });
+    } else {
+      updateSimProInput({ propertyLabel: store.address });
+      void fetchLiveLocationIntel({
+        address: store.address,
+        coordinates: store.coordinates,
+      });
+    }
+  }
 
   function handleConfidenceJump(targetTab: string) {
     setTab('deal_pro');
@@ -565,6 +633,17 @@ export default function CalculatorsView({
                 <ArrowUpRight className="w-3.5 h-3.5 text-[#2BB3A3]" aria-hidden="true" />
               </button>
             )}
+            {comparedStores.length >= 2 && (
+              <button
+                type="button"
+                data-testid="calc-compare-stores-btn"
+                onClick={() => setComparisonDrawerOpen(true)}
+                className="min-h-[42px] md:min-h-[38px] px-3.5 py-2 rounded-md bg-[#2BB5B2] hover:bg-[#239c99] text-[#0A1628] text-xs font-extrabold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+              >
+                <Columns3 className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Compare Stores ({comparedStores.length})</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setTab('workspace')}
@@ -575,19 +654,37 @@ export default function CalculatorsView({
             </button>
             <button
               type="button"
+              data-testid="calc-underwriting-pdf-btn"
               onClick={handleOpenPdf}
               className="min-h-[42px] md:min-h-[38px] px-4 py-2 rounded-md bg-[#1B365D] hover:bg-[#132948] text-white text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap"
             >
-              {!proAccess.unlocked ? (
+              {!canDownloadPacketPdf ? (
                 <Lock className="w-3.5 h-3.5 text-[#C8A661]" aria-hidden="true" />
               ) : (
                 <FileDown className="w-3.5 h-3.5 text-[#2BB3A3]" aria-hidden="true" />
               )}
-              <span>Underwriting Sheet PDF</span>
+              <span>1-Click Underwriting PDF</span>
             </button>
           </div>
         )}
       </div>
+
+      {pdfDownloadNotice && (
+        <div
+          role="status"
+          data-testid="calc-pdf-download-notice"
+          className="rounded-lg bg-emerald-50 border border-emerald-200 px-4 py-2.5 text-xs font-semibold text-emerald-900 flex items-center justify-between gap-2"
+        >
+          <span>{pdfDownloadNotice}</span>
+          <button
+            type="button"
+            onClick={() => setPdfOpen(true)}
+            className="text-xs font-bold text-[#1B365D] underline underline-offset-2 shrink-0"
+          >
+            Print Preview
+          </button>
+        </div>
+      )}
 
       {/* Calculator Segmented Tabs */}
       <div className="overflow-x-auto no-scrollbar pb-1">
@@ -676,7 +773,7 @@ export default function CalculatorsView({
                     onClick={handleOpenPdf}
                     className="min-h-[40px] lg:min-h-[32px] px-3 py-1.5 lg:py-1 rounded-md bg-[#C8A661] hover:bg-[#b8954d] text-[#0A1628] text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
                   >
-                    {!proAccess.unlocked ? (
+                    {!canDownloadPacketPdf ? (
                       <Lock className="w-3.5 h-3.5" aria-hidden="true" />
                     ) : (
                       <FileDown className="w-3.5 h-3.5" aria-hidden="true" />
@@ -1811,6 +1908,49 @@ export default function CalculatorsView({
               leaseAndTaxConfirmed={leaseAndTaxConfirmed}
               onAuditComplete={setWaterAudit}
               onToggleLeaseAndTaxConfirmed={setLeaseAndTaxConfirmed}
+            />
+
+            {/* Unit 10: Contextual 3-Card Next Move Action Bar */}
+            <ContextualDealActionBar
+              address={syncedLocation?.address || proInput.propertyLabel || 'Active Laundromat Deal'}
+              cleanbiGrade={syncedLocation?.grade ?? null}
+              cleanbiScore={syncedLocation?.score ?? null}
+              askingPrice={proInput.askingPrice}
+              estimatedRetoolCapex={
+                pricing.equipmentValuation.fiveYearRetoolCapexLiability || 150_000
+              }
+              userEmail={userEmail}
+              onNavigate={navigateToPath}
+            />
+
+            <StoreComparisonDrawer
+              open={comparisonDrawerOpen}
+              onClose={() => setComparisonDrawerOpen(false)}
+              stores={comparedStores}
+              activeAddress={syncedLocation?.address || proInput.propertyLabel}
+              onSelectStore={handleSelectComparedStore}
+              onReturnToOriginalSubject={
+                primarySubjectStore
+                  ? () => handleSelectComparedStore(primarySubjectStore)
+                  : undefined
+              }
+              onRemoveStore={removeComparedStore}
+              onClearAll={clearComparedStores}
+            />
+
+            <PdfPacketUnlockModal
+              open={pdfUnlockOpen}
+              onClose={() => setPdfUnlockOpen(false)}
+              propertyAddress={syncedLocation?.address || proInput.propertyLabel}
+              onChooseCreditPack={() =>
+                openCreditPackModal(
+                  'Unlock a 5-Grade Credit Pack ($49) to download the 3-page lender-ready underwriting PDF.'
+                )
+              }
+              onChooseAcquisitionMemo={() => navigateToPath('/pricing#acquisition-memo')}
+              onChooseProPlan={() =>
+                openUpgradeModal('1-Click Branded Underwriting Sheet PDF Export', 'pro_monthly')
+              }
             />
 
             <UnderwritingSheetPdfModal

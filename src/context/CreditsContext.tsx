@@ -10,7 +10,7 @@ import {
 } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import { auth, isAdminUser } from '../lib/firebase';
-import type { CreditPackId } from '../config/pricing';
+import { buildCreditPackPaymentLinkUrl, type CreditPackId } from '../config/pricing';
 import CreditPackModal from '../components/CreditPackModal';
 
 export interface CreditsContextValue {
@@ -18,6 +18,7 @@ export interface CreditsContextValue {
   unlimited: boolean;
   loading: boolean;
   isSignedIn: boolean;
+  userUid: string | null;
   userEmail: string | null;
   modalOpen: boolean;
   creditSyncNotice: string | null;
@@ -211,8 +212,25 @@ export function CreditsProvider({ children }: { children: ReactNode }) {
         const data = (await resp.json().catch(() => null)) as {
           ok?: boolean;
           url?: string;
+          stripeConfigured?: boolean;
+          fallbackPaymentLinkUrl?: string;
           error?: string;
         } | null;
+
+        // If server API key isn't set yet, redirect seamlessly to the verified live Stripe Payment Link
+        if (resp.status === 503 && data?.stripeConfigured === false) {
+          const verifiedLink =
+            typeof data.fallbackPaymentLinkUrl === 'string' &&
+            data.fallbackPaymentLinkUrl.startsWith('https://buy.stripe.com/')
+              ? data.fallbackPaymentLinkUrl
+              : buildCreditPackPaymentLinkUrl(packId, {
+                  uid: user.uid,
+                  email: user.email,
+                });
+          window.location.assign(verifiedLink);
+          return;
+        }
+
         if (!resp.ok || !data?.ok || !data.url) {
           setCheckoutError(
             data?.error || `Unable to start Stripe Checkout (HTTP ${resp.status}).`
@@ -237,6 +255,7 @@ export function CreditsProvider({ children }: { children: ReactNode }) {
       unlimited,
       loading,
       isSignedIn: Boolean(user),
+      userUid: user?.uid ?? null,
       userEmail: user?.email ?? null,
       modalOpen,
       creditSyncNotice,
@@ -276,6 +295,7 @@ export function CreditsProvider({ children }: { children: ReactNode }) {
         credits={credits}
         unlimited={unlimited}
         isSignedIn={Boolean(user)}
+        userUid={user?.uid ?? null}
         userEmail={user?.email ?? null}
         contextNote={modalContextNote}
         checkoutLoadingPackId={checkoutLoadingPackId}

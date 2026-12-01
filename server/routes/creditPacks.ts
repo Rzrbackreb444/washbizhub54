@@ -1,5 +1,6 @@
 import express, { type Request, type Response, type Router } from 'express';
 import {
+  buildCreditPackPaymentLinkUrl,
   CREDIT_PACKS,
   CREDIT_PACK_ORDER,
   type CreditPackId,
@@ -79,6 +80,14 @@ export function createCreditPacksRouter(deps: CreditPacksRouterDeps): Router {
       const unlimited = deps.isUnlimitedUser
         ? Boolean(await deps.isUnlimitedUser(email, emailVerified))
         : false;
+      // Auto-claim any Stripe Payment Link / QR code credit purchases tied to this verified email
+      if (emailVerified && email && deps.creditStore.claimPendingEmailGrants) {
+        await deps.creditStore.claimPendingEmailGrants({
+          uid,
+          email,
+          authToken: idToken,
+        });
+      }
       const credits = await deps.creditStore.getBalance(uid, idToken);
 
       res.json({
@@ -118,11 +127,16 @@ export function createCreditPacksRouter(deps: CreditPacksRouterDeps): Router {
 
     const secretKey = getSecretKey();
     if (!secretKey) {
+      const fallbackPaymentLinkUrl = buildCreditPackPaymentLinkUrl(parsed.data.packId, {
+        uid: authResult.user.uid,
+        email: authResult.user.email,
+      });
       res.status(503).json({
         ok: false,
         stripeConfigured: false,
+        fallbackPaymentLinkUrl,
         error:
-          'Stripe checkout is not configured on the server (missing STRIPE_SECRET_KEY). Contact nick@washbizhub.com.',
+          'Stripe checkout is not configured on the server (missing STRIPE_SECRET_KEY). Use the direct Stripe Payment Link or contact nick@washbizhub.com.',
       });
       return;
     }

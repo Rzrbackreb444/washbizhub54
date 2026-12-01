@@ -54,8 +54,32 @@ import {
   type WaterBillAuditResult,
 } from '../../shared/schemas/underwritingIntel';
 import { calculateDataConfidence } from '../../shared/utils/confidenceMeter';
+import {
+  estimateMonthlyUtilityBenchmark,
+  MAX_COMPARED_STORES,
+  updateComparedStoreMetrics,
+  upsertComparedStore,
+  type ComparedStoreRecord,
+  type ComparedStoreUpsertInput,
+} from '../utils/comparedStores';
 
 const STORAGE_KEY = 'wbh_active_deal_v1';
+const COMPARED_STORES_SESSION_KEY = 'wbh_compared_stores_v1';
+
+function loadSessionComparedStores(): ComparedStoreRecord[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.sessionStorage.getItem(COMPARED_STORES_SESSION_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((item): item is ComparedStoreRecord => Boolean(item && typeof item.address === 'string'))
+      .slice(0, MAX_COMPARED_STORES);
+  } catch {
+    return [];
+  }
+}
 
 export interface LiveIntelFetchStatus {
   utilityLoading: boolean;
@@ -234,7 +258,13 @@ export interface ActiveDealContextValue {
   syncCleanbiResult: (
     gradeResult: FreeGradeResult,
     liveLookup?: CleanbiLiveLookupResponse | null,
-    coordinates?: { lat: number; lng: number } | null
+    coordinates?: { lat: number; lng: number } | null,
+    compareMeta?: {
+      isCompetitor?: boolean;
+      storeName?: string | null;
+      googleRating?: number | null;
+      googleReviewCount?: number | null;
+    }
   ) => void;
   fetchLiveLocationIntel: (params: {
     address?: string | null;
@@ -262,12 +292,24 @@ export interface ActiveDealContextValue {
   applyRecommendedPrice: (target: 'recommended_ask' | 'max_sba' | 'target_negotiation') => void;
   hydrateFromUrlSearch: (search: string) => void;
   resetActiveDeal: (keepSyncedLocation?: boolean) => void;
+  // Unit 10: Side-by-Side Subject vs. Competitor Comparison (up to 4 stores per session)
+  comparedStores: ComparedStoreRecord[];
+  primarySubjectStore: ComparedStoreRecord | null;
+  comparisonDrawerOpen: boolean;
+  setComparisonDrawerOpen: (open: boolean) => void;
+  recordComparedStore: (entry: ComparedStoreUpsertInput) => void;
+  removeComparedStore: (storeId: string) => void;
+  clearComparedStores: () => void;
 }
 
 const ActiveDealContext = createContext<ActiveDealContextValue | null>(null);
 
 export function ActiveDealProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<PersistedActiveDealState>(loadPersistedState);
+  const [comparedStores, setComparedStores] = useState<ComparedStoreRecord[]>(
+    loadSessionComparedStores
+  );
+  const [comparisonDrawerOpen, setComparisonDrawerOpen] = useState<boolean>(false);
   const [portfolioLocations, setPortfolioLocations] = useState<LocationRecord[]>([]);
   const [portfolioEquipment, setPortfolioEquipment] = useState<EquipmentRecord[]>([]);
   const [intelStatus, setIntelStatus] = useState<LiveIntelFetchStatus>({
@@ -295,6 +337,39 @@ export function ActiveDealProvider({ children }: { children: ReactNode }) {
       // Ignore storage quota or private-mode restriction
     }
   }, [state]);
+
+  // Persist session-scoped compared stores (up to 4) in sessionStorage
+  useEffect(() => {
+    try {
+      window.sessionStorage.setItem(COMPARED_STORES_SESSION_KEY, JSON.stringify(comparedStores));
+    } catch {
+      // Ignore private-mode storage restriction
+    }
+  }, [comparedStores]);
+
+  const recordComparedStore = useCallback((entry: ComparedStoreUpsertInput) => {
+    setComparedStores((prev) => upsertComparedStore(prev, entry, MAX_COMPARED_STORES));
+  }, []);
+
+  const removeComparedStore = useCallback((storeId: string) => {
+    setComparedStores((prev) => {
+      const remaining = prev.filter((item) => item.id !== storeId);
+      if (remaining.length > 0 && !remaining.some((item) => item.isPrimarySubject)) {
+        return [{ ...remaining[0], isPrimarySubject: true }, ...remaining.slice(1)];
+      }
+      return remaining;
+    });
+  }, []);
+
+  const clearComparedStores = useCallback(() => {
+    setComparedStores([]);
+    setComparisonDrawerOpen(false);
+  }, []);
+
+  const primarySubjectStore = useMemo<ComparedStoreRecord | null>(
+    () => comparedStores.find((s) => s.isPrimarySubject) ?? comparedStores[0] ?? null,
+    [comparedStores]
+  );
 
   // Keep DealSimulatorProOutput aligned with active value-add chips (Dexter Retool / Real Estate)
   const effectiveSimProInput = useMemo<DealSimulatorProInput>(() => {
@@ -334,6 +409,70 @@ export function ActiveDealProvider({ children }: { children: ReactNode }) {
       ),
     [state.simProInput, state.levers, state.equipmentInput, state.workingCapitalReserve]
   );
+
+  // Keep active store inside `comparedStores` updated as async EIA / Census / pricing resolve
+  useEffect(() => {
+    const activeAddr = state.syncedLocation?.address;
+    if (!activeAddr) return;
+    const elec = state.utilityRates?.electricCentsPerKwh ?? null;
+    const gas = state.utilityRates?.gasDollarsPerMcf ?? null;
+    const utilityBenchmark = estimateMonthlyUtilityBenchmark({
+      cleanbiScore: state.syncedLocation?.score ?? 75,
+      electricRateCentsKwh: elec,
+      gasRateDollarsMcf: gas,
+      explicitMonthlyUtilities:
+        state.waterAudit && state.waterAudit.monthlyWaterSpend > 0
+          ? state.waterAudit.monthlyWaterSpend * 2.2
+          : null,
+    });
+    const valuationMid = Math.max(25_000, Math.round(pricing.recommendedAskingPrice || 0));
+    const lowCandidates = [
+      pricing.defensibleMarketRangeLow,
+      pricing.targetNegotiationPrice,
+    ].filter((v): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0);
+    const valuationLow = Math.max(
+      15_000,
+      Math.round(
+        lowCandidates.length > 0
+          ? Math.min(...lowCandidates, valuationMid * 0.93)
+          : valuationMid * 0.86
+      )
+    );
+    const valuationHigh = Math.max(
+      valuationMid,
+      Math.round(pricing.defensibleMarketRangeHigh || valuationMid * 1.14)
+    );
+
+    setComparedStores((prev) =>
+      updateComparedStoreMetrics(prev, activeAddr, {
+        renterDensityPercent:
+          state.censusDemographics?.renterOccupiedPct ??
+          state.syncedLocation?.renterDensityPercent,
+        medianHouseholdIncome:
+          state.censusDemographics?.medianHouseholdIncome ??
+          state.syncedLocation?.medianHouseholdIncome,
+        electricRateCentsKwh: elec,
+        gasRateDollarsMcf: gas,
+        utilityStateCode: state.utilityRates?.state ?? null,
+        monthlyUtilityBenchmark: utilityBenchmark,
+        valuationLow,
+        valuationMid,
+        valuationHigh,
+      })
+    );
+  }, [
+    state.syncedLocation?.address,
+    state.syncedLocation?.score,
+    state.syncedLocation?.renterDensityPercent,
+    state.syncedLocation?.medianHouseholdIncome,
+    state.utilityRates,
+    state.censusDemographics,
+    state.waterAudit,
+    pricing.recommendedAskingPrice,
+    pricing.targetNegotiationPrice,
+    pricing.defensibleMarketRangeLow,
+    pricing.defensibleMarketRangeHigh,
+  ]);
 
   const confidenceBreakdown = useMemo<ConfidenceScoreBreakdown>(
     () =>
@@ -521,7 +660,13 @@ export function ActiveDealProvider({ children }: { children: ReactNode }) {
     (
       gradeResult: FreeGradeResult,
       liveLookup?: CleanbiLiveLookupResponse | null,
-      coordinates?: { lat: number; lng: number } | null
+      coordinates?: { lat: number; lng: number } | null,
+      compareMeta?: {
+        isCompetitor?: boolean;
+        storeName?: string | null;
+        googleRating?: number | null;
+        googleReviewCount?: number | null;
+      }
     ) => {
       const benchmarks = deriveRegionalBenchmarks(gradeResult);
       const resolvedCoords = liveLookup?.coordinates ?? coordinates ?? null;
@@ -566,6 +711,35 @@ export function ActiveDealProvider({ children }: { children: ReactNode }) {
         },
       }));
 
+      // Estimate initial Low/Mid/High valuation band from regional gross & CLEANBI grade
+      const estAnnualGross = benchmarks.regionalBenchmarkMonthlyGross * 12;
+      const estAnnualSde = Math.round(estAnnualGross * 0.34);
+      const baseMult =
+        gradeResult.score >= 85 ? 4.2 : gradeResult.score >= 70 ? 3.8 : gradeResult.score >= 55 ? 3.3 : 2.7;
+      const estMid = Math.max(50_000, Math.round(estAnnualSde * baseMult));
+      const estLow = Math.max(30_000, Math.round(estMid * 0.86));
+      const estHigh = Math.round(estMid * 1.14);
+
+      recordComparedStore({
+        address: gradeResult.normalizedAddress,
+        storeName: compareMeta?.storeName ?? null,
+        isPrimarySubject: compareMeta?.isCompetitor ? false : true,
+        coordinates: resolvedCoords,
+        cleanbiScore: gradeResult.score,
+        cleanbiGrade: gradeResult.grade,
+        renterDensityPercent: inlineCensus?.renterOccupiedPct ?? gradeResult.renterDensityPercent,
+        medianHouseholdIncome:
+          inlineCensus?.medianHouseholdIncome ?? gradeResult.medianHouseholdIncome,
+        competitorsWithin1_5Miles: competitors,
+        googleRating: compareMeta?.googleRating ?? null,
+        googleReviewCount: compareMeta?.googleReviewCount ?? null,
+        valuationLow: estLow,
+        valuationMid: estMid,
+        valuationHigh: estHigh,
+        gradeResultSnapshot: gradeResult,
+        liveLookupSnapshot: liveLookup ?? null,
+      });
+
       // Auto-pull live EIA commercial utility rates + U.S. Census ACS tract demographics (if not already embedded)
       void fetchLiveLocationIntel({
         address: gradeResult.normalizedAddress,
@@ -573,7 +747,7 @@ export function ActiveDealProvider({ children }: { children: ReactNode }) {
         skipCensus: Boolean(inlineCensus),
       });
     },
-    [fetchLiveLocationIntel]
+    [fetchLiveLocationIntel, recordComparedStore]
   );
 
   const clearSyncedLocation = useCallback(() => {
@@ -952,6 +1126,13 @@ export function ActiveDealProvider({ children }: { children: ReactNode }) {
       applyRecommendedPrice,
       hydrateFromUrlSearch,
       resetActiveDeal,
+      comparedStores,
+      primarySubjectStore,
+      comparisonDrawerOpen,
+      setComparisonDrawerOpen,
+      recordComparedStore,
+      removeComparedStore,
+      clearComparedStores,
     }),
     [
       state.syncedLocation,
@@ -992,6 +1173,12 @@ export function ActiveDealProvider({ children }: { children: ReactNode }) {
       applyRecommendedPrice,
       hydrateFromUrlSearch,
       resetActiveDeal,
+      comparedStores,
+      primarySubjectStore,
+      comparisonDrawerOpen,
+      recordComparedStore,
+      removeComparedStore,
+      clearComparedStores,
     ]
   );
 

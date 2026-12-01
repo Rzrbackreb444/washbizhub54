@@ -22,6 +22,7 @@ import {
   type BlogPostRecord,
 } from '../src/config/blog-seed.ts';
 import type { FundingInquiryInput } from '../shared/schemas/fundingInquiry.ts';
+import type { BrokerDealReviewInput } from '../shared/schemas/brokerDealReview.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -713,6 +714,58 @@ export async function syncConsumedCreditToFirestore(params: {
 
   return commitFirestoreWrites(writes, params.authToken);
 }
+
+/**
+ * Persists a validated Pre-LOI Broker Deal Review request into Firestore `brokerLeads/{leadId}`
+ * with `source: 'deal_analyzer_review'` and REQUEST_TIME server timestamp.
+ */
+export async function recordBrokerDealReviewLeadInFirestore(params: {
+  leadId: string;
+  lead: BrokerDealReviewInput;
+  emailLog?: EmailDispatchRecord;
+}): Promise<{ ok: boolean; docId: string; error?: string }> {
+  const db = getDbBase();
+  const docId = sanitizeDocId('bld', params.leadId.replace(/^bld-/, ''));
+  if (!db) {
+    return { ok: false, docId, error: 'Firebase applet config missing.' };
+  }
+
+  const writes: unknown[] = [
+    {
+      update: {
+        name: `${db.dbPath}/documents/brokerLeads/${docId}`,
+        fields: {
+          id: { stringValue: docId },
+          workspaceScope: { stringValue: 'broker_admin' },
+          source: { stringValue: 'deal_analyzer_review' },
+          name: { stringValue: params.lead.name.slice(0, 120) },
+          email: { stringValue: params.lead.email.trim().toLowerCase().slice(0, 160) },
+          phone: { stringValue: params.lead.phone.slice(0, 40) },
+          askingPrice: { doubleValue: Math.max(0, Math.round(params.lead.askingPrice)) },
+          address: { stringValue: params.lead.address.slice(0, 220) },
+          cleanbiGrade: { stringValue: (params.lead.cleanbiGrade ?? '').slice(0, 16) },
+          cleanbiScore: {
+            integerValue: String(
+              Math.max(0, Math.min(100, Math.round(params.lead.cleanbiScore ?? 0)))
+            ),
+          },
+          notes: { stringValue: (params.lead.notes ?? '').slice(0, 2000) },
+        },
+      },
+      updateTransforms: [
+        { fieldPath: 'createdAt', setToServerValue: 'REQUEST_TIME' },
+      ],
+    },
+  ];
+
+  if (params.emailLog) {
+    writes.push(buildEmailLogWrite(db.dbPath, params.emailLog));
+  }
+
+  const result = await commitFirestoreWrites(writes);
+  return { ...result, docId };
+}
+
 
 
 

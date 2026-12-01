@@ -25,7 +25,14 @@ import {
   type PortfolioMonthlyTrendPoint,
 } from '../engines/portfolio-analytics';
 
+import { buildPortfolioChartSignature } from '../engines/portfolio-dashboard-metrics';
+import type { EquipmentRecord, LocationRecord } from '../types/washbiz';
+
 export interface PortfolioSummaryCardsProps {
+  locations?: LocationRecord[];
+  equipment?: EquipmentRecord[];
+  totalLocationsCount?: number;
+  isFiltered?: boolean;
   dateRange?: PortfolioDateRange;
 }
 
@@ -152,19 +159,34 @@ function PortfolioValueTooltip({ active, payload }: PortfolioValueTooltipProps) 
 }
 
 export default function PortfolioSummaryCards({
+  locations,
+  equipment,
+  totalLocationsCount,
+  isFiltered = false,
   dateRange = 'all',
 }: PortfolioSummaryCardsProps) {
   const { portfolioLocations, portfolioEquipment, syncedLocation } = useActiveDeal();
   const gradientId = useId().replace(/:/g, '');
 
+  const activeLocations = locations ?? portfolioLocations;
+  const activeEquipment = equipment ?? portfolioEquipment;
+  const isSubsetFiltered =
+    isFiltered ||
+    (typeof totalLocationsCount === 'number' && totalLocationsCount > activeLocations.length);
+
+  const chartSignature = useMemo(
+    () => buildPortfolioChartSignature(activeLocations, activeEquipment),
+    [activeLocations, activeEquipment]
+  );
+
   const trend = useMemo(
     () =>
-      buildPortfolioHistoricalTrend(portfolioLocations, portfolioEquipment, {
+      buildPortfolioHistoricalTrend(activeLocations, activeEquipment, {
         syncedAddress: syncedLocation?.address ?? null,
         syncedCleanbiScore: syncedLocation?.score ?? null,
         dateRange,
       }),
-    [portfolioLocations, portfolioEquipment, syncedLocation, dateRange]
+    [activeLocations, activeEquipment, syncedLocation, dateRange]
   );
 
   const { summary } = trend;
@@ -224,12 +246,18 @@ export default function PortfolioSummaryCards({
           <div className="mt-2 text-xs text-slate-600 font-mono tabular-nums">
             {summary.locationCount > 0 ? (
               <>
-                {summary.locationCount} location{summary.locationCount === 1 ? '' : 's'}
+                {summary.locationCount}
+                {isSubsetFiltered && typeof totalLocationsCount === 'number'
+                  ? ` of ${totalLocationsCount}`
+                  : ''}{' '}
+                location{summary.locationCount === 1 ? '' : 's'}
                 <span className="mx-1.5 text-slate-300" aria-hidden="true">
                   ·
                 </span>
                 Avg {formatUsd(summary.averageStoreValue)} / store
               </>
+            ) : isSubsetFiltered && typeof totalLocationsCount === 'number' && totalLocationsCount > 0 ? (
+              `0 of ${totalLocationsCount} locations match active filter`
             ) : (
               'Estimated SDE multiple + equipment floor'
             )}
@@ -324,7 +352,10 @@ export default function PortfolioSummaryCards({
               {trend.rangeLabel} ({trend.monthCount} mo) enterprise value across{' '}
               <span className="font-mono tabular-nums font-medium text-[#0A1628]">
                 {summary.locationCount}
-              </span>{' '}
+              </span>
+              {isSubsetFiltered && typeof totalLocationsCount === 'number'
+                ? ` of ${totalLocationsCount} filtered`
+                : ''}{' '}
               location{summary.locationCount === 1 ? '' : 's'} (SDE multiple + equipment floor).
             </p>
           </div>
@@ -373,7 +404,9 @@ export default function PortfolioSummaryCards({
 
         {summary.locationCount === 0 ? (
           <div className="p-8 text-center text-sm text-slate-500">
-            Add or import store locations to plot Estimated Portfolio Value over time.
+            {isSubsetFiltered && typeof totalLocationsCount === 'number' && totalLocationsCount > 0
+              ? 'No saved locations match the active filter to plot Estimated Portfolio Value.'
+              : 'Add or import store locations to plot Estimated Portfolio Value over time.'}
           </div>
         ) : (
           <div className="p-5 space-y-3">
@@ -398,7 +431,7 @@ export default function PortfolioSummaryCards({
             <div className="h-[240px] w-full min-w-0">
               <ResponsiveContainer width="100%" height="100%" minWidth={0}>
                 <AreaChart
-                  key={`portfolio-value-${dateRange}`}
+                  key={`portfolio-value-${dateRange}-${chartSignature}`}
                   data={trend.series}
                   margin={{ top: 12, right: 20, left: 8, bottom: 6 }}
                 >

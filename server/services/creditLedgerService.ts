@@ -66,15 +66,68 @@ export interface CreditConsumeResult {
   remainingCredits: number;
 }
 
+export interface PendingEmailCreditGrant {
+  sessionId: string;
+  email: string;
+  packId: CreditPackId;
+  creditsToAdd: number;
+  amountCents: number;
+  createdAt: string;
+}
+
 export interface CreditLedgerStore {
   getBalance(uid: string, authToken?: string): Promise<number>;
   hasTransaction(sessionId: string): Promise<boolean>;
   grantIdempotently(input: CreditGrantInput): Promise<CreditGrantResult>;
+  recordPendingEmailGrant?(input: {
+    sessionId: string;
+    email: string;
+    packId: CreditPackId;
+    creditsToAdd: number;
+    amountCents: number;
+  }): Promise<{ queued: boolean; duplicate: boolean }>;
+  claimPendingEmailGrants?(params: {
+    uid: string;
+    email: string;
+    authToken?: string;
+  }): Promise<{ claimedCount: number; creditsAdded: number; balanceAfter: number }>;
   consumeOneAtomically(params: {
     uid: string;
     address?: string;
     authToken?: string;
   }): Promise<CreditConsumeResult>;
+}
+
+/**
+ * Resolves authoritative CLEANBI™ credit pack & credit quantity from a Stripe Payment Link
+ * checkout amount (including Stripe cross-sell bundle combinations like $49 + $119 = $168 -> 20 credits).
+ * Never trusts client-supplied credit counts.
+ */
+export function resolveCreditPackFromPaymentLinkAmount(
+  amountCents: number | null | undefined
+): { packId: CreditPackId; creditsToAdd: number } | null {
+  if (typeof amountCents !== 'number' || !Number.isFinite(amountCents) || amountCents <= 0) {
+    return null;
+  }
+  const rounded = Math.round(amountCents);
+  const p5 = CREDIT_PACKS.pack_5.priceCents; // 4900
+  const p15 = CREDIT_PACKS.pack_15.priceCents; // 11900
+
+  // Solve exact non-negative integer combinations: a * 11900 + b * 4900 === rounded (up to 10 packs each)
+  for (let count15 = 10; count15 >= 0; count15--) {
+    const rem = rounded - count15 * p15;
+    if (rem < 0) continue;
+    if (rem % p5 === 0) {
+      const count5 = rem / p5;
+      if (count5 >= 0 && count5 <= 10 && count15 + count5 > 0) {
+        return {
+          packId: count15 > 0 ? 'pack_15' : 'pack_5',
+          creditsToAdd: count15 * CREDIT_PACKS.pack_15.credits + count5 * CREDIT_PACKS.pack_5.credits,
+        };
+      }
+    }
+  }
+  return null;
 }
 
 /**
@@ -187,6 +240,7 @@ export function buildCreditCheckoutReturnUrls(params: {
 export class InMemoryCreditLedgerStore implements CreditLedgerStore {
   private readonly balances = new Map<string, number>();
   private readonly transactions = new Map<string, CreditTransactionRecord>();
+  private readonly pendingEmailGrants = new Map<string, PendingEmailCreditGrant>();
   private readonly locks = new Map<string, Promise<void>>();
 
   private readonly hooks: {
@@ -399,6 +453,78 @@ export class InMemoryCreditLedgerStore implements CreditLedgerStore {
         remainingCredits: nextBalance,
       };
     });
+  }
+
+  async recordPendingEmailGrant(input: {
+    sessionId: string;
+    email: string;
+    packId: CreditPackId;
+    creditsToAdd: number;
+    amountCents: number;
+  }): Promise<{ queued: boolean; duplicate: boolean }> {
+    const cleanSessionId = input.sessionId.trim();
+    const cleanEmail = input.email.trim().toLowerCase();
+    const creditsToAdd = Math.max(0, Math.floor(input.creditsToAdd));
+    if (!cleanSessionId || !cleanEmail || creditsToAdd <= 0) {
+      return { queued: false, duplicate: false };
+    }
+    if (this.transactions.has(cleanSessionId) || this.pendingEmailGrants.has(cleanSessionId)) {
+      return { queued: false, duplicate: true };
+    }
+    this.pendingEmailGrants.set(cleanSessionId, {
+      sessionId: cleanSessionId,
+      email: cleanEmail,
+      packId: input.packId,
+      creditsToAdd,
+      amountCents: Math.max(0, Math.round(input.amountCents)),
+      createdAt: new Date().toISOString(),
+    });
+    return { queued: true, duplicate: false };
+  }
+
+  async claimPendingEmailGrants(params: {
+    uid: string;
+    email: string;
+    authToken?: string;
+  }): Promise<{ claimedCount: number; creditsAdded: number; balanceAfter: number }> {
+    const cleanUid = params.uid.trim();
+    const cleanEmail = params.email.trim().toLowerCase();
+    if (!cleanUid || !cleanEmail) {
+      const bal = cleanUid ? await this.getBalance(cleanUid, params.authToken) : 0;
+      return { claimedCount: 0, creditsAdded: 0, balanceAfter: bal };
+    }
+
+    const matching = Array.from(this.pendingEmailGrants.values()).filter(
+      (item) => item.email === cleanEmail
+    );
+    if (matching.length === 0) {
+      const bal = await this.getBalance(cleanUid, params.authToken);
+      return { claimedCount: 0, creditsAdded: 0, balanceAfter: bal };
+    }
+
+    let claimedCount = 0;
+    let creditsAdded = 0;
+    let balanceAfter = await this.getBalance(cleanUid, params.authToken);
+
+    for (const grant of matching) {
+      this.pendingEmailGrants.delete(grant.sessionId);
+      const res = await this.grantIdempotently({
+        sessionId: grant.sessionId,
+        uid: cleanUid,
+        packId: grant.packId,
+        creditsToAdd: grant.creditsToAdd,
+        amountCents: grant.amountCents,
+        customerEmail: cleanEmail,
+        authToken: params.authToken,
+      });
+      balanceAfter = res.balanceAfter;
+      if (res.granted) {
+        claimedCount += 1;
+        creditsAdded += res.creditsAdded;
+      }
+    }
+
+    return { claimedCount, creditsAdded, balanceAfter };
   }
 
   /** Inspection helper for unit tests */
