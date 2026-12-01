@@ -173,7 +173,8 @@ export interface StripeClientLike {
     constructEvent: (
       payload: Buffer | string,
       signature: string,
-      secret: string
+      secret: string,
+      tolerance?: number
     ) => Stripe.Event;
   };
 }
@@ -729,6 +730,8 @@ function inferTierFromInvoice(invoice: Stripe.Invoice): PaidPricingTierId {
   return 'pro_monthly';
 }
 
+export const STRIPE_WEBHOOK_REPLAY_TOLERANCE_SEC = 300;
+
 export async function verifyAndProcessStripeWebhook(
   stripe: StripeClientLike,
   params: {
@@ -737,6 +740,9 @@ export async function verifyAndProcessStripeWebhook(
     webhookSecret: string;
     appBaseUrl: string;
     fulfilledSessionIds: Set<string>;
+    claimEventKey?: (dedupKey: string, eventType: string) => Promise<{ claimed: boolean }>;
+    toleranceSeconds?: number;
+    nowSec?: number;
     onFulfill: (order: FulfilledStripeOrder) => Promise<void>;
     onCreditPackFulfill?: (packOrder: FulfilledCreditPackOrder) => Promise<void>;
     onInvoicePaid?: (invoice: PaidStripeInvoiceEvent) => Promise<void>;
@@ -753,12 +759,40 @@ export async function verifyAndProcessStripeWebhook(
   invoiceId?: string;
   refundChargeId?: string;
 }> {
+  const tolerance = params.toleranceSeconds ?? STRIPE_WEBHOOK_REPLAY_TOLERANCE_SEC;
   const event = stripe.webhooks.constructEvent(
     params.rawBody,
     params.signature,
-    params.webhookSecret
+    params.webhookSecret,
+    tolerance
   );
+
+  // Explicit replay protection check on Stripe-Signature timestamp header when present (`t=...`)
+  const tsMatch = params.signature.match(/(?:^|,)\s*t=(\d+)/);
+  if (tsMatch) {
+    const sigTimestampSec = Number.parseInt(tsMatch[1], 10);
+    const nowSec = params.nowSec ?? Math.floor(Date.now() / 1000);
+    if (!Number.isFinite(sigTimestampSec) || Math.abs(nowSec - sigTimestampSec) > tolerance) {
+      throw new Error('Stripe webhook timestamp outside replay tolerance window.');
+    }
+  }
+
   const baseUrl = params.appBaseUrl.replace(/\/+$/, '');
+
+  async function claimIdempotencyKey(dedupKey: string): Promise<boolean> {
+    if (params.fulfilledSessionIds.has(dedupKey)) {
+      return false;
+    }
+    if (params.claimEventKey) {
+      const claim = await params.claimEventKey(dedupKey, event.type);
+      if (!claim.claimed) {
+        params.fulfilledSessionIds.add(dedupKey);
+        return false;
+      }
+    }
+    params.fulfilledSessionIds.add(dedupKey);
+    return true;
+  }
 
   if (
     event.type === 'checkout.session.completed' ||
@@ -829,7 +863,10 @@ export async function verifyAndProcessStripeWebhook(
           ? session.customer
           : session.customer?.id || '';
 
-      params.fulfilledSessionIds.add(session.id);
+      const claimed = await claimIdempotencyKey(session.id);
+      if (!claimed) {
+        return { received: true, eventType: event.type, duplicate: true };
+      }
 
       if (params.onCreditPackFulfill) {
         await params.onCreditPackFulfill({
@@ -893,7 +930,10 @@ export async function verifyAndProcessStripeWebhook(
           ? `${baseUrl}/?address=${encodeURIComponent(address)}`
           : `${baseUrl}/calculators`;
 
-    params.fulfilledSessionIds.add(session.id);
+    const claimed = await claimIdempotencyKey(session.id);
+    if (!claimed) {
+      return { received: true, eventType: event.type, duplicate: true };
+    }
 
     await params.onFulfill({
       sessionId: session.id,
@@ -949,7 +989,10 @@ export async function verifyAndProcessStripeWebhook(
       typeof subscriptionRaw === 'string' ? subscriptionRaw : subscriptionRaw?.id || '';
     const billingPortalUrl = await resolveBillingPortalLink(stripe, customerId, baseUrl);
 
-    params.fulfilledSessionIds.add(dedupKey);
+    const claimed = await claimIdempotencyKey(dedupKey);
+    if (!claimed) {
+      return { received: true, eventType: event.type, duplicate: true, invoiceId };
+    }
 
     if (params.onInvoicePaid) {
       await params.onInvoicePaid({
@@ -1002,7 +1045,10 @@ export async function verifyAndProcessStripeWebhook(
       lastPaymentError ||
       'Your card issuer declined the automatic renewal charge.';
 
-    params.fulfilledSessionIds.add(dedupKey);
+    const claimed = await claimIdempotencyKey(dedupKey);
+    if (!claimed) {
+      return { received: true, eventType: event.type, duplicate: true, invoiceId };
+    }
 
     if (params.onPaymentFailed) {
       await params.onPaymentFailed({
@@ -1058,7 +1104,15 @@ export async function verifyAndProcessStripeWebhook(
     const refundReason =
       rawRefunds?.[0]?.reason || 'requested_by_customer';
 
-    params.fulfilledSessionIds.add(dedupKey);
+    const claimed = await claimIdempotencyKey(dedupKey);
+    if (!claimed) {
+      return {
+        received: true,
+        eventType: event.type,
+        duplicate: true,
+        refundChargeId: chargeId,
+      };
+    }
 
     if (params.onChargeRefunded) {
       await params.onChargeRefunded({

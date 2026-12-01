@@ -34,6 +34,7 @@ export interface OperatorWorkbook {
   formatLabel: string;
   bestFor: string;
   pdfPath: string;
+  privateAssetFilename?: string;
   downloadFilename: string;
   audience: 'public' | 'admin-broker';
   summary: string;
@@ -57,7 +58,8 @@ export const OPERATOR_WORKBOOKS: readonly OperatorWorkbook[] = [
     priceDisplay: '$49',
     formatLabel: 'Interactive Fillable PDF · 8.5" × 11"',
     bestFor: 'SBA 7(a) / 504 applicants, investor decks, and first-time buyers',
-    pdfPath: '/assets/aistudio/WashBizHub_Business_Plan_Master_8209e540.pdf',
+    pdfPath: '/templates?workbook=business-plan-master',
+    privateAssetFilename: 'WashBizHub_Business_Plan_Master_8209e540.pdf',
     downloadFilename: 'WashBizHub_Business_Plan_Loan_Proposal_Master.pdf',
     audience: 'public',
     summary:
@@ -138,7 +140,8 @@ export const OPERATOR_WORKBOOKS: readonly OperatorWorkbook[] = [
     priceDisplay: '$39',
     formatLabel: 'Print-Ready & Digital PDF · 8.5" × 11"',
     bestFor: 'New buildouts, zombie-mat retools, contractor bid comparisons & SBA packages',
-    pdfPath: '/assets/aistudio/WashBizHub_Startup_Budget_Calculator_9710fc56.pdf',
+    pdfPath: '/templates?workbook=startup-budget-calculator',
+    privateAssetFilename: 'WashBizHub_Startup_Budget_Calculator_9710fc56.pdf',
     downloadFilename: 'WashBizHub_Startup_Budget_Financing_Calculator.pdf',
     audience: 'public',
     summary:
@@ -214,7 +217,8 @@ export const OPERATOR_WORKBOOKS: readonly OperatorWorkbook[] = [
     priceDisplay: '$39',
     formatLabel: 'Print-Ready & Digital PDF · 8.5" × 11"',
     bestFor: 'Distributor quote vetting, store retools, floor plans & payback modeling',
-    pdfPath: '/assets/aistudio/WashBizHub_Equipment_Planning_Worksheet_89e3b295.pdf',
+    pdfPath: '/templates?workbook=equipment-planning-worksheet',
+    privateAssetFilename: 'WashBizHub_Equipment_Planning_Worksheet_89e3b295.pdf',
     downloadFilename: 'WashBizHub_Equipment_Planning_Selection_Worksheet.pdf',
     audience: 'public',
     summary:

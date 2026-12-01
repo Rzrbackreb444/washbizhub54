@@ -8,7 +8,8 @@
     "start": "NODE_ENV=production node server.ts",
     "build": "vite build",
     "preview": "vite preview --host 0.0.0.0 --port 3000",
-    "lint": "tsc --noEmit"
+    "lint": "tsc --noEmit",
+    "test": "tsx --test $(find server src tests -name '*.test.ts' | sort)"
   },
   "dependencies": {
     "@google/genai": "^3.6.1",

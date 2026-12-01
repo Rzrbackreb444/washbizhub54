@@ -80,15 +80,19 @@ import {
   validateWebhookUrlWithDns,
 } from './server/webhook-dispatcher.ts';
 import {
+  buildIndexNowUrlList,
   buildLlmsFullTxt,
   buildLlmsTxt,
   buildRobotsTxt,
+  buildRssXml,
   buildSitemapXml,
   createApiNotFoundMiddleware,
   createLegacyRedirectMiddleware,
   injectRouteSeoIntoHtml,
   resolveServerRouteSeo,
 } from './server/services/seoService.ts';
+import { buildSsrBodyHtml } from './server/services/ssrContentService.ts';
+import { evaluateEnvReadiness, logStructured } from './server/config/env.ts';
 import {
   blogGenerateRequestSchema,
   generateBlogArticleWithGemini,
@@ -111,6 +115,7 @@ import {
 } from './server/services/stripeCatalogSync.ts';
 import { createFundingInquiryRouter } from './server/routes/fundingInquiry.ts';
 import { createBrokerDealReviewRouter } from './server/routes/brokerDealReview.ts';
+import { createMarketplaceRouter } from './server/routes/marketplace.ts';
 import {
   buildSignedDownloadLinks,
   createPaidPdfGuardMiddleware,
@@ -124,6 +129,12 @@ import {
   getCleanbiVideoStatus,
   resolveExistingCleanbiVideoFile,
 } from './server/services/cleanbiVideoService.ts';
+import { createFirebaseJwtVerifier } from './server/auth/firebaseJwt.ts';
+import { FirestoreRateAndQuotaStore } from './server/services/firestoreRateAndQuotaStore.ts';
+import {
+  createGlobalRateLimitMiddleware,
+  createSecurityHeadersMiddleware,
+} from './server/middleware/security.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -131,58 +142,113 @@ const __dirname = path.dirname(__filename);
 const PORT = Number(process.env.PORT || 3000);
 const ALERT_RECIPIENT = process.env.ALERT_EMAIL_TO || ADMIN_ALERT_EMAIL;
 
-function readFirebaseApiKey(): string {
+function readFirebaseServerConfig(): {
+  projectId: string;
+  apiKey: string;
+  firestoreDatabaseId: string;
+} {
   try {
     const cfgPath = path.resolve(__dirname, 'firebase-applet-config.json');
     const raw = fs.readFileSync(cfgPath, 'utf8');
-    const parsed = JSON.parse(raw) as { apiKey?: string };
-    return parsed.apiKey ?? '';
+    const parsed = JSON.parse(raw) as {
+      projectId?: string;
+      apiKey?: string;
+      firestoreDatabaseId?: string;
+    };
+    return {
+      projectId: parsed.projectId ?? '',
+      apiKey: parsed.apiKey ?? '',
+      firestoreDatabaseId:
+        parsed.firestoreDatabaseId ||
+        'ai-studio-washbizhub1-363f386e-732c-4d59-af95-0f33bebcb141',
+    };
   } catch {
-    return '';
+    return {
+      projectId: '',
+      apiKey: '',
+      firestoreDatabaseId:
+        'ai-studio-washbizhub1-363f386e-732c-4d59-af95-0f33bebcb141',
+    };
   }
 }
 
-const FIREBASE_API_KEY = readFirebaseApiKey();
+const FIREBASE_SERVER_CONFIG = readFirebaseServerConfig();
+const firebaseJwtVerifier = createFirebaseJwtVerifier({
+  projectId: FIREBASE_SERVER_CONFIG.projectId,
+});
 
-async function verifyAdminBearerToken(req: Request): Promise<{ ok: true; email: string; idToken: string } | { ok: false; status: number; error: string }> {
+// Short-lived in-memory cache of Firestore admins/{uid} existence checks (60s TTL)
+const adminDocCheckCache = new Map<string, { isAdmin: boolean; expiresAtMs: number }>();
+
+async function checkFirestoreAdminRecord(uid: string, idToken: string): Promise<boolean> {
+  const cached = adminDocCheckCache.get(uid);
+  if (cached && cached.expiresAtMs > Date.now()) {
+    return cached.isAdmin;
+  }
+  if (!FIREBASE_SERVER_CONFIG.projectId || !FIREBASE_SERVER_CONFIG.firestoreDatabaseId) {
+    return false;
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 3500);
+  try {
+    const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+      FIREBASE_SERVER_CONFIG.projectId
+    )}/databases/${encodeURIComponent(
+      FIREBASE_SERVER_CONFIG.firestoreDatabaseId
+    )}/documents/admins/${encodeURIComponent(uid)}`;
+    const resp = await fetch(url, {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${idToken}` },
+      signal: controller.signal,
+    });
+    const isAdmin = resp.ok;
+    adminDocCheckCache.set(uid, { isAdmin, expiresAtMs: Date.now() + 60_000 });
+    return isAdmin;
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function verifyAdminBearerToken(
+  req: Request
+): Promise<
+  { ok: true; email: string; uid: string; idToken: string } | { ok: false; status: number; error: string }
+> {
   const authHeader = req.headers.authorization || '';
   const match = authHeader.match(/^Bearer\s+(.+)$/i);
   if (!match) {
     return { ok: false, status: 401, error: 'Missing Authorization Bearer token.' };
   }
   const idToken = match[1].trim();
-  if (!idToken || idToken.length > 4096) {
+  if (!idToken || idToken.length > 8192) {
     return { ok: false, status: 401, error: 'Invalid Bearer token.' };
   }
-  if (!FIREBASE_API_KEY) {
-    return { ok: false, status: 500, error: 'Firebase configuration missing on server.' };
+
+  const verified = await firebaseJwtVerifier.verifyIdToken(idToken);
+  if (!verified.ok) {
+    return { ok: false, status: verified.status, error: verified.error };
   }
 
-  try {
-    const resp = await fetch(
-      `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(FIREBASE_API_KEY)}`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ idToken }),
-      }
-    );
-    if (!resp.ok) {
-      return { ok: false, status: 401, error: 'Firebase token verification rejected.' };
-    }
-    const payload = (await resp.json()) as {
-      users?: Array<{ email?: string; emailVerified?: boolean }>;
-    };
-    const user = payload.users?.[0];
-    const email = user?.email?.toLowerCase() ?? '';
-    if (!user || !isVerifiedAdminUser({ email, emailVerified: Boolean(user.emailVerified) })) {
-      return { ok: false, status: 403, error: 'Authenticated account is not an authorized WashBizHub broker admin.' };
-    }
-    return { ok: true, email, idToken };
-  } catch (err) {
-    console.error('Admin token verification failed:', err);
-    return { ok: false, status: 502, error: 'Could not verify Firebase ID token.' };
+  const { uid, email, emailVerified, isAdminClaim } = verified.claims;
+  if (!emailVerified) {
+    return { ok: false, status: 403, error: 'Email address must be verified for admin access.' };
   }
+
+  const authorized =
+    isAdminClaim ||
+    isVerifiedAdminUser({ email, emailVerified }) ||
+    (await checkFirestoreAdminRecord(uid, idToken));
+
+  if (!authorized) {
+    return {
+      ok: false,
+      status: 403,
+      error: 'Authenticated account is not an authorized WashBizHub broker admin.',
+    };
+  }
+  return { ok: true, email, uid, idToken };
 }
 
 async function verifyUserBearerToken(
@@ -197,47 +263,28 @@ async function verifyUserBearerToken(
     return { ok: false, status: 401, error: 'Authentication required. Missing Authorization Bearer token.' };
   }
   const idToken = match[1].trim();
-  if (!idToken || idToken.length > 4096) {
+  if (!idToken || idToken.length > 8192) {
     return { ok: false, status: 401, error: 'Invalid Authorization Bearer token.' };
   }
-  if (!FIREBASE_API_KEY) {
-    return { ok: false, status: 500, error: 'Firebase configuration missing on server.' };
+
+  const verified = await firebaseJwtVerifier.verifyIdToken(idToken);
+  if (!verified.ok) {
+    return { ok: false, status: verified.status, error: verified.error };
   }
 
-  try {
-    const resp = await fetch(
-      `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(FIREBASE_API_KEY)}`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ idToken }),
-      }
-    );
-    if (!resp.ok) {
-      return { ok: false, status: 401, error: 'Firebase token verification rejected.' };
-    }
-    const payload = (await resp.json()) as {
-      users?: Array<{ localId?: string; email?: string; emailVerified?: boolean }>;
-    };
-    const user = payload.users?.[0];
-    const uid = user?.localId?.trim() ?? '';
-    const email = user?.email?.trim().toLowerCase() ?? '';
-    if (!uid || !email) {
-      return { ok: false, status: 401, error: 'Invalid authenticated Firebase user record.' };
-    }
-    return {
-      ok: true,
-      user: {
-        uid,
-        email,
-        emailVerified: Boolean(user?.emailVerified),
-        idToken,
-      },
-    };
-  } catch (err) {
-    console.error('User token verification failed:', err);
-    return { ok: false, status: 502, error: 'Could not verify Firebase ID token.' };
+  const { uid, email, emailVerified } = verified.claims;
+  if (!uid || !email) {
+    return { ok: false, status: 401, error: 'Invalid authenticated Firebase user record.' };
   }
+  return {
+    ok: true,
+    user: {
+      uid,
+      email,
+      emailVerified,
+      idToken,
+    },
+  };
 }
 
 async function resolveOptionalVerifiedAdmin(req: Request): Promise<{ isAdmin: boolean; email: string | null }> {
@@ -258,9 +305,8 @@ function getClientIpHash(req: Request): string {
   return crypto.createHash('sha256').update(`wbh-ip:${rawIp}`).digest('hex').slice(0, 32);
 }
 
-// Server-side IP + Email CLEANBI™ quota store (prevents incognito bypass of Grade #1)
-const cleanbiIpAnonymousCounts = new Map<string, number>();
-const cleanbiEmailAccountCounts = new Map<string, { gradesUsed: number; addresses: string[]; unlockedAt: number }>();
+// Persistent Firestore-backed store for rate limits, CLEANBI™ free quotas, and Stripe webhook deduplication
+const persistentQuotaStore = new FirestoreRateAndQuotaStore();
 
 function resolveAppBaseUrl(req: Request): string {
   const configured = process.env.APP_URL?.trim();
@@ -270,20 +316,25 @@ function resolveAppBaseUrl(req: Request): string {
   return `${proto}://${host}`;
 }
 
-// Per-IP rate limiter for public email triggers (max 20 requests / 15 min)
-const rateBuckets = new Map<string, { count: number; resetAt: number }>();
+// Persistent per-IP rate limiter backed by Firestore (survives server restarts)
+async function checkRateLimit(ip: string, limit = 20, scope = 'public_route'): Promise<boolean> {
+  const ipHash = crypto.createHash('sha256').update(`wbh-ip:${ip}`).digest('hex').slice(0, 32);
+  const result = await persistentQuotaStore.checkRateLimit({
+    scope,
+    identifier: ipHash,
+    limit,
+    windowMs: 15 * 60 * 1000,
+  });
+  return result.allowed;
+}
 
-function checkRateLimit(ip: string, limit = 20): boolean {
-  const now = Date.now();
-  const windowMs = 15 * 60 * 1000;
-  const bucket = rateBuckets.get(ip);
-  if (!bucket || now > bucket.resetAt) {
-    rateBuckets.set(ip, { count: 1, resetAt: now + windowMs });
-    return true;
-  }
-  if (bucket.count >= limit) return false;
-  bucket.count += 1;
-  return true;
+function escapeHtmlAttr(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }
 
 const TIMELINE_LABELS: Record<string, string> = {
@@ -542,7 +593,7 @@ const cleanbiCreditStore = new InMemoryCreditLedgerStore({
 
 async function handleBuyerIntakeEmail(req: Request, res: Response) {
   const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
-  if (!checkRateLimit(clientIp)) {
+  if (!(await checkRateLimit(clientIp, 20, 'buyer_intake'))) {
     res.status(429).json({
       dispatched: false,
       adminDelivered: false,
@@ -679,7 +730,7 @@ async function handleBuyerIntakeEmail(req: Request, res: Response) {
 
 async function handleSellerIntakeEmail(req: Request, res: Response) {
   const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
-  if (!checkRateLimit(clientIp)) {
+  if (!(await checkRateLimit(clientIp, 20, 'seller_intake'))) {
     res.status(429).json({
       dispatched: false,
       adminDelivered: false,
@@ -822,6 +873,8 @@ async function handleSellerIntakeEmail(req: Request, res: Response) {
 
 async function startServer() {
   const app = express();
+  app.disable('x-powered-by');
+  app.use(createSecurityHeadersMiddleware());
 
   // Verified Stripe Webhook MUST receive the raw Buffer before express.json() parses the body
   app.post(
@@ -858,6 +911,8 @@ async function startServer() {
           webhookSecret,
           appBaseUrl,
           fulfilledSessionIds: fulfilledStripeSessionIds,
+          claimEventKey: (dedupKey, eventType) =>
+            persistentQuotaStore.claimStripeWebhookKey(dedupKey, eventType),
           onFulfill: async (order) => {
             const tierMeta = PRICING_TIERS[order.tierId];
             const amountDisplay = order.amountTotalCents
@@ -1093,6 +1148,8 @@ async function startServer() {
   );
 
   app.use(express.json({ limit: '64kb' }));
+  app.use(express.urlencoded({ extended: false, limit: '32kb' }));
+  app.use(createGlobalRateLimitMiddleware(persistentQuotaStore));
 
   app.get('/api/health', (_req, res) => {
     res.json({
@@ -1117,9 +1174,11 @@ async function startServer() {
     const parsed = cleanbiQuotaStatusSchema.safeParse(req.body ?? {});
     const ipHash = getClientIpHash(req);
     const adminSession = await resolveOptionalVerifiedAdmin(req);
-    const serverAnonUsed = cleanbiIpAnonymousCounts.get(ipHash) ?? 0;
+    const serverAnonUsed = await persistentQuotaStore.getIpAnonymousCount(ipHash);
     const registeredEmail = parsed.success ? parsed.data.registeredEmail?.toLowerCase() ?? null : null;
-    const serverEmailRecord = registeredEmail ? cleanbiEmailAccountCounts.get(registeredEmail) : undefined;
+    const serverEmailRecord = registeredEmail
+      ? await persistentQuotaStore.getEmailQuota(registeredEmail)
+      : null;
     const anonymousGradesUsed = Math.max(
       serverAnonUsed,
       parsed.success ? parsed.data.clientAnonymousUsed : 0
@@ -1154,7 +1213,7 @@ async function startServer() {
   // CLEANBI™ Email Unlock (Grades #2 & #3 + Welcome/Lead-Capture Hook)
   app.post('/api/cleanbi/unlock-email', async (req, res) => {
     const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
-    if (!checkRateLimit(clientIp, 25)) {
+    if (!(await checkRateLimit(clientIp, 25, 'cleanbi_unlock_email'))) {
       res.status(429).json({
         ok: false,
         error: 'Too many requests from this connection. Please wait a few minutes.',
@@ -1173,19 +1232,19 @@ async function startServer() {
 
     const ipHash = getClientIpHash(req);
     const normalizedEmail = parsed.data.email.trim().toLowerCase();
-    const serverAnonUsed = Math.max(
-      cleanbiIpAnonymousCounts.get(ipHash) ?? 0,
-      parsed.data.clientAnonymousUsed
-    );
-    cleanbiIpAnonymousCounts.set(ipHash, serverAnonUsed);
+    const persistedAnon = await persistentQuotaStore.getIpAnonymousCount(ipHash);
+    const serverAnonUsed = Math.max(persistedAnon, parsed.data.clientAnonymousUsed);
+    if (serverAnonUsed > persistedAnon) {
+      await persistentQuotaStore.incrementIpAnonymousCount(ipHash, serverAnonUsed - 1);
+    }
 
-    const existing = cleanbiEmailAccountCounts.get(normalizedEmail);
+    const existing = await persistentQuotaStore.getEmailQuota(normalizedEmail);
     const baselineGradesUsed = existing
       ? existing.gradesUsed
       : Math.min(ANONYMOUS_FREE_GRADE_LIMIT, serverAnonUsed);
 
     if (!existing) {
-      cleanbiEmailAccountCounts.set(normalizedEmail, {
+      await persistentQuotaStore.upsertEmailQuota(normalizedEmail, {
         gradesUsed: baselineGradesUsed,
         addresses: parsed.data.address ? [parsed.data.address] : [],
         unlockedAt: Date.now(),
@@ -1268,7 +1327,7 @@ async function startServer() {
   // Live Google Maps Geocoding + Places API (New) CLEANBI™ Enrichment with 1-Free -> 2-Email -> Hard-Paywall Enforcement
   app.post('/api/cleanbi/grade', async (req, res) => {
     const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
-    if (!checkRateLimit(clientIp, 45)) {
+    if (!(await checkRateLimit(clientIp, 45, 'cleanbi_grade'))) {
       res.status(429).json({
         error: 'Too many CLEANBI lookups from this connection. Please wait a few minutes.',
       });
@@ -1311,10 +1370,12 @@ async function startServer() {
       verifiedUser?.email?.trim().toLowerCase() ||
       null;
     const serverAnonUsed = Math.max(
-      cleanbiIpAnonymousCounts.get(ipHash) ?? 0,
+      await persistentQuotaStore.getIpAnonymousCount(ipHash),
       parsed.data.clientAnonymousUsed
     );
-    const serverEmailEntry = registeredEmail ? cleanbiEmailAccountCounts.get(registeredEmail) : undefined;
+    const serverEmailEntry = registeredEmail
+      ? await persistentQuotaStore.getEmailQuota(registeredEmail)
+      : null;
     const emailAccountGradesUsed = registeredEmail
       ? Math.max(
           serverEmailEntry?.gradesUsed ?? 0,
@@ -1391,14 +1452,13 @@ async function startServer() {
     let nextEmailUsed = emailAccountGradesUsed;
     if (!adminSession.isAdmin && !hasActivePro && !creditDeducted) {
       if (!registeredEmail) {
-        nextAnonUsed = serverAnonUsed + 1;
-        cleanbiIpAnonymousCounts.set(ipHash, nextAnonUsed);
+        nextAnonUsed = await persistentQuotaStore.incrementIpAnonymousCount(ipHash, serverAnonUsed);
       } else {
         nextAnonUsed = Math.max(ANONYMOUS_FREE_GRADE_LIMIT, serverAnonUsed);
-        cleanbiIpAnonymousCounts.set(ipHash, nextAnonUsed);
+        await persistentQuotaStore.incrementIpAnonymousCount(ipHash, nextAnonUsed - 1);
         nextEmailUsed = Math.min(TOTAL_FREE_GRADE_LIMIT, Math.max(emailAccountGradesUsed, serverAnonUsed) + 1);
         const existingAddresses = serverEmailEntry?.addresses ?? [];
-        cleanbiEmailAccountCounts.set(registeredEmail, {
+        await persistentQuotaStore.upsertEmailQuota(registeredEmail, {
           gradesUsed: nextEmailUsed,
           addresses: [...existingAddresses, parsed.data.address].slice(-10),
           unlockedAt: serverEmailEntry?.unlockedAt ?? Date.now(),
@@ -1437,7 +1497,7 @@ async function startServer() {
   // Production Stripe Checkout with server-only price resolution & duplicate-subscription guard
   app.post('/api/stripe/checkout', async (req, res) => {
     const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
-    if (!checkRateLimit(clientIp, 25)) {
+    if (!(await checkRateLimit(clientIp, 25, 'stripe_checkout'))) {
       res.status(429).json({
         error: 'Too many checkout requests. Please wait a few minutes.',
       });
@@ -1488,7 +1548,7 @@ async function startServer() {
   // Verify active Pro ($149/mo) or Broker / Elite ($399/mo) Stripe subscription by email
   app.post('/api/stripe/check-entitlement', async (req, res) => {
     const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
-    if (!checkRateLimit(clientIp, 30)) {
+    if (!(await checkRateLimit(clientIp, 30, 'stripe_entitlement'))) {
       res.status(429).json({
         ok: false,
         hasActivePro: false,
@@ -1566,7 +1626,7 @@ async function startServer() {
   // One-click Stripe Billing Portal session
   app.post('/api/billing/portal', async (req, res) => {
     const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
-    if (!checkRateLimit(clientIp, 20)) {
+    if (!(await checkRateLimit(clientIp, 20, 'billing_portal'))) {
       res.status(429).json({
         error: 'Too many billing portal requests. Please wait a few minutes.',
       });
@@ -2163,7 +2223,7 @@ async function startServer() {
   // Free Grade 4-Email Follow-Up Drip (Step 1 immediate + Day 2, Day 4, Day 7 queued in drip_sequences)
   app.post('/api/email/free-grade-drip', async (req, res) => {
     const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
-    if (!checkRateLimit(clientIp)) {
+    if (!(await checkRateLimit(clientIp, 20, 'free_grade_drip'))) {
       res.status(429).json({ error: 'Too many requests. Please wait a few minutes.' });
       return;
     }
@@ -2374,7 +2434,7 @@ async function startServer() {
   // Purchase Receipt & Dispute-Protection Email
   app.post('/api/email/purchase-receipt', async (req, res) => {
     const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
-    if (!checkRateLimit(clientIp)) {
+    if (!(await checkRateLimit(clientIp, 20, 'purchase_receipt'))) {
       res.status(429).json({ error: 'Too many requests. Please wait a few minutes.' });
       return;
     }
@@ -2575,6 +2635,72 @@ async function startServer() {
     const publishedPosts = await getMergedPublishedPosts();
     res.setHeader('Cache-Control', 'public, max-age=3600');
     res.type('text/plain; charset=utf-8').send(buildLlmsFullTxt(publishedPosts));
+  });
+
+  app.get('/rss.xml', async (_req, res) => {
+    const publishedPosts = await getMergedPublishedPosts();
+    res.setHeader('Cache-Control', 'public, max-age=900');
+    res.type('application/rss+xml; charset=utf-8').send(buildRssXml(publishedPosts));
+  });
+
+  app.get('/indexnow-key.txt', (_req, res) => {
+    const key = process.env.INDEXNOW_KEY?.trim();
+    if (!key) {
+      res.status(404).type('text/plain; charset=utf-8').send('IndexNow key not configured.');
+      return;
+    }
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    res.type('text/plain; charset=utf-8').send(key);
+  });
+
+  app.post('/api/seo/ping-indexnow', async (req, res) => {
+    const authResult = await verifyAdminBearerToken(req);
+    if (!authResult.ok) {
+      res.status(authResult.status).json({ ok: false, error: authResult.error });
+      return;
+    }
+    const key = process.env.INDEXNOW_KEY?.trim();
+    if (!key) {
+      res.status(503).json({
+        ok: false,
+        error: 'INDEXNOW_KEY environment variable is not configured on the server.',
+      });
+      return;
+    }
+    const publishedPosts = await getMergedPublishedPosts();
+    const urlList = buildIndexNowUrlList(publishedPosts);
+    try {
+      const resp = await fetch('https://api.indexnow.org/indexnow', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json; charset=utf-8' },
+        body: JSON.stringify({
+          host: 'washbizhub.com',
+          key,
+          keyLocation: 'https://washbizhub.com/indexnow-key.txt',
+          urlList,
+        }),
+      });
+      if (!resp.ok) {
+        const bodyText = await resp.text().catch(() => '');
+        res.status(502).json({
+          ok: false,
+          error: `IndexNow rejected submission (HTTP ${resp.status}).`,
+          detail: bodyText.slice(0, 300),
+          submittedCount: urlList.length,
+        });
+        return;
+      }
+      res.json({
+        ok: true,
+        status: resp.status,
+        submittedCount: urlList.length,
+      });
+    } catch (err) {
+      res.status(502).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Failed to reach IndexNow API.',
+      });
+    }
   });
 
   app.get('/og-default.png', (_req, res) => {
@@ -2780,25 +2906,60 @@ async function startServer() {
     })
   );
 
-  // Commercial Operator Templates & Workbooks (Stripe verification, purchase recovery, HMAC-signed PDF downloads)
+  // Commercial Operator Templates & Workbooks (Stripe verification, email-only purchase recovery, HMAC-signed PDF downloads)
   app.use(
     '/api/templates',
     createTemplatesRouter({
       verifyOptionalAdmin: resolveOptionalVerifiedAdmin,
       resolveAppBaseUrl,
       workspaceRootDir: __dirname,
+      sendRecoveryEmail: async ({ to, downloads, expiresMinutes, appBaseUrl }) => {
+        const listHtml = downloads
+          .map(
+            (d) =>
+              `<li style="margin:10px 0;"><a href="${escapeHtmlAttr(d.downloadUrl)}" style="color:#b45309;font-weight:700;text-decoration:underline;">${escapeHtmlAttr(d.title)} (PDF)</a></li>`
+          )
+          .join('');
+        const listText = downloads
+          .map((d) => `- ${d.title}: ${d.downloadUrl}`)
+          .join('\n');
+        const html = `
+          <div style="font-family:Inter,Arial,sans-serif;max-width:600px;margin:0 auto;padding:24px;color:#0f172a;">
+            <p style="font-size:12px;letter-spacing:0.12em;text-transform:uppercase;color:#b45309;font-weight:700;">WashBizHub Template Vault</p>
+            <h1 style="font-size:22px;margin:8px 0 12px;">Your Secure Template Download Links</h1>
+            <p style="font-size:14px;line-height:1.6;color:#334155;">Use the signed links below to download your WashBizHub operator workbooks. For your security, each link expires in <strong>${expiresMinutes} minutes</strong>.</p>
+            <ul style="padding-left:18px;margin:16px 0;">${listHtml}</ul>
+            <p style="font-size:12px;color:#64748b;margin-top:24px;">Need a fresh link later? Visit <a href="${escapeHtmlAttr(appBaseUrl)}/templates" style="color:#b45309;">${escapeHtmlAttr(appBaseUrl)}/templates</a>. If you did not request this email, you can safely ignore it.</p>
+          </div>
+        `;
+        const text = `WashBizHub Template Vault — Your Secure Download Links (valid for ${expiresMinutes} minutes):\n\n${listText}\n\nRecover fresh links anytime at ${appBaseUrl}/templates`;
+        const emailLog = await dispatchViaResend({
+          templateKey: 'purchase_receipt',
+          to,
+          subject: 'Your WashBizHub Template Download Links (30-Min Access)',
+          html,
+          text,
+          replyTo: 'nick@washbizhub.com',
+          metadataSummary: `Template recovery links (${downloads.length} file${downloads.length === 1 ? '' : 's'})`,
+        });
+        await recordEmailLogInFirestore(emailLog);
+      },
+    })
+  );
+
+  // WashBizHub Laundromat Marketplace (Mutual NDA Execution + 4-Pillar Smart Match Mandates)
+  app.use(
+    '/api/marketplace',
+    createMarketplaceRouter({
+      resolveAppBaseUrl,
     })
   );
 
   // Explicit JSON HTTP 404 catch-all for any unregistered /api/* route
   app.use('/api', createApiNotFoundMiddleware());
 
-  // Block unauthenticated direct hits to paid template PDFs and unpublished draft PDFs before Vite/static serving
-  app.use(
-    createPaidPdfGuardMiddleware({
-      verifyOptionalAdmin: resolveOptionalVerifiedAdmin,
-    })
-  );
+  // Paid PDFs live strictly in private/workbooks/ — return HTTP 404 for any legacy public PDF URL
+  app.use(createPaidPdfGuardMiddleware());
 
   app.get('/favicon.ico', (_req, res) => {
     const candidates = [
@@ -2817,6 +2978,19 @@ async function startServer() {
     res.status(204).end();
   });
 
+  // Liveness & readiness health check (never leaks secrets)
+  app.get('/healthz', (_req, res) => {
+    const report = evaluateEnvReadiness(process.env);
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(200).json({
+      ok: report.ok,
+      service: 'washbizhub',
+      environment: report.environment,
+      uptimeSeconds: report.uptimeSeconds,
+      integrations: report.integrations,
+    });
+  });
+
   const isProd = process.env.NODE_ENV === 'production';
 
   if (!isProd) {
@@ -2827,7 +3001,7 @@ async function startServer() {
     });
     app.use(vite.middlewares);
 
-    // Server-side HTML meta & JSON-LD injection with real HTTP 404 status for unknown routes in dev
+    // Server-side HTML meta, JSON-LD & semantic SSR body injection with real HTTP 404 status in dev
     app.use(async (req, res, next) => {
       if (
         (req.method !== 'GET' && req.method !== 'HEAD') ||
@@ -2843,7 +3017,8 @@ async function startServer() {
         const transformed = await vite.transformIndexHtml(req.originalUrl, rawTemplate);
         const publishedPosts = await getMergedPublishedPosts();
         const routeSeo = resolveServerRouteSeo(req.path, publishedPosts);
-        const finalHtml = injectRouteSeoIntoHtml(transformed, routeSeo);
+        const ssrBodyHtml = buildSsrBodyHtml(req.path, publishedPosts, routeSeo.isNotFound);
+        const finalHtml = injectRouteSeoIntoHtml(transformed, routeSeo, ssrBodyHtml);
         if (routeSeo.isNotFound) {
           res.setHeader('X-Robots-Tag', 'noindex, nofollow');
         }
@@ -2858,7 +3033,7 @@ async function startServer() {
     });
   } else {
     const distDir = path.resolve(__dirname, 'dist');
-    app.use(express.static(distDir, { index: false }));
+    app.use(express.static(distDir, { index: false, maxAge: '7d' }));
     app.use(async (req, res, next) => {
       if (
         (req.method !== 'GET' && req.method !== 'HEAD') ||
@@ -2876,7 +3051,8 @@ async function startServer() {
         const rawHtml = fs.readFileSync(indexHtmlPath, 'utf8');
         const publishedPosts = await getMergedPublishedPosts();
         const routeSeo = resolveServerRouteSeo(req.path, publishedPosts);
-        const finalHtml = injectRouteSeoIntoHtml(rawHtml, routeSeo);
+        const ssrBodyHtml = buildSsrBodyHtml(req.path, publishedPosts, routeSeo.isNotFound);
+        const finalHtml = injectRouteSeoIntoHtml(rawHtml, routeSeo, ssrBodyHtml);
         if (routeSeo.isNotFound) {
           res.setHeader('X-Robots-Tag', 'noindex, nofollow');
         }
@@ -2890,8 +3066,46 @@ async function startServer() {
     });
   }
 
+  // Centralized safe Express error handler (assigns requestId, never leaks stack traces)
+  app.use(
+    (
+      err: unknown,
+      req: express.Request,
+      res: express.Response,
+      _next: express.NextFunction
+    ) => {
+      const requestId = crypto.randomUUID().slice(0, 12);
+      const message = err instanceof Error ? err.message : String(err);
+      logStructured('error', 'http_unhandled_error', {
+        requestId,
+        method: req.method,
+        path: req.path,
+        message,
+      });
+      if (res.headersSent) return;
+      if (req.path.startsWith('/api/')) {
+        res.status(500).json({
+          ok: false,
+          error: 'An unexpected server error occurred. Please try again.',
+          requestId,
+        });
+        return;
+      }
+      res
+        .status(500)
+        .type('text/plain')
+        .send(`Internal Server Error (ref: ${requestId})`);
+    }
+  );
+
   app.listen(PORT, '0.0.0.0', () => {
-    console.log(`WashBizHub server running on http://0.0.0.0:${PORT}`);
+    const readiness = evaluateEnvReadiness(process.env, 0);
+    logStructured('info', 'server_started', {
+      port: PORT,
+      environment: readiness.environment,
+      integrations: readiness.integrations,
+      warningCount: readiness.warnings.length,
+    });
     const bootStripeKey = process.env.STRIPE_SECRET_KEY?.trim();
     if (bootStripeKey) {
       void ensureStripeCreditPackCatalog(createStripeClient(bootStripeKey), {

@@ -9,6 +9,10 @@ export type PublicRouteId =
   | 'pricing'
   | 'blog'
   | 'blog-post'
+  | 'error-codes'
+  | 'error-code-detail'
+  | 'markets'
+  | 'market-detail'
   | 'privacy'
   | 'tos'
   | 'refund-policy'
@@ -41,6 +45,30 @@ export function extractBlogSlug(pathname: string): string | null {
   }
 }
 
+export function extractErrorCodeSlug(pathname: string): string | null {
+  const clean = normalizePathname(pathname);
+  if (!clean.startsWith('/error-codes/')) return null;
+  const remainder = clean.slice('/error-codes/'.length);
+  if (!remainder || remainder.includes('/')) return null;
+  try {
+    return decodeURIComponent(remainder);
+  } catch {
+    return remainder;
+  }
+}
+
+export function extractMarketSlug(pathname: string): string | null {
+  const clean = normalizePathname(pathname);
+  if (!clean.startsWith('/markets/')) return null;
+  const remainder = clean.slice('/markets/'.length);
+  if (!remainder || remainder.includes('/')) return null;
+  try {
+    return decodeURIComponent(remainder);
+  } catch {
+    return remainder;
+  }
+}
+
 /**
  * Resolves the browser URL pathname into the active public or private view.
  * Canonical keyword slugs and legacy short routes both resolve seamlessly;
@@ -49,7 +77,7 @@ export function extractBlogSlug(pathname: string): string | null {
 export function resolvePublicRoute(pathname: string): PublicRouteId {
   const clean = normalizePathname(pathname);
   if (clean === '/') return 'home';
-  if (clean === '/buy-a-laundromat' || clean === '/buyers') return 'buyers';
+  if (clean === '/buy-a-laundromat' || clean === '/marketplace' || clean === '/buyers') return 'buyers';
   if (clean === '/sell-your-laundromat' || clean === '/sellers') return 'sellers';
   if (clean === '/funding') return 'funding';
   if (clean === '/templates' || clean === '/workbooks') return 'templates';
@@ -71,6 +99,10 @@ export function resolvePublicRoute(pathname: string): PublicRouteId {
   if (clean === '/pricing') return 'pricing';
   if (clean === '/blog') return 'blog';
   if (extractBlogSlug(clean)) return 'blog-post';
+  if (clean === '/error-codes') return 'error-codes';
+  if (extractErrorCodeSlug(clean)) return 'error-code-detail';
+  if (clean === '/markets') return 'markets';
+  if (extractMarketSlug(clean)) return 'market-detail';
   if (clean === '/privacy') return 'privacy';
   if (clean === '/tos' || clean === '/terms') return 'tos';
   if (clean === '/refund-policy') return 'refund-policy';

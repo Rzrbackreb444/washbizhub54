@@ -30,13 +30,25 @@ import {
   buildBrokeragePageJsonLd,
   buildBuildoutCalculatorJsonLd,
   buildCalculatorJsonLd,
+  buildErrorCodeDetailJsonLd,
+  buildErrorCodesHubJsonLd,
   buildFundingJsonLd,
   buildHomepageJsonLd,
+  buildMarketsHubJsonLd,
+  buildMetroMarketJsonLd,
   buildPricingJsonLd,
   buildTemplatesJsonLd,
   buildTrustPageJsonLd,
   resolveBlogSocialImageUrl,
 } from '../../src/lib/seo-schemas.ts';
+import {
+  getErrorCodeBySlug,
+  PUBLIC_ERROR_CODES,
+} from '../../src/config/error-code-slugs.ts';
+import {
+  getMetroMarketBySlug,
+  METRO_MARKET_GUIDES,
+} from '../../src/config/metro-markets.ts';
 
 export const CANONICAL_ORIGIN = SITE_ORIGIN;
 
@@ -44,22 +56,26 @@ export interface StaticSitemapRoute {
   path: string;
   changefreq: 'daily' | 'weekly' | 'monthly';
   priority: string;
+  lastmod: string;
 }
 
 export const STATIC_SITEMAP_ROUTES: readonly StaticSitemapRoute[] = [
-  { path: '/', changefreq: 'weekly', priority: '1.0' },
-  { path: '/laundromat-valuation-calculator', changefreq: 'weekly', priority: '0.95' },
-  { path: '/laundromat-buildout-calculator', changefreq: 'weekly', priority: '0.95' },
-  { path: '/templates', changefreq: 'weekly', priority: '0.9' },
-  { path: '/buy-a-laundromat', changefreq: 'weekly', priority: '0.9' },
-  { path: '/sell-your-laundromat', changefreq: 'weekly', priority: '0.9' },
-  { path: '/funding', changefreq: 'weekly', priority: '0.9' },
-  { path: '/pricing', changefreq: 'weekly', priority: '0.9' },
-  { path: '/blog', changefreq: 'daily', priority: '0.9' },
-  { path: '/contact', changefreq: 'monthly', priority: '0.6' },
-  { path: '/privacy', changefreq: 'monthly', priority: '0.4' },
-  { path: '/tos', changefreq: 'monthly', priority: '0.4' },
-  { path: '/refund-policy', changefreq: 'monthly', priority: '0.5' },
+  { path: '/', changefreq: 'weekly', priority: '1.0', lastmod: '2026-12-01' },
+  { path: '/laundromat-valuation-calculator', changefreq: 'weekly', priority: '0.95', lastmod: '2026-11-28' },
+  { path: '/laundromat-buildout-calculator', changefreq: 'weekly', priority: '0.95', lastmod: '2026-11-28' },
+  { path: '/templates', changefreq: 'weekly', priority: '0.95', lastmod: '2026-12-01' },
+  { path: '/marketplace', changefreq: 'daily', priority: '0.95', lastmod: '2026-12-01' },
+  { path: '/buy-a-laundromat', changefreq: 'weekly', priority: '0.9', lastmod: '2026-11-28' },
+  { path: '/sell-your-laundromat', changefreq: 'weekly', priority: '0.9', lastmod: '2026-11-28' },
+  { path: '/funding', changefreq: 'weekly', priority: '0.9', lastmod: '2026-11-20' },
+  { path: '/pricing', changefreq: 'weekly', priority: '0.9', lastmod: '2026-11-30' },
+  { path: '/blog', changefreq: 'daily', priority: '0.9', lastmod: '2026-12-01' },
+  { path: '/markets', changefreq: 'weekly', priority: '0.9', lastmod: '2026-12-01' },
+  { path: '/error-codes', changefreq: 'weekly', priority: '0.9', lastmod: '2026-12-01' },
+  { path: '/contact', changefreq: 'monthly', priority: '0.6', lastmod: '2026-10-15' },
+  { path: '/privacy', changefreq: 'monthly', priority: '0.4', lastmod: '2026-10-15' },
+  { path: '/tos', changefreq: 'monthly', priority: '0.4', lastmod: '2026-10-15' },
+  { path: '/refund-policy', changefreq: 'monthly', priority: '0.5', lastmod: '2026-10-15' },
 ];
 
 export const AI_CRAWLER_USER_AGENTS = [
@@ -120,11 +136,21 @@ export function buildSitemapXml(
     '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">',
   ];
 
+  const newestPostDate = publishedPosts
+    .filter((p) => p.status === 'published')
+    .map((p) => toIsoDate(p.updatedAt || p.publishedAt || nowIso))
+    .sort()
+    .pop();
+
   for (const route of STATIC_SITEMAP_ROUTES) {
     const loc = route.path === '/' ? `${CANONICAL_ORIGIN}/` : `${CANONICAL_ORIGIN}${route.path}`;
+    const routeLastMod =
+      route.path === '/blog' && newestPostDate
+        ? newestPostDate
+        : route.lastmod || defaultLastMod;
     lines.push('  <url>');
     lines.push(`    <loc>${escapeXml(loc)}</loc>`);
-    lines.push(`    <lastmod>${defaultLastMod}</lastmod>`);
+    lines.push(`    <lastmod>${routeLastMod}</lastmod>`);
     lines.push(`    <changefreq>${route.changefreq}</changefreq>`);
     lines.push(`    <priority>${route.priority}</priority>`);
     lines.push('  </url>');
@@ -151,8 +177,101 @@ export function buildSitemapXml(
     lines.push('  </url>');
   }
 
+  for (const metro of METRO_MARKET_GUIDES) {
+    const loc = `${CANONICAL_ORIGIN}/markets/${encodeURIComponent(metro.slug)}`;
+    lines.push('  <url>');
+    lines.push(`    <loc>${escapeXml(loc)}</loc>`);
+    lines.push(`    <lastmod>${toIsoDate(metro.updatedAt || nowIso)}</lastmod>`);
+    lines.push('    <changefreq>monthly</changefreq>');
+    lines.push('    <priority>0.85</priority>');
+    lines.push('  </url>');
+  }
+
+  for (const code of PUBLIC_ERROR_CODES) {
+    const loc = `${CANONICAL_ORIGIN}/error-codes/${encodeURIComponent(code.slug)}`;
+    lines.push('  <url>');
+    lines.push(`    <loc>${escapeXml(loc)}</loc>`);
+    lines.push(`    <lastmod>${defaultLastMod}</lastmod>`);
+    lines.push('    <changefreq>monthly</changefreq>');
+    lines.push('    <priority>0.75</priority>');
+    lines.push('  </url>');
+  }
+
   lines.push('</urlset>');
   return lines.join('\n');
+}
+
+/**
+ * Builds the deduplicated canonical URL list for IndexNow instant indexing pings.
+ */
+export function buildIndexNowUrlList(publishedPosts: readonly BlogPostRecord[]): string[] {
+  const urls = new Set<string>();
+  for (const route of STATIC_SITEMAP_ROUTES) {
+    urls.add(route.path === '/' ? `${CANONICAL_ORIGIN}/` : `${CANONICAL_ORIGIN}${route.path}`);
+  }
+  for (const post of publishedPosts) {
+    if (post.status === 'published' && post.slug) {
+      urls.add(`${CANONICAL_ORIGIN}/blog/${encodeURIComponent(post.slug)}`);
+    }
+  }
+  for (const metro of METRO_MARKET_GUIDES) {
+    urls.add(`${CANONICAL_ORIGIN}/markets/${encodeURIComponent(metro.slug)}`);
+  }
+  for (const code of PUBLIC_ERROR_CODES) {
+    urls.add(`${CANONICAL_ORIGIN}/error-codes/${encodeURIComponent(code.slug)}`);
+  }
+  return Array.from(urls);
+}
+
+/**
+ * Generates a valid RSS 2.0 XML feed for published WashBizHub underwriting guides
+ * so Google Discover, Bing, Flipboard, and syndication aggregators pick up new articles immediately.
+ */
+export function buildRssXml(
+  publishedPosts: readonly BlogPostRecord[],
+  nowIso: string = new Date().toISOString()
+): string {
+  const published = publishedPosts
+    .filter((p) => p.status === 'published' && p.slug)
+    .slice()
+    .sort((a, b) => {
+      const da = new Date(a.updatedAt || a.publishedAt || nowIso).getTime();
+      const db = new Date(b.updatedAt || b.publishedAt || nowIso).getTime();
+      return db - da;
+    });
+
+  const lastBuildDate = new Date(nowIso).toUTCString();
+  const items = published.map((post) => {
+    const link = `${CANONICAL_ORIGIN}/blog/${encodeURIComponent(post.slug)}`;
+    const pubDate = new Date(post.publishedAt || nowIso).toUTCString();
+    const title = post.seoTitle || post.title;
+    const desc = post.directAnswer || post.metaDescription || post.excerpt;
+    return [
+      '    <item>',
+      `      <title>${escapeXml(title)}</title>`,
+      `      <link>${escapeXml(link)}</link>`,
+      `      <guid isPermaLink="true">${escapeXml(link)}</guid>`,
+      `      <pubDate>${escapeXml(pubDate)}</pubDate>`,
+      `      <category>${escapeXml(post.category)}</category>`,
+      `      <description>${escapeXml(desc)}</description>`,
+      '    </item>',
+    ].join('\n');
+  });
+
+  return [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    '<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">',
+    '  <channel>',
+    '    <title>WashBizHub — Commercial Laundromat Underwriting &amp; Valuation Guides</title>',
+    `    <link>${CANONICAL_ORIGIN}/blog</link>`,
+    `    <atom:link href="${CANONICAL_ORIGIN}/rss.xml" rel="self" type="application/rss+xml" />`,
+    '    <description>Institutional guides on laundromat valuation, CLEANBI™ scoring, SBA 7(a) 1.25x DSCR underwriting, equipment depreciation, and commercial error code diagnostics.</description>',
+    '    <language>en-us</language>',
+    `    <lastBuildDate>${escapeXml(lastBuildDate)}</lastBuildDate>`,
+    ...items,
+    '  </channel>',
+    '</rss>',
+  ].join('\n');
 }
 
 /**
@@ -211,6 +330,9 @@ export function buildLlmsTxt(publishedPosts: readonly BlogPostRecord[]): string 
     `- [Commercial Funding & Equipment Hub](${CANONICAL_ORIGIN}/funding): SBA 7(a) acquisition lenders, working capital partners, nationwide Dexter/Continental equipment quotes (AAdvantage Laundry Systems), and turnkey ATM placement.`,
     `- [Pricing & Underwriting Plans](${CANONICAL_ORIGIN}/pricing): $0 Free Grade, $49 Full CLEANBI™ Report, $129 Acquisition Memo, $249 Buyer Bundle, $149/mo Pro, and $399/mo Broker/Elite.`,
     `- [Underwriting Guides & Playbooks](${CANONICAL_ORIGIN}/blog): Institutional laundromat valuation, SBA 7(a) DSCR, equipment retool, and due diligence guides.`,
+    `- [U.S. Metro Laundromat Market Guides (${METRO_MARKET_GUIDES.length} Metros)](${CANONICAL_ORIGIN}/markets): Local renter density, NNN rent bands, electricity/gas tariffs, groundwater temps, and SBA 7(a) deal benchmarks.`,
+    `- [Commercial Laundry Error Code Directory (${PUBLIC_ERROR_CODES.length} Fault Codes)](${CANONICAL_ORIGIN}/error-codes): Free troubleshooting steps, OEM part numbers, and service test-mode entry for Speed Queen, Dexter, Huebsch, Continental Girbau, Electrolux, Wascomat, Maytag, LG, ADC, Nayax, and PayRange.`,
+    `- [RSS 2.0 Syndication Feed](${CANONICAL_ORIGIN}/rss.xml): Live feed of published WashBizHub underwriting guides.`,
     '',
     '## Key Underwriting Benchmarks',
     '- **Stabilized Multiple:** 3.5x-4.5x verified annual SDE (2.5x-3.4x for aging zombie fleets; 4.4x-5.2x for modern high-spin stores; shifts to EBITDA above $1,000,000).',
@@ -371,6 +493,9 @@ export function buildLlmsFullTxt(publishedPosts: readonly BlogPostRecord[]): str
     `- **Buyer Acquisition Desk:** ${CANONICAL_ORIGIN}/buy-a-laundromat`,
     `- **Seller Confidential Valuation Desk:** ${CANONICAL_ORIGIN}/sell-your-laundromat`,
     `- **Commercial Funding & Equipment Hub:** ${CANONICAL_ORIGIN}/funding`,
+    `- **U.S. Metro Market Guides (${METRO_MARKET_GUIDES.length} Metros):** ${CANONICAL_ORIGIN}/markets`,
+    `- **Commercial Laundry Error Code Directory (${PUBLIC_ERROR_CODES.length} Fault Codes):** ${CANONICAL_ORIGIN}/error-codes`,
+    `- **RSS 2.0 Feed:** ${CANONICAL_ORIGIN}/rss.xml`,
     '',
     '---',
     '',
@@ -389,13 +514,36 @@ export const LEGACY_INDEXED_301_REDIRECTS: Readonly<Record<string, string>> = {
   // Short legacy route aliases
   '/calculators': '/laundromat-valuation-calculator',
   '/simulator': '/laundromat-valuation-calculator',
+  '/valuation': '/laundromat-valuation-calculator',
+  '/valuation-calculator': '/laundromat-valuation-calculator',
+  '/sba-calculator': '/laundromat-valuation-calculator',
+  '/laundromat-calculator': '/laundromat-valuation-calculator',
+  '/cleanbi': '/',
+  '/cleanbi-grader': '/',
   '/workbooks': '/templates',
+  '/store': '/templates',
+  '/vault': '/templates',
   '/water-heater-sizing-calculator': '/laundromat-buildout-calculator',
   '/buildout-calculator': '/laundromat-buildout-calculator',
   '/laundromat-mechanical-calculator': '/laundromat-buildout-calculator',
   '/buyers': '/buy-a-laundromat',
+  '/buy': '/buy-a-laundromat',
+  '/listings': '/marketplace',
+  '/for-sale': '/marketplace',
   '/sellers': '/sell-your-laundromat',
+  '/sell': '/sell-your-laundromat',
+  '/sba': '/funding',
+  '/lenders': '/funding',
+  '/financing': '/funding',
+  '/equipment': '/funding',
+  '/resources': '/blog',
+  '/articles': '/blog',
+  '/guides': '/blog',
+  '/about': '/contact',
+  '/privacy-policy': '/privacy',
+  '/terms-of-service': '/tos',
   '/terms': '/tos',
+  '/refunds': '/refund-policy',
   // Legacy indexed calculator, feature, partner, community & doctrine URLs
   '/downtime-cost-calculator': '/laundromat-valuation-calculator',
   '/laundromat-startup-cost-calculator': '/laundromat-valuation-calculator',
@@ -419,15 +567,15 @@ export function resolveLegacyRedirect(pathname: string): string | null {
     return exactMatch;
   }
 
-  // Legacy WordPress / directory crawl capture (exact + nested subpaths)
+  // Legacy WordPress / directory / template-vault crawl capture (exact + nested subpaths)
   if (clean === '/laundromats-for-sale' || clean.startsWith('/laundromats-for-sale/')) {
     return '/buy-a-laundromat';
   }
-  if (clean === '/error-codes' || clean.startsWith('/error-codes/')) {
-    return '/blog';
-  }
   if (clean === '/insurance-partners' || clean.startsWith('/insurance-partners/')) {
     return '/pricing';
+  }
+  if (clean.startsWith('/t/')) {
+    return '/templates';
   }
 
   return null;
@@ -484,12 +632,15 @@ export const VALID_SPA_ROUTES: ReadonlySet<string> = new Set([
   '/',
   '/laundromat-valuation-calculator',
   '/laundromat-buildout-calculator',
+  '/marketplace',
   '/buy-a-laundromat',
   '/sell-your-laundromat',
   '/funding',
   '/templates',
   '/pricing',
   '/blog',
+  '/error-codes',
+  '/markets',
   '/broker',
   '/privacy',
   '/tos',
@@ -501,7 +652,7 @@ export const VALID_SPA_ROUTES: ReadonlySet<string> = new Set([
 
 /**
  * Returns true if the requested frontend pathname matches a real live SPA route
- * (or a published `/blog/:slug` article).
+ * (or a published `/blog/:slug`, `/error-codes/:slug`, or `/markets/:slug` route).
  */
 export function isValidSpaRoute(
   pathname: string,
@@ -523,6 +674,30 @@ export function isValidSpaRoute(
     return publishedPosts.some(
       (p) => p.status === 'published' && p.slug.toLowerCase() === decodedSlug
     );
+  }
+
+  if (clean.startsWith('/error-codes/') && clean.length > '/error-codes/'.length) {
+    const remainder = clean.slice('/error-codes/'.length);
+    if (!remainder || remainder.includes('/')) return false;
+    let decodedSlug = remainder;
+    try {
+      decodedSlug = decodeURIComponent(remainder).toLowerCase();
+    } catch {
+      decodedSlug = remainder.toLowerCase();
+    }
+    return Boolean(getErrorCodeBySlug(decodedSlug));
+  }
+
+  if (clean.startsWith('/markets/') && clean.length > '/markets/'.length) {
+    const remainder = clean.slice('/markets/'.length);
+    if (!remainder || remainder.includes('/')) return false;
+    let decodedSlug = remainder;
+    try {
+      decodedSlug = decodeURIComponent(remainder).toLowerCase();
+    } catch {
+      decodedSlug = remainder.toLowerCase();
+    }
+    return Boolean(getMetroMarketBySlug(decodedSlug));
   }
 
   return false;
@@ -599,6 +774,91 @@ export function resolveServerRouteSeo(
     };
   }
 
+  // Dynamic `/error-codes/:slug` resolution (single segment only)
+  if (normalizedLower.startsWith('/error-codes/') && normalizedLower.length > '/error-codes/'.length) {
+    const remainder = clean.slice('/error-codes/'.length);
+    if (!remainder.includes('/')) {
+      let decodedSlug = remainder;
+      try {
+        decodedSlug = decodeURIComponent(remainder).toLowerCase();
+      } catch {
+        decodedSlug = remainder.toLowerCase();
+      }
+      const item = getErrorCodeBySlug(decodedSlug);
+      if (item) {
+        const title = clampSeoTitle(`${item.manufacturer} ${item.code}: ${item.title} Fix | WashBizHub`);
+        const description = clampMetaDescription(
+          `Fix ${item.manufacturer} ${item.machineType} error code ${item.code} (${item.title}). Step-by-step troubleshooting, OEM part numbers, and service test mode entry.`
+        );
+        return {
+          title,
+          description,
+          canonicalUrl: `${CANONICAL_ORIGIN}/error-codes/${encodeURIComponent(item.slug)}`,
+          ogType: 'article',
+          ogImage: DEFAULT_OG_IMAGE_URL,
+          robots: 'index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1',
+          isNotFound: false,
+          jsonLd: buildErrorCodeDetailJsonLd(item),
+        };
+      }
+    }
+    return {
+      title: 'Error Code Not Found (404) | WashBizHub',
+      description:
+        'The requested commercial laundry error code could not be found. Browse all 39 verified fault codes in the WashBizHub Error Code Directory.',
+      canonicalUrl: `${CANONICAL_ORIGIN}/error-codes`,
+      ogType: 'website',
+      ogImage: DEFAULT_OG_IMAGE_URL,
+      robots: 'noindex, nofollow',
+      isNotFound: true,
+      jsonLd: null,
+    };
+  }
+
+  // Dynamic `/markets/:slug` resolution (single segment only)
+  if (normalizedLower.startsWith('/markets/') && normalizedLower.length > '/markets/'.length) {
+    const remainder = clean.slice('/markets/'.length);
+    if (!remainder.includes('/')) {
+      let decodedSlug = remainder;
+      try {
+        decodedSlug = decodeURIComponent(remainder).toLowerCase();
+      } catch {
+        decodedSlug = remainder.toLowerCase();
+      }
+      const metro = getMetroMarketBySlug(decodedSlug);
+      if (metro) {
+        const title = clampSeoTitle(
+          `Buy a Laundromat in ${metro.city}, ${metro.state} | 2026 Market Guide`
+        );
+        const description = clampMetaDescription(
+          `2026 ${metro.city}, ${metro.state} laundromat market guide: ${metro.sdeMultipleBand}, ${metro.renterSharePct}% renter share, ${metro.avgCommercialRentSqFt} rent, and SBA 7(a) deal math.`
+        );
+        return {
+          title,
+          description,
+          canonicalUrl: `${CANONICAL_ORIGIN}/markets/${encodeURIComponent(metro.slug)}`,
+          ogType: 'article',
+          ogImage: DEFAULT_OG_IMAGE_URL,
+          robots: 'index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1',
+          isNotFound: false,
+          modifiedTime: metro.updatedAt,
+          jsonLd: buildMetroMarketJsonLd(metro),
+        };
+      }
+    }
+    return {
+      title: 'Market Guide Not Found (404) | WashBizHub',
+      description:
+        'The requested U.S. laundromat market guide could not be found. Browse all major metro underwriting guides on WashBizHub.',
+      canonicalUrl: `${CANONICAL_ORIGIN}/markets`,
+      ogType: 'website',
+      ogImage: DEFAULT_OG_IMAGE_URL,
+      robots: 'noindex, nofollow',
+      isNotFound: true,
+      jsonLd: null,
+    };
+  }
+
   if (!isValidSpaRoute(normalizedLower, publishedPosts)) {
     return {
       title: 'Page Not Found (404) | WashBizHub',
@@ -648,6 +908,12 @@ export function resolveServerRouteSeo(
     case 'blog':
       jsonLd = buildBlogIndexJsonLd(publishedPosts);
       break;
+    case 'errorCodes':
+      jsonLd = buildErrorCodesHubJsonLd();
+      break;
+    case 'markets':
+      jsonLd = buildMarketsHubJsonLd();
+      break;
     case 'contact':
     case 'privacy':
     case 'tos':
@@ -679,7 +945,8 @@ export function resolveServerRouteSeo(
  */
 export function injectRouteSeoIntoHtml(
   html: string,
-  seo: ServerRouteSeoPayload
+  seo: ServerRouteSeoPayload,
+  ssrBodyHtml?: string
 ): string {
   const safeTitle = escapeHtmlAttr(seo.title);
   const safeDesc = escapeHtmlAttr(seo.description);
@@ -696,6 +963,7 @@ export function injectRouteSeoIntoHtml(
     .replace(/<meta\s+name=["']description["'][^>]*>/gi, '')
     .replace(/<meta\s+name=["']robots["'][^>]*>/gi, '')
     .replace(/<link\s+rel=["']canonical["'][^>]*>/gi, '')
+    .replace(/<link\s+rel=["']alternate["'][^>]*type=["']application\/rss\+xml["'][^>]*>/gi, '')
     .replace(/<meta\s+property=["']og:[^"']+["'][^>]*>/gi, '')
     .replace(/<meta\s+property=["']article:[^"']+["'][^>]*>/gi, '')
     .replace(/<meta\s+name=["']twitter:[^"']+["'][^>]*>/gi, '')
@@ -709,6 +977,7 @@ export function injectRouteSeoIntoHtml(
     `<meta name="description" content="${safeDesc}" />`,
     `<meta name="robots" content="${safeRobots}" />`,
     `<link rel="canonical" href="${safeCanonical}" />`,
+    `<link rel="alternate" type="application/rss+xml" title="WashBizHub Underwriting Guides" href="${CANONICAL_ORIGIN}/rss.xml" />`,
     `<meta property="og:site_name" content="${safeSiteName}" />`,
     `<meta property="og:locale" content="en_US" />`,
     `<meta property="og:type" content="${safeOgType}" />`,
@@ -744,9 +1013,19 @@ export function injectRouteSeoIntoHtml(
 
   const block = `    ${headTags.join('\n    ')}\n`;
   if (out.includes('</head>')) {
-    return out.replace('</head>', `${block}  </head>`);
+    out = out.replace('</head>', () => `${block}  </head>`);
+  } else {
+    out = `${block}${out}`;
   }
-  return `${block}${out}`;
+
+  if (ssrBodyHtml && ssrBodyHtml.trim().length > 0) {
+    out = out.replace(
+      /<div\s+id=["']root["']\s*>\s*<\/div>/i,
+      () => `<div id="root">${ssrBodyHtml}</div>`
+    );
+  }
+
+  return out;
 }
 
 export { PUBLIC_INDEXABLE_SEO_ROUTES };

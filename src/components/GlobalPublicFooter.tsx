@@ -22,10 +22,21 @@ const PLATFORM_LINKS = [
   { label: 'Templates & Workbooks', href: '/templates' },
   { label: 'Funding & Equipment', href: '/funding' },
   { label: 'Pricing', href: '/pricing' },
-  { label: 'Buy a Laundromat', href: '/buy-a-laundromat' },
+  { label: 'Marketplace', href: '/marketplace' },
   { label: 'Sell Your Laundromat', href: '/sell-your-laundromat' },
-  { label: 'Insights', href: '/blog' },
+  { label: 'U.S. Markets', href: '/markets' },
+  { label: 'Error Codes', href: '/error-codes' },
+  { label: 'Insights & Guides', href: '/blog' },
   { label: 'Broker Desk', href: '/broker' },
+] as const;
+
+const TOP_METRO_LINKS = [
+  { label: 'Los Angeles, CA', href: '/markets/los-angeles-ca' },
+  { label: 'New York, NY', href: '/markets/new-york-ny' },
+  { label: 'Chicago, IL', href: '/markets/chicago-il' },
+  { label: 'Houston, TX', href: '/markets/houston-tx' },
+  { label: 'Dallas–Fort Worth, TX', href: '/markets/dallas-fort-worth-tx' },
+  { label: 'Miami, FL', href: '/markets/miami-fl' },
 ] as const;
 
 const COMPLIANCE_LINKS = [
@@ -127,9 +138,44 @@ export default function GlobalPublicFooter({
                   </a>
                 </li>
               ))}
+              <li>
+                <a
+                  href="/rss.xml"
+                  className="min-h-[36px] md:min-h-[28px] inline-flex items-center text-slate-300 hover:text-[#C8A661] transition-colors whitespace-nowrap"
+                >
+                  RSS Feed (.xml)
+                </a>
+              </li>
             </ul>
           </nav>
         </div>
+
+        {/* High-Intent Regional Market Cross-Links */}
+        <nav
+          aria-label="Popular U.S. laundromat markets"
+          className="pt-5 border-t border-[#1E3354]/80 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs"
+        >
+          <span className="font-mono uppercase tracking-wider text-[11px] text-[#C8A661] font-semibold">
+            Top Markets:
+          </span>
+          {TOP_METRO_LINKS.map((metro) => (
+            <a
+              key={metro.href}
+              href={metro.href}
+              onClick={(e) => handleSpaLinkClick(e, metro.href)}
+              className="text-slate-300 hover:text-white transition-colors"
+            >
+              {metro.label}
+            </a>
+          ))}
+          <a
+            href="/markets"
+            onClick={(e) => handleSpaLinkClick(e, '/markets')}
+            className="text-[#2BB5B2] hover:text-white font-semibold transition-colors"
+          >
+            All U.S. Markets →
+          </a>
+        </nav>
 
         <div className="pt-6 border-t border-[#1E3354] space-y-1.5 text-xs text-slate-400">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">

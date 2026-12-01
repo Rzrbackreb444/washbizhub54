@@ -469,6 +469,150 @@
         "id", "workspaceScope", "source", "name", "email", "phone",
         "askingPrice", "address", "cleanbiGrade", "cleanbiScore", "notes", "createdAt"
       ]
+    },
+    "MarketplaceListing": {
+      "title": "MarketplaceListing",
+      "description": "Public teaser laundromat listing displayed in the WashBizHub Marketplace (zero CLEANBI grades stored or shown).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "workspaceScope": { "type": "string", "enum": ["broker_admin"] },
+        "codeName": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "headline": { "type": "string", "minLength": 4, "maxLength": 200 },
+        "city": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "state": { "type": "string", "minLength": 2, "maxLength": 2, "pattern": "^[A-Z]{2}$" },
+        "metroArea": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "corridorType": { "type": "string", "enum": ["urban_high_density", "suburban_anchor", "neighborhood_corner", "freestanding_pad"] },
+        "archetype": { "type": "string", "enum": ["modernized_high_spin", "real_estate_included", "wdf_commercial", "unattended_card", "value_add_retool"] },
+        "status": { "type": "string", "enum": ["published", "under_loi", "sold"] },
+        "featured": { "type": "boolean" },
+        "ndaRequired": { "type": "boolean" },
+        "askingPrice": { "type": "number" },
+        "annualGross": { "type": "number" },
+        "annualSde": { "type": "number" },
+        "monthlyRent": { "type": "number" },
+        "leaseYearsRemaining": { "type": "number" },
+        "realEstateIncluded": { "type": "boolean" },
+        "estimatedRealEstateValue": { "type": "number" },
+        "sbaEligible": { "type": "boolean" },
+        "sellerFinancingAvailable": { "type": "boolean" },
+        "washerCount": { "type": "number" },
+        "dryerCount": { "type": "number" },
+        "sqFt": { "type": "number" },
+        "avgEquipmentAgeYears": { "type": "number" },
+        "equipmentBrands": { "type": "array" },
+        "paymentSystem": { "type": "string", "enum": ["Card + App", "Hybrid Coin/Card", "Coin-Op"] },
+        "wdfMonthlyRevenue": { "type": "number" },
+        "attendedMode": { "type": "string", "enum": ["Unattended / Remote", "Semi-Attended", "Full-Attended WDF"] },
+        "hoursWeeklyOwner": { "type": "number" },
+        "highlights": { "type": "array" },
+        "summary": { "type": "string", "maxLength": 2000 },
+        "images": { "type": "array" },
+        "videoUrl": { "type": "string", "maxLength": 500 },
+        "videoDurationLabel": { "type": "string", "maxLength": 60 },
+        "publicAddress": { "type": "string", "maxLength": 220 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "workspaceScope", "codeName", "headline", "city", "state", "metroArea",
+        "corridorType", "archetype", "status", "featured", "ndaRequired",
+        "askingPrice", "annualGross", "annualSde", "monthlyRent", "leaseYearsRemaining",
+        "realEstateIncluded", "estimatedRealEstateValue", "sbaEligible", "sellerFinancingAvailable",
+        "washerCount", "dryerCount", "sqFt", "avgEquipmentAgeYears", "equipmentBrands",
+        "paymentSystem", "wdfMonthlyRevenue", "attendedMode", "hoursWeeklyOwner",
+        "highlights", "summary", "images", "videoUrl", "videoDurationLabel",
+        "publicAddress", "createdAt", "updatedAt"
+      ]
+    },
+    "MarketplaceVault": {
+      "title": "MarketplaceVault",
+      "description": "Confidential NDA-gated listing vault containing exact street address, P&L breakdown, lease abstract, and broker contact.",
+      "type": "object",
+      "properties": {
+        "listingId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "exactStreetAddress": { "type": "string", "minLength": 3, "maxLength": 220 },
+        "plazaOrParcelName": { "type": "string", "maxLength": 180 },
+        "verifiedPnlSummary": { "type": "string", "maxLength": 1200 },
+        "monthlyUtilitiesBreakdown": { "type": "string", "maxLength": 600 },
+        "waterAuditNotes": { "type": "string", "maxLength": 800 },
+        "leaseAbstract": { "type": "string", "maxLength": 1000 },
+        "equipmentSerialSummary": { "type": "string", "maxLength": 1000 },
+        "brokerContactName": { "type": "string", "maxLength": 120 },
+        "brokerDirectEmail": { "type": "string", "maxLength": 160 },
+        "brokerDirectPhone": { "type": "string", "maxLength": 60 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "listingId", "exactStreetAddress", "plazaOrParcelName", "verifiedPnlSummary",
+        "monthlyUtilitiesBreakdown", "waterAuditNotes", "leaseAbstract",
+        "equipmentSerialSummary", "brokerContactName", "brokerDirectEmail",
+        "brokerDirectPhone", "updatedAt"
+      ]
+    },
+    "MarketplaceNda": {
+      "title": "MarketplaceNda",
+      "description": "Immutable executed Mutual NDA & Non-Circumvention audit record unlocking confidential listing vault access.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "workspaceScope": { "type": "string", "enum": ["broker_admin"] },
+        "listingId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "listingCodeName": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "signerUid": { "type": "string", "maxLength": 128 },
+        "signerName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "signerEmail": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "signerPhone": { "type": "string", "minLength": 7, "maxLength": 40 },
+        "buyerType": { "type": "string", "enum": ["Individual Buyer", "Multi-Store Operator", "Private Investor / Fund", "SBA Lender / Advisor"] },
+        "typedSignature": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "agreedToNonCircumvention": { "type": "boolean" },
+        "liquidCapitalConfirmed": { "type": "boolean" },
+        "ndaReceiptId": { "type": "string", "maxLength": 40 },
+        "signatureHash": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "workspaceScope", "listingId", "listingCodeName", "signerUid",
+        "signerName", "signerEmail", "signerPhone", "buyerType", "typedSignature",
+        "agreedToNonCircumvention", "liquidCapitalConfirmed", "ndaReceiptId",
+        "signatureHash", "createdAt"
+      ]
+    },
+    "BuyerMandate": {
+      "title": "BuyerMandate",
+      "description": "4-Pillar Smart Match buyer mandate (What / Where / Why / How) registered for off-market broker alerts.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "workspaceScope": { "type": "string", "enum": ["broker_admin"] },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "buyerName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "buyerEmail": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "buyerPhone": { "type": "string", "maxLength": 40 },
+        "archetypes": { "type": "array" },
+        "minPrice": { "type": "number" },
+        "maxPrice": { "type": "number" },
+        "minMachines": { "type": "number" },
+        "minAnnualSde": { "type": "number" },
+        "realEstatePref": { "type": "string", "enum": ["required", "preferred", "lease_only", "either"] },
+        "targetStates": { "type": "array" },
+        "targetMetros": { "type": "string", "maxLength": 200 },
+        "corridorType": { "type": "string", "enum": ["urban_high_density", "suburban_anchor", "neighborhood_corner", "freestanding_pad", "any"] },
+        "primaryGoal": { "type": "string", "enum": ["semi_absentee_cashflow", "owner_operator_income", "value_add_retool_refi", "portfolio_rollup", "real_estate_tax_depreciation"] },
+        "financingTypes": { "type": "array" },
+        "liquidCapital": { "type": "number" },
+        "timeline": { "type": "string", "enum": ["immediate_30d", "1_3_months", "3_6_months", "6_12_months"] },
+        "preApproved": { "type": "boolean" },
+        "customNotes": { "type": "string", "maxLength": 2000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "workspaceScope", "ownerUid", "buyerName", "buyerEmail", "buyerPhone",
+        "archetypes", "minPrice", "maxPrice", "minMachines", "minAnnualSde",
+        "realEstatePref", "targetStates", "targetMetros", "corridorType",
+        "primaryGoal", "financingTypes", "liquidCapital", "timeline",
+        "preApproved", "customNotes", "createdAt"
+      ]
     }
   },
   "firestore": {
@@ -547,6 +691,22 @@
     "/brokerLeads/{leadId}": {
       "schema": { "$ref": "#/entities/BrokerLead" },
       "description": "Inline Request Broker Deal Review leads submitted from analyzed properties. Public write-only strictly validated creates; admin-only reads and deletes."
+    },
+    "/marketplace_listings/{listingId}": {
+      "schema": { "$ref": "#/entities/MarketplaceListing" },
+      "description": "Public teaser laundromat marketplace listings. Published listings are publicly readable; all writes/deletes are strictly admin-only."
+    },
+    "/marketplace_listings/{listingId}/vault/{vaultDocId}": {
+      "schema": { "$ref": "#/entities/MarketplaceVault" },
+      "description": "Confidential NDA-gated vault subcollection. Readable only by broker admin or a verified user with an executed NDA document in /marketplace_ndas."
+    },
+    "/marketplace_ndas/{ndaId}": {
+      "schema": { "$ref": "#/entities/MarketplaceNda" },
+      "description": "Immutable executed Mutual NDA audit records. Strictly validated creates; owner get and admin full read/delete."
+    },
+    "/buyer_mandates/{mandateId}": {
+      "schema": { "$ref": "#/entities/BuyerMandate" },
+      "description": "4-Pillar Smart Match Buyer Mandates (What/Where/Why/How) for off-market broker notifications. Strictly validated creates; owner get and admin full read/delete."
     }
   }
 }

@@ -23,6 +23,18 @@ import {
   DOCTRINE_BOOK_COVER_URL,
   DOCTRINE_EDITION,
 } from '../config/laundromat-doctrine.ts';
+import {
+  EXCEL_VAULT_BUNDLES,
+  EXCEL_VAULT_WORKBOOKS,
+} from '../config/excel-vault-catalog.ts';
+import {
+  PUBLIC_ERROR_CODES,
+  type PublicErrorCodeRecord,
+} from '../config/error-code-slugs.ts';
+import {
+  METRO_MARKET_GUIDES,
+  type MetroMarketGuide,
+} from '../config/metro-markets.ts';
 
 export const CANONICAL_SITE_URL = SITE_ORIGIN;
 export const BRAND_LOGO_URL = `${SITE_ORIGIN}/assets/aistudio/washbizhub_horizontal_trimmed.png`;
@@ -577,6 +589,29 @@ export function buildTemplatesJsonLd(): Record<string, unknown> {
     };
   });
 
+  const excelOffers = [
+    ...EXCEL_VAULT_WORKBOOKS.map((wb) => ({
+      '@type': 'Offer',
+      sku: wb.code,
+      name: `${wb.code} ${wb.title} (Excel .xlsx)`,
+      price: String(wb.priceDollars),
+      priceCurrency: 'USD',
+      availability: 'https://schema.org/InStock',
+      url: `${templatesUrl}#excel-vault`,
+      description: wb.blurb,
+    })),
+    ...EXCEL_VAULT_BUNDLES.map((bundle) => ({
+      '@type': 'Offer',
+      sku: bundle.sku,
+      name: `${bundle.name} (${bundle.codes.length} Excel Workbooks)`,
+      price: String(bundle.priceDollars),
+      priceCurrency: 'USD',
+      availability: 'https://schema.org/InStock',
+      url: `${templatesUrl}#excel-vault`,
+      description: bundle.pitch,
+    })),
+  ];
+
   return {
     '@context': 'https://schema.org',
     '@graph': [
@@ -585,18 +620,18 @@ export function buildTemplatesJsonLd(): Record<string, unknown> {
         '@type': 'CollectionPage',
         '@id': `${templatesUrl}#collection`,
         url: templatesUrl,
-        name: 'Laundromat Business Plan, Startup Budget & Equipment Templates',
+        name: 'Laundromat Business Plan, Startup Budget & 13-Workbook Excel Vault',
         description:
-          'Lender-ready commercial laundromat PDF workbooks built from The Laundromat Doctrine: Business Plan & Loan Proposal Master ($49), Startup Budget Calculator ($39), Equipment Planner ($39), and Complete Operator Vault ($99).',
+          'Lender-ready commercial laundromat PDF workbooks and 13 live-formula Excel models (2,738 formulas) built from The Laundromat Doctrine.',
         isPartOf: { '@id': `${CANONICAL_SITE_URL}/#website` },
         mainEntity: {
           '@type': 'Product',
-          name: 'WashBizHub Complete Operator Template Vault',
+          name: 'WashBizHub Operator PDF Workbooks & 13-Workbook Excel Vault',
           brand: { '@type': 'Brand', name: BRAND_NAME },
           image: DEFAULT_SOCIAL_IMAGE_URL,
           description:
-            'All 3 WashBizHub Professional Series PDF workbooks (53 pages, 37 sections) for SBA 7(a) business plans, buildout budgets, and equipment floor plans.',
-          offers: templateOffers,
+            '3 fillable WashBizHub Professional Series PDF workbooks (53 pages) plus 13 Excel (.xlsx) financial models with 2,738 live formulas across buying, building, running, and selling laundromats.',
+          offers: [...templateOffers, ...excelOffers],
         },
       },
       buildFaqPageNode(`${templatesUrl}#faq`, TEMPLATES_AEO_FAQS),
@@ -823,5 +858,195 @@ export function buildBlogArticleJsonLd(post: BlogPostRecord): Record<string, unk
   return {
     '@context': 'https://schema.org',
     '@graph': graph,
+  };
+}
+
+export function buildErrorCodesHubJsonLd(): Record<string, unknown> {
+  const hubUrl = `${CANONICAL_SITE_URL}/error-codes`;
+  return {
+    '@context': 'https://schema.org',
+    '@graph': [
+      buildOrganizationNode(),
+      {
+        '@type': 'CollectionPage',
+        '@id': `${hubUrl}#collection`,
+        url: hubUrl,
+        name: 'Commercial Laundromat Error Code Lookup & Repair Directory',
+        description:
+          'Public commercial laundry fault code lookup covering Speed Queen, Dexter, Huebsch, Continental Girbau, Electrolux, Wascomat, Maytag, LG, ADC, Nayax, and PayRange equipment.',
+        isPartOf: { '@id': `${CANONICAL_SITE_URL}/#website` },
+        mainEntity: {
+          '@type': 'ItemList',
+          numberOfItems: PUBLIC_ERROR_CODES.length,
+          itemListElement: PUBLIC_ERROR_CODES.map((item, idx) => ({
+            '@type': 'ListItem',
+            position: idx + 1,
+            name: `${item.manufacturer} ${item.code} — ${item.title}`,
+            url: `${hubUrl}/${item.slug}`,
+          })),
+        },
+      },
+      {
+        '@type': 'BreadcrumbList',
+        itemListElement: [
+          { '@type': 'ListItem', position: 1, name: 'Home', item: `${CANONICAL_SITE_URL}/` },
+          { '@type': 'ListItem', position: 2, name: 'Error Codes', item: hubUrl },
+        ],
+      },
+    ],
+  };
+}
+
+export function buildErrorCodeDetailJsonLd(item: PublicErrorCodeRecord): Record<string, unknown> {
+  const pageUrl = `${CANONICAL_SITE_URL}/error-codes/${item.slug}`;
+  const faqs: SchemaFaqPair[] = [
+    {
+      question: `What does ${item.manufacturer} error code ${item.code} mean?`,
+      answer: `${item.manufacturer} ${item.machineType} error code ${item.code} (${item.title}) means: ${item.description}`,
+    },
+    {
+      question: `What is the quickest fix for ${item.manufacturer} ${item.code}?`,
+      answer: item.quickFix,
+    },
+    {
+      question: `How do I enter test or service mode on ${item.manufacturer} (${item.code})?`,
+      answer: item.testModeEntry,
+    },
+    {
+      question: `What OEM parts commonly fix ${item.manufacturer} error ${item.code}?`,
+      answer:
+        item.partsWithPricing.length > 0
+          ? item.partsWithPricing
+              .map((p) => `${p.name} (Part #${p.partNumber}, ~$${p.price} via ${p.supplier})`)
+              .join('; ')
+          : `Inspect wiring harnesses, sensors, and control boards associated with ${item.title}.`,
+    },
+  ];
+
+  return {
+    '@context': 'https://schema.org',
+    '@graph': [
+      buildOrganizationNode(),
+      {
+        '@type': 'HowTo',
+        '@id': `${pageUrl}#howto`,
+        name: `How to Fix ${item.manufacturer} ${item.machineType} Error Code ${item.code} (${item.title})`,
+        description: item.description,
+        totalTime: `PT${Math.max(5, Math.round(item.estimatedRepairTime || 30))}M`,
+        supply: item.partsWithPricing.map((p) => ({
+          '@type': 'HowToSupply',
+          name: `${p.name} (${p.partNumber})`,
+        })),
+        step: item.troubleshootingSteps.map((stepText, idx) => ({
+          '@type': 'HowToStep',
+          position: idx + 1,
+          name: `Step ${idx + 1}`,
+          text: stepText,
+        })),
+      },
+      buildFaqPageNode(`${pageUrl}#faq`, faqs),
+      {
+        '@type': 'BreadcrumbList',
+        itemListElement: [
+          { '@type': 'ListItem', position: 1, name: 'Home', item: `${CANONICAL_SITE_URL}/` },
+          {
+            '@type': 'ListItem',
+            position: 2,
+            name: 'Error Codes',
+            item: `${CANONICAL_SITE_URL}/error-codes`,
+          },
+          {
+            '@type': 'ListItem',
+            position: 3,
+            name: `${item.manufacturer} ${item.code}`,
+            item: pageUrl,
+          },
+        ],
+      },
+    ],
+  };
+}
+
+export function buildMarketsHubJsonLd(): Record<string, unknown> {
+  const hubUrl = `${CANONICAL_SITE_URL}/markets`;
+  return {
+    '@context': 'https://schema.org',
+    '@graph': [
+      buildOrganizationNode(),
+      {
+        '@type': 'CollectionPage',
+        '@id': `${hubUrl}#collection`,
+        url: hubUrl,
+        name: 'U.S. Laundromat Market Guides & Local Acquisition Benchmarks',
+        description:
+          'Renter density, commercial rent/sq ft, utility tariffs, groundwater temperature, and SBA 7(a) 1.25x DSCR benchmarks across top U.S. laundromat acquisition markets.',
+        isPartOf: { '@id': `${CANONICAL_SITE_URL}/#website` },
+        mainEntity: {
+          '@type': 'ItemList',
+          numberOfItems: METRO_MARKET_GUIDES.length,
+          itemListElement: METRO_MARKET_GUIDES.map((m, idx) => ({
+            '@type': 'ListItem',
+            position: idx + 1,
+            name: `${m.city}, ${m.state} Laundromat Market Guide`,
+            url: `${hubUrl}/${m.slug}`,
+          })),
+        },
+      },
+      {
+        '@type': 'BreadcrumbList',
+        itemListElement: [
+          { '@type': 'ListItem', position: 1, name: 'Home', item: `${CANONICAL_SITE_URL}/` },
+          { '@type': 'ListItem', position: 2, name: 'U.S. Markets', item: hubUrl },
+        ],
+      },
+    ],
+  };
+}
+
+export function buildMetroMarketJsonLd(metro: MetroMarketGuide): Record<string, unknown> {
+  const pageUrl = `${CANONICAL_SITE_URL}/markets/${metro.slug}`;
+  return {
+    '@context': 'https://schema.org',
+    '@graph': [
+      buildOrganizationNode(),
+      {
+        '@type': 'WebPage',
+        '@id': `${pageUrl}#webpage`,
+        url: pageUrl,
+        name: `Buying & Valuing a Laundromat in ${metro.city}, ${metro.state} (2026 Market Guide)`,
+        description: `${metro.metroLabel} laundromat underwriting benchmarks: ${metro.renterSharePct}% renter share, ${metro.sdeMultipleBand}, ${metro.avgCommercialRentSqFt}, and SBA 7(a) 1.25x DSCR math.`,
+        dateModified: metro.updatedAt,
+        isPartOf: { '@id': `${CANONICAL_SITE_URL}/#website` },
+        about: {
+          '@type': 'Place',
+          name: `${metro.city}, ${metro.stateName}`,
+          address: {
+            '@type': 'PostalAddress',
+            addressLocality: metro.city,
+            addressRegion: metro.state,
+            addressCountry: 'US',
+          },
+        },
+      },
+      buildFaqPageNode(`${pageUrl}#faq`, metro.faqs),
+      {
+        '@type': 'BreadcrumbList',
+        itemListElement: [
+          { '@type': 'ListItem', position: 1, name: 'Home', item: `${CANONICAL_SITE_URL}/` },
+          {
+            '@type': 'ListItem',
+            position: 2,
+            name: 'U.S. Markets',
+            item: `${CANONICAL_SITE_URL}/markets`,
+          },
+          {
+            '@type': 'ListItem',
+            position: 3,
+            name: `${metro.city}, ${metro.state}`,
+            item: pageUrl,
+          },
+        ],
+      },
+    ],
   };
 }

@@ -20,6 +20,7 @@ import GlobalPublicFooter from '../components/GlobalPublicFooter';
 import DirectAnswerBox from '../components/DirectAnswerBox';
 import TemplatePreviewModal from '../components/TemplatePreviewModal';
 import TemplateCheckoutModal from '../components/TemplateCheckoutModal';
+import ExcelVaultSection from '../components/ExcelVaultSection';
 import { SEO_METADATA } from '../config/seoMetadata';
 import { TEMPLATES_AEO_FAQS } from '../lib/seo-schemas';
 import {
@@ -246,6 +247,7 @@ export default function TemplatesPage({
       const data = (await resp.json().catch(() => ({}))) as {
         ok?: boolean;
         hasAccess?: boolean;
+        recoveryEmailDispatched?: boolean;
         accessSource?: string | null;
         downloads?: SignedDownloadItem[];
         message?: string;
@@ -257,10 +259,17 @@ export default function TemplatesPage({
         );
         return;
       }
+      if (data.recoveryEmailDispatched) {
+        setRecoveryInfo(
+          data.message ||
+            'If a paid template order or active WashBizHub subscription matches that email, we have emailed fresh 30-minute download links to your inbox.'
+        );
+        return;
+      }
       if (!data.hasAccess || !data.downloads?.length) {
         setRecoveryInfo(
           data.message ||
-            'No paid template order, Buyer Bundle, or active Pro subscription was found for that email.'
+            'If a paid template order or active WashBizHub subscription matches that email, we have emailed fresh 30-minute download links to your inbox.'
         );
         return;
       }
@@ -595,6 +604,9 @@ export default function TemplatesPage({
           </div>
         </section>
 
+        {/* 13-Workbook Excel Financial Model Vault (WBH-01 – WBH-13 + 4 Role Packs) */}
+        <ExcelVaultSection />
+
         {/* Free Field Companion from The Laundromat Doctrine (Ch. 4) */}
         <section
           aria-labelledby="free-scorecard-heading"
@@ -737,7 +749,7 @@ export default function TemplatesPage({
                 Already Purchased a Workbook, Buyer Bundle, or WashBizHub Pro?
               </h2>
               <p className="text-xs text-slate-400">
-                Enter the email address used at Stripe checkout to verify your purchase and generate fresh 24-hour PDF download links immediately.
+                Enter the email address used at Stripe checkout and we will email fresh 30-minute PDF download links directly to your inbox.
               </p>
             </div>
 
@@ -769,10 +781,10 @@ export default function TemplatesPage({
                 {recoveryLoading ? (
                   <>
                     <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
-                    <span>Checking...</span>
+                    <span>Sending...</span>
                   </>
                 ) : (
-                  <span>Unlock Downloads</span>
+                  <span>Email Download Links</span>
                 )}
               </button>
             </form>

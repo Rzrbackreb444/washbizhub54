@@ -12,32 +12,57 @@ import {
   resolveUnlockedWorkbookIdsForTier,
 } from './operator-workbooks';
 
-test('all configured PDF workbooks exist on disk under public/assets/aistudio with non-zero size', () => {
+test('paid PDF workbooks live strictly inside private/workbooks (never public/assets/aistudio) while free scorecard remains public', () => {
   for (const wb of OPERATOR_WORKBOOKS) {
-    assert.ok(
-      wb.pdfPath.startsWith('/assets/aistudio/') && wb.pdfPath.endsWith('.pdf'),
-      `Invalid pdfPath format for ${wb.id}: ${wb.pdfPath}`
-    );
-    const diskPath = path.resolve(process.cwd(), 'public', wb.pdfPath.slice(1));
-    assert.ok(fs.existsSync(diskPath), `Missing PDF asset on disk for ${wb.id}: ${diskPath}`);
-    const stat = fs.statSync(diskPath);
-    assert.ok(stat.size > 10_000, `PDF asset looks unexpectedly small for ${wb.id}: ${stat.size} bytes`);
+    if (wb.audience === 'public') {
+      assert.ok(wb.privateAssetFilename?.endsWith('.pdf'), `Missing privateAssetFilename for ${wb.id}`);
+      const privatePath = path.resolve(process.cwd(), 'private', 'workbooks', wb.privateAssetFilename);
+      assert.ok(fs.existsSync(privatePath), `Missing private PDF asset on disk for ${wb.id}: ${privatePath}`);
+      const stat = fs.statSync(privatePath);
+      assert.ok(stat.size > 10_000, `Private PDF asset unexpectedly small for ${wb.id}: ${stat.size} bytes`);
+
+      // Must NEVER exist inside public/assets/aistudio
+      const leakedPublicPath = path.resolve(process.cwd(), 'public', 'assets', 'aistudio', wb.privateAssetFilename);
+      assert.equal(
+        fs.existsSync(leakedPublicPath),
+        false,
+        `Paid PDF ${wb.privateAssetFilename} must NOT exist under public/assets/aistudio`
+      );
+    } else {
+      assert.ok(
+        wb.pdfPath.startsWith('/assets/aistudio/') && wb.pdfPath.endsWith('.pdf'),
+        `Invalid pdfPath format for ${wb.id}: ${wb.pdfPath}`
+      );
+      const diskPath = path.resolve(process.cwd(), 'public', wb.pdfPath.slice(1));
+      assert.ok(fs.existsSync(diskPath), `Missing PDF asset on disk for ${wb.id}: ${diskPath}`);
+    }
   }
+
+  // Free CLEANBI Scorecard must remain publicly accessible
+  const freeScorecardPath = path.resolve(
+    process.cwd(),
+    'public',
+    'assets',
+    'aistudio',
+    'CLEANBI_Location_Scorecard_Free_c62fe7da.pdf'
+  );
+  assert.ok(fs.existsSync(freeScorecardPath), 'Free CLEANBI scorecard must remain in public/assets/aistudio');
 });
 
-test('workbook catalog has unique IDs and unique PDF paths (no duplicate assets)', () => {
+test('workbook catalog has unique IDs and unique asset paths (no duplicate assets)', () => {
   const ids = new Set(OPERATOR_WORKBOOKS.map((w) => w.id));
-  const paths = new Set(OPERATOR_WORKBOOKS.map((w) => w.pdfPath));
+  const paths = new Set(OPERATOR_WORKBOOKS.map((w) => w.privateAssetFilename || w.pdfPath));
   assert.equal(ids.size, OPERATOR_WORKBOOKS.length);
   assert.equal(paths.size, OPERATOR_WORKBOOKS.length);
 
   for (const wb of OPERATOR_WORKBOOKS) {
+    const assetRef = wb.privateAssetFilename || wb.pdfPath;
     assert.ok(
-      !wb.pdfPath.includes('Worksheet_1_89e3b295'),
+      !assetRef.includes('Worksheet_1_89e3b295'),
       'Duplicate Equipment Planning Worksheet PDF must not be registered'
     );
     assert.ok(
-      !wb.pdfPath.includes('The_Laundromat_Doctrine_FULL_DRAFT'),
+      !assetRef.includes('The_Laundromat_Doctrine_FULL_DRAFT'),
       'Unpublished 312-page book draft PDF must not be registered for public download'
     );
   }

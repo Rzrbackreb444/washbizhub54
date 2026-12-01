@@ -1,0 +1,816 @@
+/**
+ * Server-Side Semantic HTML Prerendering Service for WashBizHub.
+ *
+ * Generates crawlable, strictly escaped semantic HTML (<header>, <nav>, <main>,
+ * <h1>, <h2>, <article>, lists, FAQs, and <footer>) injected inside
+ * `<div id="root">...</div>` before sending HTML responses.
+ *
+ * Benefits:
+ * - Googlebot, Bingbot, and AI crawlers immediately receive full page copy,
+ *   headings, internal links, pricing tables, template catalogs, and full blog
+ *   articles without requiring headless JS execution (fixing "Crawled - currently
+ *   not indexed" and "Discovered - currently not indexed").
+ * - React mounts cleanly over `#root` on the client without layout flicker.
+ * - Zero raw HTML passthrough: every text node and attribute is escaped.
+ */
+
+import type { BlogPostRecord } from '../../src/config/blog-seed.ts';
+import {
+  BRAND_NAME,
+  OPERATOR_NAME,
+  SUPPORT_EMAIL,
+  VERIFIED_METRICS,
+} from '../../src/config/brand-constants.ts';
+import {
+  EXCEL_VAULT_BUNDLES,
+  EXCEL_VAULT_TOTAL_FORMULAS,
+  EXCEL_VAULT_WORKBOOKS,
+} from '../../src/config/excel-vault-catalog.ts';
+import {
+  CLEANBI_SCORECARD_FREE_PDF_URL,
+  DOCTRINE_EDITION,
+} from '../../src/config/laundromat-doctrine.ts';
+import {
+  getPublicOperatorWorkbooks,
+  OPERATOR_VAULT_BUNDLE,
+} from '../../src/config/operator-workbooks.ts';
+import {
+  ALL_PRICING_TIERS_ORDER,
+  CREDIT_PACK_ORDER,
+  CREDIT_PACKS,
+  PRICING_TIERS,
+} from '../../src/config/pricing.ts';
+import { SEO_METADATA } from '../../src/config/seoMetadata.ts';
+import {
+  BUILDOUT_AEO_FAQS,
+  CALCULATOR_AEO_FAQS,
+  FUNDING_AEO_FAQS,
+  HOMEPAGE_AEO_FAQS,
+  TEMPLATES_AEO_FAQS,
+  type SchemaFaqPair,
+} from '../../src/lib/seo-schemas.ts';
+import {
+  getErrorCodeBySlug,
+  getRelatedErrorCodes,
+  PUBLIC_ERROR_CODES,
+  type PublicErrorCodeRecord,
+} from '../../src/config/error-code-slugs.ts';
+import {
+  getMetroMarketBySlug,
+  METRO_MARKET_GUIDES,
+  type MetroMarketGuide,
+} from '../../src/config/metro-markets.ts';
+
+export function escapeHtml(input: string): string {
+  return String(input ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function renderInlineMarkdown(line: string): string {
+  // Escape HTML first so raw tags in markdown can never execute
+  let escaped = escapeHtml(line);
+  // Safe markdown links [label](https://... or /...)
+  escaped = escaped.replace(
+    /\[([^\]]+)\]\(((?:https?:\/\/|\/)[^)\s]+)\)/g,
+    (_m, label: string, url: string) =>
+      `<a href="${url}" class="underline text-[#C8A661]">${label}</a>`
+  );
+  // Bold **text**
+  escaped = escaped.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+  // Inline code `code`
+  escaped = escaped.replace(/`([^`]+)`/g, '<code>$1</code>');
+  return escaped;
+}
+
+/**
+ * Deterministic, XSS-safe Markdown-to-HTML converter for published blog articles.
+ */
+export function renderSafeMarkdownToHtml(markdown: string): string {
+  const lines = markdown.replace(/\r\n/g, '\n').split('\n');
+  const out: string[] = [];
+  let inUl = false;
+  let inOl = false;
+
+  const closeLists = () => {
+    if (inUl) {
+      out.push('</ul>');
+      inUl = false;
+    }
+    if (inOl) {
+      out.push('</ol>');
+      inOl = false;
+    }
+  };
+
+  for (const rawLine of lines) {
+    const trimmed = rawLine.trim();
+    if (!trimmed) {
+      closeLists();
+      continue;
+    }
+
+    if (trimmed.startsWith('### ')) {
+      closeLists();
+      out.push(`<h3>${renderInlineMarkdown(trimmed.slice(4))}</h3>`);
+      continue;
+    }
+    if (trimmed.startsWith('## ')) {
+      closeLists();
+      out.push(`<h2>${renderInlineMarkdown(trimmed.slice(3))}</h2>`);
+      continue;
+    }
+    if (trimmed.startsWith('# ')) {
+      closeLists();
+      out.push(`<h2>${renderInlineMarkdown(trimmed.slice(2))}</h2>`);
+      continue;
+    }
+    if (trimmed.startsWith('> ')) {
+      closeLists();
+      out.push(`<blockquote><p>${renderInlineMarkdown(trimmed.slice(2))}</p></blockquote>`);
+      continue;
+    }
+    if (/^[-*]\s+/.test(trimmed)) {
+      if (inOl) {
+        out.push('</ol>');
+        inOl = false;
+      }
+      if (!inUl) {
+        out.push('<ul>');
+        inUl = true;
+      }
+      out.push(`<li>${renderInlineMarkdown(trimmed.replace(/^[-*]\s+/, ''))}</li>`);
+      continue;
+    }
+    if (/^\d+\.\s+/.test(trimmed)) {
+      if (inUl) {
+        out.push('</ul>');
+        inUl = false;
+      }
+      if (!inOl) {
+        out.push('<ol>');
+        inOl = true;
+      }
+      out.push(`<li>${renderInlineMarkdown(trimmed.replace(/^\d+\.\s+/, ''))}</li>`);
+      continue;
+    }
+    // Skip raw markdown table divider lines
+    if (/^\|?[\s:-]+\|[\s|:-]+$/.test(trimmed)) {
+      continue;
+    }
+    closeLists();
+    out.push(`<p>${renderInlineMarkdown(trimmed)}</p>`);
+  }
+
+  closeLists();
+  return out.join('\n');
+}
+
+function renderFaqSection(heading: string, faqs: readonly SchemaFaqPair[]): string {
+  const items = faqs
+    .map(
+      (faq) =>
+        `<article><h3>${escapeHtml(faq.question)}</h3><p>${escapeHtml(faq.answer)}</p></article>`
+    )
+    .join('\n');
+  return `<section aria-label="${escapeHtml(heading)}"><h2>${escapeHtml(heading)}</h2>${items}</section>`;
+}
+
+function renderSiteShell(bodyHtml: string): string {
+  return [
+    '<div data-wbh-ssr="true" style="min-height:100vh;background:#07101F;color:#E2E8F0;font-family:system-ui,-apple-system,sans-serif;line-height:1.6;">',
+    '  <header style="border-bottom:1px solid #1E293B;background:#0A1628;padding:16px 24px;">',
+    '    <div style="max-width:1120px;margin:0 auto;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:16px;">',
+    `      <a href="/" style="color:#FFFFFF;font-weight:800;text-decoration:none;letter-spacing:0.04em;">${escapeHtml(BRAND_NAME.toUpperCase())}</a>`,
+    '      <nav aria-label="Primary navigation" style="display:flex;flex-wrap:wrap;gap:16px;font-size:14px;">',
+    '        <a href="/marketplace" style="color:#CBD5E1;text-decoration:none;">Marketplace</a>',
+    '        <a href="/laundromat-valuation-calculator" style="color:#CBD5E1;text-decoration:none;">Deal Analyzer</a>',
+    '        <a href="/laundromat-buildout-calculator" style="color:#CBD5E1;text-decoration:none;">Buildout Calculator</a>',
+    '        <a href="/markets" style="color:#CBD5E1;text-decoration:none;">U.S. Markets</a>',
+    '        <a href="/error-codes" style="color:#CBD5E1;text-decoration:none;">Error Codes</a>',
+    '        <a href="/templates" style="color:#CBD5E1;text-decoration:none;">Templates</a>',
+    '        <a href="/funding" style="color:#CBD5E1;text-decoration:none;">Funding</a>',
+    '        <a href="/pricing" style="color:#CBD5E1;text-decoration:none;">Pricing</a>',
+    '        <a href="/blog" style="color:#CBD5E1;text-decoration:none;">Blog</a>',
+    '        <a href="/sell-your-laundromat" style="color:#C8A661;text-decoration:none;">Sell Your Laundromat</a>',
+    '      </nav>',
+    '    </div>',
+    '  </header>',
+    '  <main style="max-width:1120px;margin:0 auto;padding:32px 24px;">',
+    bodyHtml,
+    '  </main>',
+    '  <footer style="border-top:1px solid #1E293B;background:#0A1628;padding:24px;font-size:13px;color:#94A3B8;">',
+    '    <div style="max-width:1120px;margin:0 auto;display:flex;flex-wrap:wrap;justify-content:space-between;gap:16px;">',
+    `      <p>&copy; ${new Date().getUTCFullYear()} ${escapeHtml(BRAND_NAME)}. Founded by ${escapeHtml(OPERATOR_NAME)}. Contact: <a href="mailto:${escapeHtml(SUPPORT_EMAIL)}" style="color:#C8A661;">${escapeHtml(SUPPORT_EMAIL)}</a></p>`,
+    '      <nav aria-label="Footer navigation" style="display:flex;flex-wrap:wrap;gap:16px;">',
+    '        <a href="/buy-a-laundromat" style="color:#CBD5E1;">Buy a Laundromat</a>',
+    '        <a href="/sell-your-laundromat" style="color:#CBD5E1;">Sell Your Laundromat</a>',
+    '        <a href="/markets" style="color:#CBD5E1;">U.S. Markets</a>',
+    '        <a href="/error-codes" style="color:#CBD5E1;">Error Codes</a>',
+    '        <a href="/templates" style="color:#CBD5E1;">Templates &amp; Excel Vault</a>',
+    '        <a href="/blog" style="color:#CBD5E1;">Underwriting Guides</a>',
+    '        <a href="/rss.xml" style="color:#CBD5E1;">RSS Feed</a>',
+    '        <a href="/contact" style="color:#CBD5E1;">Contact</a>',
+    '        <a href="/refund-policy" style="color:#CBD5E1;">30-Day Guarantee</a>',
+    '        <a href="/privacy" style="color:#CBD5E1;">Privacy</a>',
+    '        <a href="/tos" style="color:#CBD5E1;">Terms</a>',
+    '      </nav>',
+    '    </div>',
+    '  </footer>',
+    '</div>',
+  ].join('\n');
+}
+
+function renderHomepageSsr(publishedPosts: readonly BlogPostRecord[]): string {
+  const workbooks = getPublicOperatorWorkbooks();
+  const topPosts = publishedPosts.filter((p) => p.status === 'published').slice(0, 6);
+
+  return [
+    '<section>',
+    '  <h1>Commercial Laundromat Valuation, CLEANBI™ Address Grader &amp; SBA 7(a) Deal Simulator</h1>',
+    `  <p>${escapeHtml(SEO_METADATA.home.directAnswer || SEO_METADATA.home.description)}</p>`,
+    `  <p>Built by third-generation operator ${escapeHtml(OPERATOR_NAME)} and backed by ${escapeHtml(VERIFIED_METRICS.laundromatsMapped)} mapped U.S. laundromats and ${escapeHtml(VERIFIED_METRICS.facebookCommunityMembers)} industry operators.</p>`,
+    '</section>',
+    '<section>',
+    '  <h2>CLEANBI™ 0–100 Location Intelligence Scoring System</h2>',
+    '  <p>Score any U.S. laundromat address before making an offer. CLEANBI™ evaluates seven weighted pillars from The Laundromat Doctrine (Grade A 85–100, Grade B 70–84, Grade C 55–69, Pass &lt;55):</p>',
+    '  <ul>',
+    '    <li><strong>Community (20 pts):</strong> 1-to-1.5 mile renter household density (1,500 minimum, 3,000+ ideal) and household income fit.</li>',
+    '    <li><strong>Building &amp; Visibility (18 pts):</strong> Unobstructed street sightlines, signage, traffic count, and facade condition.</li>',
+    '    <li><strong>Equipment (15 pts):</strong> 11-brand commercial depreciation (Dexter, Speed Queen, Huebsch, Continental Girbau, Electrolux, Wascomat, UniMac, Milnor, IPSO, Primus, Maytag Commercial).</li>',
+    '    <li><strong>Numbers (15 pts):</strong> Recast SDE/EBITDA, true occupancy cost (&lt;20% ceiling), water-bill revenue verification, and 1.25x SBA DSCR.</li>',
+    '    <li><strong>Lease (12 pts):</strong> 10+ years of guaranteed transferable lease control matching SBA 7(a) amortization.</li>',
+    '    <li><strong>Access (12 pts):</strong> Dedicated front-door parking (1 space per 300–400 sq ft) and ADA accessibility.</li>',
+    '    <li><strong>Improving Area (8 pts):</strong> Neighborhood momentum, multifamily growth, and lighting/safety audits.</li>',
+    '  </ul>',
+    `  <p><a href="${escapeHtml(CLEANBI_SCORECARD_FREE_PDF_URL)}">Download the Free Chapter 4 CLEANBI™ 100-Point Field Scorecard PDF</a></p>`,
+    '</section>',
+    '<section>',
+    '  <h2>Core Laundromat Underwriting &amp; Brokerage Tools</h2>',
+    '  <ul>',
+    '    <li><a href="/laundromat-valuation-calculator">Laundromat Valuation Calculator &amp; Deal Simulator Pro</a> — Calculate Max SBA-Bankable Offer at 1.25x DSCR, SDE vs. EBITDA above $1M, Asset Floor value, and 4 SBA underwriting guardrails.</li>',
+    '    <li><a href="/laundromat-buildout-calculator">Commercial Mechanical &amp; Buildout Sizing Suite</a> — Size 199,000 BTU tankless water heaters, dryer exhaust manifolds, make-up air, Schedule 40 gas loops, 200G concrete slabs, and ADA clearances.</li>',
+    '    <li><a href="/marketplace">WashBizHub Laundromat Marketplace</a> — Browse vetted laundromats for sale, sign Mutual NDAs for confidential financials, and register Smart Match buyer alerts.</li>',
+    '    <li><a href="/templates">Lender-Ready PDF Workbooks &amp; 13-Workbook Excel Vault</a> — Download fillable SBA business plan workbooks and 13 live-formula spreadsheets (2,738 formulas).</li>',
+    '    <li><a href="/funding">Commercial Funding &amp; Equipment Hub</a> — Connect with SBA 7(a) acquisition lenders, working capital partners, and nationwide Dexter / Continental equipment distributors.</li>',
+    '    <li><a href="/sell-your-laundromat">Sell Your Laundromat</a> — Request a confidential Broker Opinion of Value (BOV) and match with verified buyers.</li>',
+    '  </ul>',
+    '</section>',
+    '<section>',
+    `  <h2>${escapeHtml(DOCTRINE_EDITION.title)} &amp; Operator Workbooks</h2>`,
+    `  <p>${escapeHtml(DOCTRINE_EDITION.subtitle)} (${DOCTRINE_EDITION.pageCount} pages, ${escapeHtml(DOCTRINE_EDITION.edition)}).</p>`,
+    '  <ul>',
+    ...workbooks.map(
+      (wb) =>
+        `    <li><a href="/templates">${escapeHtml(wb.title)} (${escapeHtml(wb.priceDisplay)})</a> — ${escapeHtml(wb.summary)}</li>`
+    ),
+    `    <li><a href="/templates#excel-vault">13-Workbook Excel Financial Model Vault (${EXCEL_VAULT_TOTAL_FORMULAS.toLocaleString()} live formulas)</a> — Singles from $19, Role Packs from $79, or The Full Vault for $199.</li>`,
+    '  </ul>',
+    '</section>',
+    topPosts.length > 0
+      ? [
+          '<section>',
+          '  <h2>Latest Laundromat Valuation &amp; SBA Due Diligence Guides</h2>',
+          '  <ul>',
+          ...topPosts.map(
+            (post) =>
+              `    <li><a href="/blog/${encodeURIComponent(post.slug)}">${escapeHtml(post.seoTitle || post.title)}</a> — ${escapeHtml(post.metaDescription || post.excerpt)}</li>`
+          ),
+          '  </ul>',
+          '</section>',
+        ].join('\n')
+      : '',
+    renderFaqSection('Frequently Asked Questions About Laundromat Valuation & CLEANBI™', HOMEPAGE_AEO_FAQS),
+  ].join('\n');
+}
+
+function renderTemplatesSsr(): string {
+  const pdfWorkbooks = getPublicOperatorWorkbooks();
+  return [
+    '<section>',
+    '  <h1>Lender-Ready Laundromat Templates, Fillable PDF Workbooks &amp; 13-Workbook Excel Vault</h1>',
+    `  <p>${escapeHtml(SEO_METADATA.templates.directAnswer || SEO_METADATA.templates.description)}</p>`,
+    '</section>',
+    '<section>',
+    '  <h2>Three Institutional Fillable PDF Workbooks (53 Total Pages)</h2>',
+    `  <p><strong>${escapeHtml(OPERATOR_VAULT_BUNDLE.title)} (${escapeHtml(OPERATOR_VAULT_BUNDLE.priceDisplay)} — Save $${OPERATOR_VAULT_BUNDLE.savingsDollars}):</strong> ${escapeHtml(OPERATOR_VAULT_BUNDLE.subtitle)}</p>`,
+    '  <ul>',
+    ...pdfWorkbooks.map(
+      (wb) =>
+        `    <li><h3>${escapeHtml(wb.title)} — ${escapeHtml(wb.priceDisplay)} (${wb.pageCount} pages)</h3><p>${escapeHtml(wb.summary)}</p></li>`
+    ),
+    '  </ul>',
+    '</section>',
+    '<section id="excel-vault">',
+    `  <h2>WashBizHub Excel Financial Model Vault (13 Spreadsheets · ${EXCEL_VAULT_TOTAL_FORMULAS.toLocaleString()} Live Formulas)</h2>`,
+    '  <p>Every spreadsheet works in Microsoft Excel and Google Sheets with unlocked formulas, print-ready lender summaries, and direct benchmarks from The Laundromat Doctrine.</p>',
+    '  <h3>Four Role-Based Bundles</h3>',
+    '  <ul>',
+    ...EXCEL_VAULT_BUNDLES.map(
+      (b) =>
+        `    <li><strong>${escapeHtml(b.name)} — ${escapeHtml(b.priceDisplay)} (Save $${b.savingsDollars}):</strong> ${escapeHtml(b.who)}. ${escapeHtml(b.pitch)} Includes ${escapeHtml(b.codes.join(', '))}.</li>`
+    ),
+    '  </ul>',
+    '  <h3>All 13 Individual Excel Workbooks (WBH-01 to WBH-13)</h3>',
+    '  <ul>',
+    ...EXCEL_VAULT_WORKBOOKS.map(
+      (wb) =>
+        `    <li><strong>${escapeHtml(wb.code)}: ${escapeHtml(wb.title)} (${escapeHtml(wb.priceDisplay)}, ${wb.formulas} formulas)</strong> — ${escapeHtml(wb.promise)} Tabs: ${escapeHtml(wb.tabs.map((t) => t.name).join(', '))}.</li>`
+    ),
+    '  </ul>',
+    '</section>',
+    renderFaqSection('Laundromat Business Plan & Template Questions', TEMPLATES_AEO_FAQS),
+  ].join('\n');
+}
+
+function renderPricingSsr(): string {
+  return [
+    '<section>',
+    '  <h1>WashBizHub Pricing: CLEANBI™ Reports, Credit Packs &amp; Pro Underwriting Plans</h1>',
+    `  <p>${escapeHtml(SEO_METADATA.pricing.directAnswer || SEO_METADATA.pricing.description)}</p>`,
+    '</section>',
+    '<section>',
+    '  <h2>One-Time Reports &amp; Monthly Underwriting Plans</h2>',
+    '  <ul>',
+    ...ALL_PRICING_TIERS_ORDER.map((tierId) => {
+      const tier = PRICING_TIERS[tierId];
+      return `    <li><h3>${escapeHtml(tier.name)} — ${escapeHtml(tier.priceDisplay)} (${escapeHtml(tier.billingLabel)})</h3><p>${escapeHtml(tier.summary)}</p><ul>${tier.features.map((f) => `<li>${escapeHtml(f)}</li>`).join('')}</ul></li>`;
+    }),
+    '  </ul>',
+    '</section>',
+    '<section>',
+    '  <h2>CLEANBI™ Pay-As-You-Go Credit Packs (Never Expire)</h2>',
+    '  <ul>',
+    ...CREDIT_PACK_ORDER.map((packId) => {
+      const pack = CREDIT_PACKS[packId];
+      return `    <li><strong>${escapeHtml(pack.name)} — ${escapeHtml(pack.priceDisplay)}</strong> (${pack.credits} full address &amp; competitor reports): ${escapeHtml(pack.tagline)}</li>`;
+    }),
+    '  </ul>',
+    '  <p>All paid plans and workbooks are backed by our <a href="/refund-policy">30-Day Money-Back Guarantee</a>.</p>',
+    '</section>',
+  ].join('\n');
+}
+
+function renderCalculatorSsr(): string {
+  return [
+    '<section>',
+    '  <h1>Laundromat Valuation Calculator &amp; SBA 7(a) Deal Simulator Pro</h1>',
+    `  <p>${escapeHtml(SEO_METADATA.calculator.directAnswer || SEO_METADATA.calculator.description)}</p>`,
+    '</section>',
+    '<section>',
+    '  <h2>Institutional Underwriting Guardrails Modeled Live</h2>',
+    '  <ul>',
+    '    <li><strong>SBA 7(a) 1.25x DSCR Max Bankable Offer:</strong> Solves for the maximum financeable purchase price under 10-year business-only or 25-year real-estate blended amortization.</li>',
+    '    <li><strong>Rent-to-Revenue Guardrail:</strong> Measures Base Rent + NNN/CAM + Property Taxes + Insurance against gross revenue (target &lt;=20%, danger &gt;25%).</li>',
+    '    <li><strong>Utility-to-Revenue Audit:</strong> Benchmarks combined water, sewer, gas, and electricity against the 18%–25% commercial range and cross-checks metered water turns.</li>',
+    '    <li><strong>10-Year Transferable Lease Control:</strong> Screens remaining lease term plus guaranteed renewal options against SBA SOP 50 10 8.1 rules.</li>',
+    '    <li><strong>11-Brand Equipment Depreciation &amp; Asset Floor:</strong> Models residual fair-market value for Dexter, Speed Queen, Huebsch, Continental Girbau, Electrolux, Wascomat, UniMac, Milnor, IPSO, Primus, and Maytag Commercial.</li>',
+    '  </ul>',
+    '</section>',
+    renderFaqSection('Laundromat Valuation & SBA 7(a) Calculator FAQ', CALCULATOR_AEO_FAQS),
+  ].join('\n');
+}
+
+function renderBuildoutSsr(): string {
+  return [
+    '<section>',
+    '  <h1>Commercial Laundromat Mechanical &amp; Buildout Sizing Calculator</h1>',
+    `  <p>${escapeHtml(SEO_METADATA.buildout.directAnswer || SEO_METADATA.buildout.description)}</p>`,
+    '</section>',
+    '<section>',
+    '  <h2>Engineering Modules Included</h2>',
+    '  <ul>',
+    '    <li><strong>Tankless Water Heater Sizing (199,000 BTU):</strong> Computes peak hot water GPM, regional groundwater temperature rise (40°F–70°F), thermal efficiency (84% vs 95% condensing), surge buffer tank, and N+1 backup units.</li>',
+    '    <li><strong>Dryer Exhaust Manifolds &amp; Make-Up Air:</strong> Sizes rigid 24–26 ga galvanized ductwork, 45° wyes, &gt;=1,200 FPM velocity, 220/288 sq in make-up air per stack, and ducted/louvered derates.</li>',
+    '    <li><strong>Natural Gas Schedule 40 Piping:</strong> Calculates combined dryer + boiler BTU/hr load with 15% headroom and 1-inch rear equalization loops.</li>',
+    '    <li><strong>200G Concrete Slab, Anchors &amp; ADA Clearances:</strong> Verifies 6-inch 3,500 PSI slabs, Grade 5 SAE anchor bolts, 1/2-inch non-shrink grout, 60-inch ADA turning circles, and agitator-to-200G retool ROI.</li>',
+    '  </ul>',
+    '</section>',
+    renderFaqSection('Commercial Laundromat Buildout & Mechanical Sizing FAQ', BUILDOUT_AEO_FAQS),
+  ].join('\n');
+}
+
+function renderMarketplaceSsr(): string {
+  return [
+    '<section>',
+    '  <h1>WashBizHub Laundromat Marketplace — Laundromats for Sale &amp; Verified Buyer Matching</h1>',
+    `  <p>${escapeHtml(SEO_METADATA.buyers.directAnswer || SEO_METADATA.buyers.description)}</p>`,
+    '</section>',
+    '<section>',
+    '  <h2>Confidential Deal Rooms, Instant Mutual NDAs &amp; Smart Match Alerts</h2>',
+    '  <p>Browse curated self-serve, wash-dry-fold, real-estate-included, and value-add laundromat listings across U.S. metro markets. Execute a digital Mutual NDA to unlock confidential street addresses, lease abstracts, equipment schedules, and trailing financials, or launch any listing directly into our <a href="/laundromat-valuation-calculator">SBA 7(a) Deal Simulator Pro</a> to build your own offer numbers.</p>',
+    '  <ul>',
+    '    <li><strong>Independent Underwriting:</strong> Every listing can be modeled privately inside Deal Simulator Pro for custom SDE multiples, 1.25x DSCR debt coverage, and retool CapEx.</li>',
+    '    <li><strong>Digital Mutual NDA Gate:</strong> Protects seller confidentiality until verified buyers sign the electronic confidentiality agreement.</li>',
+    '    <li><strong>Smart Match Buyer Criteria:</strong> Register target states, budget, real estate preference, and deal archetype to receive direct notifications when matching stores hit the market.</li>',
+    '    <li><strong>List Your Store:</strong> Owners can submit a confidential store profile on <a href="/sell-your-laundromat">Sell Your Laundromat</a> to reach pre-qualified, proof-of-funds buyers.</li>',
+    '  </ul>',
+    '</section>',
+  ].join('\n');
+}
+
+function renderSellersSsr(): string {
+  return [
+    '<section>',
+    '  <h1>Sell Your Laundromat Confidentially — Free Broker Opinion of Value (BOV)</h1>',
+    `  <p>${escapeHtml(SEO_METADATA.sellers.directAnswer || SEO_METADATA.sellers.description)}</p>`,
+    '</section>',
+    '<section>',
+    '  <h2>How WashBizHub Protects Your Sale Price &amp; Confidentiality</h2>',
+    '  <ul>',
+    '    <li><strong>Confidential SDE Recast:</strong> Document verifiable add-backs, equipment residual value, and lease transferability before buyers see your store.</li>',
+    '    <li><strong>NDA-Protected Data Room:</strong> Exact store address and tax transcripts stay hidden until buyers execute a binding Mutual NDA.</li>',
+    '    <li><strong>Direct Proof-of-Funds Matching:</strong> Connect with active multi-store operators and SBA-prequalified acquirers in the WashBizHub buyer roster.</li>',
+    '  </ul>',
+    '  <p>Preparing to sell in the next 6–18 months? Check out <a href="/templates#excel-vault">WBH-08 Exit Readiness &amp; Seller Recast</a> or model your target ask in the <a href="/laundromat-valuation-calculator">Laundromat Valuation Calculator</a>.</p>',
+    '</section>',
+  ].join('\n');
+}
+
+function renderFundingSsr(): string {
+  return [
+    '<section>',
+    '  <h1>Commercial Laundromat Funding, SBA 7(a) Loans &amp; Equipment Financing Hub</h1>',
+    `  <p>${escapeHtml(SEO_METADATA.funding.directAnswer || SEO_METADATA.funding.description)}</p>`,
+    '</section>',
+    '<section>',
+    '  <h2>Specialized Capital &amp; Equipment Partners</h2>',
+    '  <ul>',
+    '    <li><strong>SBA 7(a) &amp; 504 Acquisition Lending:</strong> 10-year business-only financing or 25-year real-estate blended amortization for 51%+ owner-occupied stores at 1.25x minimum DSCR.</li>',
+    '    <li><strong>Commercial Equipment Financing &amp; Retools:</strong> Nationwide Dexter Laundry and Continental Girbau quotes and manufacturer-backed financing through AAdvantage Laundry Systems.</li>',
+    '    <li><strong>Working Capital &amp; Turnkey ATM Placement:</strong> Bridge liquidity for store remodels, card-system upgrades, and ancillary fee-income ATMs.</li>',
+    '  </ul>',
+    '</section>',
+    renderFaqSection('Commercial Laundromat Financing & SBA 7(a) FAQ', FUNDING_AEO_FAQS),
+  ].join('\n');
+}
+
+function renderBlogIndexSsr(publishedPosts: readonly BlogPostRecord[]): string {
+  const published = publishedPosts.filter((p) => p.status === 'published');
+  return [
+    '<section>',
+    '  <h1>Laundromat Valuation, SBA 7(a) Financing &amp; Due Diligence Guides</h1>',
+    `  <p>${escapeHtml(SEO_METADATA.blog.directAnswer || SEO_METADATA.blog.description)}</p>`,
+    '</section>',
+    '<section>',
+    `  <h2>Published Operator Playbooks (${published.length} Guides)</h2>`,
+    ...published.map(
+      (post) => [
+        '<article style="margin-bottom:24px;padding-bottom:16px;border-bottom:1px solid #1E293B;">',
+        `  <h3><a href="/blog/${encodeURIComponent(post.slug)}" style="color:#E5C989;">${escapeHtml(post.seoTitle || post.title)}</a></h3>`,
+        `  <p><strong>${escapeHtml(post.category)}</strong> &middot; ${escapeHtml(post.cityState || 'United States')} &middot; ${Math.max(1, Math.round(post.readTimeMinutes || 6))} min read</p>`,
+        `  <p>${escapeHtml(post.metaDescription || post.excerpt)}</p>`,
+        '</article>',
+      ].join('\n')
+    ),
+    '</section>',
+  ].join('\n');
+}
+
+function renderBlogArticleSsr(post: BlogPostRecord, publishedPosts: readonly BlogPostRecord[]): string {
+  const related = publishedPosts
+    .filter((p) => p.status === 'published' && p.slug !== post.slug)
+    .slice(0, 4);
+
+  const bodyHtml = renderSafeMarkdownToHtml(post.markdownBody || post.excerpt || '');
+  const faqsHtml =
+    Array.isArray(post.faqs) && post.faqs.length > 0
+      ? renderFaqSection('Frequently Asked Questions', post.faqs)
+      : '';
+
+  return [
+    '<article>',
+    '  <nav aria-label="Breadcrumb"><a href="/">Home</a> / <a href="/blog">Blog</a></nav>',
+    `  <h1>${escapeHtml(post.title)}</h1>`,
+    `  <p>By <strong>${escapeHtml(post.authorName || OPERATOR_NAME)}</strong> (${escapeHtml(post.authorRole || 'Founder & Managing Operator')}) &middot; ${escapeHtml(post.category)} &middot; ${Math.max(1, Math.round(post.readTimeMinutes || 6))} min read</p>`,
+    post.directAnswer
+      ? `  <section data-testid="direct-answer-box"><h2>Direct Answer</h2><p>${escapeHtml(post.directAnswer)}</p></section>`
+      : '',
+    `  <div>${bodyHtml}</div>`,
+    faqsHtml,
+    '</article>',
+    related.length > 0
+      ? [
+          '<aside>',
+          '  <h2>More Laundromat Underwriting Guides</h2>',
+          '  <ul>',
+          ...related.map(
+            (r) =>
+              `    <li><a href="/blog/${encodeURIComponent(r.slug)}">${escapeHtml(r.seoTitle || r.title)}</a></li>`
+          ),
+          '  </ul>',
+          '</aside>',
+        ].join('\n')
+      : '',
+  ].join('\n');
+}
+
+function renderTrustPageSsr(route: 'contact' | 'privacy' | 'tos' | 'refund-policy'): string {
+  if (route === 'contact') {
+    return [
+      '<section>',
+      '  <h1>Contact WashBizHub — Brokerage Desk, Valuation &amp; Support</h1>',
+      `  <p>${escapeHtml(SEO_METADATA.contact.description)}</p>`,
+      `  <p>Direct Email: <a href="mailto:${escapeHtml(SUPPORT_EMAIL)}">${escapeHtml(SUPPORT_EMAIL)}</a></p>`,
+      '  <p>Reach out for confidential laundromat valuations, buyer acquisition matching, SBA lender introductions, Excel Template Vault licensing, or enterprise Broker/Elite subscriptions.</p>',
+      '</section>',
+    ].join('\n');
+  }
+  if (route === 'refund-policy') {
+    return [
+      '<section>',
+      '  <h1>30-Day Money-Back Guarantee &amp; Refund Policy</h1>',
+      `  <p>${escapeHtml(SEO_METADATA.refundPolicy.description)}</p>`,
+      `  <p>Every WashBizHub paid CLEANBI™ report, Acquisition Memo, PDF workbook, Excel model, and subscription is backed by our transparent 30-day money-back guarantee. Email <a href="mailto:${escapeHtml(SUPPORT_EMAIL)}">${escapeHtml(SUPPORT_EMAIL)}</a> with your Stripe receipt for fast resolution.</p>`,
+      '</section>',
+    ].join('\n');
+  }
+  if (route === 'privacy') {
+    return [
+      '<section>',
+      '  <h1>WashBizHub Privacy Policy</h1>',
+      `  <p>${escapeHtml(SEO_METADATA.privacy.description)}</p>`,
+      '  <p>WashBizHub collects only the information necessary to deliver location underwriting, Stripe payment processing, Mutual NDA execution, and requested brokerage introductions. We never sell confidential store financials or personal contact lists.</p>',
+      '</section>',
+    ].join('\n');
+  }
+  return [
+    '<section>',
+    '  <h1>WashBizHub Terms of Service</h1>',
+    `  <p>${escapeHtml(SEO_METADATA.tos.description)}</p>`,
+    '  <p>WashBizHub underwriting models, CLEANBI™ scores, calculators, and downloadable workbooks provide commercial financial analysis for informational decision support. Buyers and sellers should verify all figures independently with licensed legal, tax, and lending professionals before closing.</p>',
+    '</section>',
+  ].join('\n');
+}
+
+function renderErrorCodesHubSsr(): string {
+  return [
+    '<section>',
+    '  <h1>Commercial Laundromat Error Code Lookup &amp; Repair Guide</h1>',
+    `  <p>${escapeHtml(SEO_METADATA.errorCodes.directAnswer || SEO_METADATA.errorCodes.description)}</p>`,
+    '</section>',
+    '<section>',
+    `  <h2>All ${PUBLIC_ERROR_CODES.length} Verified Commercial Laundry Fault Codes</h2>`,
+    '  <ul>',
+    ...PUBLIC_ERROR_CODES.map(
+      (item) =>
+        `    <li><h3><a href="/error-codes/${encodeURIComponent(item.slug)}" style="color:#E5C989;">${escapeHtml(item.manufacturer)} ${escapeHtml(item.code)} — ${escapeHtml(item.title)}</a></h3><p>${escapeHtml(item.description)} (${escapeHtml(item.machineType)}, ~${item.estimatedRepairTime} min, ${escapeHtml(item.severity)} severity)</p></li>`
+    ),
+    '  </ul>',
+    '</section>',
+  ].join('\n');
+}
+
+function renderErrorCodeDetailSsr(item: PublicErrorCodeRecord): string {
+  const related = getRelatedErrorCodes(item, 6);
+  return [
+    '<article>',
+    '  <nav aria-label="Breadcrumb"><a href="/">Home</a> / <a href="/error-codes">Error Codes</a></nav>',
+    `  <h1>${escapeHtml(item.manufacturer)} Error Code ${escapeHtml(item.code)} — ${escapeHtml(item.title)}</h1>`,
+    `  <p>${escapeHtml(item.description)}</p>`,
+    item.modelSeries
+      ? `  <p><strong>Models:</strong> ${escapeHtml(item.modelSeries)} &middot; <strong>Machine Type:</strong> ${escapeHtml(item.machineType)} &middot; <strong>Estimated Repair Time:</strong> ~${item.estimatedRepairTime} minutes (${escapeHtml(item.skillLevel)})</p>`
+      : '',
+    '  <section>',
+    '    <h2>Technician Quick Fix</h2>',
+    `    <p>${escapeHtml(item.quickFix)}</p>`,
+    '  </section>',
+    '  <section>',
+    '    <h2>Step-by-Step Troubleshooting Procedure</h2>',
+    '    <ol>',
+    ...item.troubleshootingSteps.map((step) => `      <li>${escapeHtml(step)}</li>`),
+    '    </ol>',
+    '  </section>',
+    '  <section>',
+    '    <h2>Service &amp; Test Mode Entry</h2>',
+    `    <p>${escapeHtml(item.testModeEntry)}</p>`,
+    '  </section>',
+    '  <section>',
+    '    <h2>Most Likely Causes</h2>',
+    '    <ul>',
+    ...item.possibleCauses.map((cause) => `      <li>${escapeHtml(cause)}</li>`),
+    '    </ul>',
+    '  </section>',
+    '  <section>',
+    '    <h2>OEM Replacement Parts &amp; Estimated Pricing</h2>',
+    '    <ul>',
+    ...item.partsWithPricing.map(
+      (part) =>
+        `      <li><strong>${escapeHtml(part.name)}</strong> (Part #${escapeHtml(part.partNumber)}, ${escapeHtml(part.supplier)}) — $${part.price}</li>`
+    ),
+    '    </ul>',
+    '  </section>',
+    '</article>',
+    related.length > 0
+      ? [
+          '<aside>',
+          '  <h2>Related Commercial Laundry Error Codes</h2>',
+          '  <ul>',
+          ...related.map(
+            (rel) =>
+              `    <li><a href="/error-codes/${encodeURIComponent(rel.slug)}">${escapeHtml(rel.manufacturer)} ${escapeHtml(rel.code)} — ${escapeHtml(rel.title)}</a></li>`
+          ),
+          '  </ul>',
+          '</aside>',
+        ].join('\n')
+      : '',
+  ].join('\n');
+}
+
+function renderMarketsHubSsr(): string {
+  return [
+    '<section>',
+    '  <h1>U.S. Laundromat Market Guides: Rent Ratios, SDE Multiples &amp; Utility Benchmarks</h1>',
+    `  <p>${escapeHtml(SEO_METADATA.markets.directAnswer || SEO_METADATA.markets.description)}</p>`,
+    '</section>',
+    '<section>',
+    `  <h2>${METRO_MARKET_GUIDES.length} Major U.S. Laundromat Acquisition Metros</h2>`,
+    '  <ul>',
+    ...METRO_MARKET_GUIDES.map(
+      (m) =>
+        `    <li><h3><a href="/markets/${encodeURIComponent(m.slug)}" style="color:#E5C989;">${escapeHtml(m.city)}, ${escapeHtml(m.state)} Laundromat Market Guide (${escapeHtml(m.sdeMultipleBand)})</a></h3><p>${m.renterSharePct}% renter share &middot; Rent ${escapeHtml(m.avgCommercialRentSqFt)} &middot; Electric ${m.commercialElectricCentsKwh}&cent;/kWh &middot; Gas $${m.commercialGasPerMcf}/Mcf &middot; Inlet Water ${m.groundwaterTempF}&deg;F. ${escapeHtml(m.localUnderwritingNotes[0])}</p></li>`
+    ),
+    '  </ul>',
+    '</section>',
+  ].join('\n');
+}
+
+function renderMetroMarketDetailSsr(metro: MetroMarketGuide): string {
+  const related = METRO_MARKET_GUIDES.filter(
+    (m) => m.slug !== metro.slug && m.region === metro.region
+  ).slice(0, 4);
+  const rentPct = Math.round(
+    ((metro.sampleSbaDeal.monthlyRent * 12) / metro.sampleSbaDeal.annualGross) * 100
+  );
+  return [
+    '<article>',
+    '  <nav aria-label="Breadcrumb"><a href="/">Home</a> / <a href="/markets">U.S. Markets</a></nav>',
+    `  <h1>Buying &amp; Valuing a Laundromat in ${escapeHtml(metro.city)}, ${escapeHtml(metro.state)}</h1>`,
+    `  <p>2026 operator benchmarks for ${escapeHtml(metro.metroLabel)}, ${escapeHtml(metro.stateName)}: ${metro.renterSharePct}% renter share, $${metro.medianHouseholdIncome.toLocaleString()} median household income, ${escapeHtml(metro.sdeMultipleBand)} typical SDE multiple, ${escapeHtml(metro.avgCommercialRentSqFt)} commercial rent, ${metro.commercialElectricCentsKwh}&cent;/kWh commercial electricity, $${metro.commercialGasPerMcf}/Mcf commercial gas, and ${metro.groundwaterTempF}&deg;F inlet groundwater temperature.</p>`,
+    '  <section>',
+    `    <h2>Operator Underwriting Realities in ${escapeHtml(metro.city)}, ${escapeHtml(metro.state)}</h2>`,
+    '    <ul>',
+    ...metro.localUnderwritingNotes.map((note) => `      <li>${escapeHtml(note)}</li>`),
+    '    </ul>',
+    '  </section>',
+    '  <section>',
+    '    <h2>Priority High-Renter Corridors</h2>',
+    '    <ul>',
+    ...metro.targetCorridors.map((c) => `      <li>${escapeHtml(c)}</li>`),
+    '    </ul>',
+    '  </section>',
+    '  <section>',
+    `    <h2>Sample ${escapeHtml(metro.city)} SBA 7(a) 1.25x DSCR Deal Benchmark</h2>`,
+    '    <ul>',
+    `      <li><strong>Typical Asking Price:</strong> $${metro.sampleSbaDeal.askingPrice.toLocaleString()}</li>`,
+    `      <li><strong>Annual Gross Revenue:</strong> $${metro.sampleSbaDeal.annualGross.toLocaleString()}</li>`,
+    `      <li><strong>Verified Annual SDE:</strong> $${metro.sampleSbaDeal.annualSde.toLocaleString()}</li>`,
+    `      <li><strong>Monthly Rent + NNN:</strong> $${metro.sampleSbaDeal.monthlyRent.toLocaleString()} (${rentPct}% of gross)</li>`,
+    `      <li><strong>Max SBA 7(a) Offer at 1.25x DSCR:</strong> $${metro.sampleSbaDeal.maxSbaOffer125Dscr.toLocaleString()}</li>`,
+    '    </ul>',
+    '    <p><a href="/laundromat-valuation-calculator">Model a custom deal in Deal Simulator Pro</a> or <a href="/marketplace">browse the Laundromat Marketplace</a>.</p>',
+    '  </section>',
+    renderFaqSection(`${metro.city}, ${metro.state} Laundromat Acquisition FAQ`, metro.faqs),
+    '</article>',
+    related.length > 0
+      ? [
+          '<aside>',
+          `  <h2>More ${escapeHtml(metro.region)} Laundromat Market Guides</h2>`,
+          '  <ul>',
+          ...related.map(
+            (rel) =>
+              `    <li><a href="/markets/${encodeURIComponent(rel.slug)}">${escapeHtml(rel.city)}, ${escapeHtml(rel.state)} (${rel.renterSharePct}% Renters · ${escapeHtml(rel.sdeMultipleBand)})</a></li>`
+          ),
+          '  </ul>',
+          '</aside>',
+        ].join('\n')
+      : '',
+  ].join('\n');
+}
+
+function renderNotFoundSsr(pathname: string): string {
+  return [
+    '<section>',
+    '  <h1>Page Not Found (404)</h1>',
+    `  <p>The page <code>${escapeHtml(pathname)}</code> does not exist on WashBizHub.</p>`,
+    '  <ul>',
+    '    <li><a href="/">Grade an Address with CLEANBI™</a></li>',
+    '    <li><a href="/laundromat-valuation-calculator">Open the Laundromat Valuation Calculator</a></li>',
+    '    <li><a href="/marketplace">Browse the Laundromat Marketplace</a></li>',
+    '    <li><a href="/markets">Explore U.S. Laundromat Market Guides</a></li>',
+    '    <li><a href="/error-codes">Search Commercial Laundry Error Codes</a></li>',
+    '    <li><a href="/templates">Explore Templates &amp; the 13-Workbook Excel Vault</a></li>',
+    '    <li><a href="/blog">Read Underwriting Guides</a></li>',
+    '  </ul>',
+    '</section>',
+  ].join('\n');
+}
+
+/**
+ * Generates full crawlable semantic HTML for any WashBizHub route to be injected
+ * inside `<div id="root">...</div>` on the server.
+ */
+export function buildSsrBodyHtml(
+  pathname: string,
+  publishedPosts: readonly BlogPostRecord[],
+  isNotFound: boolean
+): string {
+  const clean = pathname.split('?')[0].replace(/\/+$/, '') || '/';
+  const lower = clean.toLowerCase();
+
+  if (isNotFound) {
+    return renderSiteShell(renderNotFoundSsr(clean));
+  }
+
+  // Private broker workspace & unsubscribe remain minimal shells (already noindex)
+  if (lower === '/broker' || lower.startsWith('/broker/') || lower === '/unsubscribe') {
+    return '';
+  }
+
+  if (lower.startsWith('/blog/') && lower.length > '/blog/'.length) {
+    const remainder = clean.slice('/blog/'.length);
+    let decodedSlug = remainder.toLowerCase();
+    try {
+      decodedSlug = decodeURIComponent(remainder).toLowerCase();
+    } catch {
+      decodedSlug = remainder.toLowerCase();
+    }
+    const post = publishedPosts.find(
+      (p) => p.status === 'published' && p.slug.toLowerCase() === decodedSlug
+    );
+    if (post) {
+      return renderSiteShell(renderBlogArticleSsr(post, publishedPosts));
+    }
+    return renderSiteShell(renderNotFoundSsr(clean));
+  }
+
+  if (lower.startsWith('/error-codes/') && lower.length > '/error-codes/'.length) {
+    const remainder = clean.slice('/error-codes/'.length);
+    let decodedSlug = remainder.toLowerCase();
+    try {
+      decodedSlug = decodeURIComponent(remainder).toLowerCase();
+    } catch {
+      decodedSlug = remainder.toLowerCase();
+    }
+    const item = getErrorCodeBySlug(decodedSlug);
+    if (item) {
+      return renderSiteShell(renderErrorCodeDetailSsr(item));
+    }
+    return renderSiteShell(renderNotFoundSsr(clean));
+  }
+
+  if (lower.startsWith('/markets/') && lower.length > '/markets/'.length) {
+    const remainder = clean.slice('/markets/'.length);
+    let decodedSlug = remainder.toLowerCase();
+    try {
+      decodedSlug = decodeURIComponent(remainder).toLowerCase();
+    } catch {
+      decodedSlug = remainder.toLowerCase();
+    }
+    const metro = getMetroMarketBySlug(decodedSlug);
+    if (metro) {
+      return renderSiteShell(renderMetroMarketDetailSsr(metro));
+    }
+    return renderSiteShell(renderNotFoundSsr(clean));
+  }
+
+  switch (lower) {
+    case '/':
+      return renderSiteShell(renderHomepageSsr(publishedPosts));
+    case '/laundromat-valuation-calculator':
+      return renderSiteShell(renderCalculatorSsr());
+    case '/laundromat-buildout-calculator':
+      return renderSiteShell(renderBuildoutSsr());
+    case '/marketplace':
+    case '/buy-a-laundromat':
+      return renderSiteShell(renderMarketplaceSsr());
+    case '/sell-your-laundromat':
+      return renderSiteShell(renderSellersSsr());
+    case '/funding':
+      return renderSiteShell(renderFundingSsr());
+    case '/templates':
+      return renderSiteShell(renderTemplatesSsr());
+    case '/pricing':
+      return renderSiteShell(renderPricingSsr());
+    case '/blog':
+      return renderSiteShell(renderBlogIndexSsr(publishedPosts));
+    case '/error-codes':
+      return renderSiteShell(renderErrorCodesHubSsr());
+    case '/markets':
+      return renderSiteShell(renderMarketsHubSsr());
+    case '/contact':
+      return renderSiteShell(renderTrustPageSsr('contact'));
+    case '/privacy':
+      return renderSiteShell(renderTrustPageSsr('privacy'));
+    case '/tos':
+    case '/terms':
+      return renderSiteShell(renderTrustPageSsr('tos'));
+    case '/refund-policy':
+      return renderSiteShell(renderTrustPageSsr('refund-policy'));
+    default:
+      return renderSiteShell(renderNotFoundSsr(clean));
+  }
+}

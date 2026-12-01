@@ -80,9 +80,9 @@ test('buildSignedDownloadLinks deduplicates IDs and emits valid /api/templates/d
   assert.equal(verified.valid, true);
 });
 
-test('resolveSafeWorkbookDiskPath resolves valid public workbooks inside public/assets/aistudio and blocks traversal/unknown IDs', () => {
+test('resolveSafeWorkbookDiskPath resolves valid paid workbooks strictly inside private/workbooks and blocks traversal/unknown IDs', () => {
   const rootDir = process.cwd();
-  const allowedPrefix = path.resolve(rootDir, 'public', 'assets', 'aistudio') + path.sep;
+  const allowedPrefix = path.resolve(rootDir, 'private', 'workbooks') + path.sep;
 
   const validIds = [
     'business-plan-master',
@@ -92,7 +92,7 @@ test('resolveSafeWorkbookDiskPath resolves valid public workbooks inside public/
 
   for (const id of validIds) {
     const resolved = resolveSafeWorkbookDiskPath(id, rootDir);
-    assert.ok(resolved, `Expected disk path for ${id}`);
+    assert.ok(resolved, `Expected private disk path for ${id}`);
     assert.ok(
       resolved.startsWith(allowedPrefix),
       `Path ${resolved} must be confined under ${allowedPrefix}`
@@ -105,7 +105,7 @@ test('resolveSafeWorkbookDiskPath resolves valid public workbooks inside public/
   assert.equal(resolveSafeWorkbookDiskPath('non-existent-id', rootDir), null);
 });
 
-test('isProtectedPaidPdfRequestPath blocks all 3 paid PDFs, book draft, and paid book interior/wrap PDFs while allowing free scorecard & cover JPG', () => {
+test('isProtectedPaidPdfRequestPath flags all 3 paid PDFs, book draft, and paid book interior/wrap PDFs while allowing free scorecard & cover JPG', () => {
   const blocked = [
     ['/assets/aistudio/WashBizHub_Business_Plan_Master_8209e540.pdf', 'business-plan-master'],
     ['/assets/aistudio/WashBizHub_Startup_Budget_Calculator_9710fc56.pdf', 'startup-budget-calculator'],
@@ -141,5 +141,105 @@ test('isProtectedPaidPdfRequestPath blocks all 3 paid PDFs, book draft, and paid
   for (const reqPath of allowed) {
     const match = isProtectedPaidPdfRequestPath(reqPath);
     assert.equal(match.protected, false, `Expected ${reqPath} not to be caught by paid PDF guard`);
+  }
+});
+
+test('POST /check-access never returns download links for email alone, emails short-lived links to buyers, and returns identical responses', async () => {
+  const express = (await import('express')).default;
+  const { createTemplatesRouter, createPaidPdfGuardMiddleware, GENERIC_RECOVERY_RESPONSE } = await import('./templates.ts');
+
+  const emailed: Array<{ to: string; count: number; expiresMinutes: number }> = [];
+  const prevStripeKey = process.env.STRIPE_SECRET_KEY;
+  process.env.STRIPE_SECRET_KEY = 'sk_test_unit_check_access';
+
+  const mockStripe = {
+    customers: {
+      retrieve: async () => ({ id: 'cus_1', email: 'buyer@example.com' }),
+      list: async ({ email }: { email: string }) => ({
+        data: email === 'buyer@example.com' ? [{ id: 'cus_1', email }] : [],
+      }),
+      create: async () => ({ id: 'cus_new' }),
+    },
+    subscriptions: {
+      list: async () => ({ data: [] }),
+    },
+    checkout: {
+      sessions: {
+        create: async () => ({ id: 'cs_1', url: null }),
+        list: async ({ customer }: { customer?: string }) => ({
+          data:
+            customer === 'cus_1'
+              ? ([
+                  {
+                    id: 'cs_paid_1',
+                    payment_status: 'paid',
+                    metadata: { tierId: 'template_business_plan' },
+                  },
+                ] as never[])
+              : [],
+        }),
+      },
+    },
+    billingPortal: { sessions: { create: async () => ({ id: 'bps_1', url: '' }) } },
+    webhooks: { constructEvent: () => ({}) as never },
+  };
+
+  const app = express();
+  app.use(express.json());
+  app.use(createPaidPdfGuardMiddleware());
+  app.use(
+    '/api/templates',
+    createTemplatesRouter({
+      verifyOptionalAdmin: async () => ({ isAdmin: false, email: null }),
+      resolveAppBaseUrl: () => 'https://washbizhub.com',
+      workspaceRootDir: process.cwd(),
+      createStripe: () => mockStripe as never,
+      sendRecoveryEmail: async ({ to, downloads, expiresMinutes }) => {
+        emailed.push({ to, count: downloads.length, expiresMinutes });
+      },
+    })
+  );
+
+  const server = await new Promise<import('node:http').Server>((resolve) => {
+    const s = app.listen(0, '127.0.0.1', () => resolve(s));
+  });
+
+  try {
+    const addr = server.address() as import('node:net').AddressInfo;
+    const base = `http://127.0.0.1:${addr.port}`;
+
+    // Old public paid PDF URL must return 404
+    const oldPdfResp = await fetch(`${base}/assets/aistudio/WashBizHub_Business_Plan_Master_8209e540.pdf`);
+    assert.equal(oldPdfResp.status, 404);
+
+    // Known buyer email -> emails short-lived link, returns generic response WITHOUT downloads
+    const buyerResp = await fetch(`${base}/api/templates/check-access`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'buyer@example.com' }),
+    });
+    assert.equal(buyerResp.status, 200);
+    const buyerBody = await buyerResp.json();
+    assert.deepEqual(buyerBody, GENERIC_RECOVERY_RESPONSE);
+    assert.equal('downloads' in buyerBody, false);
+    assert.equal(emailed.length, 1);
+    assert.equal(emailed[0].to, 'buyer@example.com');
+    assert.equal(emailed[0].count, 1);
+    assert.equal(emailed[0].expiresMinutes, 30);
+
+    // Unknown email -> does NOT email, returns byte-for-byte identical response
+    const unknownResp = await fetch(`${base}/api/templates/check-access`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'stranger@example.com' }),
+    });
+    assert.equal(unknownResp.status, 200);
+    const unknownBody = await unknownResp.json();
+    assert.deepEqual(unknownBody, buyerBody);
+    assert.equal(emailed.length, 1);
+  } finally {
+    if (prevStripeKey === undefined) delete process.env.STRIPE_SECRET_KEY;
+    else process.env.STRIPE_SECRET_KEY = prevStripeKey;
+    server.close();
   }
 });

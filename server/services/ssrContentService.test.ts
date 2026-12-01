@@ -1,0 +1,88 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { SEEDED_BLOG_POSTS } from '../../src/config/blog-seed.ts';
+import {
+  buildSsrBodyHtml,
+  escapeHtml,
+  renderSafeMarkdownToHtml,
+} from './ssrContentService.ts';
+
+function stripHtmlTags(html: string): string {
+  return html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+test('Homepage SSR body includes rich semantic HTML and substantial visible text', () => {
+  const html = buildSsrBodyHtml('/', SEEDED_BLOG_POSTS, false);
+  assert.ok(html.includes('<h1>'));
+  assert.ok(html.includes('<nav'));
+  assert.ok(html.includes('<main'));
+  assert.ok(html.includes('CLEANBI™'));
+  assert.ok(html.includes('/laundromat-valuation-calculator'));
+  assert.ok(html.includes('/templates'));
+  const text = stripHtmlTags(html);
+  assert.ok(text.length > 2000, `Expected >2000 chars visible text, got ${text.length}`);
+});
+
+test('Templates SSR body includes both PDF workbooks and all 13 Excel Vault models + 4 bundles', () => {
+  const html = buildSsrBodyHtml('/templates', SEEDED_BLOG_POSTS, false);
+  assert.ok(html.includes('WBH-01'));
+  assert.ok(html.includes('WBH-13'));
+  assert.ok(html.includes('The Full Vault'));
+  assert.ok(html.includes('2,738'));
+  assert.ok(html.includes('$99'));
+  assert.ok(html.includes('$199'));
+});
+
+test('Blog article SSR body renders full markdown content safely with zero XSS', () => {
+  const post = SEEDED_BLOG_POSTS[0];
+  const html = buildSsrBodyHtml(`/blog/${post.slug}`, SEEDED_BLOG_POSTS, false);
+  assert.ok(html.includes(`<h1>${escapeHtml(post.title)}</h1>`));
+  assert.ok(stripHtmlTags(html).length > 1500);
+
+  const malicious = renderSafeMarkdownToHtml('# Heading\n<script>alert(1)</script>\n**Safe**');
+  assert.ok(!malicious.includes('<script>'));
+  assert.ok(malicious.includes('&lt;script&gt;alert(1)&lt;/script&gt;'));
+  assert.ok(malicious.includes('<strong>Safe</strong>'));
+});
+
+test('404 SSR body escapes arbitrary pathnames safely', () => {
+  const html = buildSsrBodyHtml('/<img src=x onerror=alert(1)>', SEEDED_BLOG_POSTS, true);
+  assert.ok(!html.includes('<img'));
+  assert.ok(html.includes('&lt;img'));
+  assert.ok(html.includes('Page Not Found (404)'));
+});
+
+test('Private /broker routes return empty SSR body (no private content leaked)', () => {
+  assert.equal(buildSsrBodyHtml('/broker', SEEDED_BLOG_POSTS, false), '');
+  assert.equal(buildSsrBodyHtml('/broker/crm', SEEDED_BLOG_POSTS, false), '');
+});
+
+test('Every public indexable route renders semantic HTML with zero undefined strings', () => {
+  const routes = [
+    '/',
+    '/pricing',
+    '/templates',
+    '/marketplace',
+    '/buy-a-laundromat',
+    '/sell-your-laundromat',
+    '/funding',
+    '/laundromat-valuation-calculator',
+    '/laundromat-buildout-calculator',
+    '/blog',
+    '/error-codes',
+    '/error-codes/speed-queen-er-dl',
+    '/markets',
+    '/markets/houston-tx',
+    '/contact',
+    '/privacy',
+    '/tos',
+    '/refund-policy',
+  ];
+  for (const route of routes) {
+    const html = buildSsrBodyHtml(route, SEEDED_BLOG_POSTS, false);
+    assert.ok(html.includes('<h1>'), `Missing <h1> on ${route}`);
+    assert.ok(!html.includes('undefined'), `Unexpected "undefined" in SSR HTML on ${route}`);
+    assert.ok(stripHtmlTags(html).length > 350, `Thin SSR content on ${route}`);
+  }
+});
+

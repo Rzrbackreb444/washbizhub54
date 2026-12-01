@@ -1,0 +1,230 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import test from 'node:test';
+
+const RULES_PATH = path.resolve(process.cwd(), 'firestore.rules');
+const RULES_TEXT = fs.readFileSync(RULES_PATH, 'utf8');
+
+/**
+ * Extracts the exact body of a `match /<pattern> { ... }` block by brace counting.
+ */
+function extractMatchBlock(rulesSource: string, matchHeader: string): string {
+  const startIdx = rulesSource.indexOf(matchHeader);
+  assert.ok(startIdx >= 0, `Expected match block "${matchHeader}" in firestore.rules`);
+  const braceStart = rulesSource.indexOf('{', startIdx + matchHeader.length);
+  assert.ok(braceStart >= 0, `Missing opening brace for "${matchHeader}"`);
+  let depth = 0;
+  for (let i = braceStart; i < rulesSource.length; i += 1) {
+    const ch = rulesSource[i];
+    if (ch === '{') depth += 1;
+    else if (ch === '}') {
+      depth -= 1;
+      if (depth === 0) {
+        return rulesSource.slice(startIdx, i + 1);
+      }
+    }
+  }
+  assert.fail(`Unclosed match block for "${matchHeader}"`);
+}
+
+test('firestore.rules declares rules_version 2, balanced braces, and global default-deny', () => {
+  assert.match(RULES_TEXT, /^rules_version\s*=\s*'2';/);
+  assert.match(
+    RULES_TEXT,
+    /match\s+\/\{document=\*\*\}\s*\{\s*allow\s+read,\s*write:\s*if\s+false;\s*\}/
+  );
+
+  let depth = 0;
+  for (const ch of RULES_TEXT) {
+    if (ch === '{') depth += 1;
+    if (ch === '}') depth -= 1;
+    assert.ok(depth >= 0, 'Unexpected closing brace in firestore.rules');
+  }
+  assert.equal(depth, 0, 'Unbalanced braces in firestore.rules');
+});
+
+test('firestore.rules contains ZERO hardcoded admin emails and authorizes admins via custom claims or admins collection', () => {
+  assert.doesNotMatch(RULES_TEXT, /isBootstrappedAdmin/);
+  assert.doesNotMatch(RULES_TEXT, /nick@washbizhub\.com/i);
+  assert.doesNotMatch(RULES_TEXT, /rzrbackreb444@gmail\.com/i);
+  assert.doesNotMatch(RULES_TEXT, /thelaundromatfb@gmail\.com/i);
+  assert.doesNotMatch(RULES_TEXT, /request\.auth\.token\.email\s*==/);
+
+  const adminFnMatch = RULES_TEXT.match(/function\s+isAdmin\(\)\s*\{[\s\S]*?\n\s{4}\}/);
+  assert.ok(adminFnMatch, 'Expected function isAdmin() definition');
+  const adminFn = adminFnMatch[0];
+  assert.match(adminFn, /isVerifiedUser\(\)/);
+  assert.match(adminFn, /request\.auth\.token\.admin\s*==\s*true/);
+  assert.match(adminFn, /exists\(\/databases\/\$\(database\)\/documents\/admins\/\$\(request\.auth\.uid\)\)/);
+});
+
+const ALL_EXPECTED_COLLECTIONS = [
+  'match /seller_deals/{dealId}',
+  'match /verified_buyers/{buyerId}',
+  'match /locations/{locationId}',
+  'match /equipment/{equipmentId}',
+  'match /funnel_events/{eventId}',
+  'match /public_metrics/{metricId}',
+  'match /email_logs/{logId}',
+  'match /email_sequences/{sequenceId}',
+  'match /broker_dossiers/{dossierId}',
+  'match /broker_settings/{settingId}',
+  'match /admins/{adminUid}',
+  'match /users/{userId}',
+  'match /cleanbi_accounts/{accountId}',
+  'match /drip_sequences/{sequenceId}',
+  'match /email_unsubscribes/{unsubId}',
+  'match /blog_posts/{postId}',
+  'match /fundingInquiries/{inquiryId}',
+  'match /creditTransactions/{sessionId}',
+  'match /brokerLeads/{leadId}',
+  'match /marketplace_listings/{listingId}',
+  'match /vault/{vaultDocId}',
+  'match /marketplace_ndas/{ndaId}',
+  'match /buyer_mandates/{mandateId}',
+  'match /rate_limit_buckets/{bucketId}',
+  'match /cleanbi_ip_quotas/{quotaId}',
+  'match /cleanbi_email_quotas/{quotaId}',
+  'match /stripe_webhook_events/{eventId}',
+] as const;
+
+test('firestore.rules covers every expected collection with zero undocumented match blocks', () => {
+  const foundHeaders = Array.from(
+    RULES_TEXT.matchAll(/match\s+\/[a-zA-Z0-9_]+\/\{[a-zA-Z0-9_]+\}/g)
+  )
+    .map((m) => m[0])
+    .filter((header) => header !== 'match /databases/{database}');
+
+  for (const expected of ALL_EXPECTED_COLLECTIONS) {
+    assert.ok(foundHeaders.includes(expected), `Missing rule block for ${expected}`);
+  }
+  assert.equal(
+    foundHeaders.length,
+    ALL_EXPECTED_COLLECTIONS.length,
+    `Every collection in firestore.rules must be covered by tests. Found: ${foundHeaders.join(', ')}`
+  );
+});
+
+test('every admin-only / PII collection denies unauthenticated get and restricts list to verified admins', () => {
+  const adminReadCollections = [
+    'match /seller_deals/{dealId}',
+    'match /verified_buyers/{buyerId}',
+    'match /locations/{locationId}',
+    'match /equipment/{equipmentId}',
+    'match /funnel_events/{eventId}',
+    'match /email_logs/{logId}',
+    'match /email_sequences/{sequenceId}',
+    'match /broker_dossiers/{dossierId}',
+    'match /cleanbi_accounts/{accountId}',
+    'match /drip_sequences/{sequenceId}',
+    'match /email_unsubscribes/{unsubId}',
+    'match /fundingInquiries/{inquiryId}',
+    'match /brokerLeads/{leadId}',
+  ];
+
+  for (const header of adminReadCollections) {
+    const block = extractMatchBlock(RULES_TEXT, header);
+    assert.match(block, /allow get:.*isAdmin\(\)/, `${header} must require isAdmin() for get`);
+    assert.match(block, /allow list:.*isAdmin\(\)/, `${header} must require isAdmin() for list`);
+    assert.match(block, /allow delete:.*isAdmin\(\)/, `${header} must require isAdmin() for delete`);
+  }
+});
+
+test('admin-only operational collections (locations, equipment, broker_dossiers, broker_settings, admins) restrict writes to admins', () => {
+  const adminWriteOnly = [
+    'match /locations/{locationId}',
+    'match /equipment/{equipmentId}',
+    'match /broker_dossiers/{dossierId}',
+    'match /broker_settings/{settingId}',
+    'match /admins/{adminUid}',
+  ];
+
+  for (const header of adminWriteOnly) {
+    const block = extractMatchBlock(RULES_TEXT, header);
+    assert.match(block, /allow create:[\s\S]*?isAdmin\(\)/, `${header} create must require isAdmin()`);
+    assert.match(block, /allow get:[\s\S]*?(isAdmin\(\)|request\.auth\.uid)/, `${header} get must be auth-gated`);
+  }
+
+  const adminsBlock = extractMatchBlock(RULES_TEXT, 'match /admins/{adminUid}');
+  assert.match(adminsBlock, /allow list:\s*if\s*false;/);
+  assert.match(adminsBlock, /allow update:\s*if\s*false;/);
+});
+
+test('users collection prevents listing, role self-escalation, and credit minting', () => {
+  const usersBlock = extractMatchBlock(RULES_TEXT, 'match /users/{userId}');
+  assert.match(usersBlock, /allow list:\s*if\s*false;/);
+  assert.match(usersBlock, /incoming\(\)\.role\s*==\s*'member'/);
+  assert.match(usersBlock, /incoming\(\)\.cleanbiCredits\s*==\s*0/);
+  assert.match(usersBlock, /incoming\(\)\.role\s*==\s*existing\(\)\.role/);
+  assert.match(usersBlock, /incoming\(\)\.cleanbiCredits\s*==\s*existing\(\)\.cleanbiCredits\s*-\s*1/);
+  assert.match(usersBlock, /allow delete:\s*if\s*isAdmin\(\)/);
+});
+
+test('public content collections (blog_posts, marketplace_listings) only expose published docs publicly and restrict writes to admins', () => {
+  for (const header of ['match /blog_posts/{postId}', 'match /marketplace_listings/{listingId}']) {
+    const block = extractMatchBlock(RULES_TEXT, header);
+    assert.match(block, /existing\(\)\.status\s*==\s*'published'/);
+    assert.match(block, /allow create:[\s\S]*?isAdmin\(\)/);
+    assert.match(block, /allow update:[\s\S]*?isAdmin\(\)/);
+    assert.match(block, /allow delete:[\s\S]*?isAdmin\(\)/);
+  }
+});
+
+test('confidential marketplace vault requires either verified admin or executed NDA document for the signed-in user', () => {
+  const vaultBlock = extractMatchBlock(RULES_TEXT, 'match /vault/{vaultDocId}');
+  assert.match(vaultBlock, /vaultDocId\s*==\s*'confidential'/);
+  assert.match(vaultBlock, /allow list:\s*if\s*false;/);
+  assert.match(
+    vaultBlock,
+    /exists\(\/databases\/\$\(database\)\/documents\/marketplace_ndas\/\$\(listingId \+ '_' \+ request\.auth\.uid\)\)/
+  );
+  assert.match(vaultBlock, /allow create, update:[\s\S]*?isAdmin\(\)/);
+});
+
+test('owner-scoped audit & purchase collections (creditTransactions, marketplace_ndas, buyer_mandates) block updates and scope reads to owner or admin', () => {
+  const ownerScoped: Array<{ header: string; ownerField: string }> = [
+    { header: 'match /creditTransactions/{sessionId}', ownerField: 'uid' },
+    { header: 'match /marketplace_ndas/{ndaId}', ownerField: 'signerUid' },
+    { header: 'match /buyer_mandates/{mandateId}', ownerField: 'ownerUid' },
+  ];
+
+  for (const { header, ownerField } of ownerScoped) {
+    const block = extractMatchBlock(RULES_TEXT, header);
+    assert.match(
+      block,
+      new RegExp(`existing\\(\\)\\.${ownerField}\\s*==\\s*request\\.auth\\.uid`),
+      `${header} must scope get to ${ownerField}`
+    );
+    assert.match(block, /allow list:\s*if\s*isAdmin\(\)/);
+    assert.match(block, /allow update:\s*if\s*false;/);
+    assert.match(block, /allow delete:[\s\S]*?isAdmin\(\)/);
+  }
+});
+
+test('public_metrics strictly pins metricId to cleanbi_reports, forbids listing/deleting, and enforces +1 increments', () => {
+  const metricsBlock = extractMatchBlock(RULES_TEXT, 'match /public_metrics/{metricId}');
+  assert.match(metricsBlock, /metricId\s*==\s*'cleanbi_reports'/);
+  assert.match(metricsBlock, /allow list:\s*if\s*false;/);
+  assert.match(metricsBlock, /allow delete:\s*if\s*false;/);
+  assert.match(metricsBlock, /incoming\(\)\.count\s*==\s*existing\(\)\.count\s*\+\s*1/);
+});
+
+test('persistent server security collections (rate limits, CLEANBI quotas, Stripe webhook ledger) forbid listing and enforce monotonic / append-only integrity', () => {
+  const rateBlock = extractMatchBlock(RULES_TEXT, 'match /rate_limit_buckets/{bucketId}');
+  assert.match(rateBlock, /allow list:\s*if\s*false;/);
+  assert.match(rateBlock, /incoming\(\)\.count\s*==\s*1/);
+  assert.match(rateBlock, /incoming\(\)\.count\s*==\s*existing\(\)\.count\s*\+\s*1/);
+
+  const ipQuotaBlock = extractMatchBlock(RULES_TEXT, 'match /cleanbi_ip_quotas/{quotaId}');
+  assert.match(ipQuotaBlock, /allow list:\s*if\s*false;/);
+  assert.match(ipQuotaBlock, /incoming\(\)\.gradesUsed\s*>=\s*existing\(\)\.gradesUsed/);
+
+  const emailQuotaBlock = extractMatchBlock(RULES_TEXT, 'match /cleanbi_email_quotas/{quotaId}');
+  assert.match(emailQuotaBlock, /allow list:\s*if\s*false;/);
+  assert.match(emailQuotaBlock, /incoming\(\)\.gradesUsed\s*>=\s*existing\(\)\.gradesUsed/);
+
+  const webhookBlock = extractMatchBlock(RULES_TEXT, 'match /stripe_webhook_events/{eventId}');
+  assert.match(webhookBlock, /allow list:\s*if\s*false;/);
+  assert.match(webhookBlock, /allow update, delete:\s*if\s*false;/);
+});

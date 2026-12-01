@@ -2,6 +2,7 @@ import { Component, type ErrorInfo, type ReactNode } from 'react';
 
 interface ErrorBoundaryProps {
   children: ReactNode;
+  resetKey?: string;
 }
 
 interface ErrorBoundaryState {
@@ -30,6 +31,12 @@ export default class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBo
     return { hasError: true, message: readable };
   }
 
+  componentDidUpdate(prevProps: ErrorBoundaryProps): void {
+    if (this.state.hasError && prevProps.resetKey !== this.props.resetKey) {
+      this.setState({ hasError: false, message: '' });
+    }
+  }
+
   componentDidCatch(error: Error, errorInfo: ErrorInfo): void {
     console.error('Application ErrorBoundary caught:', error, errorInfo);
   }
@@ -37,20 +44,28 @@ export default class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBo
   render(): ReactNode {
     if (this.state.hasError) {
       return (
-        <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
-          <div className="max-w-lg w-full bg-white border border-slate-200 rounded-lg p-6 space-y-4">
-            <h1 className="text-lg font-bold text-[#0A1628]">Workspace Error</h1>
-            <p className="text-sm text-slate-600 break-words">{this.state.message}</p>
-            <button
-              type="button"
-              onClick={() => {
-                this.setState({ hasError: false, message: '' });
-                window.location.reload();
-              }}
-              className="min-h-[38px] px-4 py-2 rounded-md bg-[#0A1628] text-white text-sm font-medium hover:bg-[#132542]"
-            >
-              Reload Workspace
-            </button>
+        <div className="min-h-screen bg-[#07101F] text-white flex items-center justify-center p-6">
+          <div className="max-w-lg w-full bg-[#0F172A] border border-slate-700 rounded-xl p-6 space-y-4 shadow-2xl">
+            <h1 className="text-lg font-bold text-white">Something went wrong loading this view</h1>
+            <p className="text-sm text-slate-300 break-words">{this.state.message}</p>
+            <div className="flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                onClick={() => {
+                  this.setState({ hasError: false, message: '' });
+                  window.location.reload();
+                }}
+                className="min-h-[40px] px-4 py-2 rounded-lg bg-[#C8A661] text-[#0A1628] text-sm font-extrabold hover:bg-[#d8b873]"
+              >
+                Reload Page
+              </button>
+              <a
+                href="/"
+                className="min-h-[40px] px-4 py-2 rounded-lg border border-slate-700 text-slate-200 text-sm font-semibold hover:text-white inline-flex items-center"
+              >
+                Return Home
+              </a>
+            </div>
           </div>
         </div>
       );

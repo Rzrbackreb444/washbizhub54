@@ -4,9 +4,11 @@ import express from 'express';
 import http from 'node:http';
 import {
   AI_CRAWLER_USER_AGENTS,
+  buildIndexNowUrlList,
   buildLlmsFullTxt,
   buildLlmsTxt,
   buildRobotsTxt,
+  buildRssXml,
   buildSitemapXml,
   createLegacyRedirectMiddleware,
   injectRouteSeoIntoHtml,
@@ -14,14 +16,20 @@ import {
   resolveServerRouteSeo,
 } from './seoService.ts';
 import { SEEDED_BLOG_POSTS, type BlogPostRecord } from '../../src/config/blog-seed.ts';
+import { PUBLIC_ERROR_CODES } from '../../src/config/error-code-slugs.ts';
+import { METRO_MARKET_GUIDES } from '../../src/config/metro-markets.ts';
 import {
   buildBlogArticleJsonLd,
   buildBlogIndexJsonLd,
   buildBrokeragePageJsonLd,
   buildBuildoutCalculatorJsonLd,
   buildCalculatorJsonLd,
+  buildErrorCodeDetailJsonLd,
+  buildErrorCodesHubJsonLd,
   buildFundingJsonLd,
   buildHomepageJsonLd,
+  buildMarketsHubJsonLd,
+  buildMetroMarketJsonLd,
   buildPricingJsonLd,
   buildTemplatesJsonLd,
   buildTrustPageJsonLd,
@@ -55,6 +63,10 @@ test('buildSitemapXml emits valid XML covering all canonical routes + published 
   assert.ok(xml.includes('<loc>https://washbizhub.com/funding</loc>'));
   assert.ok(xml.includes('<loc>https://washbizhub.com/pricing</loc>'));
   assert.ok(xml.includes('<loc>https://washbizhub.com/blog</loc>'));
+  assert.ok(xml.includes('<loc>https://washbizhub.com/markets</loc>'));
+  assert.ok(xml.includes('<loc>https://washbizhub.com/error-codes</loc>'));
+  assert.ok(xml.includes('<loc>https://washbizhub.com/markets/houston-tx</loc>'));
+  assert.ok(xml.includes(`<loc>https://washbizhub.com/error-codes/${PUBLIC_ERROR_CODES[0].slug}</loc>`));
   assert.ok(xml.includes('<loc>https://washbizhub.com/privacy</loc>'));
   assert.ok(xml.includes('<loc>https://washbizhub.com/tos</loc>'));
   assert.ok(xml.includes('<loc>https://washbizhub.com/refund-policy</loc>'));
@@ -65,6 +77,22 @@ test('buildSitemapXml emits valid XML covering all canonical routes + published 
   assert.ok(xml.includes('<lastmod>2026-04-02</lastmod>'));
   assert.ok(!xml.includes('unpublished-secret-draft'));
   assert.ok(!xml.includes('/broker'));
+  assert.ok(SEEDED_BLOG_POSTS.length >= 12, `Expected >=12 seeded guides, got ${SEEDED_BLOG_POSTS.length}`);
+  assert.ok(METRO_MARKET_GUIDES.length >= 20, `Expected >=20 metro markets, got ${METRO_MARKET_GUIDES.length}`);
+  assert.equal(PUBLIC_ERROR_CODES.length, 39);
+
+  // RSS 2.0 XML feed validation
+  const rss = buildRssXml(SEEDED_BLOG_POSTS);
+  assert.ok(rss.startsWith('<?xml version="1.0" encoding="UTF-8"?>'));
+  assert.ok(rss.includes('<rss version="2.0"'));
+  assert.ok(rss.includes('https://washbizhub.com/rss.xml'));
+  assert.ok(rss.includes(`<link>https://washbizhub.com/blog/${SEEDED_BLOG_POSTS[0].slug}</link>`));
+
+  // IndexNow URL list includes hubs, markets, error codes, and blog posts
+  const indexNowUrls = buildIndexNowUrlList(SEEDED_BLOG_POSTS);
+  assert.ok(indexNowUrls.length >= 85, `Expected >=85 canonical URLs, got ${indexNowUrls.length}`);
+  assert.ok(indexNowUrls.includes('https://washbizhub.com/markets/houston-tx'));
+  assert.ok(indexNowUrls.includes(`https://washbizhub.com/error-codes/${PUBLIC_ERROR_CODES[0].slug}`));
 });
 
 test('buildRobotsTxt explicitly allows AI crawlers on / and /blog/ while disallowing /broker, /api/, and auth', () => {
@@ -129,8 +157,6 @@ test('resolveLegacyRedirect maps all legacy short routes and WordPress paths wit
   assert.equal(resolveLegacyRedirect('/terms'), '/tos');
   assert.equal(resolveLegacyRedirect('/laundromats-for-sale'), '/buy-a-laundromat');
   assert.equal(resolveLegacyRedirect('/laundromats-for-sale/texas/dallas'), '/buy-a-laundromat');
-  assert.equal(resolveLegacyRedirect('/error-codes'), '/blog');
-  assert.equal(resolveLegacyRedirect('/error-codes/dexter-e12'), '/blog');
   assert.equal(resolveLegacyRedirect('/insurance-partners'), '/pricing');
   assert.equal(resolveLegacyRedirect('/insurance-partners/eastern-funding'), '/pricing');
   assert.equal(resolveLegacyRedirect('/workbooks'), '/templates');
@@ -138,7 +164,7 @@ test('resolveLegacyRedirect maps all legacy short routes and WordPress paths wit
   assert.equal(resolveLegacyRedirect('/buildout-calculator'), '/laundromat-buildout-calculator');
   assert.equal(resolveLegacyRedirect('/laundromat-mechanical-calculator'), '/laundromat-buildout-calculator');
 
-  // Canonical routes must not redirect
+  // Canonical routes (including live /error-codes and /markets) must not redirect
   assert.equal(resolveLegacyRedirect('/'), null);
   assert.equal(resolveLegacyRedirect('/laundromat-valuation-calculator'), null);
   assert.equal(resolveLegacyRedirect('/laundromat-buildout-calculator'), null);
@@ -147,6 +173,10 @@ test('resolveLegacyRedirect maps all legacy short routes and WordPress paths wit
   assert.equal(resolveLegacyRedirect('/sell-your-laundromat'), null);
   assert.equal(resolveLegacyRedirect('/pricing'), null);
   assert.equal(resolveLegacyRedirect('/blog'), null);
+  assert.equal(resolveLegacyRedirect('/error-codes'), null);
+  assert.equal(resolveLegacyRedirect('/error-codes/speed-queen-er-dl'), null);
+  assert.equal(resolveLegacyRedirect('/markets'), null);
+  assert.equal(resolveLegacyRedirect('/markets/houston-tx'), null);
   assert.equal(resolveLegacyRedirect('/broker'), null);
 });
 
@@ -299,6 +329,28 @@ test('all structured JSON-LD payloads parse as valid JSON with required schema.o
     '@graph': Array<{ '@type': string }>;
   };
   assert.ok(contact['@graph'].some((n) => n['@type'] === 'ContactPage'));
+
+  const errorHub = JSON.parse(JSON.stringify(buildErrorCodesHubJsonLd())) as {
+    '@graph': Array<{ '@type': string }>;
+  };
+  assert.ok(errorHub['@graph'].some((n) => n['@type'] === 'CollectionPage'));
+
+  const errorDetail = JSON.parse(JSON.stringify(buildErrorCodeDetailJsonLd(PUBLIC_ERROR_CODES[0]))) as {
+    '@graph': Array<{ '@type': string }>;
+  };
+  assert.ok(errorDetail['@graph'].some((n) => n['@type'] === 'HowTo'));
+  assert.ok(errorDetail['@graph'].some((n) => n['@type'] === 'FAQPage'));
+
+  const marketsHub = JSON.parse(JSON.stringify(buildMarketsHubJsonLd())) as {
+    '@graph': Array<{ '@type': string }>;
+  };
+  assert.ok(marketsHub['@graph'].some((n) => n['@type'] === 'CollectionPage'));
+
+  const marketDetail = JSON.parse(JSON.stringify(buildMetroMarketJsonLd(METRO_MARKET_GUIDES[0]))) as {
+    '@graph': Array<{ '@type': string }>;
+  };
+  assert.ok(marketDetail['@graph'].some((n) => n['@type'] === 'WebPage'));
+  assert.ok(marketDetail['@graph'].some((n) => n['@type'] === 'FAQPage'));
 });
 
 test('resolveServerRouteSeo and injectRouteSeoIntoHtml emit exact crawler metadata without duplicates or XSS', () => {
@@ -420,7 +472,13 @@ test('Unit 9: unknown frontend URLs return HTTP 404 + noindex, valid SPA routes 
 
   try {
     // 1. Unknown frontend routes return HTTP 404 + noindex meta + X-Robots-Tag
-    for (const deadPath of ['/nonexistent-page-xyz', '/old-city/dallas-tx-stub', '/blog/does-not-exist']) {
+    for (const deadPath of [
+      '/nonexistent-page-xyz',
+      '/old-city/dallas-tx-stub',
+      '/blog/does-not-exist',
+      '/error-codes/nonexistent-fault-999',
+      '/markets/nonexistent-city-zz',
+    ]) {
       assert.equal(isValidSpaRoute(deadPath, SEEDED_BLOG_POSTS), false);
       const resp = await fetch(`${baseUrl}${deadPath}`);
       assert.equal(resp.status, 404, `${deadPath} must return HTTP 404 (not Soft 404 200)`);
@@ -439,6 +497,10 @@ test('Unit 9: unknown frontend URLs return HTTP 404 + noindex, valid SPA routes 
       '/pricing',
       '/blog',
       `/blog/${SEEDED_BLOG_POSTS[0].slug}`,
+      '/error-codes',
+      `/error-codes/${PUBLIC_ERROR_CODES[0].slug}`,
+      '/markets',
+      '/markets/houston-tx',
     ]) {
       assert.equal(isValidSpaRoute(livePath, SEEDED_BLOG_POSTS), true);
       const resp = await fetch(`${baseUrl}${livePath}`);

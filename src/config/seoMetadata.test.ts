@@ -48,7 +48,11 @@ test('every route in SEO_METADATA obeys strict title <= 70, description <= 160, 
 
   assert.equal(SEO_METADATA.broker.noIndex, true);
   assert.equal(SEO_METADATA.unsubscribe.noIndex, true);
-  assert.equal(PUBLIC_INDEXABLE_SEO_ROUTES.length, 13);
+  assert.equal(PUBLIC_INDEXABLE_SEO_ROUTES.length, 15);
+  assert.equal(SEO_METADATA.errorCodes.canonicalPath, '/error-codes');
+  assert.equal(SEO_METADATA.markets.canonicalPath, '/markets');
+  assert.equal(getRouteSeoMetadataByPath('/error-codes').canonicalPath, '/error-codes');
+  assert.equal(getRouteSeoMetadataByPath('/markets').canonicalPath, '/markets');
   assert.equal(SEO_METADATA.templates.canonicalPath, '/templates');
   assert.equal(SEO_METADATA.buildout.canonicalPath, '/laundromat-buildout-calculator');
   assert.equal(getRouteSeoMetadataByPath('/templates').canonicalPath, '/templates');
@@ -68,6 +72,8 @@ test('every route in SEO_METADATA obeys strict title <= 70, description <= 160, 
   assert.ok(SEO_METADATA.buildout.directAnswer);
   assert.ok(SEO_METADATA.funding.directAnswer);
   assert.ok(SEO_METADATA.templates.directAnswer);
+  assert.ok(SEO_METADATA.errorCodes.directAnswer);
+  assert.ok(SEO_METADATA.markets.directAnswer);
 });
 
 test('every seeded blog post meets SEO title <= 70, meta <= 160, 40-60 word directAnswer, and >= 4 FAQs', () => {

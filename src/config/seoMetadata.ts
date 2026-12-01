@@ -62,6 +62,8 @@ export type SeoRouteKey =
   | 'templates'
   | 'pricing'
   | 'blog'
+  | 'errorCodes'
+  | 'markets'
   | 'privacy'
   | 'tos'
   | 'refundPolicy'
@@ -118,15 +120,15 @@ export const SEO_METADATA: Record<SeoRouteKey, RouteSeoMetadata> = {
   },
   buyers: {
     key: 'buyers',
-    canonicalPath: '/buy-a-laundromat',
-    title: 'Buy a Laundromat | Verified Deal Flow & SBA Underwriting | WashBizHub',
+    canonicalPath: '/marketplace',
+    title: 'Laundromat Marketplace | NDA Listings & Smart Match | WashBizHub',
     description:
-      'Submit your laundromat acquisition criteria. Get matched with off-market and vetted listings backed by CLEANBI™ location scores and SBA pre-underwriting.',
+      'Browse confidential laundromat listings with walkthrough tours, execute instant Mutual NDAs, underwrite fair market value live, and set Smart Match alerts.',
     ogType: 'website',
     ogImage: DEFAULT_OG_IMAGE_URL,
-    directAnswerHeading: 'Key Takeaway: Buying an SBA-Bankable Laundromat',
+    directAnswerHeading: 'Key Takeaway: Buying & Underwriting a Laundromat on WashBizHub',
     directAnswer:
-      'Buying a profitable laundromat starts with verified demographics, metered utility proof, and SBA 7(a) bankability before you open escrow. Register your target markets, liquid capital, and acquisition timeline on WashBizHub to receive off-market and broker-vetted laundromat opportunities pre-screened with CLEANBI™ location grades, 1.25x DSCR debt coverage math, and lease-term verification.',
+      'Browse vetted U.S. laundromat listings on the WashBizHub Marketplace, sign instant Mutual NDAs to unlock confidential addresses and lease abstracts, run independent fair-market and SBA 7(a) underwriting in Deal Simulator Pro, or register your What, Where, Why, and How acquisition mandate for off-market broker alerts.',
   },
   sellers: {
     key: 'sellers',
@@ -181,6 +183,30 @@ export const SEO_METADATA: Record<SeoRouteKey, RouteSeoMetadata> = {
       'Institutional guides on laundromat SDE multiples, SBA 7(a) 1.25x DSCR rules, Dexter vs. Speed Queen depreciation, and water-bill P&L verification.',
     ogType: 'website',
     ogImage: DEFAULT_OG_IMAGE_URL,
+  },
+  errorCodes: {
+    key: 'errorCodes',
+    canonicalPath: '/error-codes',
+    title: 'Commercial Laundromat Error Codes & Repair Lookup | WashBizHub',
+    description:
+      'Free diagnostic lookup for 39 Speed Queen, Dexter, Huebsch, Continental Girbau, Electrolux, Wascomat, Maytag, LG, ADC & Nayax error codes with OEM parts.',
+    ogType: 'website',
+    ogImage: DEFAULT_OG_IMAGE_URL,
+    directAnswerHeading: 'Direct Answer: Commercial Laundry Fault Code Diagnostics',
+    directAnswer:
+      'Use WashBizHub’s free public commercial laundry error code directory to diagnose Speed Queen, Dexter, Huebsch, Continental Girbau, Electrolux, Wascomat, Maytag, LG, ADC, Nayax, and PayRange equipment faults with technician-verified troubleshooting steps, OEM replacement part numbers, estimated repair times, and service test-mode entry procedures.',
+  },
+  markets: {
+    key: 'markets',
+    canonicalPath: '/markets',
+    title: 'U.S. Laundromat Market Guides: Rent, SDE & Utility Data | WashBizHub',
+    description:
+      'Compare renter density, commercial NNN rent, electricity/gas tariffs, SDE multiples, and SBA 7(a) 1.25x DSCR deal math across top U.S. laundromat metros.',
+    ogType: 'website',
+    ogImage: DEFAULT_OG_IMAGE_URL,
+    directAnswerHeading: 'Direct Answer: Benchmarking Local U.S. Laundromat Markets',
+    directAnswer:
+      'Underwrite local U.S. laundromat markets by comparing metro renter share, commercial NNN rent per square foot, electric and natural gas tariffs, winter inlet groundwater temperature for tankless water heater sizing, and real SBA 7(a) 1.25x DSCR deal benchmarks before submitting an LOI.',
   },
   privacy: {
     key: 'privacy',
@@ -259,6 +285,8 @@ export const PUBLIC_INDEXABLE_SEO_ROUTES: readonly RouteSeoMetadata[] = [
   SEO_METADATA.templates,
   SEO_METADATA.pricing,
   SEO_METADATA.blog,
+  SEO_METADATA.errorCodes,
+  SEO_METADATA.markets,
   SEO_METADATA.privacy,
   SEO_METADATA.tos,
   SEO_METADATA.refundPolicy,
@@ -445,6 +473,7 @@ export function getRouteSeoMetadataByPath(pathname: string): RouteSeoMetadata {
     case '/buildout-calculator':
     case '/laundromat-mechanical-calculator':
       return SEO_METADATA.buildout;
+    case '/marketplace':
     case '/buy-a-laundromat':
     case '/buyers':
       return SEO_METADATA.buyers;
@@ -460,6 +489,10 @@ export function getRouteSeoMetadataByPath(pathname: string): RouteSeoMetadata {
       return SEO_METADATA.pricing;
     case '/blog':
       return SEO_METADATA.blog;
+    case '/error-codes':
+      return SEO_METADATA.errorCodes;
+    case '/markets':
+      return SEO_METADATA.markets;
     case '/privacy':
       return SEO_METADATA.privacy;
     case '/tos':

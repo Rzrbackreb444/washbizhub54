@@ -27,22 +27,13 @@ service cloud.firestore {
       return isSignedIn() && request.auth.token.email_verified == true;
     }
 
-    function isBootstrappedAdmin() {
-      return isVerifiedUser() && (
-        request.auth.token.email == 'nick@washbizhub.com' ||
-        request.auth.token.email == 'rzrbackreb444@gmail.com' ||
-        request.auth.token.email == 'thelaundromatfb@gmail.com'
-      );
-    }
-
     function isAdmin() {
-      return isBootstrappedAdmin() || (
-        isVerifiedUser() && (
-          exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
-          (
-            exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
-            get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin'
-          )
+      return isVerifiedUser() && (
+        request.auth.token.admin == true ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        (
+          exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin'
         )
       );
     }
@@ -553,10 +544,164 @@ service cloud.firestore {
       data.createdAt is timestamp;
     }
 
+    function isValidMarketplaceListing(data) {
+      return data.keys().hasAll([
+        'id', 'workspaceScope', 'codeName', 'headline', 'city', 'state', 'metroArea',
+        'corridorType', 'archetype', 'status', 'featured', 'ndaRequired',
+        'askingPrice', 'annualGross', 'annualSde', 'monthlyRent', 'leaseYearsRemaining',
+        'realEstateIncluded', 'estimatedRealEstateValue', 'sbaEligible', 'sellerFinancingAvailable',
+        'washerCount', 'dryerCount', 'sqFt', 'avgEquipmentAgeYears', 'equipmentBrands',
+        'paymentSystem', 'wdfMonthlyRevenue', 'attendedMode', 'hoursWeeklyOwner',
+        'highlights', 'summary', 'images', 'videoUrl', 'videoDurationLabel',
+        'publicAddress', 'createdAt', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'id', 'workspaceScope', 'codeName', 'headline', 'city', 'state', 'metroArea',
+        'corridorType', 'archetype', 'status', 'featured', 'ndaRequired',
+        'askingPrice', 'annualGross', 'annualSde', 'monthlyRent', 'leaseYearsRemaining',
+        'realEstateIncluded', 'estimatedRealEstateValue', 'sbaEligible', 'sellerFinancingAvailable',
+        'washerCount', 'dryerCount', 'sqFt', 'avgEquipmentAgeYears', 'equipmentBrands',
+        'paymentSystem', 'wdfMonthlyRevenue', 'attendedMode', 'hoursWeeklyOwner',
+        'highlights', 'summary', 'images', 'videoUrl', 'videoDurationLabel',
+        'publicAddress', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.id) &&
+      data.workspaceScope == 'broker_admin' &&
+      data.codeName is string && data.codeName.size() >= 2 && data.codeName.size() <= 140 &&
+      data.headline is string && data.headline.size() >= 4 && data.headline.size() <= 200 &&
+      data.city is string && data.city.size() >= 1 && data.city.size() <= 100 &&
+      data.state is string && data.state.size() == 2 && data.state.matches('^[A-Z]{2}$') &&
+      data.metroArea is string && data.metroArea.size() >= 2 && data.metroArea.size() <= 120 &&
+      data.corridorType in ['urban_high_density', 'suburban_anchor', 'neighborhood_corner', 'freestanding_pad'] &&
+      data.archetype in ['modernized_high_spin', 'real_estate_included', 'wdf_commercial', 'unattended_card', 'value_add_retool'] &&
+      data.status in ['published', 'under_loi', 'sold'] &&
+      data.featured is bool &&
+      data.ndaRequired is bool &&
+      data.askingPrice is number && data.askingPrice >= 0 && data.askingPrice <= 100000000 &&
+      data.annualGross is number && data.annualGross >= 0 && data.annualGross <= 100000000 &&
+      data.annualSde is number && data.annualSde >= 0 && data.annualSde <= 100000000 &&
+      data.monthlyRent is number && data.monthlyRent >= 0 && data.monthlyRent <= 1000000 &&
+      data.leaseYearsRemaining is number && data.leaseYearsRemaining >= 0 && data.leaseYearsRemaining <= 99 &&
+      data.realEstateIncluded is bool &&
+      data.estimatedRealEstateValue is number && data.estimatedRealEstateValue >= 0 && data.estimatedRealEstateValue <= 100000000 &&
+      data.sbaEligible is bool &&
+      data.sellerFinancingAvailable is bool &&
+      data.washerCount is number && data.washerCount >= 0 && data.washerCount <= 500 &&
+      data.dryerCount is number && data.dryerCount >= 0 && data.dryerCount <= 500 &&
+      data.sqFt is number && data.sqFt >= 0 && data.sqFt <= 200000 &&
+      data.avgEquipmentAgeYears is number && data.avgEquipmentAgeYears >= 0 && data.avgEquipmentAgeYears <= 50 &&
+      data.equipmentBrands is list && data.equipmentBrands.size() <= 8 &&
+      data.paymentSystem in ['Card + App', 'Hybrid Coin/Card', 'Coin-Op'] &&
+      data.wdfMonthlyRevenue is number && data.wdfMonthlyRevenue >= 0 && data.wdfMonthlyRevenue <= 5000000 &&
+      data.attendedMode in ['Unattended / Remote', 'Semi-Attended', 'Full-Attended WDF'] &&
+      data.hoursWeeklyOwner is number && data.hoursWeeklyOwner >= 0 && data.hoursWeeklyOwner <= 168 &&
+      data.highlights is list && data.highlights.size() <= 10 &&
+      data.summary is string && data.summary.size() <= 2000 &&
+      data.images is list && data.images.size() <= 12 &&
+      data.videoUrl is string && data.videoUrl.size() <= 500 &&
+      data.videoDurationLabel is string && data.videoDurationLabel.size() <= 60 &&
+      data.publicAddress is string && data.publicAddress.size() <= 220 &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidMarketplaceVault(data) {
+      return data.keys().hasAll([
+        'listingId', 'exactStreetAddress', 'plazaOrParcelName', 'verifiedPnlSummary',
+        'monthlyUtilitiesBreakdown', 'waterAuditNotes', 'leaseAbstract',
+        'equipmentSerialSummary', 'brokerContactName', 'brokerDirectEmail',
+        'brokerDirectPhone', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'listingId', 'exactStreetAddress', 'plazaOrParcelName', 'verifiedPnlSummary',
+        'monthlyUtilitiesBreakdown', 'waterAuditNotes', 'leaseAbstract',
+        'equipmentSerialSummary', 'brokerContactName', 'brokerDirectEmail',
+        'brokerDirectPhone', 'updatedAt'
+      ]) &&
+      isValidId(data.listingId) &&
+      data.exactStreetAddress is string && data.exactStreetAddress.size() >= 3 && data.exactStreetAddress.size() <= 220 &&
+      data.plazaOrParcelName is string && data.plazaOrParcelName.size() <= 180 &&
+      data.verifiedPnlSummary is string && data.verifiedPnlSummary.size() <= 1200 &&
+      data.monthlyUtilitiesBreakdown is string && data.monthlyUtilitiesBreakdown.size() <= 600 &&
+      data.waterAuditNotes is string && data.waterAuditNotes.size() <= 800 &&
+      data.leaseAbstract is string && data.leaseAbstract.size() <= 1000 &&
+      data.equipmentSerialSummary is string && data.equipmentSerialSummary.size() <= 1000 &&
+      data.brokerContactName is string && data.brokerContactName.size() <= 120 &&
+      data.brokerDirectEmail is string && data.brokerDirectEmail.size() <= 160 &&
+      data.brokerDirectPhone is string && data.brokerDirectPhone.size() <= 60 &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidMarketplaceNda(data) {
+      return data.keys().hasAll([
+        'id', 'workspaceScope', 'listingId', 'listingCodeName', 'signerUid',
+        'signerName', 'signerEmail', 'signerPhone', 'buyerType', 'typedSignature',
+        'agreedToNonCircumvention', 'liquidCapitalConfirmed', 'ndaReceiptId',
+        'signatureHash', 'createdAt'
+      ]) && data.keys().hasOnly([
+        'id', 'workspaceScope', 'listingId', 'listingCodeName', 'signerUid',
+        'signerName', 'signerEmail', 'signerPhone', 'buyerType', 'typedSignature',
+        'agreedToNonCircumvention', 'liquidCapitalConfirmed', 'ndaReceiptId',
+        'signatureHash', 'createdAt'
+      ]) &&
+      isValidId(data.id) &&
+      data.workspaceScope == 'broker_admin' &&
+      isValidId(data.listingId) &&
+      data.listingCodeName is string && data.listingCodeName.size() >= 2 && data.listingCodeName.size() <= 160 &&
+      data.signerUid is string && data.signerUid.size() <= 128 &&
+      data.signerName is string && data.signerName.size() >= 2 && data.signerName.size() <= 120 &&
+      data.signerEmail is string && data.signerEmail.size() >= 3 && data.signerEmail.size() <= 160 &&
+      data.signerPhone is string && data.signerPhone.size() >= 7 && data.signerPhone.size() <= 40 &&
+      data.buyerType in ['Individual Buyer', 'Multi-Store Operator', 'Private Investor / Fund', 'SBA Lender / Advisor'] &&
+      data.typedSignature is string && data.typedSignature.size() >= 2 && data.typedSignature.size() <= 120 &&
+      data.agreedToNonCircumvention == true &&
+      data.liquidCapitalConfirmed is bool &&
+      data.ndaReceiptId is string && data.ndaReceiptId.size() <= 40 &&
+      data.signatureHash is string && data.signatureHash.size() <= 64 &&
+      data.createdAt is timestamp;
+    }
+
+    function isValidBuyerMandate(data) {
+      return data.keys().hasAll([
+        'id', 'workspaceScope', 'ownerUid', 'buyerName', 'buyerEmail', 'buyerPhone',
+        'archetypes', 'minPrice', 'maxPrice', 'minMachines', 'minAnnualSde',
+        'realEstatePref', 'targetStates', 'targetMetros', 'corridorType',
+        'primaryGoal', 'financingTypes', 'liquidCapital', 'timeline',
+        'preApproved', 'customNotes', 'createdAt'
+      ]) && data.keys().hasOnly([
+        'id', 'workspaceScope', 'ownerUid', 'buyerName', 'buyerEmail', 'buyerPhone',
+        'archetypes', 'minPrice', 'maxPrice', 'minMachines', 'minAnnualSde',
+        'realEstatePref', 'targetStates', 'targetMetros', 'corridorType',
+        'primaryGoal', 'financingTypes', 'liquidCapital', 'timeline',
+        'preApproved', 'customNotes', 'createdAt'
+      ]) &&
+      isValidId(data.id) &&
+      data.workspaceScope == 'broker_admin' &&
+      data.ownerUid is string && data.ownerUid.size() <= 128 &&
+      data.buyerName is string && data.buyerName.size() >= 2 && data.buyerName.size() <= 120 &&
+      data.buyerEmail is string && data.buyerEmail.size() >= 3 && data.buyerEmail.size() <= 160 &&
+      data.buyerPhone is string && data.buyerPhone.size() <= 40 &&
+      data.archetypes is list && data.archetypes.size() <= 5 &&
+      data.minPrice is number && data.minPrice >= 0 && data.minPrice <= 100000000 &&
+      data.maxPrice is number && data.maxPrice >= 0 && data.maxPrice <= 100000000 &&
+      data.maxPrice >= data.minPrice &&
+      data.minMachines is number && data.minMachines >= 0 && data.minMachines <= 500 &&
+      data.minAnnualSde is number && data.minAnnualSde >= 0 && data.minAnnualSde <= 50000000 &&
+      data.realEstatePref in ['required', 'preferred', 'lease_only', 'either'] &&
+      data.targetStates is list && data.targetStates.size() >= 1 && data.targetStates.size() <= 15 &&
+      data.targetMetros is string && data.targetMetros.size() <= 200 &&
+      data.corridorType in ['urban_high_density', 'suburban_anchor', 'neighborhood_corner', 'freestanding_pad', 'any'] &&
+      data.primaryGoal in ['semi_absentee_cashflow', 'owner_operator_income', 'value_add_retool_refi', 'portfolio_rollup', 'real_estate_tax_depreciation'] &&
+      data.financingTypes is list && data.financingTypes.size() >= 1 && data.financingTypes.size() <= 5 &&
+      data.liquidCapital is number && data.liquidCapital >= 0 && data.liquidCapital <= 100000000 &&
+      data.timeline in ['immediate_30d', '1_3_months', '3_6_months', '6_12_months'] &&
+      data.preApproved is bool &&
+      data.customNotes is string && data.customNotes.size() <= 2000 &&
+      data.createdAt is timestamp;
+    }
+
     // 1. Seller Deals Pipeline (Public Write-Only /sellers Intake + Admin Full Access)
     match /seller_deals/{dealId} {
       allow get: if isVerifiedUser() && isValidId(dealId) && isAdmin();
-      allow list: if isBootstrappedAdmin() && existing().workspaceScope == 'broker_admin';
+      allow list: if isAdmin() && existing().workspaceScope == 'broker_admin';
       allow create: if isValidId(dealId) &&
         isValidSellerDeal(incoming()) &&
         incoming().id == dealId &&
@@ -591,7 +736,7 @@ service cloud.firestore {
     // 2. Verified Buyers Roster (Public Write-Only Intake + Admin Full Access)
     match /verified_buyers/{buyerId} {
       allow get: if isVerifiedUser() && isValidId(buyerId) && isAdmin();
-      allow list: if isBootstrappedAdmin() && existing().workspaceScope == 'broker_admin';
+      allow list: if isAdmin() && existing().workspaceScope == 'broker_admin';
       allow create: if isValidId(buyerId) &&
         isValidVerifiedBuyer(incoming()) &&
         incoming().id == buyerId &&
@@ -630,7 +775,7 @@ service cloud.firestore {
     // 3. Tracked Locations (Admin Only)
     match /locations/{locationId} {
       allow get: if isVerifiedUser() && isValidId(locationId) && isAdmin();
-      allow list: if isBootstrappedAdmin() && existing().workspaceScope == 'broker_admin';
+      allow list: if isAdmin() && existing().workspaceScope == 'broker_admin';
       allow create: if isVerifiedUser() &&
         isValidId(locationId) &&
         isValidLocation(incoming()) &&
@@ -655,7 +800,7 @@ service cloud.firestore {
     // 4. Tracked Floor Equipment (Admin Only)
     match /equipment/{equipmentId} {
       allow get: if isVerifiedUser() && isValidId(equipmentId) && isAdmin();
-      allow list: if isBootstrappedAdmin() && existing().workspaceScope == 'broker_admin';
+      allow list: if isAdmin() && existing().workspaceScope == 'broker_admin';
       allow create: if isVerifiedUser() &&
         isValidId(equipmentId) &&
         isValidEquipment(incoming()) &&
@@ -685,7 +830,7 @@ service cloud.firestore {
     // 5. Public Conversion Funnel Analytics (Public Write-Only Create + Admin Reads)
     match /funnel_events/{eventId} {
       allow get: if isVerifiedUser() && isValidId(eventId) && isAdmin();
-      allow list: if isBootstrappedAdmin() && existing().workspaceScope == 'broker_admin';
+      allow list: if isAdmin() && existing().workspaceScope == 'broker_admin';
       allow create: if isValidId(eventId) &&
         isValidFunnelEvent(incoming()) &&
         incoming().id == eventId &&
@@ -713,7 +858,7 @@ service cloud.firestore {
     // 7. Automated Email Delivery Logs (Write-Only Public Event Logging + Admin Full Access)
     match /email_logs/{logId} {
       allow get: if isVerifiedUser() && isValidId(logId) && isAdmin();
-      allow list: if isBootstrappedAdmin() && existing().workspaceScope == 'broker_admin';
+      allow list: if isAdmin() && existing().workspaceScope == 'broker_admin';
       allow create: if isValidId(logId) &&
         isValidEmailLog(incoming()) &&
         incoming().id == logId &&
@@ -725,7 +870,7 @@ service cloud.firestore {
     // 8. Free-Grade Email Drip Sequences (Write-Only Public Enrollment + Admin Management)
     match /email_sequences/{sequenceId} {
       allow get: if isVerifiedUser() && isValidId(sequenceId) && isAdmin();
-      allow list: if isBootstrappedAdmin() && existing().workspaceScope == 'broker_admin';
+      allow list: if isAdmin() && existing().workspaceScope == 'broker_admin';
       allow create: if isValidId(sequenceId) &&
         isValidEmailSequence(incoming()) &&
         incoming().id == sequenceId &&
@@ -748,7 +893,7 @@ service cloud.firestore {
     // 9. Saved Live Deal Dossiers (Admin Only)
     match /broker_dossiers/{dossierId} {
       allow get: if isVerifiedUser() && isValidId(dossierId) && isAdmin();
-      allow list: if isBootstrappedAdmin() && existing().workspaceScope == 'broker_admin';
+      allow list: if isAdmin() && existing().workspaceScope == 'broker_admin';
       allow create: if isVerifiedUser() &&
         isValidId(dossierId) &&
         isValidBrokerDossier(incoming()) &&
@@ -797,16 +942,16 @@ service cloud.firestore {
     match /admins/{adminUid} {
       allow get: if isVerifiedUser() && isValidId(adminUid) && (
         request.auth.uid == adminUid ||
-        isBootstrappedAdmin()
+        isAdmin()
       );
       allow list: if false;
-      allow create: if isBootstrappedAdmin() &&
+      allow create: if isAdmin() &&
         isValidId(adminUid) &&
         isValidAdminUser(incoming()) &&
         incoming().uid == adminUid &&
         incoming().createdAt == request.time;
       allow update: if false;
-      allow delete: if isBootstrappedAdmin() && isValidId(adminUid);
+      allow delete: if isAdmin() && isValidId(adminUid);
     }
 
     // 12. User Profiles (PII-isolated; role cannot be self-escalated to admin)
@@ -827,7 +972,7 @@ service cloud.firestore {
             incoming().role == 'member' &&
             (!('cleanbiCredits' in incoming()) || incoming().cleanbiCredits == 0)
           ) ||
-          isBootstrappedAdmin()
+          isAdmin()
         );
       allow update: if isVerifiedUser() &&
         isValidId(userId) &&
@@ -850,17 +995,17 @@ service cloud.firestore {
             )
           ) ||
           (
-            isBootstrappedAdmin() &&
+            isAdmin() &&
             incoming().diff(existing()).affectedKeys().hasOnly(['email', 'role', 'stripeCustomerId', 'plan', 'cleanbiCredits', 'updatedAt'])
           )
         );
-      allow delete: if isBootstrappedAdmin() && isValidId(userId);
+      allow delete: if isAdmin() && isValidId(userId);
     }
 
     // 13. Email-Gated CLEANBI Free Accounts & Saved Simulator Snapshots (Write-only public capture + Admin read)
     match /cleanbi_accounts/{accountId} {
       allow get: if isVerifiedUser() && isValidId(accountId) && isAdmin();
-      allow list: if isBootstrappedAdmin() && existing().workspaceScope == 'broker_admin';
+      allow list: if isAdmin() && existing().workspaceScope == 'broker_admin';
       allow create: if isValidId(accountId) &&
         isValidCleanbiAccount(incoming()) &&
         incoming().id == accountId &&
@@ -873,7 +1018,7 @@ service cloud.firestore {
     // 14. 4-Email CLEANBI Drip Sequences (Write-only enrollment on email-gate unlock + Admin read/update)
     match /drip_sequences/{sequenceId} {
       allow get: if isVerifiedUser() && isValidId(sequenceId) && isAdmin();
-      allow list: if isBootstrappedAdmin() && existing().workspaceScope == 'broker_admin';
+      allow list: if isAdmin() && existing().workspaceScope == 'broker_admin';
       allow create: if isValidId(sequenceId) &&
         isValidDripSequence(incoming()) &&
         incoming().id == sequenceId &&
@@ -900,7 +1045,7 @@ service cloud.firestore {
     // 15. Signed 1-Click Email Unsubscribes (Write-only audit log + Admin read)
     match /email_unsubscribes/{unsubId} {
       allow get: if isVerifiedUser() && isValidId(unsubId) && isAdmin();
-      allow list: if isBootstrappedAdmin() && existing().workspaceScope == 'broker_admin';
+      allow list: if isAdmin() && existing().workspaceScope == 'broker_admin';
       allow create: if isValidId(unsubId) &&
         isValidEmailUnsubscribe(incoming()) &&
         incoming().id == unsubId &&
@@ -916,7 +1061,7 @@ service cloud.firestore {
         (isVerifiedUser() && isAdmin())
       );
       allow list: if existing().status == 'published' ||
-        (isBootstrappedAdmin() && existing().workspaceScope == 'broker_admin');
+        (isAdmin() && existing().workspaceScope == 'broker_admin');
       allow create: if isVerifiedUser() &&
         isValidId(postId) &&
         isValidBlogPost(incoming()) &&
@@ -943,7 +1088,7 @@ service cloud.firestore {
     // 17. Commercial Funding & Equipment Inquiries (Public Write-Only Intake + Admin Full Read/Delete)
     match /fundingInquiries/{inquiryId} {
       allow get: if isVerifiedUser() && isValidId(inquiryId) && isAdmin();
-      allow list: if isBootstrappedAdmin() && existing().workspaceScope == 'broker_admin';
+      allow list: if isAdmin() && existing().workspaceScope == 'broker_admin';
       allow create: if isValidId(inquiryId) &&
         isValidFundingInquiry(incoming()) &&
         incoming().id == inquiryId &&
@@ -958,7 +1103,7 @@ service cloud.firestore {
         existing().uid == request.auth.uid ||
         isAdmin()
       );
-      allow list: if isBootstrappedAdmin() && existing().workspaceScope == 'broker_admin';
+      allow list: if isAdmin() && existing().workspaceScope == 'broker_admin';
       allow create: if isValidId(sessionId) &&
         isValidCreditTransaction(incoming()) &&
         incoming().id == sessionId &&
@@ -970,7 +1115,7 @@ service cloud.firestore {
     // 19. Broker Deal Review Leads (Public Write-Only Pre-LOI Review Drawer + Admin Full Read/Delete)
     match /brokerLeads/{leadId} {
       allow get: if isVerifiedUser() && isValidId(leadId) && isAdmin();
-      allow list: if isBootstrappedAdmin() && existing().workspaceScope == 'broker_admin';
+      allow list: if isAdmin() && existing().workspaceScope == 'broker_admin';
       allow create: if isValidId(leadId) &&
         isValidBrokerLead(incoming()) &&
         incoming().id == leadId &&
@@ -978,5 +1123,190 @@ service cloud.firestore {
       allow update: if false;
       allow delete: if isVerifiedUser() && isValidId(leadId) && isAdmin();
     }
+
+    // 20. WashBizHub Marketplace Public Teaser Listings (Published publicly readable; writes strictly Admin-only)
+    match /marketplace_listings/{listingId} {
+      allow get: if isValidId(listingId) && (
+        existing().status == 'published' ||
+        (isVerifiedUser() && isAdmin())
+      );
+      allow list: if existing().status == 'published' ||
+        (isAdmin() && existing().workspaceScope == 'broker_admin');
+      allow create: if isVerifiedUser() &&
+        isValidId(listingId) &&
+        isValidMarketplaceListing(incoming()) &&
+        incoming().id == listingId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isAdmin();
+      allow update: if isVerifiedUser() &&
+        isValidId(listingId) &&
+        isValidMarketplaceListing(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().workspaceScope == existing().workspaceScope &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        isAdmin();
+      allow delete: if isVerifiedUser() && isValidId(listingId) && isAdmin();
+
+      // 20b. Confidential NDA-Gated Vault Subcollection (PII & exact address isolated from public teaser)
+      match /vault/{vaultDocId} {
+        allow get: if vaultDocId == 'confidential' && isValidId(listingId) && (
+          (isVerifiedUser() && isAdmin()) ||
+          (
+            isVerifiedUser() &&
+            exists(/databases/$(database)/documents/marketplace_ndas/$(listingId + '_' + request.auth.uid))
+          )
+        );
+        allow list: if false;
+        allow create, update: if isVerifiedUser() &&
+          vaultDocId == 'confidential' &&
+          isValidId(listingId) &&
+          isValidMarketplaceVault(incoming()) &&
+          incoming().listingId == listingId &&
+          incoming().updatedAt == request.time &&
+          isAdmin();
+        allow delete: if isVerifiedUser() && vaultDocId == 'confidential' && isAdmin();
+      }
+    }
+
+    // 21. Executed Marketplace Mutual NDAs (Immutable create-only audit trail; owner get + Admin read/delete)
+    match /marketplace_ndas/{ndaId} {
+      allow get: if isVerifiedUser() && isValidId(ndaId) && (
+        existing().signerUid == request.auth.uid ||
+        isAdmin()
+      );
+      allow list: if isAdmin() && existing().workspaceScope == 'broker_admin';
+      allow create: if isValidId(ndaId) &&
+        isValidMarketplaceNda(incoming()) &&
+        incoming().id == ndaId &&
+        incoming().createdAt == request.time && (
+          incoming().signerUid == '' ||
+          (isSignedIn() && incoming().signerUid == request.auth.uid)
+        );
+      allow update: if false;
+      allow delete: if isVerifiedUser() && isValidId(ndaId) && isAdmin();
+    }
+
+    // 22. Smart Match Buyer Mandates (What / Where / Why / How off-market broker alert subscriptions)
+    match /buyer_mandates/{mandateId} {
+      allow get: if isVerifiedUser() && isValidId(mandateId) && (
+        existing().ownerUid == request.auth.uid ||
+        isAdmin()
+      );
+      allow list: if isAdmin() && existing().workspaceScope == 'broker_admin';
+      allow create: if isValidId(mandateId) &&
+        isValidBuyerMandate(incoming()) &&
+        incoming().id == mandateId &&
+        incoming().createdAt == request.time && (
+          incoming().ownerUid == '' ||
+          (isSignedIn() && incoming().ownerUid == request.auth.uid)
+        );
+      allow update: if false;
+      allow delete: if isVerifiedUser() && isValidId(mandateId) && isAdmin();
+    }
+
+    // Persistent Server Security State Validators
+    function isValidRateLimitBucket(data) {
+      return data.keys().hasAll(['id', 'scope', 'count', 'resetAtMs', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'scope', 'count', 'resetAtMs', 'updatedAt']) &&
+        isValidId(data.id) &&
+        data.scope is string && data.scope.size() >= 1 && data.scope.size() <= 64 &&
+        data.count is int && data.count >= 1 && data.count <= 100000 &&
+        data.resetAtMs is int && data.resetAtMs > 0 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidCleanbiIpQuota(data) {
+      return data.keys().hasAll(['id', 'gradesUsed', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'gradesUsed', 'updatedAt']) &&
+        isValidId(data.id) &&
+        data.gradesUsed is int && data.gradesUsed >= 0 && data.gradesUsed <= 10000 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidCleanbiEmailQuota(data) {
+      return data.keys().hasAll(['id', 'gradesUsed', 'unlockedAtMs', 'addresses', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'gradesUsed', 'unlockedAtMs', 'addresses', 'updatedAt']) &&
+        isValidId(data.id) &&
+        data.gradesUsed is int && data.gradesUsed >= 0 && data.gradesUsed <= 100 &&
+        data.unlockedAtMs is int && data.unlockedAtMs > 0 &&
+        data.addresses is list && data.addresses.size() <= 20 &&
+        (data.addresses.size() == 0 || data.addresses[0] is string) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidStripeWebhookEvent(data) {
+      return data.keys().hasAll(['id', 'eventType', 'processedAtMs', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'eventType', 'processedAtMs', 'updatedAt']) &&
+        isValidId(data.id) &&
+        data.eventType is string && data.eventType.size() >= 1 && data.eventType.size() <= 80 &&
+        data.processedAtMs is int && data.processedAtMs > 0 &&
+        data.updatedAt is timestamp;
+    }
+
+    // 23. Persistent Sliding-Window Rate Limit Buckets (No list; monotonic count or window rollover)
+    match /rate_limit_buckets/{bucketId} {
+      allow get: if isValidId(bucketId);
+      allow list: if false;
+      allow create: if isValidId(bucketId) &&
+        isValidRateLimitBucket(incoming()) &&
+        incoming().id == bucketId &&
+        incoming().count == 1 &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(bucketId) &&
+        isValidRateLimitBucket(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().updatedAt == request.time && (
+          incoming().count == existing().count + 1 ||
+          (incoming().count == 1 && incoming().resetAtMs > existing().resetAtMs)
+        );
+      allow delete: if isAdmin();
+    }
+
+    // 24. Persistent Anonymous IP CLEANBI™ Free Grade Quotas (No list; strictly monotonic gradesUsed)
+    match /cleanbi_ip_quotas/{quotaId} {
+      allow get: if isValidId(quotaId);
+      allow list: if false;
+      allow create: if isValidId(quotaId) &&
+        isValidCleanbiIpQuota(incoming()) &&
+        incoming().id == quotaId &&
+        incoming().gradesUsed >= 1 &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(quotaId) &&
+        isValidCleanbiIpQuota(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().gradesUsed >= existing().gradesUsed &&
+        incoming().updatedAt == request.time;
+      allow delete: if isAdmin();
+    }
+
+    // 25. Persistent Email CLEANBI™ Free Grade Quotas (No list; strictly monotonic gradesUsed)
+    match /cleanbi_email_quotas/{quotaId} {
+      allow get: if isValidId(quotaId);
+      allow list: if false;
+      allow create: if isValidId(quotaId) &&
+        isValidCleanbiEmailQuota(incoming()) &&
+        incoming().id == quotaId &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(quotaId) &&
+        isValidCleanbiEmailQuota(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().gradesUsed >= existing().gradesUsed &&
+        incoming().updatedAt == request.time;
+      allow delete: if isAdmin();
+    }
+
+    // 26. Persistent Stripe Webhook Idempotency Ledger (Immutable append-only; no list, update, or delete)
+    match /stripe_webhook_events/{eventId} {
+      allow get: if isValidId(eventId);
+      allow list: if false;
+      allow create: if isValidId(eventId) &&
+        isValidStripeWebhookEvent(incoming()) &&
+        incoming().id == eventId &&
+        incoming().updatedAt == request.time;
+      allow update, delete: if false;
+    }
   }
 }
+

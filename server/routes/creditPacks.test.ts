@@ -311,7 +311,7 @@ test('Stripe webhook fulfillment grants Credit Packs idempotently without double
   const runWebhook = (seenSet: Set<string>) =>
     verifyAndProcessStripeWebhook(mockStripe, {
       rawBody: Buffer.from('{}'),
-      signature: 't=1,v1=valid',
+      signature: `t=${Math.floor(Date.now() / 1000)},v1=valid`,
       webhookSecret: 'whsec_test',
       appBaseUrl: 'https://washbizhub.com',
       fulfilledSessionIds: seenSet,
@@ -696,7 +696,7 @@ test('Stripe Payment Link webhooks fulfill UID-linked orders and auto-claim emai
   const invoke = () =>
     verifyAndProcessStripeWebhook(mockStripe, {
       rawBody: Buffer.from('{}'),
-      signature: 't=1,v1=valid',
+      signature: `t=${Math.floor(Date.now() / 1000)},v1=valid`,
       webhookSecret: 'whsec_test',
       appBaseUrl: 'https://washbizhub.com',
       fulfilledSessionIds: fulfilled,

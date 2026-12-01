@@ -1,0 +1,63 @@
+import assert from 'node:assert/strict';
+import express from 'express';
+import test from 'node:test';
+import {
+  buildContentSecurityPolicy,
+  createGlobalRateLimitMiddleware,
+  createSecurityHeadersMiddleware,
+  isRateLimitedRequest,
+} from './security.ts';
+import { FirestoreRateAndQuotaStore } from '../services/firestoreRateAndQuotaStore.ts';
+
+test('isRateLimitedRequest covers every POST /api/* route and paid external API GET routes while exempting Stripe webhook', () => {
+  assert.equal(isRateLimitedRequest('POST', '/api/templates/check-access').limited, true);
+  assert.equal(isRateLimitedRequest('POST', '/api/cleanbi/live-lookup').limited, true);
+  assert.equal(isRateLimitedRequest('POST', '/api/marketplace/mandate').limited, true);
+  assert.equal(isRateLimitedRequest('GET', '/api/underwriting/intel').limited, true);
+  assert.equal(isRateLimitedRequest('GET', '/api/templates/verify-session').limited, true);
+  assert.equal(isRateLimitedRequest('POST', '/api/stripe/webhook').limited, false);
+  assert.equal(isRateLimitedRequest('GET', '/pricing').limited, false);
+});
+
+test('security headers middleware sets CSP, HSTS, X-Content-Type-Options, X-Frame-Options, and Referrer-Policy', async () => {
+  const app = express();
+  const store = new FirestoreRateAndQuotaStore({ backend: null });
+  app.use(createSecurityHeadersMiddleware({ isProduction: true }));
+  app.use(createGlobalRateLimitMiddleware(store));
+  app.get('/ping', (_req, res) => res.json({ ok: true }));
+  app.post('/api/test-action', (_req, res) => res.json({ ok: true }));
+
+  const server = await new Promise<import('node:http').Server>((resolve) => {
+    const s = app.listen(0, '127.0.0.1', () => resolve(s));
+  });
+
+  try {
+    const addr = server.address() as import('node:net').AddressInfo;
+    const base = `http://127.0.0.1:${addr.port}`;
+
+    const resp = await fetch(`${base}/ping`);
+    assert.equal(resp.status, 200);
+    assert.ok(resp.headers.get('content-security-policy')?.includes("default-src 'self'"));
+    assert.ok(resp.headers.get('content-security-policy')?.includes("frame-ancestors 'self'"));
+    assert.equal(
+      resp.headers.get('strict-transport-security'),
+      'max-age=31536000; includeSubDomains'
+    );
+    assert.equal(resp.headers.get('x-content-type-options'), 'nosniff');
+    assert.equal(resp.headers.get('x-frame-options'), 'SAMEORIGIN');
+    assert.equal(resp.headers.get('referrer-policy'), 'strict-origin-when-cross-origin');
+
+    // Rate limit headers emitted on POST /api/*
+    const postResp = await fetch(`${base}/api/test-action`, { method: 'POST' });
+    assert.equal(postResp.status, 200);
+    assert.ok(Number(postResp.headers.get('x-ratelimit-limit')) > 0);
+  } finally {
+    server.close();
+  }
+});
+
+test('buildContentSecurityPolicy restricts frame-ancestors strictly to self in production', () => {
+  const prodCsp = buildContentSecurityPolicy({ isProduction: true });
+  assert.ok(prodCsp.includes("frame-ancestors 'self'"));
+  assert.equal(prodCsp.includes('unsafe-eval'), false);
+});

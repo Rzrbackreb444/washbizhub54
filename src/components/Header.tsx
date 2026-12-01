@@ -197,11 +197,12 @@ export default function Header({
     cleanPath === '/laundromat-valuation-calculator' ||
     cleanPath === '/calculators' ||
     cleanPath === '/simulator';
-  const isBuySellActive =
+  const isMarketplaceActive =
+    cleanPath === '/marketplace' ||
     cleanPath === '/buy-a-laundromat' ||
-    cleanPath === '/sell-your-laundromat' ||
-    cleanPath === '/buyers' ||
-    cleanPath === '/sellers';
+    cleanPath === '/buyers';
+  const isBuySellActive =
+    cleanPath === '/sell-your-laundromat' || cleanPath === '/sellers';
   const isTemplatesActive = cleanPath === '/templates' || cleanPath === '/workbooks';
   const isBuildoutActive = cleanPath === '/laundromat-buildout-calculator';
   const isFundingActive = cleanPath === '/funding';
@@ -344,6 +345,8 @@ export default function Header({
               <img
                 src={LOGO_ASSETS.icon}
                 alt="WashBizHub Mark"
+                width={32}
+                height={32}
                 className="w-full h-full object-contain scale-125"
               />
             </span>
@@ -357,12 +360,22 @@ export default function Header({
             </span>
           </button>
 
-          {/* Center: 5 Balanced Desktop Navigation Items (1024px–1440px zero-wrap) */}
+          {/* Center: Balanced Single-Line Desktop Navigation Items (1024px–1440px zero-wrap) */}
           <nav
             aria-label="Primary navigation"
             className="hidden lg:flex items-center justify-center gap-0.5 xl:gap-1 min-w-0 shrink-0"
           >
-            {/* 1. Deal Analyzer */}
+            {/* 1. Marketplace (Flagship Exchange) */}
+            <button
+              type="button"
+              data-testid="nav-marketplace-link"
+              onClick={() => handleNav('/marketplace')}
+              className={navItemClass(isMarketplaceActive)}
+            >
+              <span>Marketplace</span>
+            </button>
+
+            {/* 2. Deal Analyzer */}
             <button
               type="button"
               onClick={() => handleNav('/laundromat-valuation-calculator')}
@@ -371,7 +384,7 @@ export default function Header({
               Deal Analyzer
             </button>
 
-            {/* 2. Buy / Sell Dropdown */}
+            {/* 3. Buy / Sell Dropdown */}
             <div
               className="relative shrink-0"
               onMouseEnter={handleBuySellMouseEnter}
@@ -412,9 +425,9 @@ export default function Header({
                     <button
                       type="button"
                       role="menuitem"
-                      onClick={() => handleNav('/buy-a-laundromat')}
+                      onClick={() => handleNav('/marketplace')}
                       className={`w-full text-left p-2.5 rounded-md flex items-start gap-3 transition-colors ${
-                        cleanPath === '/buy-a-laundromat'
+                        isMarketplaceActive
                           ? 'bg-[#C8A661]/15 border border-[#C8A661]/40'
                           : 'hover:bg-slate-800/80 border border-transparent'
                       }`}
@@ -422,10 +435,10 @@ export default function Header({
                       <Users className="w-4 h-4 text-[#C8A661] mt-0.5 shrink-0" aria-hidden="true" />
                       <div className="min-w-0">
                         <div className="text-xs font-bold text-white whitespace-nowrap">
-                          Buy a Laundromat
+                          Laundromat Marketplace
                         </div>
                         <div className="text-[11px] text-slate-400 leading-snug mt-0.5">
-                          Submit acquisition criteria for off-market &amp; vetted deals.
+                          Browse listings, sign instant Mutual NDAs &amp; set Smart Match alerts.
                         </div>
                       </div>
                     </button>
@@ -455,7 +468,7 @@ export default function Header({
               )}
             </div>
 
-            {/* 3. Templates */}
+            {/* 4. Templates */}
             <button
               type="button"
               onClick={() => handleNav('/templates')}
@@ -464,14 +477,13 @@ export default function Header({
               Templates
             </button>
 
-            {/* 4. Funding */}
+            {/* 5. Funding */}
             <button
               type="button"
               onClick={() => handleNav('/funding')}
               className={navItemClass(isFundingActive)}
             >
-              <span className="xl:hidden">Funding</span>
-              <span className="hidden xl:inline">Funding &amp; Equipment</span>
+              Funding
             </button>
 
             {/* 5. Pricing */}
@@ -764,6 +776,8 @@ export default function Header({
                   <img
                     src={LOGO_ASSETS.icon}
                     alt="WashBizHub"
+                    width={28}
+                    height={28}
                     className="w-full h-full object-contain scale-125"
                   />
                 </span>
@@ -819,15 +833,15 @@ export default function Header({
 
                 <button
                   type="button"
-                  onClick={() => handleNav('/buy-a-laundromat')}
+                  onClick={() => handleNav('/marketplace')}
                   className={`w-full min-h-[44px] text-left px-3 py-2.5 rounded-lg text-sm font-semibold flex items-center justify-between transition-colors ${
-                    cleanPath === '/buy-a-laundromat'
+                    isMarketplaceActive
                       ? 'bg-[#C8A661]/15 text-[#E5C989] border border-[#C8A661]/45'
                       : 'text-slate-200 hover:bg-slate-800/80 border border-transparent'
                   }`}
                 >
-                  <span>Buy a Laundromat</span>
-                  {cleanPath === '/buy-a-laundromat' && (
+                  <span>Laundromat Marketplace</span>
+                  {isMarketplaceActive && (
                     <span className="w-1.5 h-1.5 rounded-full bg-[#C8A661]" aria-hidden="true" />
                   )}
                 </button>

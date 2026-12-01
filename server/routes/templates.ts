@@ -166,7 +166,7 @@ export function buildSignedDownloadLinks(params: {
 
 /**
  * Resolves a validated workbook ID to an absolute PDF path strictly confined
- * inside `<workspaceRoot>/public/assets/aistudio` (or `dist/assets/aistudio`).
+ * inside `<workspaceRoot>/private/workbooks` (never served by express.static).
  */
 export function resolveSafeWorkbookDiskPath(
   workbookId: string,
@@ -176,24 +176,19 @@ export function resolveSafeWorkbookDiskPath(
     return null;
   }
   const wb = getOperatorWorkbookById(workbookId);
-  const safeBasename = path.basename(wb.pdfPath);
+  const rawFilename = wb.privateAssetFilename || '';
+  const safeBasename = path.basename(rawFilename);
   if (!safeBasename || !safeBasename.toLowerCase().endsWith('.pdf')) {
     return null;
   }
 
-  const allowedDirs = [
-    path.resolve(workspaceRootDir, 'public', 'assets', 'aistudio'),
-    path.resolve(workspaceRootDir, 'dist', 'assets', 'aistudio'),
-  ];
-
-  for (const dir of allowedDirs) {
-    const resolved = path.resolve(dir, safeBasename);
-    if (!resolved.startsWith(dir + path.sep)) {
-      continue;
-    }
-    if (fs.existsSync(resolved)) {
-      return resolved;
-    }
+  const privateDir = path.resolve(workspaceRootDir, 'private', 'workbooks');
+  const resolved = path.resolve(privateDir, safeBasename);
+  if (!resolved.startsWith(privateDir + path.sep)) {
+    return null;
+  }
+  if (fs.existsSync(resolved)) {
+    return resolved;
   }
   return null;
 }
@@ -237,9 +232,10 @@ export function isProtectedPaidPdfRequestPath(
   return { protected: false };
 }
 
-export function createPaidPdfGuardMiddleware(deps: {
-  verifyOptionalAdmin: (req: Request) => Promise<{ isAdmin: boolean; email: string | null }>;
+export function createPaidPdfGuardMiddleware(deps?: {
+  verifyOptionalAdmin?: (req: Request) => Promise<{ isAdmin: boolean; email: string | null }>;
 }) {
+  void deps;
   return async (req: Request, res: Response, next: NextFunction) => {
     if (req.method !== 'GET' && req.method !== 'HEAD') {
       next();
@@ -251,31 +247,15 @@ export function createPaidPdfGuardMiddleware(deps: {
       return;
     }
 
-    const admin = await deps.verifyOptionalAdmin(req);
-    if (admin.isAdmin) {
-      next();
-      return;
-    }
-
+    // Paid PDFs live outside public/ and are never directly served via static URLs.
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('X-Robots-Tag', 'noindex, nofollow');
     const acceptHeader = String(req.headers.accept || '').toLowerCase();
-    const wantsJson =
-      acceptHeader.includes('application/json') && !acceptHeader.includes('text/html');
-
-    if (wantsJson) {
-      res.status(403).json({
-        ok: false,
-        error:
-          'This WashBizHub commercial PDF requires purchase or an active Pro / Broker subscription.',
-        templatesUrl: '/templates',
-      });
+    if (acceptHeader.includes('application/json') && !acceptHeader.includes('text/html')) {
+      res.status(404).json({ ok: false, error: 'Not found.' });
       return;
     }
-
-    const target =
-      match.lockedKey === 'doctrine-draft' || match.lockedKey === 'doctrine-edition'
-        ? '/templates'
-        : `/templates?locked=${encodeURIComponent(match.lockedKey)}`;
-    res.redirect(302, target);
+    res.status(404).type('text/plain').send('Not Found');
   };
 }
 
@@ -283,11 +263,26 @@ const checkAccessSchema = z.object({
   email: z.string().trim().email('Enter a valid email address.').max(160).optional(),
 });
 
+export const GENERIC_RECOVERY_RESPONSE = {
+  ok: true,
+  recoveryEmailDispatched: true,
+  message:
+    'If a paid template order or active WashBizHub subscription matches that email, we have emailed fresh 30-minute download links to your inbox.',
+} as const;
+
+export type SendTemplateRecoveryEmailFn = (params: {
+  to: string;
+  downloads: SignedTemplateDownloadItem[];
+  expiresMinutes: number;
+  appBaseUrl: string;
+}) => Promise<void>;
+
 export function createTemplatesRouter(deps: {
   verifyOptionalAdmin: (req: Request) => Promise<{ isAdmin: boolean; email: string | null }>;
   resolveAppBaseUrl: (req: Request) => string;
   workspaceRootDir: string;
   createStripe?: (secretKey: string) => StripeClientLike;
+  sendRecoveryEmail?: SendTemplateRecoveryEmailFn;
 }): Router {
   const router = express.Router();
   const makeStripe = deps.createStripe ?? createStripeClient;
@@ -369,7 +364,11 @@ export function createTemplatesRouter(deps: {
     }
   });
 
-  // 2. Check/recover template access for Admin Bearer, Pro/Elite subscribers, or past purchasers
+  // 2. Check/recover template access:
+  //    - Cryptographically verified Admin Bearer receives immediate signed links.
+  //    - Unauthenticated email recovery NEVER returns download links in HTTP JSON;
+  //      it emails short-lived (30-min) signed links if purchases exist and ALWAYS
+  //      returns the identical response regardless of whether purchases were found.
   router.post('/check-access', async (req: Request, res: Response) => {
     const appBaseUrl = deps.resolveAppBaseUrl(req);
     const admin = await deps.verifyOptionalAdmin(req);
@@ -402,84 +401,60 @@ export function createTemplatesRouter(deps: {
 
     const email = parsed.data.email.trim().toLowerCase();
     const secretKey = process.env.STRIPE_SECRET_KEY?.trim();
-    if (!secretKey) {
-      res.status(503).json({
-        ok: false,
-        error:
-          'Stripe purchase recovery is not configured on this server. Email nick@washbizhub.com with your receipt for instant delivery.',
-      });
-      return;
-    }
 
-    try {
-      const stripe = makeStripe(secretKey);
-      const unlocked = new Set<PublicOperatorWorkbookId>();
-      let accessSource: string | null = null;
+    if (secretKey && deps.sendRecoveryEmail) {
+      try {
+        const stripe = makeStripe(secretKey);
+        const unlocked = new Set<PublicOperatorWorkbookId>();
 
-      const entitlement = await checkActiveProSubscriptionForEmail(stripe, email);
-      if (entitlement.hasActivePro) {
-        for (const id of PUBLIC_WORKBOOK_IDS) unlocked.add(id);
-        accessSource = entitlement.tierId ?? 'pro_monthly';
-      }
+        const entitlement = await checkActiveProSubscriptionForEmail(stripe, email);
+        if (entitlement.hasActivePro) {
+          for (const id of PUBLIC_WORKBOOK_IDS) unlocked.add(id);
+        }
 
-      const customer = entitlement.customerId
-        ? { id: entitlement.customerId }
-        : await findExistingStripeCustomer(stripe, { email });
+        const customer = entitlement.customerId
+          ? { id: entitlement.customerId }
+          : await findExistingStripeCustomer(stripe, { email });
 
-      if (customer?.id && stripe.checkout.sessions.list && unlocked.size < PUBLIC_WORKBOOK_IDS.length) {
-        const listed = await stripe.checkout.sessions.list({
-          customer: customer.id,
-          limit: 30,
-        });
-        for (const session of listed.data) {
-          if (session.payment_status !== 'paid') continue;
-          const tierId = String(session.metadata?.tierId || '').trim();
-          const ids = resolveUnlockedWorkbookIdsForTier(tierId);
-          for (const id of ids) {
-            unlocked.add(id);
-            if (!accessSource) accessSource = tierId || 'purchase';
+        if (customer?.id && stripe.checkout.sessions.list && unlocked.size < PUBLIC_WORKBOOK_IDS.length) {
+          const listed = await stripe.checkout.sessions.list({
+            customer: customer.id,
+            limit: 30,
+          });
+          for (const session of listed.data) {
+            if (session.payment_status !== 'paid') continue;
+            const tierId = String(session.metadata?.tierId || '').trim();
+            const ids = resolveUnlockedWorkbookIdsForTier(tierId);
+            for (const id of ids) {
+              unlocked.add(id);
+            }
           }
         }
+
+        const unlockedWorkbookIds = Array.from(unlocked);
+        if (unlockedWorkbookIds.length > 0) {
+          const expiresMinutes = 30;
+          const downloads = buildSignedDownloadLinks({
+            workbookIds: unlockedWorkbookIds,
+            appBaseUrl,
+            subjectEmail: email,
+            ttlSeconds: expiresMinutes * 60,
+          });
+          await deps.sendRecoveryEmail({
+            to: email,
+            downloads,
+            expiresMinutes,
+            appBaseUrl,
+          });
+        }
+      } catch (err) {
+        const message = err instanceof Error ? err.message : 'Unable to verify purchase access.';
+        console.error('[Templates check-access background lookup FAIL]', message);
       }
-
-      const unlockedWorkbookIds = Array.from(unlocked);
-      if (unlockedWorkbookIds.length === 0) {
-        res.json({
-          ok: true,
-          hasAccess: false,
-          accessSource: null,
-          email,
-          unlockedWorkbookIds: [],
-          downloads: [],
-          message:
-            'No paid template order, Buyer Bundle, or active Pro subscription was found for that email address.',
-        });
-        return;
-      }
-
-      const downloads = buildSignedDownloadLinks({
-        workbookIds: unlockedWorkbookIds,
-        appBaseUrl,
-        subjectEmail: email,
-        ttlSeconds: 60 * 60 * 24,
-      });
-
-      res.json({
-        ok: true,
-        hasAccess: true,
-        accessSource,
-        email,
-        unlockedWorkbookIds,
-        downloads,
-      });
-    } catch (err) {
-      const message = err instanceof Error ? err.message : 'Unable to verify purchase access.';
-      console.error('[Templates check-access FAIL]', message);
-      res.status(502).json({
-        ok: false,
-        error: 'Could not reach Stripe to verify your order right now. Please try again shortly.',
-      });
     }
+
+    // Always return the exact same response whether or not the email has purchases.
+    res.json({ ...GENERIC_RECOVERY_RESPONSE });
   });
 
   // 3. Authenticated / HMAC-signed PDF download endpoint with strict path confinement

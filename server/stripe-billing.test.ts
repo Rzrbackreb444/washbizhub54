@@ -434,3 +434,100 @@ test('verifyAndProcessStripeWebhook handles invoice.payment_succeeded renewals, 
   assert.match(failedInvoices[0].billingPortalUrl, /billing\.stripe\.com/);
 });
 
+test('verifyAndProcessStripeWebhook rejects stale replayed Stripe-Signature timestamps outside 300s window', async () => {
+  const { client } = makeMockStripe();
+  // Override mock constructEvent to accept t=<ts>,v1=valid
+  client.webhooks.constructEvent = (payload, sig, secret) => {
+    if (!sig.includes('v1=valid') || secret !== 'whsec_test') {
+      throw new Error('Invalid Stripe signature');
+    }
+    return JSON.parse(String(payload));
+  };
+
+  const payload = JSON.stringify({
+    type: 'checkout.session.completed',
+    data: { object: { id: 'cs_replay_1', amount_total: 4900, metadata: { tierId: 'full_cleanbi' } } },
+  });
+
+  const nowSec = 1_750_000_000;
+  const staleTimestamp = nowSec - 600; // 10 minutes old (> 300s tolerance)
+
+  await assert.rejects(
+    () =>
+      verifyAndProcessStripeWebhook(client, {
+        rawBody: payload,
+        signature: `t=${staleTimestamp},v1=valid`,
+        webhookSecret: 'whsec_test',
+        appBaseUrl: 'https://washbizhub.com',
+        fulfilledSessionIds: new Set<string>(),
+        nowSec,
+        toleranceSeconds: 300,
+        onFulfill: async () => {},
+      }),
+    /replay tolerance/i
+  );
+});
+
+test('verifyAndProcessStripeWebhook prevents duplicate fulfillment across server restarts using persistent claimEventKey', async () => {
+  const { client } = makeMockStripe();
+  const persistedKeys = new Set<string>();
+  const claimEventKey = async (dedupKey: string) => {
+    if (persistedKeys.has(dedupKey)) return { claimed: false };
+    persistedKeys.add(dedupKey);
+    return { claimed: true };
+  };
+
+  const payload = JSON.stringify({
+    type: 'checkout.session.completed',
+    data: {
+      object: {
+        id: 'cs_restart_safe_777',
+        customer: 'cus_restart_1',
+        amount_total: 4900,
+        client_reference_id: 'WBH-777001',
+        metadata: {
+          orderId: 'WBH-777001',
+          tierId: 'full_cleanbi',
+          buyerEmail: 'buyer@example.com',
+          buyerName: 'Casey Buyer',
+          address: '900 Main St, Austin, TX',
+        },
+      },
+    },
+  });
+
+  let fulfillCalls = 0;
+
+  // Instance 1 processes event with a fresh in-memory Set
+  const first = await verifyAndProcessStripeWebhook(client, {
+    rawBody: payload,
+    signature: 'valid_sig',
+    webhookSecret: 'whsec_test',
+    appBaseUrl: 'https://washbizhub.com',
+    fulfilledSessionIds: new Set<string>(),
+    claimEventKey,
+    onFulfill: async () => {
+      fulfillCalls += 1;
+    },
+  });
+  assert.equal(first.duplicate, undefined);
+  assert.equal(first.fulfilledOrderId, 'WBH-777001');
+  assert.equal(fulfillCalls, 1);
+
+  // Instance 2 (after server restart) has an EMPTY in-memory Set, but shares persistent claimEventKey
+  const afterRestart = await verifyAndProcessStripeWebhook(client, {
+    rawBody: payload,
+    signature: 'valid_sig',
+    webhookSecret: 'whsec_test',
+    appBaseUrl: 'https://washbizhub.com',
+    fulfilledSessionIds: new Set<string>(),
+    claimEventKey,
+    onFulfill: async () => {
+      fulfillCalls += 1;
+    },
+  });
+  assert.equal(afterRestart.duplicate, true);
+  assert.equal(fulfillCalls, 1, 'Fulfillment handler must NOT re-execute after server restart');
+});
+
+
