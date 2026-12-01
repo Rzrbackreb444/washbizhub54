@@ -1,0 +1,872 @@
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import {
+  AlertCircle,
+  ArrowLeft,
+  ArrowUpRight,
+  Banknote,
+  Building2,
+  CheckCircle2,
+  DollarSign,
+  FileText,
+  Landmark,
+  Loader2,
+  ShieldCheck,
+  Sparkles,
+  Wrench,
+  X,
+} from 'lucide-react';
+import Header from '../components/Header';
+import GlobalPublicFooter from '../components/GlobalPublicFooter';
+import DirectAnswerBox from '../components/DirectAnswerBox';
+import FacilityEngineeringSuite from '../components/FacilityEngineeringSuite';
+import { SEO_METADATA } from '../config/seoMetadata';
+import { FUNDING_AEO_FAQS } from '../lib/seo-schemas';
+import { useActiveDeal } from '../context/ActiveDealContext';
+import {
+  FUNDING_CREDIT_TIERS,
+  FUNDING_PURPOSES,
+  fundingInquirySchema,
+  type FundingCreditTier,
+  type FundingPurpose,
+} from '../../shared/schemas/fundingInquiry';
+
+export interface FundingPageProps {
+  onNavigate: (path: string) => void;
+  isAdmin?: boolean;
+  userEmail?: string | null;
+  emailVerified?: boolean;
+  userRole?: string | null;
+}
+
+interface PartnerCardSpec {
+  id: string;
+  name: string;
+  badge: string;
+  summary: string;
+  highlights: string[];
+  ctaLabel: string;
+  outboundUrl?: string;
+  defaultPurpose: FundingPurpose;
+}
+
+const SBA_ACQUISITION_PARTNERS: readonly PartnerCardSpec[] = [
+  {
+    id: 'south-end-capital',
+    name: 'South End Capital',
+    badge: 'Direct Partner Portal',
+    summary:
+      'Fast SBA 7(a), SBA 504, and commercial real estate & business acquisition capital built for cash-flowing laundromat transactions.',
+    highlights: [
+      'SBA 7(a) business-only & 25-yr real estate included loans',
+      'Streamlined soft-pull pre-qualification & fast term sheets',
+      'Direct referral link pre-tagged to WashBizHub underwriting',
+    ],
+    ctaLabel: 'Apply with South End Capital',
+    outboundUrl: 'https://southendcapital.com/?rp=RP020811',
+    defaultPurpose: 'Acquisition',
+  },
+  {
+    id: 'rok-financial',
+    name: 'ROK Financial',
+    badge: 'Lender Matching',
+    summary:
+      'Commercial acquisition financing, revolving business lines of credit, and multi-lender SBA placement tailored to laundromat operators.',
+    highlights: [
+      'Multi-lender marketplace comparing SBA & conventional offers',
+      'Business lines of credit for coin/card upgrades & working reserves',
+      'Warm broker-desk introduction through WashBizHub',
+    ],
+    ctaLabel: 'Request ROK Financial Intro',
+    defaultPurpose: 'Acquisition',
+  },
+  {
+    id: 'preferred-funding-group',
+    name: 'Preferred Funding Group',
+    badge: 'Flexible Capital',
+    summary:
+      'Alternative and flexible laundromat acquisition financing designed for buyers bridging down payments, seller-carry structures, or credit builds.',
+    highlights: [
+      'Alternative acquisition capital when bank timelines are tight',
+      'Flexible structures for first-time buyers and turnaround mats',
+      'Direct intake routed to WashBizHub funding desk',
+    ],
+    ctaLabel: 'Request Preferred Funding Intro',
+    defaultPurpose: 'Acquisition',
+  },
+];
+
+const WORKING_CAPITAL_PARTNERS: readonly PartnerCardSpec[] = [
+  {
+    id: 'david-allen-capital',
+    name: 'David Allen Capital',
+    badge: 'Fast Working Capital',
+    summary:
+      'Rapid business funding and working capital lines for existing operators covering lease deposits, store refreshes, or urgent boiler & HVAC repairs.',
+    highlights: [
+      'Fast approval based on store monthly gross deposits',
+      'Bridge capital for WDF expansion or utility deposit reserves',
+      'Zero long bank underwriting bottlenecks',
+    ],
+    ctaLabel: 'Request David Allen Capital Intro',
+    defaultPurpose: 'Working Capital',
+  },
+  {
+    id: 'advance-funds-network',
+    name: 'Advance Funds Network',
+    badge: 'Expansion & Bridge',
+    summary:
+      'Short-term expansion, bridge capital, and rapid liquidity programs built for multi-store operators seizing time-sensitive opportunities.',
+    highlights: [
+      'Short-term bridge liquidity for multi-store acquisitions',
+      'Rapid underwriting for remodel & cosmetic storefront upgrades',
+      'Direct routing via WashBizHub commercial funding desk',
+    ],
+    ctaLabel: 'Request Advance Funds Intro',
+    defaultPurpose: 'Working Capital',
+  },
+];
+
+const EQUIPMENT_ANCILLARY_PARTNERS: readonly PartnerCardSpec[] = [
+  {
+    id: 'aadvantage-laundry',
+    name: 'AAdvantage Laundry Systems',
+    badge: 'Nationwide · All 50 States',
+    summary:
+      'Nationwide Dexter & Continental Girbau commercial laundry equipment, replacement parts, store layout design, consultation, and direct equipment financing.',
+    highlights: [
+      'Authorized Dexter & Continental Girbau distributor nationwide',
+      'Full retool engineering, CAD store design & OEM parts support',
+      'Manufacturer-backed commercial equipment financing programs',
+    ],
+    ctaLabel: 'Get Equipment Quote (AAdvantage)',
+    outboundUrl: 'https://go.laundry.equipment/laundromat-fb-group-aadvantage-laundry',
+    defaultPurpose: 'Equipment',
+  },
+  {
+    id: 'atm-depot',
+    name: 'ATM Depot',
+    badge: 'Ancillary Cash Flow',
+    summary:
+      'Turnkey commercial laundromat ATM placement and processing programs that convert customer foot traffic into passive surcharge revenue.',
+    highlights: [
+      'Turnkey ATM hardware, installation & surcharge settlement',
+      'Boosts self-serve cash availability right next to bill changers',
+      'Zero machine-floor footprint disruption for passive income',
+    ],
+    ctaLabel: 'Request ATM Depot Placement',
+    defaultPurpose: 'Equipment',
+  },
+];
+
+function fmtUsd(value: number): string {
+  return `$${Math.round(value).toLocaleString('en-US')}`;
+}
+
+export default function FundingPage({
+  onNavigate,
+  isAdmin = false,
+  userEmail = null,
+  emailVerified = false,
+  userRole = null,
+}: FundingPageProps) {
+  const { syncedLocation, simProInput, pricing } = useActiveDeal();
+
+  const hasActiveDeal = Boolean(
+    syncedLocation?.address ||
+      simProInput.askingPrice > 0 ||
+      pricing.maxSbaBankableOffer > 0
+  );
+
+  const activePropertyLabel =
+    syncedLocation?.address || simProInput.propertyLabel?.trim() || 'Active Deal Model';
+  const activeAskingPrice = Math.max(0, Math.round(simProInput.askingPrice || 0));
+  const activeMaxSbaLoan = Math.max(0, Math.round(pricing.maxSbaBankableOffer || 0));
+  const activeRetoolCapex = Math.max(
+    0,
+    Math.round(pricing.equipmentValuation.fiveYearRetoolCapexLiability || 0)
+  );
+
+  // Modal state
+  const [modalOpen, setModalOpen] = useState(false);
+  const [partnerTag, setPartnerTag] = useState<string>('General Lender Match');
+  const [name, setName] = useState('');
+  const [email, setEmail] = useState(userEmail ?? '');
+  const [phone, setPhone] = useState('');
+  const [targetAmount, setTargetAmount] = useState<string>('');
+  const [purpose, setPurpose] = useState<FundingPurpose>('Acquisition');
+  const [creditTier, setCreditTier] = useState<FundingCreditTier>('720+ (Excellent)');
+  const [notes, setNotes] = useState('');
+
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [submittedRecord, setSubmittedRecord] = useState<{
+    inquiryId: string;
+    partnerTag: string;
+    message: string;
+  } | null>(null);
+
+  useEffect(() => {
+    if (userEmail) {
+      setEmail((prev) => (prev ? prev : userEmail));
+    }
+  }, [userEmail]);
+
+  useEffect(() => {
+    if (!modalOpen) return;
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === 'Escape') setModalOpen(false);
+    }
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [modalOpen]);
+
+  const suggestedTargetAmount = useMemo(() => {
+    if (purpose === 'Retool' || purpose === 'Equipment') {
+      return activeRetoolCapex >= 5_000 ? activeRetoolCapex : 150_000;
+    }
+    if (purpose === 'Working Capital') {
+      return 75_000;
+    }
+    if (activeMaxSbaLoan >= 5_000) return activeMaxSbaLoan;
+    if (activeAskingPrice >= 5_000) return Math.round(activeAskingPrice * 0.85);
+    return 350_000;
+  }, [purpose, activeMaxSbaLoan, activeAskingPrice, activeRetoolCapex]);
+
+  function openInquiryModal(selectedPartner: string, defaultPurpose: FundingPurpose = 'Acquisition') {
+    setPartnerTag(selectedPartner);
+    setPurpose(defaultPurpose);
+    setSubmitError(null);
+    setSubmittedRecord(null);
+
+    const prefillAmount =
+      defaultPurpose === 'Retool' || defaultPurpose === 'Equipment'
+        ? activeRetoolCapex >= 5_000
+          ? activeRetoolCapex
+          : 150_000
+        : defaultPurpose === 'Working Capital'
+          ? 75_000
+          : activeMaxSbaLoan >= 5_000
+            ? activeMaxSbaLoan
+            : activeAskingPrice >= 5_000
+              ? Math.round(activeAskingPrice * 0.85)
+              : 350_000;
+
+    setTargetAmount(String(prefillAmount));
+    setModalOpen(true);
+  }
+
+  async function handleSubmitInquiry(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (submitting) return;
+    setSubmitError(null);
+
+    const numericAmount = Number(String(targetAmount).replace(/[^0-9.]/g, ''));
+    const candidatePayload = {
+      partnerTag,
+      name,
+      email,
+      phone,
+      targetAmount: numericAmount,
+      purpose,
+      creditTier,
+      notes,
+      propertyLabel: hasActiveDeal ? activePropertyLabel : '',
+      activeAskingPrice: hasActiveDeal ? activeAskingPrice : undefined,
+      activeMaxSbaLoan: hasActiveDeal ? activeMaxSbaLoan : undefined,
+      activeRetoolCapex: hasActiveDeal ? activeRetoolCapex : undefined,
+    };
+
+    const validated = fundingInquirySchema.safeParse(candidatePayload);
+    if (!validated.success) {
+      setSubmitError(validated.error.issues[0]?.message || 'Please check all required fields.');
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const resp = await fetch('/api/funding/inquiry', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(validated.data),
+      });
+      const data = (await resp.json().catch(() => ({}))) as {
+        ok?: boolean;
+        inquiryId?: string;
+        partnerTag?: string;
+        message?: string;
+        error?: string;
+      };
+
+      if (!resp.ok || !data.ok) {
+        setSubmitError(
+          data.error ||
+            'Unable to submit your funding inquiry right now. Please retry or email nick@washbizhub.com.'
+        );
+        return;
+      }
+
+      setSubmittedRecord({
+        inquiryId: data.inquiryId || 'submitted',
+        partnerTag: data.partnerTag || partnerTag,
+        message:
+          data.message ||
+          `Your ${partnerTag} request has been logged and routed for direct introduction.`,
+      });
+      setNotes('');
+    } catch (err) {
+      setSubmitError(
+        err instanceof Error
+          ? err.message
+          : 'Network error while submitting your inquiry. Please check your connection and retry.'
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  function renderPartnerCard(partner: PartnerCardSpec) {
+    return (
+      <article
+        key={partner.id}
+        data-testid={`partner-card-${partner.id}`}
+        className="rounded-xl bg-[#0F172A] border border-slate-800 hover:border-[#C8A661]/55 p-5 flex flex-col justify-between gap-5 transition-colors shadow-lg"
+      >
+        <div className="space-y-3">
+          <div className="flex items-start justify-between gap-2">
+            <h3 className="text-lg font-extrabold text-white tracking-tight leading-snug">
+              {partner.name}
+            </h3>
+            <span className="px-2 py-0.5 rounded border border-[#C8A661]/40 bg-[#C8A661]/10 text-[#E5C989] text-[10px] font-mono font-bold uppercase whitespace-nowrap shrink-0">
+              {partner.badge}
+            </span>
+          </div>
+
+          <p className="text-xs sm:text-[13px] text-slate-300 leading-relaxed">
+            {partner.summary}
+          </p>
+
+          <ul className="space-y-1.5 pt-1">
+            {partner.highlights.map((item) => (
+              <li key={item} className="flex items-start gap-2 text-xs text-slate-400">
+                <span
+                  className="w-1.5 h-1.5 rounded-full bg-[#C8A661] mt-1.5 shrink-0"
+                  aria-hidden="true"
+                />
+                <span>{item}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+
+        <div className="pt-2 border-t border-slate-800/90">
+          {partner.outboundUrl ? (
+            <a
+              href={partner.outboundUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              data-testid={`partner-cta-${partner.id}`}
+              className="w-full min-h-[42px] px-4 py-2.5 rounded-lg bg-[#C8A661] hover:bg-[#d8b873] text-[#0A1628] text-xs sm:text-[13px] font-extrabold inline-flex items-center justify-center gap-1.5 transition-colors"
+            >
+              <span>{partner.ctaLabel}</span>
+              <ArrowUpRight className="w-4 h-4 shrink-0" aria-hidden="true" />
+            </a>
+          ) : (
+            <button
+              type="button"
+              data-testid={`partner-cta-${partner.id}`}
+              onClick={() => openInquiryModal(partner.name, partner.defaultPurpose)}
+              className="w-full min-h-[42px] px-4 py-2.5 rounded-lg bg-[#0A1628] hover:bg-[#162542] border border-[#C8A661]/60 hover:border-[#C8A661] text-white text-xs sm:text-[13px] font-bold inline-flex items-center justify-center gap-1.5 transition-colors"
+            >
+              <span>{partner.ctaLabel}</span>
+              <ArrowUpRight className="w-4 h-4 text-[#C8A661] shrink-0" aria-hidden="true" />
+            </button>
+          )}
+        </div>
+      </article>
+    );
+  }
+
+  return (
+    <div className="min-h-screen flex flex-col bg-[#07101F] text-white">
+      <Header
+        activePath="/funding"
+        onNavigate={onNavigate}
+        isAdmin={isAdmin}
+        userEmail={userEmail}
+      />
+
+      <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 py-8 sm:py-10 space-y-10">
+        {/* Deal-Aware Context Bar (from ActiveDealContext) */}
+        {hasActiveDeal && (
+          <section
+            aria-label="Active Deal Financing Context"
+            data-testid="funding-deal-context-bar"
+            className="rounded-xl bg-[#0A1628] border border-[#C8A661]/55 px-4 sm:px-5 py-4 shadow-lg"
+          >
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+              <div className="space-y-1 min-w-0">
+                <div className="inline-flex items-center gap-1.5 text-[11px] font-mono uppercase tracking-wider text-[#C8A661] font-bold">
+                  <Sparkles className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span>Active Deal Synced from Deal Analyzer</span>
+                </div>
+                <div className="text-sm font-bold text-white truncate">
+                  {activePropertyLabel}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-3 gap-2 sm:gap-5 shrink-0">
+                <div className="min-w-0">
+                  <div className="text-[10px] font-mono uppercase tracking-wider text-slate-400">
+                    Asking Price
+                  </div>
+                  <div className="text-[13px] sm:text-base font-extrabold font-mono tabular-nums text-white truncate">
+                    {fmtUsd(activeAskingPrice)}
+                  </div>
+                </div>
+                <div className="min-w-0">
+                  <div className="text-[10px] font-mono uppercase tracking-wider text-slate-400">
+                    SBA 1.25x Max Loan
+                  </div>
+                  <div className="text-[13px] sm:text-base font-extrabold font-mono tabular-nums text-[#E5C989] truncate">
+                    {fmtUsd(activeMaxSbaLoan)}
+                  </div>
+                </div>
+                <div className="min-w-0">
+                  <div className="text-[10px] font-mono uppercase tracking-wider text-slate-400">
+                    Est. Retool CapEx
+                  </div>
+                  <div className="text-[13px] sm:text-base font-extrabold font-mono tabular-nums text-slate-200 truncate">
+                    {fmtUsd(activeRetoolCapex)}
+                  </div>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                data-testid="funding-back-to-analyzer"
+                onClick={() => onNavigate('/laundromat-valuation-calculator')}
+                className="min-h-[40px] px-3.5 py-2 rounded-lg border border-slate-700 hover:border-[#C8A661] bg-[#0F172A] hover:bg-[#16233B] text-xs font-bold text-white inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
+              >
+                <ArrowLeft className="w-3.5 h-3.5 text-[#C8A661]" aria-hidden="true" />
+                <span>Deal Analyzer</span>
+              </button>
+            </div>
+          </section>
+        )}
+
+        {/* Hero Section */}
+        <section className="rounded-2xl bg-gradient-to-br from-[#0A1628] via-[#0F172A] to-[#0A1628] border border-slate-800 p-6 sm:p-8 lg:p-10 space-y-6 shadow-xl">
+          <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
+            <div className="space-y-3 max-w-3xl">
+              <div className="inline-flex items-center gap-2 text-xs font-mono uppercase tracking-wider text-[#C8A661] font-bold">
+                <Landmark className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span>Commercial Funding &amp; Equipment Hub</span>
+              </div>
+              <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-white [text-wrap:balance]">
+                SBA 7(a) Capital, Working Liquidity &amp; Nationwide Commercial Laundry Equipment
+              </h1>
+              <p className="text-sm sm:text-base text-slate-300 leading-relaxed">
+                Direct relationships vetted for commercial laundromat acquisitions, store retools, and passive ancillary cash flow. Apply straight through partner portals or submit one underwriting brief to get matched with the right lender.
+              </p>
+            </div>
+
+            <div className="flex flex-col sm:flex-row lg:flex-col gap-2.5 shrink-0">
+              <button
+                type="button"
+                data-testid="funding-match-lender-btn"
+                onClick={() => openInquiryModal('General Lender Match', 'Acquisition')}
+                className="min-h-[46px] px-5 py-3 rounded-lg bg-[#C8A661] hover:bg-[#d8b873] text-[#0A1628] text-sm font-extrabold inline-flex items-center justify-center gap-2 whitespace-nowrap transition-colors shadow-md"
+              >
+                <DollarSign className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span>Match Me With a Lender</span>
+              </button>
+              <div className="inline-flex items-center justify-center gap-1.5 text-[11px] text-slate-400 font-mono">
+                <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" aria-hidden="true" />
+                <span>Real commercial partners · Zero lead-farm spam</span>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* AEO Direct Answer Box for Google Featured Snippets & AI Engines */}
+        {SEO_METADATA.funding.directAnswer && (
+          <DirectAnswerBox
+            tone="dark"
+            heading={SEO_METADATA.funding.directAnswerHeading}
+            summary={SEO_METADATA.funding.directAnswer}
+          />
+        )}
+
+        {/* Section 1: SBA 7(a) & Acquisition Financing */}
+        <section aria-labelledby="section-sba-acquisition" className="space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 pb-2 border-b border-slate-800">
+            <div className="space-y-1">
+              <div className="inline-flex items-center gap-1.5 text-[11px] font-mono uppercase tracking-wider text-[#C8A661] font-bold">
+                <Building2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span>01 · Acquisitions &amp; Real Estate</span>
+              </div>
+              <h2 id="section-sba-acquisition" className="text-xl sm:text-2xl font-extrabold text-white">
+                SBA 7(a) &amp; Acquisition Financing
+              </h2>
+            </div>
+            <p className="text-xs text-slate-400 max-w-md">
+              10-year business-only loans and 25-year real-estate-included SBA stacks anchored to 1.25x DSCR.
+            </p>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            {SBA_ACQUISITION_PARTNERS.map(renderPartnerCard)}
+          </div>
+        </section>
+
+        {/* Section 2: Working Capital & Fast Funding */}
+        <section aria-labelledby="section-working-capital" className="space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 pb-2 border-b border-slate-800">
+            <div className="space-y-1">
+              <div className="inline-flex items-center gap-1.5 text-[11px] font-mono uppercase tracking-wider text-[#C8A661] font-bold">
+                <Banknote className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span>02 · Liquidity &amp; Expansion</span>
+              </div>
+              <h2 id="section-working-capital" className="text-xl sm:text-2xl font-extrabold text-white">
+                Working Capital &amp; Fast Funding
+              </h2>
+            </div>
+            <p className="text-xs text-slate-400 max-w-md">
+              Short-term bridge lines, remodel reserves, and fast operator capital without 60-day bank delays.
+            </p>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {WORKING_CAPITAL_PARTNERS.map(renderPartnerCard)}
+          </div>
+        </section>
+
+        {/* Section 3: Commercial Equipment, Retooling & Ancillary Revenue */}
+        <section aria-labelledby="section-equipment-ancillary" className="space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 pb-2 border-b border-slate-800">
+            <div className="space-y-1">
+              <div className="inline-flex items-center gap-1.5 text-[11px] font-mono uppercase tracking-wider text-[#C8A661] font-bold">
+                <Wrench className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span>03 · Fleet Retools &amp; Passive Income</span>
+              </div>
+              <h2 id="section-equipment-ancillary" className="text-xl sm:text-2xl font-extrabold text-white">
+                Commercial Equipment, Retooling &amp; Ancillary Revenue
+              </h2>
+            </div>
+            <p className="text-xs text-slate-400 max-w-md">
+              High-spin Dexter &amp; Continental fleet quotes across all 50 states plus turnkey ATM placement.
+            </p>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {EQUIPMENT_ANCILLARY_PARTNERS.map(renderPartnerCard)}
+          </div>
+        </section>
+
+        {/* Section 4: Pre-Buildout & Retool Mechanical Engineering Suite */}
+        <section
+          id="mechanical-sizing"
+          aria-labelledby="section-mechanical-sizing"
+          className="space-y-4 scroll-mt-24"
+        >
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 pb-2 border-b border-slate-800">
+            <div className="space-y-1">
+              <div className="inline-flex items-center gap-1.5 text-[11px] font-mono uppercase tracking-wider text-[#C8A661] font-bold">
+                <Wrench className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span>04 · Pre-Buildout &amp; Retool Engineering</span>
+              </div>
+              <h2 id="section-mechanical-sizing" className="text-xl sm:text-2xl font-extrabold text-white">
+                Mechanical Sizing: Water Heaters, Exhaust, Gas &amp; Concrete Specs
+              </h2>
+            </div>
+            <p className="text-xs text-slate-400 max-w-md">
+              Verify tankless BTU load, dryer make-up air, slab thickness, and agitator replacement ROI before finalizing equipment quotes.
+            </p>
+          </div>
+          <FacilityEngineeringSuite
+            compactHeader
+            onNavigate={onNavigate}
+            isAdmin={isAdmin}
+            userEmail={userEmail}
+            emailVerified={emailVerified}
+            userRole={userRole}
+            onRequestEquipmentQuote={() =>
+              openInquiryModal('AAdvantage Laundry Systems', 'Retool')
+            }
+          />
+        </section>
+
+        {/* Cross-Sell: Lender-Ready SBA Business Plan & Operator Template Vault */}
+        <section
+          aria-labelledby="funding-templates-cross-sell"
+          className="rounded-xl bg-[#0A1628] border border-[#C8A661]/55 p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-5 shadow-xl"
+        >
+          <div className="space-y-1.5 max-w-2xl">
+            <div className="inline-flex items-center gap-1.5 text-[11px] font-mono uppercase tracking-wider text-[#C8A661] font-bold">
+              <FileText className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span>Walk Into Underwriting Prepared · Instant PDF Workbooks</span>
+            </div>
+            <h2
+              id="funding-templates-cross-sell"
+              className="text-lg sm:text-xl font-extrabold text-white"
+            >
+              Need an SBA 7(a) Business Plan, Startup Budget, or Equipment Floor Plan?
+            </h2>
+            <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+              Lenders approve clean packages faster. Download the fillable <strong className="text-white">Business Plan &amp; Loan Proposal Master ($49)</strong> or get all 3 operator workbooks (53 pages) inside the <strong className="text-[#E5C989]">Complete Operator Template Vault ($99 — Save $28)</strong>.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-3 shrink-0">
+            <button
+              type="button"
+              data-testid="funding-templates-cta"
+              onClick={() => onNavigate('/templates')}
+              className="min-h-[44px] px-5 py-2.5 rounded-lg bg-[#C8A661] hover:bg-[#d8b873] text-[#0A1628] text-xs sm:text-sm font-extrabold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+            >
+              <span>Explore SBA Templates ($39–$99)</span>
+              <ArrowUpRight className="w-4 h-4 shrink-0" aria-hidden="true" />
+            </button>
+          </div>
+        </section>
+
+        {/* Visible Funding & Equipment FAQs Matching FAQPage JSON-LD 1:1 */}
+        <section
+          aria-labelledby="funding-faq-heading"
+          className="rounded-2xl bg-[#0A1628] border border-slate-800 p-6 sm:p-8 space-y-5"
+        >
+          <div className="space-y-1">
+            <div className="text-[11px] font-mono uppercase tracking-wider text-[#C8A661] font-bold">
+              SBA 7(a) &amp; Commercial Equipment FAQ
+            </div>
+            <h2 id="funding-faq-heading" className="text-xl sm:text-2xl font-extrabold text-white">
+              Laundromat Financing &amp; Retool Funding Questions
+            </h2>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {FUNDING_AEO_FAQS.map((faq) => (
+              <article
+                key={faq.question}
+                className="rounded-xl bg-[#0F172A] border border-slate-800 p-5 space-y-2"
+              >
+                <h3 className="text-sm font-bold text-white leading-snug">{faq.question}</h3>
+                <p className="text-xs text-slate-300 leading-relaxed">{faq.answer}</p>
+              </article>
+            ))}
+          </div>
+        </section>
+      </main>
+
+      <GlobalPublicFooter onNavigate={onNavigate} />
+
+      {/* Quick "Match Me With a Lender" Modal */}
+      {modalOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="funding-modal-title"
+          data-testid="funding-inquiry-modal"
+          className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4"
+        >
+          <div
+            className="fixed inset-0 bg-[#040914]/80 backdrop-blur-sm"
+            onClick={() => setModalOpen(false)}
+            aria-hidden="true"
+          />
+
+          <div className="relative z-10 w-full max-w-lg max-h-[92vh] overflow-y-auto rounded-xl bg-[#0A1628] border border-slate-700 shadow-2xl text-white">
+            <div className="px-5 py-4 border-b border-slate-800 flex items-start justify-between gap-3 sticky top-0 bg-[#0A1628] z-10">
+              <div className="space-y-1 min-w-0">
+                <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded border border-[#C8A661]/50 bg-[#C8A661]/15 text-[#E5C989] text-[10px] font-mono font-bold uppercase">
+                  <span>Partner Tag: {partnerTag}</span>
+                </div>
+                <h2 id="funding-modal-title" className="text-lg font-extrabold text-white">
+                  Match Me With a Commercial Lender
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setModalOpen(false)}
+                aria-label="Close funding inquiry modal"
+                className="min-h-[36px] min-w-[36px] rounded-md border border-slate-700 bg-[#0F172A] text-slate-300 hover:text-white flex items-center justify-center shrink-0"
+              >
+                <X className="w-4 h-4" aria-hidden="true" />
+              </button>
+            </div>
+
+            <div className="p-5">
+              {submittedRecord ? (
+                <div
+                  data-testid="funding-inquiry-success"
+                  className="rounded-lg bg-emerald-950/40 border border-emerald-500/45 p-5 space-y-4 text-center"
+                >
+                  <CheckCircle2 className="w-10 h-10 text-emerald-400 mx-auto" aria-hidden="true" />
+                  <div className="space-y-1.5">
+                    <h3 className="text-base font-extrabold text-white">
+                      Inquiry Routed ({submittedRecord.partnerTag})
+                    </h3>
+                    <p className="text-xs text-slate-300 leading-relaxed">
+                      {submittedRecord.message}
+                    </p>
+                    <p className="text-[11px] font-mono text-emerald-300">
+                      Reference ID: {submittedRecord.inquiryId}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setModalOpen(false)}
+                    className="min-h-[40px] px-5 py-2 rounded-lg bg-[#C8A661] hover:bg-[#d8b873] text-[#0A1628] text-xs font-extrabold"
+                  >
+                    Done
+                  </button>
+                </div>
+              ) : (
+                <form onSubmit={(e) => void handleSubmitInquiry(e)} className="space-y-4" noValidate>
+                  {hasActiveDeal && (
+                    <div className="rounded-lg bg-[#0F172A] border border-slate-800 px-3.5 py-2.5 text-[11px] text-slate-300 flex flex-wrap items-center justify-between gap-2">
+                      <span className="truncate">
+                        Deal Context: <strong className="text-white">{activePropertyLabel}</strong>
+                      </span>
+                      <span className="font-mono text-[#E5C989] shrink-0">
+                        SBA Max {fmtUsd(activeMaxSbaLoan)}
+                      </span>
+                    </div>
+                  )}
+
+                  {submitError && (
+                    <div
+                      role="alert"
+                      data-testid="funding-inquiry-error"
+                      className="rounded-lg bg-red-950/60 border border-red-500/45 p-3 text-xs text-red-200 flex items-start gap-2"
+                    >
+                      <AlertCircle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" aria-hidden="true" />
+                      <span>{submitError}</span>
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                    <label className="block space-y-1">
+                      <span className="text-xs font-semibold text-slate-300">Full Name *</span>
+                      <input
+                        type="text"
+                        required
+                        value={name}
+                        onChange={(e) => setName(e.target.value)}
+                        placeholder="Jordan Mercer"
+                        className="w-full h-10 px-3 rounded-lg bg-[#0F172A] border border-slate-700 focus:border-[#C8A661] focus:outline-none text-sm text-white placeholder:text-slate-500"
+                      />
+                    </label>
+
+                    <label className="block space-y-1">
+                      <span className="text-xs font-semibold text-slate-300">Email *</span>
+                      <input
+                        type="email"
+                        required
+                        value={email}
+                        onChange={(e) => setEmail(e.target.value)}
+                        placeholder="operator@domain.com"
+                        className="w-full h-10 px-3 rounded-lg bg-[#0F172A] border border-slate-700 focus:border-[#C8A661] focus:outline-none text-sm text-white placeholder:text-slate-500"
+                      />
+                    </label>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                    <label className="block space-y-1">
+                      <span className="text-xs font-semibold text-slate-300">Phone *</span>
+                      <input
+                        type="tel"
+                        required
+                        value={phone}
+                        onChange={(e) => setPhone(e.target.value)}
+                        placeholder="(555) 234-5678"
+                        className="w-full h-10 px-3 rounded-lg bg-[#0F172A] border border-slate-700 focus:border-[#C8A661] focus:outline-none text-sm text-white placeholder:text-slate-500"
+                      />
+                    </label>
+
+                    <label className="block space-y-1">
+                      <span className="text-xs font-semibold text-slate-300">
+                        Target Funding Amount ($) *
+                      </span>
+                      <input
+                        type="number"
+                        min={5000}
+                        max={50000000}
+                        step={5000}
+                        required
+                        value={targetAmount}
+                        onChange={(e) => setTargetAmount(e.target.value)}
+                        placeholder={String(suggestedTargetAmount)}
+                        className="w-full h-10 px-3 rounded-lg bg-[#0F172A] border border-slate-700 focus:border-[#C8A661] focus:outline-none text-sm font-mono text-white placeholder:text-slate-500"
+                      />
+                    </label>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                    <label className="block space-y-1">
+                      <span className="text-xs font-semibold text-slate-300">Purpose *</span>
+                      <select
+                        value={purpose}
+                        onChange={(e) => setPurpose(e.target.value as FundingPurpose)}
+                        className="w-full h-10 px-3 rounded-lg bg-[#0F172A] border border-slate-700 focus:border-[#C8A661] focus:outline-none text-sm text-white"
+                      >
+                        {FUNDING_PURPOSES.map((opt) => (
+                          <option key={opt} value={opt}>
+                            {opt}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+
+                    <label className="block space-y-1">
+                      <span className="text-xs font-semibold text-slate-300">Credit Tier *</span>
+                      <select
+                        value={creditTier}
+                        onChange={(e) => setCreditTier(e.target.value as FundingCreditTier)}
+                        className="w-full h-10 px-3 rounded-lg bg-[#0F172A] border border-slate-700 focus:border-[#C8A661] focus:outline-none text-sm text-white"
+                      >
+                        {FUNDING_CREDIT_TIERS.map((tier) => (
+                          <option key={tier} value={tier}>
+                            {tier}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
+
+                  <label className="block space-y-1">
+                    <span className="text-xs font-semibold text-slate-300">
+                      Deal Details / Notes (Optional)
+                    </span>
+                    <textarea
+                      rows={3}
+                      value={notes}
+                      onChange={(e) => setNotes(e.target.value)}
+                      placeholder="City/state, liquid down payment available, real estate included, or equipment brand preference..."
+                      className="w-full p-3 rounded-lg bg-[#0F172A] border border-slate-700 focus:border-[#C8A661] focus:outline-none text-sm text-white placeholder:text-slate-500"
+                    />
+                  </label>
+
+                  <div className="pt-2 flex flex-col sm:flex-row items-center justify-end gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => setModalOpen(false)}
+                      className="w-full sm:w-auto min-h-[42px] px-4 py-2 rounded-lg border border-slate-700 text-xs font-semibold text-slate-300 hover:text-white"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      data-testid="funding-inquiry-submit"
+                      disabled={submitting}
+                      className="w-full sm:w-auto min-h-[42px] px-5 py-2 rounded-lg bg-[#C8A661] hover:bg-[#d8b873] disabled:opacity-60 text-[#0A1628] text-xs font-extrabold inline-flex items-center justify-center gap-2 transition-colors"
+                    >
+                      {submitting && <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />}
+                      <span>{submitting ? 'Submitting Brief...' : 'Submit Lender Request'}</span>
+                    </button>
+                  </div>
+                </form>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

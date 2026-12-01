@@ -8,7 +8,7 @@ import type {
   LiveCallBusinessInputs,
   LiveDossierUnderwriting,
   WaterAuditVerdict,
-} from '../types/deal-dossier';
+} from '../types/deal-dossier.ts';
 
 export const DEFAULT_LIVE_CALL_INPUTS: LiveCallBusinessInputs = {
   askingPrice: 425000,

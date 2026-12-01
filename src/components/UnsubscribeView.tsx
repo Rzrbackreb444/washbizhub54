@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { CheckCircle2, AlertTriangle, ArrowLeft } from 'lucide-react';
-import { LEGAL_COPY, LOGO_ASSETS, SUPPORT_EMAIL } from '../config/brand-constants';
+import { LOGO_ASSETS, SUPPORT_EMAIL } from '../config/brand-constants';
+import GlobalPublicFooter from './GlobalPublicFooter';
 
 interface UnsubscribeViewProps {
   onNavigate: (path: string) => void;
@@ -15,7 +16,7 @@ export default function UnsubscribeView({ onNavigate }: UnsubscribeViewProps) {
     const email = params.get('email') || '';
     const token = params.get('token') || '';
 
-    if (!email || !token) {
+    if (!token) {
       setStatus('error');
       setMessage(
         `Missing unsubscribe token. Email ${SUPPORT_EMAIL} and we will remove your address immediately.`
@@ -23,16 +24,25 @@ export default function UnsubscribeView({ onNavigate }: UnsubscribeViewProps) {
       return;
     }
 
+    const endpoint = email
+      ? `/api/emails/unsubscribe?email=${encodeURIComponent(email)}&token=${encodeURIComponent(token)}`
+      : `/api/emails/unsubscribe?token=${encodeURIComponent(token)}`;
+
     let cancelled = false;
-    void fetch(
-      `/api/unsubscribe?email=${encodeURIComponent(email)}&token=${encodeURIComponent(token)}`
-    )
+    void fetch(endpoint, { headers: { Accept: 'application/json' } })
       .then(async (resp) => {
-        const data = (await resp.json()) as { ok?: boolean; message?: string; error?: string };
+        const data = (await resp.json()) as {
+          ok?: boolean;
+          email?: string;
+          message?: string;
+          error?: string;
+        };
         if (cancelled) return;
         if (resp.ok && data.ok) {
           setStatus('success');
-          setMessage(data.message || `${email} has been unsubscribed.`);
+          setMessage(
+            data.message || `${data.email || email || 'Your email'} has been unsubscribed.`
+          );
         } else {
           setStatus('error');
           setMessage(data.error || 'Could not verify this unsubscribe link.');
@@ -106,9 +116,7 @@ export default function UnsubscribeView({ onNavigate }: UnsubscribeViewProps) {
         </section>
       </main>
 
-      <footer className="bg-white border-t border-slate-200 py-5 text-center text-xs text-slate-500">
-        {LEGAL_COPY.trademarkFooter}
-      </footer>
+      <GlobalPublicFooter onNavigate={onNavigate} />
     </div>
   );
 }

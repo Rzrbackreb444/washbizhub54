@@ -1,7 +1,13 @@
 import { useMemo, useState } from 'react';
-import { Search } from 'lucide-react';
+import { Download, FileText, Search } from 'lucide-react';
 import { getAllStates, STATE_DATA } from '../data/state-laundromat-data';
 import { fundingTypes } from '../data/funding-types';
+import { getOperatorWorkbookById } from '../config/operator-workbooks';
+
+const LENDER_WORKBOOKS = [
+  getOperatorWorkbookById('business-plan-master'),
+  getOperatorWorkbookById('startup-budget-calculator'),
+] as const;
 
 export default function MarketsFundingView() {
   const [subTab, setSubTab] = useState<'states' | 'funding'>('states');
@@ -218,7 +224,40 @@ export default function MarketsFundingView() {
       )}
 
       {subTab === 'funding' && activeFunding && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <div className="space-y-6">
+          {/* Lender-Ready PDF Workbooks Strip */}
+          <div className="border border-slate-200 rounded-lg bg-white px-5 py-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            <div className="flex items-start gap-3">
+              <div className="w-9 h-9 rounded-md bg-[#0A1628] text-[#C8A661] flex items-center justify-center shrink-0">
+                <FileText className="w-4 h-4" aria-hidden="true" />
+              </div>
+              <div>
+                <div className="text-sm font-bold text-[#0A1628]">
+                  SBA &amp; Lender Package Workbooks (Free PDF)
+                </div>
+                <p className="text-xs text-slate-600">
+                  Download the fill-in Business Plan Master and Startup Budget Calculator to prepare credit-ready loan packages.
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+              {LENDER_WORKBOOKS.map((wb) => (
+                <a
+                  key={wb.id}
+                  href={wb.pdfPath}
+                  download={wb.downloadFilename}
+                  className="min-h-[36px] px-3.5 py-1.5 rounded-md bg-[#0A1628] hover:bg-[#1B365D] text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+                >
+                  <Download className="w-3.5 h-3.5 text-[#C8A661]" aria-hidden="true" />
+                  <span>
+                    {wb.shortTitle.replace(' (PDF)', '')} ({wb.pageCount} pp)
+                  </span>
+                </a>
+              ))}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           <section className="lg:col-span-4 border border-slate-200 rounded-lg bg-white divide-y divide-slate-200 overflow-hidden">
             {fundingTypes.map((fund) => {
               const active = fund.id === activeFunding.id;
@@ -312,6 +351,7 @@ export default function MarketsFundingView() {
               </div>
             </div>
           </section>
+        </div>
         </div>
       )}
     </div>

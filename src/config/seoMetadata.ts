@@ -1,0 +1,480 @@
+import { z } from 'zod';
+
+export const SITE_ORIGIN = 'https://washbizhub.com';
+export const DEFAULT_OG_IMAGE_URL = `${SITE_ORIGIN}/og-default.png`;
+export const SITE_NAME = 'WashBizHub';
+
+export const SEO_TITLE_MAX_LENGTH = 70;
+export const SEO_DESCRIPTION_MAX_LENGTH = 160;
+export const DIRECT_ANSWER_MIN_WORDS = 40;
+export const DIRECT_ANSWER_MAX_WORDS = 60;
+export const BLOG_SLUG_MIN_WORDS = 3;
+export const BLOG_SLUG_MAX_WORDS = 6;
+export const BLOG_FAQ_MIN_COUNT = 4;
+
+export const CANONICAL_PATH_REGEX = /^\/(?:[a-z0-9]+(?:-[a-z0-9]+)*)?$/;
+export const BLOG_SLUG_REGEX = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+export const SEO_STOP_WORDS = new Set<string>([
+  'a',
+  'an',
+  'the',
+  'of',
+  'in',
+  'on',
+  'for',
+  'to',
+  'with',
+  'and',
+  'or',
+  'by',
+  'at',
+  'from',
+  'is',
+  'are',
+  'was',
+  'were',
+  'be',
+  'been',
+  'how',
+  'what',
+  'when',
+  'where',
+  'why',
+  'that',
+  'this',
+  'it',
+  'as',
+  'into',
+  'about',
+  'your',
+  'you',
+  'our',
+]);
+
+export type SeoRouteKey =
+  | 'home'
+  | 'calculator'
+  | 'buildout'
+  | 'buyers'
+  | 'sellers'
+  | 'funding'
+  | 'templates'
+  | 'pricing'
+  | 'blog'
+  | 'privacy'
+  | 'tos'
+  | 'refundPolicy'
+  | 'contact'
+  | 'broker'
+  | 'unsubscribe'
+  | 'notFound';
+
+export interface RouteSeoMetadata {
+  key: SeoRouteKey;
+  canonicalPath: string;
+  title: string;
+  description: string;
+  ogType: 'website' | 'article';
+  ogImage: string;
+  noIndex?: boolean;
+  directAnswer?: string;
+  directAnswerHeading?: string;
+}
+
+export const SEO_METADATA: Record<SeoRouteKey, RouteSeoMetadata> = {
+  home: {
+    key: 'home',
+    canonicalPath: '/',
+    title: 'WashBizHub | Laundromat Valuation, CLEANBI™ & SBA 7(a) Underwriting',
+    description:
+      'Grade any U.S. laundromat address with CLEANBI™ (0-100), calculate SBA 7(a) DSCR and equipment depreciation, and underwrite deals before you sign an LOI.',
+    ogType: 'website',
+    ogImage: DEFAULT_OG_IMAGE_URL,
+  },
+  calculator: {
+    key: 'calculator',
+    canonicalPath: '/laundromat-valuation-calculator',
+    title: 'Laundromat Valuation Calculator & SBA 7(a) Deal Simulator | WashBizHub',
+    description:
+      'Calculate max SBA-bankable laundromat offers at 1.25x DSCR, 11-brand equipment depreciation, Asset Floor value, and 4 SBA underwriting guardrails live.',
+    ogType: 'website',
+    ogImage: DEFAULT_OG_IMAGE_URL,
+    directAnswerHeading: 'Direct Answer: How to Value a Laundromat for SBA 7(a) Financing',
+    directAnswer:
+      "Use WashBizHub's Laundromat Valuation Calculator to compute your maximum SBA 7(a) bankable offer at a 1.25x DSCR threshold, verify 11-brand equipment residual value, and screen all four SBA underwriting guardrails—rent-to-revenue under 20%, utility ratios, 10-year lease control, and Asset Floor valuation—before signing a letter of intent.",
+  },
+  buildout: {
+    key: 'buildout',
+    canonicalPath: '/laundromat-buildout-calculator',
+    title: 'Laundromat Water Heater, Vent & Buildout Calculator | WashBizHub',
+    description:
+      'Size commercial tankless water heaters, dryer exhaust manifolds, make-up air, gas pipes, 200G concrete slabs, and ADA specs for your laundromat buildout.',
+    ogType: 'website',
+    ogImage: DEFAULT_OG_IMAGE_URL,
+    directAnswerHeading: 'Direct Answer: How to Size Laundromat Water Heaters, Exhaust & Concrete Slabs',
+    directAnswer:
+      'Size a commercial laundromat mechanical buildout from peak simultaneous demand: calculate 35% hot-water share at 1.5 cycles per hour for 199,000 BTU tankless heaters, provide full dryer make-up air with rigid 24-gauge exhaust manifolds, and verify 6-inch 3,500 PSI concrete slabs with Grade 5 anchors before ordering 200G washers.',
+  },
+  buyers: {
+    key: 'buyers',
+    canonicalPath: '/buy-a-laundromat',
+    title: 'Buy a Laundromat | Verified Deal Flow & SBA Underwriting | WashBizHub',
+    description:
+      'Submit your laundromat acquisition criteria. Get matched with off-market and vetted listings backed by CLEANBI™ location scores and SBA pre-underwriting.',
+    ogType: 'website',
+    ogImage: DEFAULT_OG_IMAGE_URL,
+    directAnswerHeading: 'Key Takeaway: Buying an SBA-Bankable Laundromat',
+    directAnswer:
+      'Buying a profitable laundromat starts with verified demographics, metered utility proof, and SBA 7(a) bankability before you open escrow. Register your target markets, liquid capital, and acquisition timeline on WashBizHub to receive off-market and broker-vetted laundromat opportunities pre-screened with CLEANBI™ location grades, 1.25x DSCR debt coverage math, and lease-term verification.',
+  },
+  sellers: {
+    key: 'sellers',
+    canonicalPath: '/sell-your-laundromat',
+    title: 'Sell Your Laundromat | Confidential Valuation & Exit | WashBizHub',
+    description:
+      'Get a confidential, data-backed laundromat valuation and connect with pre-qualified buyers and SBA lenders. Protect your asking price with verified math.',
+    ogType: 'website',
+    ogImage: DEFAULT_OG_IMAGE_URL,
+    directAnswerHeading: 'Key Takeaway: Defending Your Laundromat Asking Price',
+    directAnswer:
+      'Selling your laundromat at maximum value requires institutional underwriting that defends your SDE multiple, equipment residual value, and lease transferability from day one. Submit your store metrics confidentially on WashBizHub to receive an operator-grade valuation range, CLEANBI™ location dossier, and direct introductions to proof-of-funds buyers and SBA 7(a) lenders.',
+  },
+  funding: {
+    key: 'funding',
+    canonicalPath: '/funding',
+    title: 'Laundromat SBA Financing, Equipment & Retool Hub | WashBizHub',
+    description:
+      'Connect with vetted SBA 7(a) acquisition lenders, working capital partners, nationwide Dexter & Continental equipment distributors, and turnkey ATM placement.',
+    ogType: 'website',
+    ogImage: DEFAULT_OG_IMAGE_URL,
+    directAnswerHeading: 'Direct Answer: Financing a Laundromat Acquisition or Retool',
+    directAnswer:
+      'Finance a laundromat acquisition or store retool with SBA 7(a) 10-year business loans, 25-year real-estate-included financing, working capital lines, or manufacturer-backed Dexter and Continental equipment programs. Confirm 1.25x DSCR debt coverage, verify 10-year transferable lease control, and size your mechanical buildout before submitting lender underwriting packages.',
+  },
+  templates: {
+    key: 'templates',
+    canonicalPath: '/templates',
+    title: 'Laundromat Business Plan, Budget & Equipment Templates | WashBizHub',
+    description:
+      'Download lender-ready laundromat business plan, startup budget calculator, and equipment planning PDF workbooks ($39–$99 bundle) built for SBA approval.',
+    ogType: 'website',
+    ogImage: DEFAULT_OG_IMAGE_URL,
+    directAnswerHeading: 'Direct Answer: Lender-Ready Laundromat Business Plan & Buildout Workbooks',
+    directAnswer:
+      "Prepare an SBA-ready laundromat acquisition or startup package with WashBizHub's three fillable PDF workbooks—Business Plan and Loan Proposal Master ($49), Startup Budget Calculator ($39), and Equipment Planning Worksheet ($39)—or save $28 with the Complete Operator Template Vault ($99) backed by instant secure download and our 30-day guarantee.",
+  },
+  pricing: {
+    key: 'pricing',
+    canonicalPath: '/pricing',
+    title: 'WashBizHub Pricing | CLEANBI™ Reports, Pro & Broker Underwriting Plans',
+    description:
+      'Start with a free CLEANBI™ laundromat grade. Upgrade to $49 Full Reports, $129 Acquisition Memos, $149/mo Pro, or $399/mo Broker/Elite underwriting.',
+    ogType: 'website',
+    ogImage: DEFAULT_OG_IMAGE_URL,
+  },
+  blog: {
+    key: 'blog',
+    canonicalPath: '/blog',
+    title: 'Laundromat Valuation, SBA 7(a) & Due Diligence Guides | WashBizHub',
+    description:
+      'Institutional guides on laundromat SDE multiples, SBA 7(a) 1.25x DSCR rules, Dexter vs. Speed Queen depreciation, and water-bill P&L verification.',
+    ogType: 'website',
+    ogImage: DEFAULT_OG_IMAGE_URL,
+  },
+  privacy: {
+    key: 'privacy',
+    canonicalPath: '/privacy',
+    title: 'Privacy Policy | WashBizHub Laundromat Intelligence Platform',
+    description:
+      'Learn how WashBizHub collects, uses, and protects your account, CLEANBI™ address lookups, brokerage intake forms, and Stripe billing information.',
+    ogType: 'website',
+    ogImage: DEFAULT_OG_IMAGE_URL,
+  },
+  tos: {
+    key: 'tos',
+    canonicalPath: '/tos',
+    title: 'Terms of Service | WashBizHub Laundromat Intelligence Platform',
+    description:
+      'Review WashBizHub terms of use, informational underwriting disclaimers, Stripe subscription billing policies, and commercial brokerage disclosures.',
+    ogType: 'website',
+    ogImage: DEFAULT_OG_IMAGE_URL,
+  },
+  refundPolicy: {
+    key: 'refundPolicy',
+    canonicalPath: '/refund-policy',
+    title: '30-Day Money-Back Guarantee & Refund Policy | WashBizHub',
+    description:
+      "Read WashBizHub's 30-day money-back guarantee on reports and subscriptions, 3-day refund processing, and self-serve Stripe Billing Portal cancellation.",
+    ogType: 'website',
+    ogImage: DEFAULT_OG_IMAGE_URL,
+  },
+  contact: {
+    key: 'contact',
+    canonicalPath: '/contact',
+    title: 'Contact WashBizHub | Laundromat Brokerage, Support & Lender Intros',
+    description:
+      'Contact WashBizHub for confidential laundromat brokerage inquiries, CLEANBI™ support, billing help, or SBA and commercial equipment lender introductions.',
+    ogType: 'website',
+    ogImage: DEFAULT_OG_IMAGE_URL,
+  },
+  broker: {
+    key: 'broker',
+    canonicalPath: '/broker',
+    title: 'Broker Desk | WashBizHub Admin Underwriting',
+    description:
+      'Private WashBizHub Broker Desk for deal underwriting, brokerage lead management, and editorial publishing.',
+    ogType: 'website',
+    ogImage: DEFAULT_OG_IMAGE_URL,
+    noIndex: true,
+  },
+  unsubscribe: {
+    key: 'unsubscribe',
+    canonicalPath: '/unsubscribe',
+    title: 'Email Preferences | WashBizHub',
+    description: 'Manage your WashBizHub underwriting report and drip email preferences.',
+    ogType: 'website',
+    ogImage: DEFAULT_OG_IMAGE_URL,
+    noIndex: true,
+  },
+  notFound: {
+    key: 'notFound',
+    canonicalPath: '/',
+    title: 'Page Not Found (404) | WashBizHub',
+    description:
+      'The requested WashBizHub page could not be found. Return to the CLEANBI™ laundromat grader or SBA valuation calculator.',
+    ogType: 'website',
+    ogImage: DEFAULT_OG_IMAGE_URL,
+    noIndex: true,
+  },
+};
+
+export const PUBLIC_INDEXABLE_SEO_ROUTES: readonly RouteSeoMetadata[] = [
+  SEO_METADATA.home,
+  SEO_METADATA.calculator,
+  SEO_METADATA.buildout,
+  SEO_METADATA.buyers,
+  SEO_METADATA.sellers,
+  SEO_METADATA.funding,
+  SEO_METADATA.templates,
+  SEO_METADATA.pricing,
+  SEO_METADATA.blog,
+  SEO_METADATA.privacy,
+  SEO_METADATA.tos,
+  SEO_METADATA.refundPolicy,
+  SEO_METADATA.contact,
+];
+
+export function countWords(text: string): number {
+  const trimmed = text.trim();
+  if (!trimmed) return 0;
+  return trimmed.split(/\s+/).filter(Boolean).length;
+}
+
+export function getSlugWords(slug: string): string[] {
+  return slug
+    .trim()
+    .toLowerCase()
+    .split('-')
+    .filter(Boolean);
+}
+
+export function findSlugStopWords(slug: string): string[] {
+  return getSlugWords(slug).filter((word) => SEO_STOP_WORDS.has(word));
+}
+
+/**
+ * Produces a clean lowercase hyphenated blog slug containing 3-6 meaningful words
+ * with English stop words stripped.
+ */
+export function sanitizeOptimalBlogSlug(raw: string): string {
+  const tokens = raw
+    .toLowerCase()
+    .replace(/[^a-z0-9\s-]+/g, ' ')
+    .split(/[\s-]+/)
+    .filter(Boolean);
+
+  const meaningful: string[] = [];
+  for (const token of tokens) {
+    if (SEO_STOP_WORDS.has(token)) continue;
+    if (meaningful[meaningful.length - 1] === token) continue;
+    meaningful.push(token);
+    if (meaningful.length >= BLOG_SLUG_MAX_WORDS) break;
+  }
+
+  // Fallback padding if input had fewer than 3 non-stop words
+  const fallbackWords = ['laundromat', 'valuation', 'guide'];
+  for (const word of fallbackWords) {
+    if (meaningful.length >= BLOG_SLUG_MIN_WORDS) break;
+    if (!meaningful.includes(word)) {
+      meaningful.push(word);
+    }
+  }
+
+  return meaningful.slice(0, BLOG_SLUG_MAX_WORDS).join('-');
+}
+
+export function clampSeoTitle(rawTitle: string, maxLen = SEO_TITLE_MAX_LENGTH): string {
+  const clean = rawTitle.replace(/\s+/g, ' ').trim();
+  if (clean.length <= maxLen) return clean;
+  const sliced = clean.slice(0, maxLen).trim();
+  const lastSpace = sliced.lastIndexOf(' ');
+  return (lastSpace > Math.floor(maxLen * 0.65) ? sliced.slice(0, lastSpace) : sliced).replace(
+    /[:|—–,-]+$/,
+    ''
+  ).trim();
+}
+
+export function clampMetaDescription(
+  rawDesc: string,
+  maxLen = SEO_DESCRIPTION_MAX_LENGTH
+): string {
+  const clean = rawDesc.replace(/\s+/g, ' ').trim();
+  if (clean.length <= maxLen) return clean;
+  const sliced = clean.slice(0, maxLen - 1).trim();
+  const lastSpace = sliced.lastIndexOf(' ');
+  const base = (lastSpace > Math.floor(maxLen * 0.7) ? sliced.slice(0, lastSpace) : sliced).replace(
+    /[,;:\-–—]+$/,
+    ''
+  ).trim();
+  return `${base}.`;
+}
+
+export const blogFaqItemSchema = z.object({
+  question: z.string().trim().min(8, 'FAQ question must be at least 8 characters.'),
+  answer: z.string().trim().min(20, 'FAQ answer must be at least 20 characters.'),
+});
+
+export const blogSeoGuardrailsSchema = z.object({
+  seoTitle: z
+    .string()
+    .trim()
+    .min(10, 'SEO title must be at least 10 characters.')
+    .max(
+      SEO_TITLE_MAX_LENGTH,
+      `SEO title must be ${SEO_TITLE_MAX_LENGTH} characters or fewer.`
+    ),
+  metaDescription: z
+    .string()
+    .trim()
+    .min(50, 'Meta description must be at least 50 characters.')
+    .max(
+      SEO_DESCRIPTION_MAX_LENGTH,
+      `Meta description must be ${SEO_DESCRIPTION_MAX_LENGTH} characters or fewer.`
+    ),
+  slug: z
+    .string()
+    .trim()
+    .regex(BLOG_SLUG_REGEX, 'Slug must be lowercase letters, numbers, and hyphens only.')
+    .refine(
+      (val) => {
+        const words = getSlugWords(val);
+        return words.length >= BLOG_SLUG_MIN_WORDS && words.length <= BLOG_SLUG_MAX_WORDS;
+      },
+      {
+        message: `Slug must contain between ${BLOG_SLUG_MIN_WORDS} and ${BLOG_SLUG_MAX_WORDS} words.`,
+      }
+    )
+    .refine((val) => findSlugStopWords(val).length === 0, {
+      message: 'Slug cannot contain stop words (e.g., a, the, of, in, for, to, with, and, how).',
+    }),
+  directAnswer: z
+    .string()
+    .trim()
+    .refine(
+      (val) => {
+        const words = countWords(val);
+        return words >= DIRECT_ANSWER_MIN_WORDS && words <= DIRECT_ANSWER_MAX_WORDS;
+      },
+      {
+        message: `Direct Answer summary must be ${DIRECT_ANSWER_MIN_WORDS}-${DIRECT_ANSWER_MAX_WORDS} words for AEO snippets.`,
+      }
+    ),
+  faqs: z
+    .array(blogFaqItemSchema)
+    .min(
+      BLOG_FAQ_MIN_COUNT,
+      `Include at least ${BLOG_FAQ_MIN_COUNT} FAQ Q&A pairs for FAQPage JSON-LD.`
+    ),
+});
+
+export type BlogSeoGuardrailsInput = z.infer<typeof blogSeoGuardrailsSchema>;
+
+export interface BlogSeoValidationSummary {
+  valid: boolean;
+  errors: string[];
+  seoTitleLength: number;
+  metaDescriptionLength: number;
+  slugWordCount: number;
+  slugStopWords: string[];
+  directAnswerWordCount: number;
+  faqCount: number;
+}
+
+export function validateBlogSeoGuardrails(
+  input: BlogSeoGuardrailsInput
+): BlogSeoValidationSummary {
+  const parsed = blogSeoGuardrailsSchema.safeParse(input);
+  const errors = parsed.success
+    ? []
+    : parsed.error.issues.map((issue) => issue.message);
+
+  return {
+    valid: parsed.success,
+    errors,
+    seoTitleLength: input.seoTitle.trim().length,
+    metaDescriptionLength: input.metaDescription.trim().length,
+    slugWordCount: getSlugWords(input.slug).length,
+    slugStopWords: findSlugStopWords(input.slug),
+    directAnswerWordCount: countWords(input.directAnswer),
+    faqCount: input.faqs.filter((f) => f.question.trim() && f.answer.trim()).length,
+  };
+}
+
+export function getRouteSeoMetadataByPath(pathname: string): RouteSeoMetadata {
+  const clean = pathname.split('?')[0].replace(/\/+$/, '') || '/';
+  switch (clean) {
+    case '/':
+      return SEO_METADATA.home;
+    case '/laundromat-valuation-calculator':
+    case '/calculators':
+    case '/simulator':
+      return SEO_METADATA.calculator;
+    case '/laundromat-buildout-calculator':
+    case '/water-heater-sizing-calculator':
+    case '/buildout-calculator':
+    case '/laundromat-mechanical-calculator':
+      return SEO_METADATA.buildout;
+    case '/buy-a-laundromat':
+    case '/buyers':
+      return SEO_METADATA.buyers;
+    case '/sell-your-laundromat':
+    case '/sellers':
+      return SEO_METADATA.sellers;
+    case '/funding':
+      return SEO_METADATA.funding;
+    case '/templates':
+    case '/workbooks':
+      return SEO_METADATA.templates;
+    case '/pricing':
+      return SEO_METADATA.pricing;
+    case '/blog':
+      return SEO_METADATA.blog;
+    case '/privacy':
+      return SEO_METADATA.privacy;
+    case '/tos':
+    case '/terms':
+      return SEO_METADATA.tos;
+    case '/refund-policy':
+      return SEO_METADATA.refundPolicy;
+    case '/contact':
+      return SEO_METADATA.contact;
+    case '/broker':
+      return SEO_METADATA.broker;
+    case '/unsubscribe':
+      return SEO_METADATA.unsubscribe;
+    default:
+      if (clean.startsWith('/broker/')) return SEO_METADATA.broker;
+      return SEO_METADATA.notFound;
+  }
+}

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   calculateProjections,
   formatCurrency,
@@ -15,7 +15,20 @@ import { getGradeInfo } from '../engines/cleanbi-grades';
 import PlacesAddressInput from './PlacesAddressInput';
 import LaundromatCompetitorMap from './LaundromatCompetitorMap';
 import { CleanbiRadialDial } from './DealVisualCharts';
-import type { LatLngPoint, ResolvedPlaceSelection } from '../lib/google-maps';
+import PrecisionSlider, { type PrecisionSliderTone } from './PrecisionSlider';
+import DataConfidencePill from './DataConfidencePill';
+import LiveIntelBadgesStrip from './LiveIntelBadgesStrip';
+import DealAdvisorPanel from './DealAdvisorPanel';
+import UnderwritingProgressDeck from './UnderwritingProgressDeck';
+import { InstitutionalEmptyState } from './InstitutionalStates';
+import { useActiveDeal } from '../context/ActiveDealContext';
+import { useCredits } from '../context/CreditsContext';
+import { auth } from '../lib/firebase';
+import type {
+  LatLngPoint,
+  NearbyLaundromat,
+  ResolvedPlaceSelection,
+} from '../lib/google-maps';
 import type { CleanbiLiveLookupResponse } from '../types/cleanbi-live';
 
 const ADDRESS_TYPE_OPTIONS: { value: AddressType; label: string }[] = [
@@ -31,44 +44,152 @@ export default function CleanbiView() {
   const [selectedSitePlace, setSelectedSitePlace] = useState<ResolvedPlaceSelection | null>(null);
   const [siteLookup, setSiteLookup] = useState<CleanbiLiveLookupResponse | null>(null);
   const [lookupLoading, setLookupLoading] = useState<boolean>(false);
+  const [lookupCompleting, setLookupCompleting] = useState<boolean>(false);
   const [addressType, setAddressType] = useState<AddressType>('operating_laundromat');
   const [cleanbiScore, setCleanbiScore] = useState<number>(82);
+  const [isAdjustingScore, setIsAdjustingScore] = useState<boolean>(false);
   const [sqFt, setSqFt] = useState<number>(2400);
   const [medianIncome, setMedianIncome] = useState<number>(64000);
   const [existingMachines, setExistingMachines] = useState<string>('48');
   const [existingRevenue, setExistingRevenue] = useState<string>('');
   const [propertyValue, setPropertyValue] = useState<string>('420000');
+  const [originalSubjectStore, setOriginalSubjectStore] = useState<{
+    address: string;
+    location: LatLngPoint | null;
+  } | null>(null);
+  const [analyzingCompetitorId, setAnalyzingCompetitorId] = useState<string | null>(null);
 
-  async function runServerCleanbiLookup(address: string, explicitLocation?: LatLngPoint | null) {
+  const {
+    credits: cleanbiCredits,
+    unlimited: hasUnlimitedCredits,
+    openCreditPackModal,
+    setCreditsFromServer,
+  } = useCredits();
+
+  const {
+    utilityRates,
+    censusDemographics,
+    intelStatus,
+    confidenceBreakdown,
+    syncCleanbiResult,
+    fetchLiveLocationIntel,
+    updateSimProInput,
+    setMachineMixVerified,
+    setFinancialsVerified,
+  } = useActiveDeal();
+
+  useEffect(() => {
+    if (censusDemographics?.medianHouseholdIncome) {
+      setMedianIncome(censusDemographics.medianHouseholdIncome);
+    }
+  }, [censusDemographics?.medianHouseholdIncome]);
+
+  async function runServerCleanbiLookup(
+    address: string,
+    explicitLocation?: LatLngPoint | null,
+    options?: { isCompetitorSwitch?: boolean; competitorId?: string }
+  ) {
     const trimmed = address.trim();
     if (!trimmed) return;
-    setActiveSiteAddress(trimmed);
-    if (explicitLocation !== undefined) {
-      setActiveSiteLocation(explicitLocation);
+    if (options?.competitorId) {
+      setAnalyzingCompetitorId(options.competitorId);
     }
+    if (!options?.isCompetitorSwitch) {
+      setOriginalSubjectStore(null);
+    }
+    setLookupCompleting(false);
     setLookupLoading(true);
+    let resolvedCoords: LatLngPoint | null = explicitLocation ?? null;
+    let syncedViaGrade = false;
+    let succeeded = false;
     try {
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (auth.currentUser) {
+        try {
+          const token = await auth.currentUser.getIdToken();
+          if (token) headers.Authorization = `Bearer ${token}`;
+        } catch {
+          // Optional auth header
+        }
+      }
+
       const resp = await fetch('/api/cleanbi/grade', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({ address: trimmed }),
       });
       if (resp.ok) {
-        const data = (await resp.json()) as CleanbiLiveLookupResponse;
+        const data = (await resp.json()) as CleanbiLiveLookupResponse & {
+          gated?: boolean;
+          reason?: string;
+          creditsRemaining?: number | null;
+        };
+        if (typeof data.creditsRemaining === 'number') {
+          setCreditsFromServer(data.creditsRemaining);
+        }
+        if (data.gated) {
+          openCreditPackModal(
+            `Unlock a CLEANBI™ Credit Pack to grade "${trimmed}" without losing your current deal.`
+          );
+          return;
+        }
+        setActiveSiteAddress(trimmed);
+        setSiteAddressInput(trimmed);
+        if (explicitLocation !== undefined) {
+          setActiveSiteLocation(explicitLocation);
+        }
         setSiteLookup(data);
+        succeeded = true;
         if (data.coordinates) {
+          resolvedCoords = data.coordinates;
           setActiveSiteLocation(data.coordinates);
         }
         if (data.gradeResult) {
           setCleanbiScore(data.gradeResult.score);
           setMedianIncome(data.gradeResult.medianHouseholdIncome);
+          syncCleanbiResult(data.gradeResult, data, resolvedCoords);
+          syncedViaGrade = true;
         }
       }
     } catch {
       // Keep interactive parameters usable even if lookup fails
     } finally {
       setLookupLoading(false);
+      setAnalyzingCompetitorId(null);
+      if (succeeded) {
+        setLookupCompleting(true);
+        window.setTimeout(() => setLookupCompleting(false), 400);
+      }
     }
+
+    if (succeeded && !syncedViaGrade) {
+      void fetchLiveLocationIntel({
+        address: trimmed,
+        coordinates: resolvedCoords,
+      });
+    }
+  }
+
+  function handleAnalyzeCompetitor(competitor: NearbyLaundromat) {
+    const targetAddress = competitor.address?.trim() || competitor.name;
+    if (!targetAddress) return;
+    if (!originalSubjectStore && activeSiteAddress) {
+      setOriginalSubjectStore({
+        address: activeSiteAddress,
+        location: activeSiteLocation,
+      });
+    }
+    void runServerCleanbiLookup(targetAddress, competitor.location, {
+      isCompetitorSwitch: true,
+      competitorId: competitor.id,
+    });
+  }
+
+  function handleReturnToOriginalSubject() {
+    if (!originalSubjectStore) return;
+    const saved = originalSubjectStore;
+    setOriginalSubjectStore(null);
+    void runServerCleanbiLookup(saved.address, saved.location);
   }
 
   const gradeInfo = useMemo(() => getGradeInfo(cleanbiScore), [cleanbiScore]);
@@ -153,6 +274,44 @@ export default function CleanbiView() {
           </button>
         </form>
 
+        {(lookupLoading || lookupCompleting) && (
+          <UnderwritingProgressDeck
+            active={lookupLoading}
+            completing={lookupCompleting}
+            address={activeSiteAddress}
+            mode="cleanbi"
+            signals={{
+              mapsDone: Boolean(siteLookup),
+              censusDone: Boolean(censusDemographics),
+              eiaDone: Boolean(utilityRates),
+            }}
+          />
+        )}
+
+        {!siteLookup && !lookupLoading && !lookupCompleting && (
+          <InstitutionalEmptyState
+            schematic="radar"
+            layout="horizontal"
+            compact
+            eyebrow="CLEANBI™ Live Site Reconnaissance Ready"
+            title="Pin any U.S. storefront to audit rivals, renter density & real exit upside"
+            description="Search any laundromat or prospective retail strip above to pull real-time Google Maps competitors, U.S. Census tract demographics, and EIA commercial utility tariffs."
+            framework={{
+              what: 'Measures 1 / 3 / 5-mile self-serve saturation (excluding dry cleaners), Census renter share, median income, and live state utility costs.',
+              why: 'Location fundamentals dictate your vend-price ceiling and buyer multiple—an A/B trade area vs. an oversaturated C block can swing asking price by $75k–$250k+.',
+              where: 'Feeds straight into the live CLEANBI™ radial dial and financial simulator below so every adjustment reflects real market physics.',
+              how: 'Enter an address above or run the live Dallas sample store below to watch all 4 underwriting engines execute.',
+            }}
+            primaryAction={{
+              label: 'Run Sample Site Recon (Dallas, TX)',
+              onClick: () => {
+                setSiteAddressInput('2100 Ross Ave, Dallas, TX 75201');
+                void runServerCleanbiLookup('2100 Ross Ave, Dallas, TX 75201', null);
+              },
+            }}
+          />
+        )}
+
         {siteLookup && (
           <div className="rounded-lg border border-slate-200 bg-white p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
@@ -193,18 +352,52 @@ export default function CleanbiView() {
           </div>
         )}
 
+        <LiveIntelBadgesStrip
+          utilityRates={utilityRates}
+          censusDemographics={censusDemographics}
+          status={intelStatus}
+          onRetry={() => {
+            void fetchLiveLocationIntel({
+              address: activeSiteAddress,
+              coordinates: activeSiteLocation,
+            });
+          }}
+        />
+
         <LaundromatCompetitorMap
           address={activeSiteAddress}
           resolvedLocation={activeSiteLocation}
           radiusMiles={1.5}
           title="Broker CLEANBI™ Site & Competitor Radar"
+          onAnalyzeCompetitor={handleAnalyzeCompetitor}
+          analyzingCompetitorId={analyzingCompetitorId}
+          creditActionLabel={
+            hasUnlimitedCredits
+              ? 'Analyze Competitor →'
+              : cleanbiCredits > 0
+                ? 'Grade This Store (1 Credit)'
+                : 'Analyze Competitor →'
+          }
+          originalSubjectAddress={originalSubjectStore?.address ?? null}
+          onReturnToOriginalSubject={handleReturnToOriginalSubject}
         />
       </section>
 
       {/* Input & Grade Grid */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-6 items-start">
+        {/* Mobile-Only Sticky Live CLEANBI Dial Dock right above the Composite Score Slider */}
+        <div className="lg:hidden sticky top-[56px] z-20 border border-[#2BB5B2]/30 rounded-lg bg-[#1B365D]/95 backdrop-blur-sm text-white px-4 py-3 shadow-md">
+          <CleanbiRadialDial
+            score={cleanbiScore}
+            grade={gradeInfo.grade}
+            label={gradeInfo.label}
+            color={gradeInfo.color}
+            isLiveAdjusting={isAdjustingScore}
+          />
+        </div>
+
         {/* Controls Panel */}
-        <section className="lg:col-span-5 border border-slate-200 rounded-lg bg-white p-6 space-y-5">
+        <section className="lg:col-span-5 lg:sticky lg:top-20 border border-slate-200 rounded-lg bg-white p-6 space-y-5">
           <h2 className="text-sm font-semibold text-[#0A1628]">Site Parameters</h2>
 
           <div>
@@ -225,31 +418,53 @@ export default function CleanbiView() {
             </select>
           </div>
 
-          <div>
-            <div className="flex items-center justify-between mb-1.5">
-              <label htmlFor="cb-score" className="text-xs font-medium text-slate-700">
-                CLEANBI Composite Score
-              </label>
-              <span className="font-mono text-sm font-semibold tabular-nums text-[#0A1628]">
-                {cleanbiScore} / 100
-              </span>
-            </div>
-            <input
-              id="cb-score"
-              type="range"
-              min={15}
-              max={100}
-              value={cleanbiScore}
-              onChange={(e) => setCleanbiScore(Number(e.target.value))}
-              className="w-full accent-[#0A1628]"
-            />
-            <div className="mt-1 flex justify-between text-xs text-slate-500">
-              <span>Needs Work (&lt;55)</span>
-              <span>C (55+)</span>
-              <span>B (70+)</span>
-              <span>A (85+)</span>
-            </div>
-          </div>
+          {(() => {
+            const scoreTone: PrecisionSliderTone =
+              cleanbiScore >= 85
+                ? 'emerald'
+                : cleanbiScore >= 70
+                  ? 'teal'
+                  : cleanbiScore >= 55
+                    ? 'amber'
+                    : 'red';
+            return (
+              <PrecisionSlider
+                id="cb-score"
+                label="CLEANBI Composite Score"
+                value={cleanbiScore}
+                min={15}
+                max={100}
+                step={1}
+                accentTone={scoreTone}
+                formatValue={(v) => `${v} / 100`}
+                formatTooltip={(v) => `${v}/100 · Grade ${gradeInfo.grade}`}
+                onDragStateChange={setIsAdjustingScore}
+                onChange={(v) => setCleanbiScore(v)}
+                markers={[
+                  {
+                    value: 55,
+                    label: '55 · C',
+                    tone: 'amber',
+                    onClick: () => setCleanbiScore(55),
+                  },
+                  {
+                    value: 70,
+                    label: '70 · B',
+                    tone: 'teal',
+                    onClick: () => setCleanbiScore(70),
+                  },
+                  {
+                    value: 85,
+                    label: '85 · A',
+                    tone: 'emerald',
+                    onClick: () => setCleanbiScore(85),
+                  },
+                ]}
+                helperLeft="Needs Work (<55)"
+                helperRight="Top Tier (85–100)"
+              />
+            );
+          })()}
 
           <div className="grid grid-cols-2 gap-4">
             <div>
@@ -297,7 +512,18 @@ export default function CleanbiView() {
                   min={0}
                   max={200}
                   value={existingMachines}
-                  onChange={(e) => setExistingMachines(e.target.value)}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setExistingMachines(val);
+                    const count = Number(val);
+                    if (val.trim() && Number.isFinite(count) && count > 0) {
+                      const approxWashers = Math.max(4, Math.round(count * 0.52));
+                      updateSimProInput({ washerCount: approxWashers });
+                      setMachineMixVerified(true);
+                    } else {
+                      setMachineMixVerified(false);
+                    }
+                  }}
                   placeholder="Auto from sq ft"
                   className="w-full min-h-[40px] px-3 py-2 text-sm font-mono tabular-nums border border-slate-200 rounded-md focus:outline-none focus:ring-2 focus:ring-[#C8A661]"
                 />
@@ -313,7 +539,17 @@ export default function CleanbiView() {
                   min={0}
                   step={5000}
                   value={existingRevenue}
-                  onChange={(e) => setExistingRevenue(e.target.value)}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setExistingRevenue(val);
+                    const annualRev = Number(val);
+                    if (val.trim() && Number.isFinite(annualRev) && annualRev > 0) {
+                      updateSimProInput({ monthlyGrossRevenue: Math.round(annualRev / 12) });
+                      setFinancialsVerified(true);
+                    } else {
+                      setFinancialsVerified(false);
+                    }
+                  }}
                   placeholder="Optional override"
                   className="w-full min-h-[40px] px-3 py-2 text-sm font-mono tabular-nums border border-slate-200 rounded-md focus:outline-none focus:ring-2 focus:ring-[#C8A661]"
                 />
@@ -347,27 +583,49 @@ export default function CleanbiView() {
 
         {/* Results Column */}
         <section className="lg:col-span-7 space-y-6">
-          {/* Grade Summary Bar with Radial Score Dial */}
-          <div className="border border-slate-200 rounded-lg bg-[#1B365D] text-white p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-5">
+          {/* Grade Summary Bar with Radial Score Dial (Dial visible here on desktop beside slider; mobile uses sticky dock above) */}
+          <div className="border border-slate-200 rounded-lg bg-[#1B365D] text-white p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-5">
             <div className="space-y-2">
-              <CleanbiRadialDial
-                score={cleanbiScore}
-                grade={gradeInfo.grade}
-                label={gradeInfo.label}
-                color={gradeInfo.color}
-              />
+              <div className="hidden lg:block">
+                <CleanbiRadialDial
+                  score={cleanbiScore}
+                  grade={gradeInfo.grade}
+                  label={gradeInfo.label}
+                  color={gradeInfo.color}
+                  isLiveAdjusting={isAdjustingScore}
+                />
+              </div>
               <p className="text-xs text-white/80 max-w-xl">{gradeInfo.description}</p>
             </div>
-            <div className="shrink-0 text-left sm:text-right border-t sm:border-t-0 sm:border-l border-white/15 pt-3 sm:pt-0 sm:pl-5">
-              <div className="text-xs text-white/60">Opportunity Rating</div>
-              <div className="text-sm font-bold text-[#C8A661] mt-0.5">
-                {gradeInfo.opportunity}
+            <div className="shrink-0 text-left sm:text-right border-t sm:border-t-0 sm:border-l border-white/15 pt-3 sm:pt-0 sm:pl-5 space-y-2">
+              <div className="flex sm:justify-end">
+                <DataConfidencePill
+                  breakdown={confidenceBreakdown}
+                  onJumpToTarget={(targetTab) => {
+                    window.location.href = `/laundromat-valuation-calculator?focusSection=${encodeURIComponent(targetTab)}`;
+                  }}
+                />
               </div>
-              <div className="text-[11px] font-mono text-[#2BB3A3] mt-1">
-                {marketTier} Market Tier
+              <div>
+                <div className="text-xs text-white/60">Opportunity Rating</div>
+                <div className="text-sm font-bold text-[#C8A661] mt-0.5">
+                  {gradeInfo.opportunity}
+                </div>
+                <div className="text-[11px] font-mono text-[#2BB3A3] mt-1">
+                  {marketTier} Market Tier
+                </div>
               </div>
             </div>
           </div>
+
+          {/* Executive Deal Advisor Verdict & Low/Mid/High Valuation Bands */}
+          <DealAdvisorPanel
+            overrides={{
+              propertyLabel: activeSiteAddress,
+              cleanbiScore,
+              cleanbiGrade: gradeInfo.grade,
+            }}
+          />
 
           {laundryProj && (
             <>

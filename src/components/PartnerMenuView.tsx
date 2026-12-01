@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { ArrowUpRight, FileText } from 'lucide-react';
 import { calculateReferralFee } from '../engines/broker-underwriting';
+import { PARTNER_MENU_WORKBOOK } from '../config/operator-workbooks';
 import type { WorkspaceSection } from '../types/washbiz';
 import type { UnderwritingTab } from './UnderwritingBovView';
 
@@ -95,9 +96,6 @@ const PARTNER_LANES: PartnerLane[] = [
   },
 ];
 
-const PARTNER_PDF_PATH =
-  '/assets/aistudio/WashBizHub___Laundromat_Specialty_Partner_Menu_ecae70a5.pdf';
-
 function fmtUSD(val: number): string {
   return new Intl.NumberFormat('en-US', {
     style: 'currency',
@@ -150,8 +148,8 @@ export default function PartnerMenuView({
         </div>
 
         <a
-          href={PARTNER_PDF_PATH}
-          download="WashBizHub_Laundromat_Specialty_Partner_Menu.pdf"
+          href={PARTNER_MENU_WORKBOOK.pdfPath}
+          download={PARTNER_MENU_WORKBOOK.downloadFilename}
           className="min-h-[38px] px-4 py-2 rounded-md bg-[#0A1628] text-white text-sm font-medium hover:bg-[#132542] transition-colors flex items-center gap-2 whitespace-nowrap shrink-0 self-start sm:self-auto"
         >
           <FileText className="w-4 h-4 text-[#C8A661]" aria-hidden="true" />

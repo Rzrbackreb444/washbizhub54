@@ -5,8 +5,11 @@
 
 export const BRAND_NAME = 'WashBizHub';
 export const SCORE_NAME = 'CLEANBI';
+export const OPERATOR_NAME = 'Nicholas Kremers';
+export const SITE_DOMAIN = 'washbizhub.com';
+export const POLICY_EFFECTIVE_DATE = 'November 2026';
 export const ADMIN_ALERT_EMAIL = 'thelaundromatfb@gmail.com';
-export const SUPPORT_EMAIL = 'thelaundromatfb@gmail.com';
+export const SUPPORT_EMAIL = 'nick@washbizhub.com';
 
 export const VERIFIED_METRICS = {
   facebookCommunityMembers: '84,000+',
@@ -23,7 +26,7 @@ export const LEGAL_COPY = {
 } as const;
 
 export const LOGO_ASSETS = {
-  horizontal: '/assets/aistudio/Untitled_design__2__4be4e9ff.png',
+  horizontal: '/assets/aistudio/washbizhub_horizontal_trimmed.png',
   stacked: '/assets/aistudio/wbh_logo_cemoressed_940410d5.png',
   transparent: '/assets/aistudio/logo_transparent_5bda2acb.png',
   icon: '/assets/aistudio/Untitled_design__7__b0a8918b.png',

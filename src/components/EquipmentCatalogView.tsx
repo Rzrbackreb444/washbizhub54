@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Search } from 'lucide-react';
+import { Download, Search } from 'lucide-react';
 import {
   COMPLIANCE_RULES,
   EQUIPMENT_DATABASE_2025,
@@ -11,6 +11,9 @@ import {
   getPackageEquipmentDetails,
   type PackageSize,
 } from '../data/equipment-packages-2025';
+import { getOperatorWorkbookById } from '../config/operator-workbooks';
+
+const EQUIPMENT_WORKSHEET = getOperatorWorkbookById('equipment-planning-worksheet');
 
 function fmtUSD(val: number): string {
   return new Intl.NumberFormat('en-US', {
@@ -75,25 +78,36 @@ export default function EquipmentCatalogView() {
           </p>
         </div>
 
-        <div className="inline-flex items-center p-1 bg-slate-100 rounded-md self-start shrink-0">
-          {(
-            [
-              ['packages', 'Turnkey Packages'],
-              ['catalog', 'Machine Catalog'],
-              ['compliance', 'Store Compliance'],
-            ] as const
-          ).map(([id, label]) => (
-            <button
-              key={id}
-              type="button"
-              onClick={() => setSubTab(id)}
-              className={`px-3.5 py-1.5 text-xs font-medium rounded whitespace-nowrap shrink-0 transition-colors ${
-                subTab === id ? 'bg-[#0A1628] text-white' : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              {label}
-            </button>
-          ))}
+        <div className="flex flex-wrap items-center gap-2.5 self-start shrink-0">
+          <a
+            href={EQUIPMENT_WORKSHEET.pdfPath}
+            download={EQUIPMENT_WORKSHEET.downloadFilename}
+            className="min-h-[36px] px-3.5 py-1.5 rounded-md border border-slate-200 bg-white hover:border-[#0A1628] text-xs font-semibold text-[#0A1628] inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+          >
+            <Download className="w-3.5 h-3.5 text-[#C8A661]" aria-hidden="true" />
+            <span>Planning Worksheet (17 pp PDF)</span>
+          </a>
+
+          <div className="inline-flex items-center p-1 bg-slate-100 rounded-md">
+            {(
+              [
+                ['packages', 'Turnkey Packages'],
+                ['catalog', 'Machine Catalog'],
+                ['compliance', 'Store Compliance'],
+              ] as const
+            ).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setSubTab(id)}
+                className={`px-3.5 py-1.5 text-xs font-medium rounded whitespace-nowrap shrink-0 transition-colors ${
+                  subTab === id ? 'bg-[#0A1628] text-white' : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
         </div>
       </div>
 

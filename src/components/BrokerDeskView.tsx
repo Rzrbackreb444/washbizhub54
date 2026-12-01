@@ -75,6 +75,7 @@ import { ADMIN_ALERT_EMAIL } from '../config/brand-constants';
 import SystemHealthCard from './SystemHealthCard';
 import WebhookSettingsModal from './WebhookSettingsModal';
 import BlindTeaserPdfModal from './BlindTeaserPdfModal';
+import { InstitutionalEmptyState, TableSkeleton } from './InstitutionalStates';
 
 const STAGE_LABELS: Record<DealStage, string> = {
   fb_lead: 'FB Group Lead',
@@ -469,11 +470,30 @@ export default function BrokerDeskView({
 
   async function copyText(key: string, text: string) {
     try {
-      await navigator.clipboard.writeText(text);
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+        markCopied(key);
+        return;
+      }
     } catch {
-      // Fallback still gives confirmation if clipboard blocked in embedded preview
+      // Fall through to textarea copy fallback
     }
-    markCopied(key);
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      const copied = document.execCommand('copy');
+      document.body.removeChild(ta);
+      if (copied) {
+        markCopied(key);
+      }
+    } catch {
+      // Clipboard blocked in environment; do not falsely show "Copied"
+    }
   }
 
   function openDealModal() {
@@ -885,12 +905,12 @@ export default function BrokerDeskView({
   }
 
   function handleCopyPublicBuyersLink() {
-    const url = `${window.location.origin}/buyers`;
+    const url = `${window.location.origin}/buy-a-laundromat`;
     void copyText('public-buyers-link', url);
   }
 
   function handleCopyPublicSellersLink() {
-    const url = `${window.location.origin}/sellers`;
+    const url = `${window.location.origin}/sell-your-laundromat`;
     void copyText('public-sellers-link', url);
   }
 
@@ -924,12 +944,12 @@ export default function BrokerDeskView({
             {copiedKey === 'public-buyers-link' ? (
               <>
                 <Check className="w-3.5 h-3.5 text-emerald-700" aria-hidden="true" />
-                <span>Copied /buyers</span>
+                <span>Copied Buyer Link</span>
               </>
             ) : (
               <>
                 <Link2 className="w-3.5 h-3.5 text-[#20B2AA]" aria-hidden="true" />
-                <span>Copy /buyers</span>
+                <span>Copy Buyer Link</span>
               </>
             )}
           </button>
@@ -942,12 +962,12 @@ export default function BrokerDeskView({
             {copiedKey === 'public-sellers-link' ? (
               <>
                 <Check className="w-3.5 h-3.5 text-emerald-700" aria-hidden="true" />
-                <span>Copied /sellers</span>
+                <span>Copied Seller Link</span>
               </>
             ) : (
               <>
                 <Link2 className="w-3.5 h-3.5 text-[#C8A661]" aria-hidden="true" />
-                <span>Copy /sellers</span>
+                <span>Copy Seller Link</span>
               </>
             )}
           </button>
@@ -957,10 +977,10 @@ export default function BrokerDeskView({
               type="button"
               onClick={onOpenPublicBuyers}
               className="min-h-[38px] px-2.5 py-2 rounded-md border border-slate-200 bg-white text-slate-700 hover:text-[#0A1628] hover:bg-slate-50 text-xs font-medium flex items-center gap-1 whitespace-nowrap"
-              title="Open public /buyers intake"
+              title="Open public /buy-a-laundromat intake"
             >
               <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>/buyers</span>
+              <span>Buyers</span>
             </button>
           )}
 
@@ -969,10 +989,10 @@ export default function BrokerDeskView({
               type="button"
               onClick={onOpenPublicSellers}
               className="min-h-[38px] px-2.5 py-2 rounded-md border border-slate-200 bg-white text-slate-700 hover:text-[#0A1628] hover:bg-slate-50 text-xs font-medium flex items-center gap-1 whitespace-nowrap"
-              title="Open public /sellers intake"
+              title="Open public /sell-your-laundromat intake"
             >
               <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>/sellers</span>
+              <span>Sellers</span>
             </button>
           )}
 
@@ -1140,9 +1160,17 @@ export default function BrokerDeskView({
       </div>
 
       {loading ? (
-        <div className="border border-slate-200 rounded-lg bg-white p-10 text-center text-sm text-slate-500">
-          Syncing live pipeline and verified buyer roster from Firestore...
-        </div>
+        <TableSkeleton
+          caption="Syncing live seller pipeline and verified buyer roster from Firestore..."
+          rows={5}
+          columns={[
+            { label: 'Deal', widthClass: 'w-44' },
+            { label: 'Stage', widthClass: 'w-24' },
+            { label: 'CRM Sync', widthClass: 'w-28' },
+            { label: 'Asking / SDE', align: 'right', widthClass: 'w-24' },
+            { label: 'Actions', align: 'right', widthClass: 'w-16' },
+          ]}
+        />
       ) : null}
 
       {/* Pipeline View */}
@@ -1151,27 +1179,38 @@ export default function BrokerDeskView({
           {/* Left: Deal Table */}
           <section className="lg:col-span-7">
             {deals.length === 0 ? (
-              <div className="border border-slate-200 rounded-lg bg-white p-10 text-center">
-                <h2 className="text-base font-semibold text-[#0A1628]">
-                  No seller deals in pipeline yet
-                </h2>
-                <p className="mt-1 text-sm text-slate-600 max-w-md mx-auto">
-                  Log incoming listings from your 84,000+ Facebook community or Grand Stage Exits co-brokers. Private leads default to WashBizHub Only until you push them to GSE CRM.
-                </p>
-                <div className="mt-5">
-                  <button
-                    type="button"
-                    onClick={openDealModal}
-                    className="min-h-[40px] px-4 py-2 rounded-md bg-[#0A1628] text-white text-sm font-medium hover:bg-[#132542]"
-                  >
-                    Log First Seller Deal
-                  </button>
-                </div>
-              </div>
+              <InstitutionalEmptyState
+                schematic="pipeline"
+                eyebrow="Broker Deal Pipeline · Exit Valuation Desk"
+                title="Log your first seller listing to match SBA-ready buyers & maximize exit price"
+                description="Capture incoming listings from your 84,000+ Facebook community or co-brokers. Private leads stay WashBizHub Only until you push them to GSE CRM."
+                framework={{
+                  what: 'Calculates live asking-to-SDE multiples, flags motivated sellers, and auto-matches verified buyers by liquid capital & metro.',
+                  why: 'Sellers who pre-optimize lease term, vend rates, and books before going to market routinely capture +$25k to +$250k+ more at closing.',
+                  where: 'Generates confidential Blind Teaser PDFs and one-click Broker Opinion of Value (BOV) packets from the same deal record.',
+                  how: 'Log your first seller deal below to unlock instant buyer matching and GSE handoff.',
+                }}
+                primaryAction={{
+                  label: 'Log First Seller Deal',
+                  onClick: openDealModal,
+                }}
+              />
             ) : filteredDeals.length === 0 ? (
-              <div className="border border-slate-200 rounded-lg bg-white p-8 text-center text-sm text-slate-600">
-                No seller deals match your active search, stage, or CRM sync filter.
-              </div>
+              <InstitutionalEmptyState
+                schematic="pipeline"
+                compact
+                eyebrow="No Matching Deals"
+                title="No seller deals match your active filters"
+                description="Broaden your search query or clear the stage and CRM sync filters to view all seller opportunities."
+                primaryAction={{
+                  label: 'Reset Filters',
+                  onClick: () => {
+                    setSearchQuery('');
+                    setStageFilter('all');
+                    setCrmFilter('all');
+                  },
+                }}
+              />
             ) : (
               <div className="border border-slate-200 rounded-lg bg-white overflow-x-auto">
                 <table className="w-full text-left border-collapse text-sm">
@@ -1613,9 +1652,18 @@ export default function BrokerDeskView({
                 </div>
               </>
             ) : (
-              <div className="border border-slate-200 rounded-lg bg-white p-6 text-sm text-slate-600">
-                Select or log a seller deal to inspect matched buyers, open in Live Deal Dossier, copy a GSE CRM summary, or generate a confidential Facebook Group teaser.
-              </div>
+              <InstitutionalEmptyState
+                schematic="dossier"
+                compact
+                eyebrow="Deal Inspector"
+                title="Select a seller deal to inspect exit levers & matched buyers"
+                description="Choose any listing on the left to inspect SBA buyer matches, launch Live Deal Dossier, copy a GSE CRM summary, or generate a confidential Blind Teaser PDF."
+                framework={{
+                  what: 'Pairs each listing with ranked, capital-verified buyers and one-click BOV / Blind Teaser exports.',
+                  why: 'Presenting multiple qualified offers protects full asking price and accelerates time-to-close.',
+                  how: 'Click any row in the pipeline table to populate this inspector immediately.',
+                }}
+              />
             )}
           </section>
         </div>
@@ -1625,34 +1673,40 @@ export default function BrokerDeskView({
       {!loading && activeTab === 'buyers' && (
         <section>
           {buyers.length === 0 ? (
-            <div className="border border-slate-200 rounded-lg bg-white p-10 text-center space-y-4">
-              <h2 className="text-base font-semibold text-[#0A1628]">
-                No buyers logged in roster yet
-              </h2>
-              <p className="text-sm text-slate-600 max-w-md mx-auto">
-                Share the public <span className="font-mono text-xs">/buyers</span> intake link in your Facebook groups — every submission saves directly here as WashBizHub Only and alerts thelaundromatfb@gmail.com.
-              </p>
-              <div className="flex flex-wrap items-center justify-center gap-3">
-                <button
-                  type="button"
-                  onClick={handleCopyPublicBuyersLink}
-                  className="min-h-[40px] px-4 py-2 rounded-md border border-slate-300 bg-white text-[#0A1628] text-sm font-medium hover:bg-slate-50"
-                >
-                  Copy /buyers Intake Link
-                </button>
-                <button
-                  type="button"
-                  onClick={openBuyerModal}
-                  className="min-h-[40px] px-4 py-2 rounded-md bg-[#0A1628] text-white text-sm font-medium hover:bg-[#132542]"
-                >
-                  Add First Verified Buyer
-                </button>
-              </div>
-            </div>
+            <InstitutionalEmptyState
+              schematic="buyers"
+              eyebrow="Verified Buyer Roster"
+              title="Build a capital-verified buyer bench for faster, full-price exits"
+              description="Share the public /buy-a-laundromat intake link in your Facebook groups — every submission saves directly here as WashBizHub Only and alerts thelaundromatfb@gmail.com."
+              framework={{
+                what: 'Tracks verified liquid cash, target markets, SBA pre-approval status, and timeline for every active buyer.',
+                why: 'Matching motivated sellers with pre-qualified buyers immediately prevents financing fallout and protects seller retirement equity.',
+                how: 'Add a buyer manually or copy the public intake link below to start auto-matching against seller listings.',
+              }}
+              primaryAction={{
+                label: 'Add First Verified Buyer',
+                onClick: openBuyerModal,
+              }}
+              secondaryAction={{
+                label: 'Copy Buyer Intake Link',
+                onClick: handleCopyPublicBuyersLink,
+              }}
+            />
           ) : filteredBuyers.length === 0 ? (
-            <div className="border border-slate-200 rounded-lg bg-white p-8 text-center text-sm text-slate-600">
-              No buyers match your active search or CRM sync filter.
-            </div>
+            <InstitutionalEmptyState
+              schematic="buyers"
+              compact
+              eyebrow="No Matching Buyers"
+              title="No buyers match your active filters"
+              description="Clear your search query or CRM sync filter to view the full verified buyer roster."
+              primaryAction={{
+                label: 'Reset Filters',
+                onClick: () => {
+                  setSearchQuery('');
+                  setCrmFilter('all');
+                },
+              }}
+            />
           ) : (
             <div className="border border-slate-200 rounded-lg bg-white overflow-x-auto">
               <table className="w-full text-left border-collapse text-sm">

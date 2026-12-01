@@ -1,4 +1,5 @@
 import type { FreeGradeResult } from '../engines/cleanbi-free-grade';
+import type { CensusDemographicsResult } from '../../shared/schemas/underwritingIntel';
 
 export interface GeoCoordinates {
   lat: number;
@@ -28,6 +29,11 @@ export type CleanbiEnrichmentMode =
   | 'fallback_no_key'
   | 'fallback_api_error';
 
+export interface CleanbiLiveDataSources {
+  googleMaps: boolean;
+  censusAcs: boolean;
+}
+
 export interface CleanbiLiveLookupResponse {
   enrichmentMode: CleanbiEnrichmentMode;
   statusMessage: string;
@@ -36,4 +42,6 @@ export interface CleanbiLiveLookupResponse {
   radiusCounts: CompetitorRadiusCounts | null;
   competitors: NearbyCompetitor[];
   gradeResult: FreeGradeResult;
+  censusDemographics?: CensusDemographicsResult | null;
+  liveSources?: CleanbiLiveDataSources;
 }

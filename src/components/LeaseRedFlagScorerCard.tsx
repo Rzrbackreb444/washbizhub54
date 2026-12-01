@@ -80,7 +80,7 @@ export default function LeaseRedFlagScorerCard({
                   const n = Number(e.target.value);
                   onAnnualEscalatorChange(Number.isFinite(n) && n >= 0 ? n : 0);
                 }}
-                className="w-full min-h-[34px] px-2.5 py-1 text-xs font-mono tabular-nums border border-slate-200 rounded-md focus:outline-none focus:ring-2 focus:ring-[#2BB3A3]"
+                className="w-full min-h-[40px] lg:min-h-[34px] px-2.5 py-1 text-xs font-mono tabular-nums border border-slate-200 rounded-md focus:outline-none focus:ring-2 focus:ring-[#2BB3A3]"
               />
             </label>
 
@@ -93,7 +93,7 @@ export default function LeaseRedFlagScorerCard({
                 onChange={(e) =>
                   onAssignmentClauseChange(e.target.value as AssignmentClauseRisk)
                 }
-                className="w-full min-h-[34px] px-2 py-1 text-xs border border-slate-200 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-[#2BB3A3]"
+                className="w-full min-h-[40px] lg:min-h-[34px] px-2 py-1 text-xs border border-slate-200 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-[#2BB3A3]"
               >
                 <option value="clear_assignable">Clear Assignable</option>
                 <option value="landlord_consent_required">Consent Required</option>
@@ -110,7 +110,7 @@ export default function LeaseRedFlagScorerCard({
                 onChange={(e) =>
                   onDemolitionClauseChange(e.target.value as DemolitionClauseRisk)
                 }
-                className="w-full min-h-[34px] px-2 py-1 text-xs border border-slate-200 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-[#2BB3A3]"
+                className="w-full min-h-[40px] lg:min-h-[34px] px-2 py-1 text-xs border border-slate-200 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-[#2BB3A3]"
               >
                 <option value="none">None</option>
                 <option value="long_notice_buyout">Notice + Buyout</option>

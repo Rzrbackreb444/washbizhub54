@@ -10,6 +10,17 @@
  * 5. Side-by-Side 3-Scenario Comparison (As-Is, Value-Add / Retool, Seller-Financed) + 5-Year Equity Curve
  */
 
+export const MAX_ASKING_PRICE = 3_500_000;
+export const MAX_ANNUAL_GROSS_REVENUE = 2_500_000;
+export const MAX_MONTHLY_GROSS_REVENUE = Math.round(MAX_ANNUAL_GROSS_REVENUE / 12);
+export const MIN_REAL_ESTATE_VALUE = 100_000;
+export const MAX_REAL_ESTATE_VALUE = 2_500_000;
+export const EBITDA_AUTO_THRESHOLD = 1_000_000;
+export const DEFAULT_MANAGER_SALARY = 65_000;
+export const MAX_MANAGER_SALARY = 150_000;
+export const BUSINESS_ONLY_SBA_TERM_YEARS = 10;
+export const REAL_ESTATE_SBA_TERM_YEARS = 25;
+
 export interface DealSimulatorProInput {
   propertyLabel?: string;
   // Store & Operating Baseline
@@ -20,6 +31,7 @@ export interface DealSimulatorProInput {
   monthlyWaterSewerBill: number;
   monthlyGasElectricBill: number;
   monthlyPayroll: number;
+  managerSalaryAnnual: number; // Replacement operator/manager salary for EBITDA ($0–$150k, default $65k)
   maintenancePercentOfGross: number; // e.g., 7.5 means 7.5%
   // Capital Stack
   downPaymentPercent: number; // e.g., 20
@@ -28,7 +40,7 @@ export interface DealSimulatorProInput {
   sellerNoteTermYears: number; // e.g., 7
   sellerStandbyMonths: number; // 0, 12, or 24
   sbaRatePercent: number; // e.g., 10.25
-  sbaTermYears: number; // e.g., 10
+  sbaTermYears: number; // 10 for business-only, 25 when Real Estate Included
   // Optional Equipment Retool Note
   retoolEnabled: boolean;
   retoolAmount: number;
@@ -57,6 +69,7 @@ export const DEFAULT_DEAL_SIMULATOR_PRO_INPUT: DealSimulatorProInput = {
   monthlyWaterSewerBill: 2_650,
   monthlyGasElectricBill: 2_050,
   monthlyPayroll: 2_800,
+  managerSalaryAnnual: DEFAULT_MANAGER_SALARY,
   maintenancePercentOfGross: 7.5,
   downPaymentPercent: 20,
   sellerNotePercent: 10,
@@ -189,7 +202,11 @@ export interface DealSimulatorProOutput {
   monthlySde: number;
   annualGross: number;
   annualSde: number;
+  managerSalaryAnnual: number;
+  annualEbitda: number;
   sdeMarginPercent: number;
+  ebitdaMarginPercent: number;
+  effectiveSbaTermYears: number;
   rentToRevenuePercent: number;
   utilityToRevenuePercent: number;
   activeDscr: number;
@@ -504,9 +521,17 @@ export function evaluateDealSimulatorPro(
   const monthlySde = Math.max(0, Math.round(monthlyGross - monthlyOpEx));
   const annualGross = Math.round(monthlyGross * 12);
   const annualSde = Math.round(monthlySde * 12);
+  const managerSalaryAnnual = Math.min(
+    MAX_MANAGER_SALARY,
+    Math.max(0, Math.round(input.managerSalaryAnnual ?? DEFAULT_MANAGER_SALARY))
+  );
+  const annualEbitda = Math.max(0, annualSde - managerSalaryAnnual);
 
   const sdeMarginPercent =
     annualGross > 0 ? Number(((annualSde / annualGross) * 100).toFixed(1)) : 0;
+  const ebitdaMarginPercent =
+    annualGross > 0 ? Number(((annualEbitda / annualGross) * 100).toFixed(1)) : 0;
+  const effectiveSbaTermYears = Math.max(1, Math.round(input.sbaTermYears));
   const rentToRevenuePercent =
     monthlyGross > 0 ? Number(((monthlyRent / monthlyGross) * 100).toFixed(1)) : 0;
   const utilityToRevenuePercent =
@@ -781,7 +806,11 @@ export function evaluateDealSimulatorPro(
     monthlySde,
     annualGross,
     annualSde,
+    managerSalaryAnnual,
+    annualEbitda,
     sdeMarginPercent,
+    ebitdaMarginPercent,
+    effectiveSbaTermYears,
     rentToRevenuePercent,
     utilityToRevenuePercent,
     activeDscr,

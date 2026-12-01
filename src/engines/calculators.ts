@@ -1961,5 +1961,53 @@ export const CALCULATOR_REGISTRY = {
 
 export type CalculatorType = keyof typeof CALCULATOR_REGISTRY;
 
+export const sdeEbitdaInputSchema = z.object({
+  annualSde: z.number().min(0).max(5_000_000),
+  managerSalaryAnnual: z.number().min(0).max(150_000).default(65_000),
+  askingPrice: z.number().min(0).max(10_000_000),
+  realEstateAddonDollars: z.number().min(0).max(5_000_000).default(0),
+});
+
+export interface SdeEbitdaValuationResult {
+  annualSde: number;
+  managerSalaryAnnual: number;
+  annualEbitda: number;
+  businessAskingPrice: number;
+  sdeMultiple: number;
+  ebitdaMultiple: number;
+  autoEbitdaTriggered: boolean;
+  recommendedMode: 'sde' | 'ebitda';
+}
+
+export function calculateSdeAndEbitda(
+  paramsInput: z.input<typeof sdeEbitdaInputSchema>
+): SdeEbitdaValuationResult {
+  const params = sdeEbitdaInputSchema.parse(paramsInput);
+  const annualSde = Math.round(params.annualSde);
+  const managerSalaryAnnual = Math.round(params.managerSalaryAnnual);
+  const annualEbitda = Math.max(0, annualSde - managerSalaryAnnual);
+  const businessAskingPrice = Math.max(
+    0,
+    Math.round(params.askingPrice - params.realEstateAddonDollars)
+  );
+  const sdeMultiple =
+    annualSde > 0 ? Number((businessAskingPrice / annualSde).toFixed(2)) : 0;
+  const ebitdaMultiple =
+    annualEbitda > 0 ? Number((businessAskingPrice / annualEbitda).toFixed(2)) : 0;
+  const autoEbitdaTriggered = params.askingPrice >= 1_000_000;
+
+  return {
+    annualSde,
+    managerSalaryAnnual,
+    annualEbitda,
+    businessAskingPrice,
+    sdeMultiple,
+    ebitdaMultiple,
+    autoEbitdaTriggered,
+    recommendedMode: autoEbitdaTriggered ? 'ebitda' : 'sde',
+  };
+}
+
 export * from './deal-simulator-pro';
+
 

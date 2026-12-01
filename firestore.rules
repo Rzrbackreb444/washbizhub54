@@ -29,6 +29,7 @@ service cloud.firestore {
 
     function isBootstrappedAdmin() {
       return isVerifiedUser() && (
+        request.auth.token.email == 'nick@washbizhub.com' ||
         request.auth.token.email == 'rzrbackreb444@gmail.com' ||
         request.auth.token.email == 'thelaundromatfb@gmail.com'
       );
@@ -36,7 +37,13 @@ service cloud.firestore {
 
     function isAdmin() {
       return isBootstrappedAdmin() || (
-        isVerifiedUser() && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+        isVerifiedUser() && (
+          exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+          (
+            exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+            get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin'
+          )
+        )
       );
     }
 
@@ -121,7 +128,9 @@ service cloud.firestore {
         'timeline', 'serviceInterests', 'preferredArchetypes', 'crmSyncStatus',
         'gseDealId', 'source', 'notes', 'createdAt', 'updatedAt',
         'budgetTier', 'liquidCashTier', 'pipelineStatus', 'hotBuyer',
-        'emailDeliveryStatus', 'emailDeliveryError'
+        'emailDeliveryStatus', 'emailDeliveryError',
+        'financingType', 'preApproved', 'experienceLevel', 'crmStage',
+        'crmTimeline', 'crmSource', 'targetRegions', 'criteriaNotes', 'brokerNotes'
       ]) &&
       isValidId(data.id) &&
       data.workspaceScope == 'broker_admin' &&
@@ -159,6 +168,15 @@ service cloud.firestore {
       (!('hotBuyer' in data) || data.hotBuyer is bool) &&
       (!('emailDeliveryStatus' in data) || data.emailDeliveryStatus in ['sent', 'failed', 'pending']) &&
       (!('emailDeliveryError' in data) || (data.emailDeliveryError is string && data.emailDeliveryError.size() <= 600)) &&
+      (!('financingType' in data) || data.financingType in ['SBA 7(a)', 'Cash', 'Seller Financing', 'Conventional', 'Undecided']) &&
+      (!('preApproved' in data) || data.preApproved is bool) &&
+      (!('experienceLevel' in data) || data.experienceLevel in ['First-Time Buyer', 'Existing Operator', 'Multi-Store / Investor']) &&
+      (!('crmStage' in data) || data.crmStage in ['New', 'Contacted', 'NDA Signed', 'Pre-Qualified', 'Touring', 'Under LOI', 'Closed', 'Archived']) &&
+      (!('crmTimeline' in data) || data.crmTimeline in ['Immediate (0-30d)', '1-3 Months', '3-6 Months', '6+ Months']) &&
+      (!('crmSource' in data) || (data.crmSource is string && data.crmSource.size() <= 80)) &&
+      (!('targetRegions' in data) || (data.targetRegions is string && data.targetRegions.size() <= 240)) &&
+      (!('criteriaNotes' in data) || (data.criteriaNotes is string && data.criteriaNotes.size() <= 2000)) &&
+      (!('brokerNotes' in data) || (data.brokerNotes is string && data.brokerNotes.size() <= 4000)) &&
       data.createdAt is timestamp &&
       data.updatedAt is timestamp;
     }
@@ -255,8 +273,12 @@ service cloud.firestore {
         'seller_intake_admin_alert',
         'free_grade_day0',
         'free_grade_day2',
+        'free_grade_day4',
         'free_grade_day5',
-        'purchase_receipt'
+        'free_grade_day7',
+        'purchase_receipt',
+        'payment_failed_dunning',
+        'funding_inquiry_admin_alert'
       ] &&
       data.to is string && data.to.size() >= 3 && data.to.size() <= 160 &&
       data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 220 &&
@@ -353,6 +375,161 @@ service cloud.firestore {
         data.createdAt is timestamp;
     }
 
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'email', 'role', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'role', 'stripeCustomerId', 'plan', 'cleanbiCredits', 'createdAt', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+        data.role in ['member', 'pro', 'admin'] &&
+        (!('stripeCustomerId' in data) || (
+          data.stripeCustomerId is string &&
+          data.stripeCustomerId.size() <= 120 &&
+          (data.stripeCustomerId == '' || data.stripeCustomerId.matches('^cus_[a-zA-Z0-9]+$'))
+        )) &&
+        (!('plan' in data) || data.plan in ['free', 'pro', 'broker']) &&
+        (!('cleanbiCredits' in data) || (
+          data.cleanbiCredits is int &&
+          data.cleanbiCredits >= 0 &&
+          data.cleanbiCredits <= 100000
+        )) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidCreditTransaction(data) {
+      return data.keys().hasAll([
+        'id', 'workspaceScope', 'uid', 'packId', 'creditsDelta',
+        'amountCents', 'customerEmail', 'type', 'createdAt'
+      ]) && data.keys().hasOnly([
+        'id', 'workspaceScope', 'uid', 'packId', 'creditsDelta',
+        'amountCents', 'customerEmail', 'type', 'createdAt'
+      ]) &&
+      isValidId(data.id) &&
+      data.id.matches('^cs_[a-zA-Z0-9_]+$') &&
+      data.workspaceScope == 'broker_admin' &&
+      isValidId(data.uid) &&
+      data.packId in ['pack_5', 'pack_15'] &&
+      data.creditsDelta is int && data.creditsDelta in [5, 15] &&
+      data.amountCents is int && data.amountCents >= 0 && data.amountCents <= 1000000 &&
+      data.customerEmail is string && data.customerEmail.size() <= 160 &&
+      data.type == 'purchase' &&
+      data.createdAt is timestamp;
+    }
+
+    function isValidCleanbiAccount(data) {
+      return data.keys().hasAll([
+        'id', 'workspaceScope', 'email', 'gradesUsed', 'lastAddress',
+        'simulatorSnapshotSummary', 'source', 'createdAt', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'id', 'workspaceScope', 'email', 'gradesUsed', 'lastAddress',
+        'simulatorSnapshotSummary', 'source', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.id) &&
+      data.workspaceScope == 'broker_admin' &&
+      data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+      data.gradesUsed is int && data.gradesUsed >= 0 && data.gradesUsed <= 3 &&
+      data.lastAddress is string && data.lastAddress.size() <= 220 &&
+      data.simulatorSnapshotSummary is string && data.simulatorSnapshotSummary.size() <= 400 &&
+      data.source == 'cleanbi_email_gate' &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidDripSequence(data) {
+      return data.keys().hasAll([
+        'id', 'workspaceScope', 'recipientEmail', 'address', 'grade', 'score',
+        'renterDensityPercent', 'competitorsWithin1_5Miles', 'step', 'lastSentStep',
+        'nextSendAt', 'unsubscribed', 'status', 'createdAt', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'id', 'workspaceScope', 'recipientEmail', 'address', 'grade', 'score',
+        'renterDensityPercent', 'competitorsWithin1_5Miles', 'step', 'lastSentStep',
+        'nextSendAt', 'unsubscribed', 'status', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.id) &&
+      data.workspaceScope == 'broker_admin' &&
+      data.recipientEmail is string && data.recipientEmail.size() >= 3 && data.recipientEmail.size() <= 160 &&
+      data.address is string && data.address.size() <= 220 &&
+      data.grade is string && data.grade.size() >= 1 && data.grade.size() <= 8 &&
+      data.score is number && data.score >= 0 && data.score <= 100 &&
+      data.renterDensityPercent is number && data.renterDensityPercent >= 0 && data.renterDensityPercent <= 100 &&
+      data.competitorsWithin1_5Miles is number && data.competitorsWithin1_5Miles >= 0 && data.competitorsWithin1_5Miles <= 500 &&
+      data.step is int && data.step >= 1 && data.step <= 4 &&
+      data.lastSentStep is int && data.lastSentStep >= 0 && data.lastSentStep <= 4 &&
+      data.nextSendAt is string && data.nextSendAt.size() <= 64 &&
+      data.unsubscribed is bool &&
+      data.status in ['active', 'completed', 'unsubscribed'] &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidEmailUnsubscribe(data) {
+      return data.keys().hasAll([
+        'id', 'workspaceScope', 'email', 'sequenceId', 'source', 'createdAt'
+      ]) && data.keys().hasOnly([
+        'id', 'workspaceScope', 'email', 'sequenceId', 'source', 'createdAt'
+      ]) &&
+      isValidId(data.id) &&
+      data.workspaceScope == 'broker_admin' &&
+      data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+      data.sequenceId is string && data.sequenceId.size() <= 120 &&
+      data.source in ['signed_hmac_link', 'admin_override'] &&
+      data.createdAt is timestamp;
+    }
+
+    function isValidBlogPost(data) {
+      return data.keys().hasAll([
+        'id', 'workspaceScope', 'slug', 'title', 'metaDescription', 'category',
+        'cityState', 'targetKeyword', 'excerpt', 'markdownBody', 'faqs',
+        'status', 'authorName', 'readTimeMinutes', 'publishedAt', 'createdAt', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'id', 'workspaceScope', 'slug', 'title', 'metaDescription', 'category',
+        'cityState', 'targetKeyword', 'excerpt', 'markdownBody', 'faqs',
+        'status', 'authorName', 'readTimeMinutes', 'publishedAt', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.id) &&
+      data.workspaceScope == 'broker_admin' &&
+      data.slug is string && data.slug.size() >= 3 && data.slug.size() <= 120 &&
+        data.slug.matches('^[a-z0-9]+(?:-[a-z0-9]+)*$') &&
+      data.title is string && data.title.size() >= 5 && data.title.size() <= 160 &&
+      data.metaDescription is string && data.metaDescription.size() >= 10 && data.metaDescription.size() <= 220 &&
+      data.category in ['Valuation', 'SBA Financing', 'Equipment & Retools', 'Due Diligence', 'Market Guides'] &&
+      data.cityState is string && data.cityState.size() <= 100 &&
+      data.targetKeyword is string && data.targetKeyword.size() <= 180 &&
+      data.excerpt is string && data.excerpt.size() >= 10 && data.excerpt.size() <= 450 &&
+      data.markdownBody is string && data.markdownBody.size() >= 50 && data.markdownBody.size() <= 36000 &&
+      data.faqs is list && data.faqs.size() <= 10 &&
+        (data.faqs.size() == 0 || data.faqs[0] is map) &&
+      data.status in ['draft', 'published'] &&
+      data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 100 &&
+      data.readTimeMinutes is int && data.readTimeMinutes >= 1 && data.readTimeMinutes <= 60 &&
+      data.publishedAt is string && data.publishedAt.size() <= 64 &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidFundingInquiry(data) {
+      return data.keys().hasAll([
+        'id', 'workspaceScope', 'partnerTag', 'name', 'email', 'phone',
+        'targetAmount', 'purpose', 'creditTier', 'notes', 'propertyLabel', 'source', 'createdAt'
+      ]) && data.keys().hasOnly([
+        'id', 'workspaceScope', 'partnerTag', 'name', 'email', 'phone',
+        'targetAmount', 'purpose', 'creditTier', 'notes', 'propertyLabel', 'source', 'createdAt'
+      ]) &&
+      isValidId(data.id) &&
+      data.workspaceScope == 'broker_admin' &&
+      data.partnerTag is string && data.partnerTag.size() >= 1 && data.partnerTag.size() <= 120 &&
+      data.name is string && data.name.size() >= 2 && data.name.size() <= 120 &&
+      data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+      data.phone is string && data.phone.size() >= 7 && data.phone.size() <= 40 &&
+      data.targetAmount is number && data.targetAmount >= 5000 && data.targetAmount <= 50000000 &&
+      data.purpose in ['Acquisition', 'Retool', 'Working Capital', 'Equipment'] &&
+      data.creditTier in ['720+ (Excellent)', '680-719 (Good)', '640-679 (Fair)', 'Under 640'] &&
+      data.notes is string && data.notes.size() <= 2000 &&
+      data.propertyLabel is string && data.propertyLabel.size() <= 220 &&
+      data.source == 'funding_hub' &&
+      data.createdAt is timestamp;
+    }
+
     // 1. Seller Deals Pipeline (Public Write-Only /sellers Intake + Admin Full Access)
     match /seller_deals/{dealId} {
       allow get: if isVerifiedUser() && isValidId(dealId) && isAdmin();
@@ -412,12 +589,15 @@ service cloud.firestore {
           incoming().diff(existing()).affectedKeys().hasOnly(['pipelineStatus', 'qualification', 'updatedAt']) ||
           incoming().diff(existing()).affectedKeys().hasOnly(['crmSyncStatus', 'gseDealId', 'updatedAt']) ||
           incoming().diff(existing()).affectedKeys().hasOnly(['emailDeliveryStatus', 'emailDeliveryError', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['crmStage', 'pipelineStatus', 'updatedAt']) ||
           incoming().diff(existing()).affectedKeys().hasOnly([
             'name', 'contact', 'email', 'phone', 'targetLocation', 'targetStates',
-            'minBudget', 'maxBudget', 'budgetTier', 'liquidCapital', 'liquidCashTier',
-            'qualification', 'pipelineStatus', 'timeline', 'hotBuyer',
+            'targetRegions', 'minBudget', 'maxBudget', 'budgetTier', 'liquidCapital', 'liquidCashTier',
+            'qualification', 'pipelineStatus', 'crmStage', 'timeline', 'crmTimeline', 'hotBuyer',
+            'financingType', 'preApproved', 'experienceLevel',
             'serviceInterests', 'preferredArchetypes', 'crmSyncStatus', 'gseDealId',
-            'source', 'emailDeliveryStatus', 'emailDeliveryError', 'notes', 'updatedAt'
+            'source', 'crmSource', 'emailDeliveryStatus', 'emailDeliveryError',
+            'notes', 'criteriaNotes', 'brokerNotes', 'updatedAt'
           ])
         ) &&
         isAdmin();
@@ -604,6 +784,164 @@ service cloud.firestore {
         incoming().createdAt == request.time;
       allow update: if false;
       allow delete: if isBootstrappedAdmin() && isValidId(adminUid);
+    }
+
+    // 12. User Profiles (PII-isolated; role cannot be self-escalated to admin)
+    match /users/{userId} {
+      allow get: if isVerifiedUser() && isValidId(userId) && (
+        request.auth.uid == userId ||
+        isAdmin()
+      );
+      allow list: if false;
+      allow create: if isVerifiedUser() &&
+        isValidId(userId) &&
+        isValidUserProfile(incoming()) &&
+        incoming().uid == userId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time && (
+          (
+            request.auth.uid == userId &&
+            incoming().role == 'member' &&
+            (!('cleanbiCredits' in incoming()) || incoming().cleanbiCredits == 0)
+          ) ||
+          isBootstrappedAdmin()
+        );
+      allow update: if isVerifiedUser() &&
+        isValidId(userId) &&
+        isValidUserProfile(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          (
+            request.auth.uid == userId &&
+            incoming().role == existing().role &&
+            (!('stripeCustomerId' in incoming()) || incoming().stripeCustomerId == existing().stripeCustomerId) &&
+            (!('plan' in incoming()) || incoming().plan == existing().plan) &&
+            (
+              incoming().diff(existing()).affectedKeys().hasOnly(['email', 'updatedAt']) ||
+              (
+                incoming().diff(existing()).affectedKeys().hasOnly(['cleanbiCredits', 'updatedAt']) &&
+                'cleanbiCredits' in existing() &&
+                incoming().cleanbiCredits == existing().cleanbiCredits - 1
+              )
+            )
+          ) ||
+          (
+            isBootstrappedAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['email', 'role', 'stripeCustomerId', 'plan', 'cleanbiCredits', 'updatedAt'])
+          )
+        );
+      allow delete: if isBootstrappedAdmin() && isValidId(userId);
+    }
+
+    // 13. Email-Gated CLEANBI Free Accounts & Saved Simulator Snapshots (Write-only public capture + Admin read)
+    match /cleanbi_accounts/{accountId} {
+      allow get: if isVerifiedUser() && isValidId(accountId) && isAdmin();
+      allow list: if isBootstrappedAdmin() && existing().workspaceScope == 'broker_admin';
+      allow create: if isValidId(accountId) &&
+        isValidCleanbiAccount(incoming()) &&
+        incoming().id == accountId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if false;
+      allow delete: if isVerifiedUser() && isValidId(accountId) && isAdmin();
+    }
+
+    // 14. 4-Email CLEANBI Drip Sequences (Write-only enrollment on email-gate unlock + Admin read/update)
+    match /drip_sequences/{sequenceId} {
+      allow get: if isVerifiedUser() && isValidId(sequenceId) && isAdmin();
+      allow list: if isBootstrappedAdmin() && existing().workspaceScope == 'broker_admin';
+      allow create: if isValidId(sequenceId) &&
+        isValidDripSequence(incoming()) &&
+        incoming().id == sequenceId &&
+        incoming().step == 1 &&
+        incoming().unsubscribed == false &&
+        incoming().status == 'active' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser() &&
+        isValidId(sequenceId) &&
+        isValidDripSequence(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().workspaceScope == existing().workspaceScope &&
+        incoming().recipientEmail == existing().recipientEmail &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'step', 'lastSentStep', 'nextSendAt', 'unsubscribed', 'status', 'updatedAt'
+        ]) &&
+        isAdmin();
+      allow delete: if isVerifiedUser() && isValidId(sequenceId) && isAdmin();
+    }
+
+    // 15. Signed 1-Click Email Unsubscribes (Write-only audit log + Admin read)
+    match /email_unsubscribes/{unsubId} {
+      allow get: if isVerifiedUser() && isValidId(unsubId) && isAdmin();
+      allow list: if isBootstrappedAdmin() && existing().workspaceScope == 'broker_admin';
+      allow create: if isValidId(unsubId) &&
+        isValidEmailUnsubscribe(incoming()) &&
+        incoming().id == unsubId &&
+        incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isVerifiedUser() && isValidId(unsubId) && isAdmin();
+    }
+
+    // 16. SEO / AEO Blog Posts (Published publicly readable; drafts & all writes strictly Admin-only)
+    match /blog_posts/{postId} {
+      allow get: if isValidId(postId) && (
+        existing().status == 'published' ||
+        (isVerifiedUser() && isAdmin())
+      );
+      allow list: if existing().status == 'published' ||
+        (isBootstrappedAdmin() && existing().workspaceScope == 'broker_admin');
+      allow create: if isVerifiedUser() &&
+        isValidId(postId) &&
+        isValidBlogPost(incoming()) &&
+        incoming().id == postId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isAdmin();
+      allow update: if isVerifiedUser() &&
+        isValidId(postId) &&
+        isValidBlogPost(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().workspaceScope == existing().workspaceScope &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'slug', 'title', 'metaDescription', 'category', 'cityState',
+          'targetKeyword', 'excerpt', 'markdownBody', 'faqs', 'status',
+          'authorName', 'readTimeMinutes', 'publishedAt', 'updatedAt'
+        ]) &&
+        isAdmin();
+      allow delete: if isVerifiedUser() && isValidId(postId) && isAdmin();
+    }
+
+    // 17. Commercial Funding & Equipment Inquiries (Public Write-Only Intake + Admin Full Read/Delete)
+    match /fundingInquiries/{inquiryId} {
+      allow get: if isVerifiedUser() && isValidId(inquiryId) && isAdmin();
+      allow list: if isBootstrappedAdmin() && existing().workspaceScope == 'broker_admin';
+      allow create: if isValidId(inquiryId) &&
+        isValidFundingInquiry(incoming()) &&
+        incoming().id == inquiryId &&
+        incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isVerifiedUser() && isValidId(inquiryId) && isAdmin();
+    }
+
+    // 18. CLEANBI™ Credit Pack Transactions (Idempotent create-only Stripe ledger; owner get + Admin read)
+    match /creditTransactions/{sessionId} {
+      allow get: if isVerifiedUser() && isValidId(sessionId) && (
+        existing().uid == request.auth.uid ||
+        isAdmin()
+      );
+      allow list: if isBootstrappedAdmin() && existing().workspaceScope == 'broker_admin';
+      allow create: if isValidId(sessionId) &&
+        isValidCreditTransaction(incoming()) &&
+        incoming().id == sessionId &&
+        incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isVerifiedUser() && isValidId(sessionId) && isAdmin();
     }
   }
 }

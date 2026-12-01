@@ -5,6 +5,7 @@ import {
   computeEnrichedCleanbiGrade,
   haversineMiles,
   isLikelyLaundromat,
+  resolveMapsApiKeyCandidates,
   runLiveCleanbiLookup,
 } from './cleanbi-maps.ts';
 import { evaluateAddressFreeGrade } from '../src/engines/cleanbi-free-grade.ts';
@@ -196,4 +197,114 @@ test('computeEnrichedCleanbiGrade penalizes hyper-saturated 1-mile markets vs lo
     []
   );
   assert.ok(lowSat.score > highSat.score);
+});
+
+test('resolveMapsApiKeyCandidates prioritizes VITE_GOOGLE_MAPS_API_KEY and deduplicates', () => {
+  assert.deepEqual(
+    resolveMapsApiKeyCandidates({
+      VITE_GOOGLE_MAPS_API_KEY: 'new-vite-key',
+      GOOGLE_MAPS_API_KEY: 'old-server-key',
+    }),
+    ['new-vite-key', 'old-server-key']
+  );
+  assert.deepEqual(
+    resolveMapsApiKeyCandidates({
+      VITE_GOOGLE_MAPS_API_KEY: 'same-key',
+      GOOGLE_MAPS_API_KEY: 'same-key',
+    }),
+    ['same-key']
+  );
+});
+
+test('runLiveCleanbiLookup falls back across Maps keys on REQUEST_DENIED and integrates live Census ACS data', async () => {
+  const mockFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    const headers = (init?.headers ?? {}) as Record<string, string>;
+
+    if (url.includes('maps.googleapis.com/maps/api/geocode/json')) {
+      if (url.includes('key=dead-key')) {
+        return new Response(
+          JSON.stringify({
+            status: 'REQUEST_DENIED',
+            error_message: 'Google has disabled the use of APIs from this API project.',
+          }),
+          { status: 200 }
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          status: 'OK',
+          results: [
+            {
+              formatted_address: '2100 Ross Ave, Dallas, TX 75201, USA',
+              geometry: { location: { lat: 32.7859, lng: -96.7989 } },
+            },
+          ],
+        }),
+        { status: 200 }
+      );
+    }
+
+    if (url.includes('places.googleapis.com/v1/places:searchText')) {
+      if (headers['X-Goog-Api-Key'] === 'dead-key') {
+        return new Response(JSON.stringify({ error: { message: 'API disabled' } }), { status: 403 });
+      }
+      return new Response(
+        JSON.stringify({
+          places: [
+            {
+              id: 'p1',
+              displayName: { text: 'Downtown Wash House' },
+              formattedAddress: '2000 Bryan St, Dallas, TX 75201',
+              location: { latitude: 32.783, lng: -96.798, longitude: -96.798 },
+              rating: 4.4,
+              userRatingCount: 70,
+              businessStatus: 'OPERATIONAL',
+            },
+          ],
+        }),
+        { status: 200 }
+      );
+    }
+
+    if (url.includes('geocoding.geo.census.gov/geocoder/geographies/coordinates')) {
+      return new Response(
+        JSON.stringify({
+          result: {
+            geographies: {
+              'Census Tracts': [
+                { STATE: '48', COUNTY: '113', TRACT: '002100', GEOID: '48113002100' },
+              ],
+            },
+          },
+        }),
+        { status: 200 }
+      );
+    }
+
+    if (url.includes('api.census.gov/data/2023/acs/acs5')) {
+      return new Response(
+        JSON.stringify([
+          ['B25003_001E', 'B25003_003E', 'B19013_001E', 'B25010_001E'],
+          ['2000', '1600', '62000', '1.85'],
+        ]),
+        { status: 200 }
+      );
+    }
+
+    return new Response('Not Found', { status: 404 });
+  }) as typeof fetch;
+
+  const result = await runLiveCleanbiLookup('2100 Ross Ave, Dallas, TX 75201', {
+    apiKeys: ['dead-key', 'working-key'],
+    censusApiKey: 'test-census-key',
+    fetchImpl: mockFetch,
+  });
+
+  assert.equal(result.enrichmentMode, 'live_google_maps');
+  assert.deepEqual(result.liveSources, { googleMaps: true, censusAcs: true });
+  assert.equal(result.gradeResult.renterDensityPercent, 80);
+  assert.equal(result.gradeResult.medianHouseholdIncome, 62000);
+  assert.equal(result.censusDemographics?.tractFips, '48113002100');
+  assert.equal(result.competitors.length, 1);
 });

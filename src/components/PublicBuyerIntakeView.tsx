@@ -1,7 +1,6 @@
 import { useMemo, useState } from 'react';
 import {
   AlertTriangle,
-  ArrowLeft,
   CheckCircle2,
   Flame,
   Mail,
@@ -26,17 +25,19 @@ import {
 } from '../engines/broker-underwriting';
 import { db, WORKSPACE_SCOPE } from '../lib/firebase';
 import { persistEmailLog, type EmailLogInput } from '../lib/funnel-and-email';
-import {
-  ADMIN_ALERT_EMAIL,
-  LEGAL_COPY,
-  LOGO_ASSETS,
-  VERIFIED_METRICS,
-} from '../config/brand-constants';
+import { ADMIN_ALERT_EMAIL } from '../config/brand-constants';
+import { SEO_METADATA } from '../config/seoMetadata';
+import PublicMegaMenuHeader from './PublicMegaMenuHeader';
+import GlobalPublicFooter from './GlobalPublicFooter';
+import DirectAnswerBox from './DirectAnswerBox';
 
 interface PublicBuyerIntakeViewProps {
   onOpenBrokerDesk: () => void;
   onOpenHomepage: () => void;
   onOpenPublicSellers: () => void;
+  onNavigate?: (path: string) => void;
+  isAdmin?: boolean;
+  userEmail?: string | null;
 }
 
 interface BuyerIntakeDispatchPayload {
@@ -87,7 +88,19 @@ export default function PublicBuyerIntakeView({
   onOpenBrokerDesk,
   onOpenHomepage,
   onOpenPublicSellers,
+  onNavigate,
+  isAdmin = false,
+  userEmail = null,
 }: PublicBuyerIntakeViewProps) {
+  function handleNav(path: string) {
+    if (onNavigate) {
+      onNavigate(path);
+      return;
+    }
+    if (path === '/sellers' || path === '/sell-your-laundromat') onOpenPublicSellers();
+    else if (path === '/broker') onOpenBrokerDesk();
+    else onOpenHomepage();
+  }
   const [targetLocation, setTargetLocation] = useState('');
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
@@ -349,48 +362,12 @@ export default function PublicBuyerIntakeView({
 
   return (
     <div className="min-h-screen bg-[#F4F7FA] text-[#1B365D] flex flex-col">
-      {/* Clean Single-Line Header */}
-      <header className="sticky top-0 z-40 h-14 bg-white/95 backdrop-blur border-b border-slate-200">
-        <div className="max-w-5xl mx-auto h-full px-3 sm:px-6 flex items-center justify-between gap-2 sm:gap-4">
-          <button
-            type="button"
-            onClick={onOpenHomepage}
-            className="h-10 w-36 sm:h-11 sm:w-48 overflow-hidden flex items-center shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2BB3A3] rounded"
-            aria-label="WashBizHub Home"
-          >
-            <img
-              src={LOGO_ASSETS.horizontal}
-              alt="WashBizHub"
-              className="w-full h-full object-contain object-left scale-[1.35] origin-left"
-            />
-          </button>
-
-          <nav aria-label="Buyer intake navigation" className="flex items-center gap-3 sm:gap-5 text-xs sm:text-sm font-medium">
-            <button
-              type="button"
-              onClick={onOpenHomepage}
-              className="hidden sm:inline-flex items-center gap-1 text-slate-600 hover:text-[#1B365D] whitespace-nowrap shrink-0"
-            >
-              <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Home</span>
-            </button>
-            <button
-              type="button"
-              onClick={onOpenPublicSellers}
-              className="text-[#1B365D] hover:text-[#2BB3A3] whitespace-nowrap shrink-0"
-            >
-              Sell a Store
-            </button>
-            <button
-              type="button"
-              onClick={onOpenBrokerDesk}
-              className="px-3 py-1.5 rounded-md bg-[#1B365D] hover:bg-[#132948] text-white text-xs font-semibold whitespace-nowrap shrink-0"
-            >
-              Broker Desk
-            </button>
-          </nav>
-        </div>
-      </header>
+      <PublicMegaMenuHeader
+        activePath="/buy-a-laundromat"
+        onNavigate={handleNav}
+        isAdmin={isAdmin}
+        userEmail={userEmail}
+      />
 
       <main className="flex-1 max-w-3xl w-full mx-auto px-4 sm:px-6 py-8 sm:py-12">
         {submitted ? (
@@ -536,6 +513,13 @@ export default function PublicBuyerIntakeView({
                 Tell us where you want to buy, your budget, and your timeline. Your mandate stays private inside WashBizHub and auto-matches against confidential seller inventory.
               </p>
             </div>
+
+            {SEO_METADATA.buyers.directAnswer && (
+              <DirectAnswerBox
+                heading={SEO_METADATA.buyers.directAnswerHeading}
+                summary={SEO_METADATA.buyers.directAnswer}
+              />
+            )}
 
             <form
               onSubmit={(e) => void handleSubmit(e)}
@@ -797,10 +781,10 @@ export default function PublicBuyerIntakeView({
                   <button
                     type="button"
                     onClick={onOpenPublicSellers}
-                    className="inline-flex items-center gap-1 font-semibold text-[#2BB3A3] hover:text-[#1B365D]"
+                    className="min-h-[44px] lg:min-h-0 inline-flex items-center gap-1 font-semibold text-[#2BB3A3] hover:text-[#1B365D]"
                   >
                     <Store className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>Looking to sell a store instead? Go to /sellers →</span>
+                    <span>Looking to sell a store instead? Request a confidential valuation →</span>
                   </button>
                 </div>
               </div>
@@ -809,15 +793,7 @@ export default function PublicBuyerIntakeView({
         )}
       </main>
 
-      <footer className="bg-white border-t border-slate-200 py-6">
-        <div className="max-w-5xl mx-auto px-4 sm:px-6 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-slate-500">
-          <span>
-            {VERIFIED_METRICS.facebookCommunityMembers} community operators ·{' '}
-            {VERIFIED_METRICS.laundromatsMapped} laundromats mapped.
-          </span>
-          <span className="font-medium text-slate-600">{LEGAL_COPY.trademarkFooter}</span>
-        </div>
-      </footer>
+      <GlobalPublicFooter onNavigate={handleNav} />
     </div>
   );
 }

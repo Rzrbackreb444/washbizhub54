@@ -25,8 +25,11 @@ export interface EmailLogInput {
     | 'seller_intake_admin_alert'
     | 'free_grade_day0'
     | 'free_grade_day2'
+    | 'free_grade_day4'
     | 'free_grade_day5'
-    | 'purchase_receipt';
+    | 'free_grade_day7'
+    | 'purchase_receipt'
+    | 'payment_failed_dunning';
   to: string;
   subject: string;
   status: 'sent' | 'failed' | 'queued';
@@ -164,6 +167,34 @@ export async function persistEmailSequence(params: {
     return id;
   } catch (err) {
     console.warn('Could not persist email_sequence to Firestore:', err);
+    return null;
+  }
+}
+
+export async function persistCleanbiFreeAccount(params: {
+  email: string;
+  lastAddress: string;
+  gradesUsed: number;
+  simulatorSnapshotSummary?: string;
+}): Promise<string | null> {
+  const id = sanitizeId('cba');
+  const normalizedEmail = params.email.trim().toLowerCase().slice(0, 160);
+  if (!normalizedEmail.includes('@')) return null;
+  try {
+    await setDoc(doc(db, 'cleanbi_accounts', id), {
+      id,
+      workspaceScope: WORKSPACE_SCOPE,
+      email: normalizedEmail,
+      gradesUsed: Math.max(0, Math.min(3, Math.floor(params.gradesUsed))),
+      lastAddress: (params.lastAddress ?? '').trim().slice(0, 220),
+      simulatorSnapshotSummary: (params.simulatorSnapshotSummary ?? '').trim().slice(0, 400),
+      source: 'cleanbi_email_gate',
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return id;
+  } catch (err) {
+    console.warn('Could not persist cleanbi_accounts record to Firestore:', err);
     return null;
   }
 }

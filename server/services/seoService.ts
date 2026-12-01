@@ -1,0 +1,752 @@
+/**
+ * Technical SEO, AEO, GEO & Server-Side HTML Meta Injection Service for WashBizHub.
+ *
+ * Pure deterministic builders (zero browser dependencies) so Express routes
+ * and unit tests share identical logic for:
+ * - GET /sitemap.xml
+ * - GET /robots.txt
+ * - GET /llms.txt
+ * - GET /llms-full.txt
+ * - Legacy HTTP 301 redirect rules
+ * - Server-side HTML meta + JSON-LD injection for non-JS crawlers
+ */
+
+import {
+  resolveBlogFeaturedImage,
+  type BlogPostRecord,
+} from '../../src/config/blog-seed.ts';
+import {
+  clampMetaDescription,
+  clampSeoTitle,
+  DEFAULT_OG_IMAGE_URL,
+  getRouteSeoMetadataByPath,
+  PUBLIC_INDEXABLE_SEO_ROUTES,
+  SITE_NAME,
+  SITE_ORIGIN,
+} from '../../src/config/seoMetadata.ts';
+import {
+  buildBlogArticleJsonLd,
+  buildBlogIndexJsonLd,
+  buildBrokeragePageJsonLd,
+  buildBuildoutCalculatorJsonLd,
+  buildCalculatorJsonLd,
+  buildFundingJsonLd,
+  buildHomepageJsonLd,
+  buildPricingJsonLd,
+  buildTemplatesJsonLd,
+  buildTrustPageJsonLd,
+  resolveBlogSocialImageUrl,
+} from '../../src/lib/seo-schemas.ts';
+
+export const CANONICAL_ORIGIN = SITE_ORIGIN;
+
+export interface StaticSitemapRoute {
+  path: string;
+  changefreq: 'daily' | 'weekly' | 'monthly';
+  priority: string;
+}
+
+export const STATIC_SITEMAP_ROUTES: readonly StaticSitemapRoute[] = [
+  { path: '/', changefreq: 'weekly', priority: '1.0' },
+  { path: '/laundromat-valuation-calculator', changefreq: 'weekly', priority: '0.95' },
+  { path: '/laundromat-buildout-calculator', changefreq: 'weekly', priority: '0.95' },
+  { path: '/templates', changefreq: 'weekly', priority: '0.9' },
+  { path: '/buy-a-laundromat', changefreq: 'weekly', priority: '0.9' },
+  { path: '/sell-your-laundromat', changefreq: 'weekly', priority: '0.9' },
+  { path: '/funding', changefreq: 'weekly', priority: '0.9' },
+  { path: '/pricing', changefreq: 'weekly', priority: '0.9' },
+  { path: '/blog', changefreq: 'daily', priority: '0.9' },
+  { path: '/contact', changefreq: 'monthly', priority: '0.6' },
+  { path: '/privacy', changefreq: 'monthly', priority: '0.4' },
+  { path: '/tos', changefreq: 'monthly', priority: '0.4' },
+  { path: '/refund-policy', changefreq: 'monthly', priority: '0.5' },
+];
+
+export const AI_CRAWLER_USER_AGENTS = [
+  'GPTBot',
+  'ChatGPT-User',
+  'PerplexityBot',
+  'ClaudeBot',
+  'Google-Extended',
+  'Bingbot',
+] as const;
+
+export function escapeXml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
+
+export function escapeHtmlAttr(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+export function safeSerializeJsonLd(payload: Record<string, unknown>): string {
+  // Neutralize closing </script> tags and HTML comments inside JSON-LD script blocks
+  return JSON.stringify(payload)
+    .replace(/</g, '\\u003c')
+    .replace(/>/g, '\\u003e')
+    .replace(/&/g, '\\u0026');
+}
+
+function toIsoDate(input?: string): string {
+  if (!input) return new Date().toISOString().slice(0, 10);
+  const parsed = new Date(input);
+  if (Number.isNaN(parsed.getTime())) {
+    return new Date().toISOString().slice(0, 10);
+  }
+  return parsed.toISOString().slice(0, 10);
+}
+
+/**
+ * Generates a valid XML Sitemap covering every canonical public WashBizHub route
+ * and every published `/blog/:slug` article with lastmod timestamps.
+ */
+export function buildSitemapXml(
+  publishedPosts: readonly BlogPostRecord[],
+  nowIso: string = new Date().toISOString()
+): string {
+  const defaultLastMod = toIsoDate(nowIso);
+  const lines: string[] = [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">',
+  ];
+
+  for (const route of STATIC_SITEMAP_ROUTES) {
+    const loc = route.path === '/' ? `${CANONICAL_ORIGIN}/` : `${CANONICAL_ORIGIN}${route.path}`;
+    lines.push('  <url>');
+    lines.push(`    <loc>${escapeXml(loc)}</loc>`);
+    lines.push(`    <lastmod>${defaultLastMod}</lastmod>`);
+    lines.push(`    <changefreq>${route.changefreq}</changefreq>`);
+    lines.push(`    <priority>${route.priority}</priority>`);
+    lines.push('  </url>');
+  }
+
+  const seenSlugs = new Set<string>();
+  for (const post of publishedPosts) {
+    if (post.status !== 'published' || !post.slug || seenSlugs.has(post.slug)) continue;
+    seenSlugs.add(post.slug);
+    const loc = `${CANONICAL_ORIGIN}/blog/${encodeURIComponent(post.slug)}`;
+    const lastmod = toIsoDate(post.updatedAt || post.publishedAt || nowIso);
+    const imageUrl = resolveBlogSocialImageUrl(post);
+    const imageMeta = resolveBlogFeaturedImage(post);
+    lines.push('  <url>');
+    lines.push(`    <loc>${escapeXml(loc)}</loc>`);
+    lines.push(`    <lastmod>${lastmod}</lastmod>`);
+    lines.push('    <changefreq>monthly</changefreq>');
+    lines.push('    <priority>0.8</priority>');
+    lines.push('    <image:image>');
+    lines.push(`      <image:loc>${escapeXml(imageUrl)}</image:loc>`);
+    lines.push(`      <image:title>${escapeXml(post.seoTitle || post.title)}</image:title>`);
+    lines.push(`      <image:caption>${escapeXml(imageMeta.alt)}</image:caption>`);
+    lines.push('    </image:image>');
+    lines.push('  </url>');
+  }
+
+  lines.push('</urlset>');
+  return lines.join('\n');
+}
+
+/**
+ * Generates robots.txt explicitly allowing standard search and AI citation crawlers
+ * on public routes and /blog/, while disallowing private admin, API, and auth routes.
+ */
+export function buildRobotsTxt(): string {
+  const disallowed = [
+    'Disallow: /broker',
+    'Disallow: /broker/',
+    'Disallow: /api/',
+    'Disallow: /auth/',
+    'Disallow: /__/auth/',
+    'Disallow: /unsubscribe',
+  ];
+
+  const blocks: string[] = [
+    ['User-agent: *', 'Allow: /', 'Allow: /blog/', ...disallowed].join('\n'),
+  ];
+
+  for (const bot of AI_CRAWLER_USER_AGENTS) {
+    blocks.push([`User-agent: ${bot}`, 'Allow: /', 'Allow: /blog/', ...disallowed].join('\n'));
+  }
+
+  blocks.push(`Sitemap: ${CANONICAL_ORIGIN}/sitemap.xml`);
+  return `${blocks.join('\n\n')}\n`;
+}
+
+/**
+ * Generates concise GEO-optimized `/llms.txt` Markdown index for AI answer engines
+ * (Perplexity, ChatGPT Search, Claude, Gemini) with a direct pointer to `/llms-full.txt`.
+ */
+export function buildLlmsTxt(publishedPosts: readonly BlogPostRecord[]): string {
+  const published = publishedPosts.filter((p) => p.status === 'published');
+  const postLines = published
+    .slice(0, 25)
+    .map(
+      (post) =>
+        `- [${post.seoTitle || post.title}](${CANONICAL_ORIGIN}/blog/${post.slug}): ${post.metaDescription || post.excerpt}`
+    );
+
+  return [
+    '# WashBizHub — Commercial Laundromat Underwriting & Valuation Platform',
+    '',
+    '> WashBizHub (washbizhub.com) is an independent commercial laundromat intelligence, location grading, and SBA 7(a) acquisition underwriting platform founded by third-generation operator Nicholas Kremers.',
+    '',
+    `Full technical underwriting reference: ${CANONICAL_ORIGIN}/llms-full.txt`,
+    '',
+    '## Core Tools & Canonical Routes',
+    `- [CLEANBI™ Address Grader (0-100)](${CANONICAL_ORIGIN}/): Instant A-C location grade scoring 1-to-1.5 mile renter density, median household income, and 35,000+ mapped U.S. laundromats.`,
+    `- [Laundromat Valuation Calculator & SBA 7(a) Deal Simulator](${CANONICAL_ORIGIN}/laundromat-valuation-calculator): Live Max SBA-Bankable Offer at 1.25x DSCR, 11-brand commercial equipment depreciation, Asset Floor valuation, and 4 SBA underwriting guardrails.`,
+    `- [Laundromat Mechanical & Buildout Sizing Suite](${CANONICAL_ORIGIN}/laundromat-buildout-calculator): Commercial 199,000 BTU tankless water heater sizing, dryer exhaust manifolds, make-up air free area, natural gas NPT piping, 200G concrete slab & Grade 5 anchor bolt specs, ADA clearances, and agitator replacement ROI.`,
+    `- [Lender-Ready Laundromat Templates & PDF Workbooks](${CANONICAL_ORIGIN}/templates): Business Plan & Loan Proposal Master ($49), Startup Budget Calculator ($39), Equipment Planning Worksheet ($39), and Complete Operator Template Vault ($99 — Save $28).`,
+    `- [Buy a Laundromat (Verified Buyer Intake)](${CANONICAL_ORIGIN}/buy-a-laundromat): Off-market and vetted laundromat acquisition matching backed by CLEANBI™ and SBA pre-underwriting.`,
+    `- [Sell Your Laundromat (Confidential Valuation & Exit)](${CANONICAL_ORIGIN}/sell-your-laundromat): Confidential Broker Opinion of Value (BOV), verified SDE multiple defense, and qualified buyer matching.`,
+    `- [Commercial Funding & Equipment Hub](${CANONICAL_ORIGIN}/funding): SBA 7(a) acquisition lenders, working capital partners, nationwide Dexter/Continental equipment quotes (AAdvantage Laundry Systems), and turnkey ATM placement.`,
+    `- [Pricing & Underwriting Plans](${CANONICAL_ORIGIN}/pricing): $0 Free Grade, $49 Full CLEANBI™ Report, $129 Acquisition Memo, $249 Buyer Bundle, $149/mo Pro, and $399/mo Broker/Elite.`,
+    `- [Underwriting Guides & Playbooks](${CANONICAL_ORIGIN}/blog): Institutional laundromat valuation, SBA 7(a) DSCR, equipment retool, and due diligence guides.`,
+    '',
+    '## Key Underwriting Benchmarks',
+    '- **Stabilized Multiple:** 3.5x-4.5x verified annual SDE (2.5x-3.4x for aging zombie fleets; 4.4x-5.2x for modern high-spin stores; shifts to EBITDA above $1,000,000).',
+    '- **SBA 7(a) Coverage (SOP 50 10 8.1):** Minimum 1.25x DSCR on IRS Form 4506-C tax-verified earnings; 10% equity injection; 10-year amortization business-only or 25-year blended amortization with owner-occupied real estate (51%+ sq ft).',
+    '- **4 SBA Underwriting Guardrails:** Rent-to-Revenue <=20% (<15% target, >25% danger), Utility-to-Revenue 18%-25%, Lease Control >=10 years with transferable options, and Asset Floor vs. SDE Multiple check.',
+    '- **The Laundromat Doctrine (2026 Revised & Expanded Edition, 312 pp):** Co-authored by Nicholas Kremers & Lawrence "Laundromat Larry" Larsen — 100-point CLEANBI™ scoring (A 85-100, B 70-84, C 55-69, Pass <55), 50 Lease Red Flags, and 2026 industry data ($7.3B U.S. revenue, ~29,500 stores, 93% profitable, 24% avg net profit).',
+    `- **Free Chapter 4 Field Scorecard PDF:** ${CANONICAL_ORIGIN}/assets/aistudio/CLEANBI_Location_Scorecard_Free_c62fe7da.pdf`,
+    '- **Deep Reference:** See `/llms-full.txt` for complete CLEANBI™ scoring factors, SBA guardrails, and the 11-brand equipment depreciation hierarchy.',
+    '',
+    '## Published Underwriting Guides',
+    ...postLines,
+    '',
+    '## Contact & Policies',
+    `- [Contact & Brokerage Desk](${CANONICAL_ORIGIN}/contact): nick@washbizhub.com`,
+    `- [30-Day Money-Back Guarantee](${CANONICAL_ORIGIN}/refund-policy)`,
+    `- [Privacy Policy](${CANONICAL_ORIGIN}/privacy)`,
+    `- [Terms of Service](${CANONICAL_ORIGIN}/tos)`,
+    '',
+  ].join('\n');
+}
+
+/**
+ * Generates deep, authoritative `/llms-full.txt` Markdown reference for AI engines
+ * covering CLEANBI™ 0-100 scoring factors, SBA 7(a) 1.25x DSCR rules, 4 SBA underwriting
+ * guardrails, and the 11-brand commercial laundry equipment depreciation hierarchy.
+ */
+export function buildLlmsFullTxt(publishedPosts: readonly BlogPostRecord[]): string {
+  const published = publishedPosts.filter((p) => p.status === 'published');
+  const guideLines = published.map((post) => {
+    const takeaway = post.directAnswer || post.metaDescription || post.excerpt;
+    return [
+      `### ${post.seoTitle || post.title}`,
+      `- Canonical URL: ${CANONICAL_ORIGIN}/blog/${post.slug}`,
+      `- Category: ${post.category} | Geography: ${post.cityState}`,
+      `- Direct Answer: ${takeaway}`,
+    ].join('\n');
+  });
+
+  return [
+    '# WashBizHub — Complete Commercial Laundromat Underwriting Reference (llms-full.txt)',
+    '',
+    '> Authoritative technical specification for WashBizHub (https://washbizhub.com), CLEANBI™ location scoring, SBA 7(a) / 504 laundromat financing guardrails, water-bill P&L auditing, and 11-brand commercial laundry equipment depreciation.',
+    '> Operated by Nicholas Kremers (third-generation laundromat operator, co-author of The Laundromat Doctrine). Contact: nick@washbizhub.com.',
+    '',
+    '---',
+    '',
+    '## 1. CLEANBI™ Location Intelligence Scoring Model (0-100 Scale)',
+    '',
+    'CLEANBI™ evaluates any U.S. street address on a 0-100 composite scale mapped to Grade A (85-100, Excellent — move fast and finish due diligence), Grade B (70-84, Good — negotiate hard on weak spots), Grade C (55-69, Workable only if price reflects fixes), and Pass (<55 — walk away; there is no D or F in The Laundromat Doctrine):',
+    '',
+    '### Official 7-Factor 100-Point CLEANBI™ Weights (`points = weight * score(0-10) / 10`)',
+    '1. **C — Community (20 pts):** Renter households within 1 mile (1,500 min / 3,000+ ideal), household income fit ($35k-$68k classic self-serve; $75k-$110k+ WDF/PUD), and neighborhood foot traffic.',
+    '2. **B — Building & Visibility (18 pts):** Unobstructed street sightline, city-approved illuminated signage, building condition, and drive-by visibility.',
+    '3. **E — Equipment (15 pts):** Machine mix, age, softmount default for new builds, 1.5-2.0 lb dryer capacity per 1 lb washer, and 95%+ uptime standard.',
+    '4. **N — Numbers (15 pts):** Recast SDE, true occupancy cost (<15% target, <20% ceiling), water-bill turn verification, 1.25x SBA DSCR, and payback.',
+    '5. **L — Lease (12 pts):** 10+ years transferable control for existing stores (30 years total for new builds), assignment rights, exclusive-use clause, and Larry’s 50 Lease Red Flags.',
+    '6. **A — Access (12 pts):** Dedicated front-door parking (Larry’s minimum: 1 space per 400 sq ft; ideal: 1 space per 300 sq ft), easy ingress/egress, and ADA clearances.',
+    '7. **I — Improving Area (8 pts):** Demographic trajectory, lighting/safety, new multifamily construction; verify via weeknight 6-10 p.m. and Saturday morning audits.',
+    '',
+    '### 2026 U.S. Laundromat Industry Benchmarks (Cited in The Laundromat Doctrine, 312 pp Revised & Expanded Edition)',
+    '- **Market Size & Store Count:** $7.3B annual U.S. laundromat revenue (IBISWorld 2026) across ~29,500 stores (CLA).',
+    '- **Profitability & Growth:** 93% of stores operating profitably, 24% average operating net profit margin (up from 22.9%), 7.7% average annual revenue growth.',
+    '- **Revenue Density Spread:** $160/sq ft median at top-performing stores vs. $100/sq ft at bottom-tier operators.',
+    '- **Payment Shift & Buyer Demand:** Card acceptance reached 61% (up from 51%) and app pay 48% (up from 38%); 26% of operators plan to buy vs. 13% planning to sell (2:1 buyer-to-seller ratio).',
+    '- **Valuation Multiple Impact:** Grade A corridors support +0.35x to +0.55x higher SDE exit multiples than Grade C corridors with identical cash flow.',
+    `- **Free Printable 1-Page CLEANBI™ Location Scorecard PDF:** ${CANONICAL_ORIGIN}/assets/aistudio/CLEANBI_Location_Scorecard_Free_c62fe7da.pdf`,
+    '',
+    '---',
+    '',
+    '## 2. SBA 7(a) 1.25x DSCR Rule, SDE vs. EBITDA & True Cash to Close',
+    '',
+    '- **Minimum DSCR Threshold:** SBA 7(a) lenders require a minimum **1.25x Debt Service Coverage Ratio** on trailing IRS Form 4506-C tax-verified cash flow (never verbal cash claims).',
+    '- **Formula:** `Max Supportable Annual Debt Service = Verified Annual Cash Flow Available for Debt Service / 1.25`.',
+    '- **Business-Only Loan Amortization:** Standard 10-year term (typical 10%-15% buyer equity injection; Prime + 2.25%-2.75% rate). Every $100,000 borrowed at ~10.25% over 10 years costs ~$1,335/month ($16,020/year).',
+    '- **Real Estate Included (51%+ Owner-Occupied):** Unlocks **25-year blended SBA 7(a) or SBA 504 amortization** while eliminating third-party base + NNN rent from operating expenses.',
+    '- **SDE vs. EBITDA Automatic Switch ($1,000,000 Threshold):**',
+    '  - Deals <= $1,000,000 trade on **SDE (Seller Discretionary Earnings)** (3.5x-4.5x stabilized; 2.5x-3.4x aging zombie fleet; 4.4x-5.2x modernized high-spin Express).',
+    '  - Deals > $1,000,000 or semi-absentee multi-store acquisitions deduct a $65,000-$95,000 replacement manager salary and underwrite on **EBITDA**.',
+    '- **True Cash to Close:** Down Payment (10%-20%) + SBA Guarantee Fee (~3% of guaranteed portion, if paid in cash) + Legal/Escrow/Closing (~2%, min $8,000) + Coin/Card Float & Working Capital Reserve ($15,000-$25,000+).',
+    '',
+    '---',
+    '',
+    '## 3. The 4 Non-Negotiable SBA Laundromat Underwriting Guardrails',
+    '',
+    'Every acquisition modeled in WashBizHub Deal Simulator Pro (`/laundromat-valuation-calculator`) is screened against four structural guardrails:',
+    '',
+    '1. **Rent-to-Revenue Guardrail (<=20% Target | >25% Hard Warning):**',
+    '   - Measure **True Occupancy Cost = Base Rent + NNN/CAM + Property Taxes + Building Insurance**.',
+    '   - <=20%: Healthy SBA-bankable margin buffer.',
+    '   - 20.1%-25%: Tight watch zone requiring strong vend pricing or WDF lift.',
+    '   - >25%: Structural danger—high probability of SBA decline and cash-flow compression.',
+    '2. **Utility-to-Revenue Check (18%-25% Benchmark):**',
+    '   - Combined municipal water, sewer, natural gas, and electricity normally run 18%-21% in modern 200G high-spin stores and 22%-25%+ in older 100G hard-mount fleets.',
+    '   - Below 14% signals possible revenue overstatement or missing utility bills; above 25% flags failing dump valves, inefficient boilers, or overdue high-spin retool.',
+    '3. **10-Year Lease Control Hard Stop:**',
+    '   - Under SBA SOP rules for leased businesses, remaining base lease term plus guaranteed, **transferable** renewal options must equal or exceed the 10-year loan term.',
+    '   - Anything under 10 years without written landlord extension approval is an immediate SBA hard stop.',
+    '4. **Asset Floor vs. SDE Multiple Rule:**',
+    '   - Prevents $0 valuations on breakeven turnaround stores while stopping buyers from overpaying for worn-out fleets.',
+    '   - `Asset Floor = Depreciated Equipment Fair Market Value + Surviving Utility Infrastructure Value (plumbing/gas/electrical/impact fees, often $150k-$300k+) - Immediate Deferred Maintenance & Retool CapEx`.',
+    '',
+    '---',
+    '',
+    '## 4. 11-Brand Commercial Laundry Equipment Depreciation Hierarchy',
+    '',
+    'WashBizHub models fair-market residual value across 11 commercial manufacturers (distinct from IRS book depreciation):',
+    '',
+    '- **Tier 1 Flagship Industrial (Highest Resale Liquidity & Parts Longevity):**',
+    '  1. **Dexter Laundry** (Fairfield, IA — stainless bearings, heavy cast trunnions, 200G Express, DexterLive telemetry)',
+    '  2. **Speed Queen** (Alliance Laundry Systems — Quantum Touch controls, nationwide distributor support)',
+    '  3. **Huebsch** (Alliance Laundry Systems — Galaxy controls, strong commercial resale)',
+    '  - *Residual Value Curve:* 0-2 yrs: 78%-85% | 3-5 yrs: 58%-70% | 6-9 yrs: 38%-50% | 10-14 yrs: 18%-30% | 15+ yrs: 5%-14% (retool haircut).',
+    '- **Tier 2 Heavy & Mid-Tier Commercial:**',
+    '  4. **Continental Girbau** (high-speed soft-mount ExpressWash)',
+    '  5. **Electrolux Professional** (Compass Pro high-efficiency extraction)',
+    '  6. **Wascomat** (Crossover & Generation commercial series)',
+    '  7. **UniMac** (heavy-duty OPL/commercial)',
+    '  8. **Milnor** (industrial rigid/soft-mount)',
+    '  9. **IPSO** (Alliance commercial export/domestic line)',
+    '  10. **Primus** (Alliance high-spin commercial)',
+    '  - *Residual Value Curve:* 0-2 yrs: 72%-80% | 3-5 yrs: 50%-62% | 6-9 yrs: 30%-42% | 10-14 yrs: 12%-22% | 15+ yrs: 3%-8%.',
+    '- **Tier 3 Light Commercial / Top-Load & Legacy:**',
+    '  11. **Maytag Commercial** (and legacy top-load / light multi-housing units)',
+    '  - *Residual Value Curve:* 0-2 yrs: 60%-70% | 3-5 yrs: 38%-48% | 6-9 yrs: 18%-28% | 10-14 yrs: 5%-12% | 15+ yrs: 0%-5%.',
+    '- **Dryer-to-Washer Ratio Guardrail:** Maintain 1.5 to 2.0 lbs of dryer pocket capacity per 1.0 lb of washer capacity.',
+    '',
+    '---',
+    '',
+    '## 5. Water-Bill P&L Verification Protocol',
+    '',
+    '1. Pull 12-24 consecutive months of municipal water & sewer bills directly from utility/landlord.',
+    '2. Convert CCF (1 CCF = 748 gallons) or kGal to total billed monthly gallons.',
+    '3. Deduct 5%-7% for restrooms, mop sinks, and minor plumbing losses.',
+    '4. Divide by fleet weighted gallons per wash cycle (**17-21 gal** for modern 200G high-spin; **26-32 gal** for older 100G hard-mount and top-loads).',
+    '5. Multiply verified monthly wash turns by weighted wash vend price and add 28%-38% for dryer revenue plus verified WDF POS receipts. Variance >12%-15% below seller claims signals unverified revenue.',
+    '',
+    '---',
+    '',
+    `## 6. Commercial Mechanical & Buildout Engineering Standards (${CANONICAL_ORIGIN}/laundromat-buildout-calculator)`,
+    '',
+    '- **Tankless Water Heater Sizing:** Assume 35% conservative peak hot-water share (25% HE microprocessor front-loads) at 1.5 peak weekend cycles/hour. Required Input BTU/hr = `Peak GPM * 499.8 * Temperature Rise (°F) / Thermal Efficiency` (84% non-condensing or 95% condensing). Size 199,000 BTU commercial tankless units with +1 N+1 backup unit and an insulated surge buffer tank.',
+    '- **Dryer Make-Up Air & Exhaust Manifolds:** Provide 220 sq in unobstructed make-up air per 30 lb stack dryer and 288 sq in per 45/50 lb stack (+25% if ducted, +30% if louvered/screened). Use rigid galvanized sheet metal (>=24-26 ga) with 45° wye entries, >=1,200 FPM air velocity, 6 ft cleanout doors, and split manifolds above 12 dryer cabinets.',
+    '- **Natural Gas Supply Loop:** Size main Schedule 40 NPT piping for combined dryer + water heater BTU load (+15% headroom) with a 1" closed equalization loop behind dryer banks maintaining 6.5" ± 1.5" w.c. dynamic pressure under 100% firing load.',
+    '- **Concrete Slab, Anchors & ADA Clearances:** Hard-mount 40-60 lb 200G variable-speed and 80-100 lb washers require >=6" reinforced 3,500 PSI concrete at grade (10"-12" monolithic excavation), Grade 5 SAE 5/8" or 3/4" J-bolts or vibratory acrylic anchors (never light-duty wedge bolts), 1/2" non-shrink precision grout, and 90 ± 9 ft-lbs dry torque. ADA restrooms require a 60" turning circle, 36"x60" toilet clearance, and 30"x48" lavatory approach (8 ft 10 in min room width).',
+    '',
+    '---',
+    '',
+    '## 7. WashBizHub Platform Pricing, Workbooks & Routes',
+    '',
+    `- **Free Grade ($0):** 1 anonymous CLEANBI™ A-C grade + 2 email-unlocked grades (${CANONICAL_ORIGIN}/)`,
+    `- **Mechanical & Buildout Calculator (Freemium / Pro):** Free tankless water heater BTU sizing; Pro unlocks dryer exhaust, make-up air, gas loop, 200G slab/anchors, ADA, and agitator ROI (${CANONICAL_ORIGIN}/laundromat-buildout-calculator)`,
+    `- **Operator PDF Workbooks ($39–$99):** Business Plan & Loan Proposal Master ($49), Startup Budget Calculator ($39), Equipment Planning Worksheet ($39), or Complete Operator Template Vault ($99 — Save $28) (${CANONICAL_ORIGIN}/templates)`,
+    `- **Full CLEANBI™ Report ($49 one-time):** Full 100-point location audit, 1/3/5-mile competitor map, lease ceiling (${CANONICAL_ORIGIN}/pricing)`,
+    `- **Acquisition Memo ($129 one-time):** Complete pre-LOI buyer underwriting dossier, SDE range, water-bill audit, 45-point diligence checklist (${CANONICAL_ORIGIN}/pricing)`,
+    `- **Buyer Bundle ($249 one-time):** Acquisition Memo + SBA 7(a)/504 lender projection pack & CapEx schedule (${CANONICAL_ORIGIN}/pricing)`,
+    `- **Pro Plan ($149/mo):** Unlimited CLEANBI™ grades, full Deal Simulator Pro up to $3.5M, full Mechanical & Buildout Sizing Suite, EBITDA mode, 25-yr RE SBA, 5 Acquisition Memos/mo (${CANONICAL_ORIGIN}/pricing)`,
+    `- **Broker / Elite ($399/mo):** Unlimited Memos, white-label BOV PDFs, Broker Desk workflows (${CANONICAL_ORIGIN}/pricing)`,
+    `- **Buyer Acquisition Desk:** ${CANONICAL_ORIGIN}/buy-a-laundromat`,
+    `- **Seller Confidential Valuation Desk:** ${CANONICAL_ORIGIN}/sell-your-laundromat`,
+    `- **Commercial Funding & Equipment Hub:** ${CANONICAL_ORIGIN}/funding`,
+    '',
+    '---',
+    '',
+    '## 8. Published Underwriting Guides & Key Takeaways',
+    '',
+    ...guideLines,
+    '',
+  ].join('\n');
+}
+
+/**
+ * Explicit exact-path legacy indexed URLs -> canonical WashBizHub destinations.
+ * Trailing-slash and case variants are normalized automatically in resolveLegacyRedirect().
+ */
+export const LEGACY_INDEXED_301_REDIRECTS: Readonly<Record<string, string>> = {
+  // Short legacy route aliases
+  '/calculators': '/laundromat-valuation-calculator',
+  '/simulator': '/laundromat-valuation-calculator',
+  '/workbooks': '/templates',
+  '/water-heater-sizing-calculator': '/laundromat-buildout-calculator',
+  '/buildout-calculator': '/laundromat-buildout-calculator',
+  '/laundromat-mechanical-calculator': '/laundromat-buildout-calculator',
+  '/buyers': '/buy-a-laundromat',
+  '/sellers': '/sell-your-laundromat',
+  '/terms': '/tos',
+  // Legacy indexed calculator, feature, partner, community & doctrine URLs
+  '/downtime-cost-calculator': '/laundromat-valuation-calculator',
+  '/laundromat-startup-cost-calculator': '/laundromat-valuation-calculator',
+  '/utility-bill-auditor': '/laundromat-valuation-calculator',
+  '/all-features': '/pricing',
+  '/aadvantage-equipment': '/funding',
+  '/facebook-group': '/buy-a-laundromat',
+  '/doctrine': '/blog',
+};
+
+/**
+ * Resolves legacy URL paths (from previous WashBizHub structures and short aliases)
+ * to HTTP 301 canonical keyword slugs so existing search equity and bookmarks never 404.
+ * Matches both exact paths and trailing-slash variants (e.g. `/doctrine` and `/doctrine/`).
+ */
+export function resolveLegacyRedirect(pathname: string): string | null {
+  const clean = pathname.split('?')[0].toLowerCase().replace(/\/+$/, '') || '/';
+
+  const exactMatch = LEGACY_INDEXED_301_REDIRECTS[clean];
+  if (exactMatch) {
+    return exactMatch;
+  }
+
+  // Legacy WordPress / directory crawl capture (exact + nested subpaths)
+  if (clean === '/laundromats-for-sale' || clean.startsWith('/laundromats-for-sale/')) {
+    return '/buy-a-laundromat';
+  }
+  if (clean === '/error-codes' || clean.startsWith('/error-codes/')) {
+    return '/blog';
+  }
+  if (clean === '/insurance-partners' || clean.startsWith('/insurance-partners/')) {
+    return '/pricing';
+  }
+
+  return null;
+}
+
+/**
+ * Express middleware that emits HTTP 301 Moved Permanently for legacy indexed URLs
+ * BEFORE the SPA catch-all route, preserving any query string parameters.
+ */
+export function createLegacyRedirectMiddleware() {
+  return (
+    req: { method: string; path: string; originalUrl: string },
+    res: { redirect: (status: number, url: string) => void },
+    next: () => void
+  ): void => {
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+      next();
+      return;
+    }
+    const redirectTarget = resolveLegacyRedirect(req.path);
+    if (redirectTarget) {
+      const qIdx = req.originalUrl.indexOf('?');
+      const querySuffix = qIdx >= 0 ? req.originalUrl.slice(qIdx) : '';
+      res.redirect(301, `${redirectTarget}${querySuffix}`);
+      return;
+    }
+    next();
+  };
+}
+
+export interface ServerRouteSeoPayload {
+  title: string;
+  description: string;
+  canonicalUrl: string;
+  ogType: 'website' | 'article';
+  ogImage: string;
+  ogImageAlt?: string;
+  ogImageWidth?: number;
+  ogImageHeight?: number;
+  robots: string;
+  isNotFound: boolean;
+  publishedTime?: string;
+  modifiedTime?: string;
+  jsonLd: Record<string, unknown> | null;
+}
+
+/**
+ * Explicit allowlist of live canonical SPA routes (HTTP 200).
+ * Any unknown frontend path not in this set, `/broker/*`, `/blog/:publishedSlug`,
+ * or the 301 legacy redirect table receives a real HTTP 404 + noindex header/meta
+ * so Google Search Console eliminates Soft 404s.
+ */
+export const VALID_SPA_ROUTES: ReadonlySet<string> = new Set([
+  '/',
+  '/laundromat-valuation-calculator',
+  '/laundromat-buildout-calculator',
+  '/buy-a-laundromat',
+  '/sell-your-laundromat',
+  '/funding',
+  '/templates',
+  '/pricing',
+  '/blog',
+  '/broker',
+  '/privacy',
+  '/tos',
+  '/terms',
+  '/refund-policy',
+  '/contact',
+  '/unsubscribe',
+]);
+
+/**
+ * Returns true if the requested frontend pathname matches a real live SPA route
+ * (or a published `/blog/:slug` article).
+ */
+export function isValidSpaRoute(
+  pathname: string,
+  publishedPosts: readonly BlogPostRecord[]
+): boolean {
+  const clean = pathname.split('?')[0].replace(/\/+$/, '').toLowerCase() || '/';
+  if (VALID_SPA_ROUTES.has(clean)) return true;
+  if (clean.startsWith('/broker/')) return true;
+
+  if (clean.startsWith('/blog/') && clean.length > '/blog/'.length) {
+    const remainder = clean.slice('/blog/'.length);
+    if (!remainder || remainder.includes('/')) return false;
+    let decodedSlug = remainder;
+    try {
+      decodedSlug = decodeURIComponent(remainder).toLowerCase();
+    } catch {
+      decodedSlug = remainder.toLowerCase();
+    }
+    return publishedPosts.some(
+      (p) => p.status === 'published' && p.slug.toLowerCase() === decodedSlug
+    );
+  }
+
+  return false;
+}
+
+/**
+ * Catch-all JSON 404 middleware for unregistered `/api/*` endpoints.
+ */
+export function createApiNotFoundMiddleware() {
+  return (_req: Request, res: Response) => {
+    res.status(404).json({ error: 'Not found' });
+  };
+}
+
+/**
+ * Resolves exact server-side SEO metadata and JSON-LD structured data for any HTML route
+ * (including `/blog/:slug`), returning `isNotFound: true` + `noindex, nofollow` for unknown URLs
+ * so Express responds with real HTTP 404 instead of Soft 404 HTTP 200.
+ */
+export function resolveServerRouteSeo(
+  pathname: string,
+  publishedPosts: readonly BlogPostRecord[]
+): ServerRouteSeoPayload {
+  const clean = pathname.split('?')[0].replace(/\/+$/, '') || '/';
+  const normalizedLower = clean.toLowerCase();
+
+  // Dynamic `/blog/:slug` resolution (single segment only)
+  if (normalizedLower.startsWith('/blog/') && normalizedLower.length > '/blog/'.length) {
+    const remainder = clean.slice('/blog/'.length);
+    if (!remainder.includes('/')) {
+      let decodedSlug = remainder;
+      try {
+        decodedSlug = decodeURIComponent(remainder).toLowerCase();
+      } catch {
+        decodedSlug = remainder.toLowerCase();
+      }
+      const post = publishedPosts.find(
+        (p) => p.status === 'published' && p.slug.toLowerCase() === decodedSlug
+      );
+      if (post) {
+        const title = clampSeoTitle(post.seoTitle || post.title);
+        const description = clampMetaDescription(post.metaDescription || post.excerpt);
+        const imageMeta = resolveBlogFeaturedImage(post);
+        return {
+          title,
+          description,
+          canonicalUrl: `${CANONICAL_ORIGIN}/blog/${encodeURIComponent(post.slug)}`,
+          ogType: 'article',
+          ogImage: resolveBlogSocialImageUrl(post),
+          ogImageAlt: imageMeta.alt,
+          ogImageWidth: 1376,
+          ogImageHeight: 768,
+          robots:
+            'index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1',
+          isNotFound: false,
+          publishedTime: post.publishedAt,
+          modifiedTime: post.updatedAt || post.publishedAt,
+          jsonLd: buildBlogArticleJsonLd(post),
+        };
+      }
+    }
+
+    // Unknown or unpublished `/blog/:slug` -> real HTTP 404 + noindex
+    return {
+      title: 'Page Not Found (404) | WashBizHub',
+      description:
+        'The requested WashBizHub article could not be found. Browse our published laundromat valuation and SBA due-diligence guides.',
+      canonicalUrl: `${CANONICAL_ORIGIN}/blog`,
+      ogType: 'website',
+      ogImage: DEFAULT_OG_IMAGE_URL,
+      robots: 'noindex, nofollow',
+      isNotFound: true,
+      jsonLd: null,
+    };
+  }
+
+  if (!isValidSpaRoute(normalizedLower, publishedPosts)) {
+    return {
+      title: 'Page Not Found (404) | WashBizHub',
+      description:
+        'The requested WashBizHub page could not be found. Return to the CLEANBI™ laundromat grader or SBA valuation calculator.',
+      canonicalUrl: `${CANONICAL_ORIGIN}/`,
+      ogType: 'website',
+      ogImage: DEFAULT_OG_IMAGE_URL,
+      robots: 'noindex, nofollow',
+      isNotFound: true,
+      jsonLd: null,
+    };
+  }
+
+  const meta = getRouteSeoMetadataByPath(normalizedLower);
+  const canonicalUrl =
+    meta.canonicalPath === '/'
+      ? `${CANONICAL_ORIGIN}/`
+      : `${CANONICAL_ORIGIN}${meta.canonicalPath}`;
+
+  let jsonLd: Record<string, unknown> | null = null;
+  switch (meta.key) {
+    case 'home':
+      jsonLd = buildHomepageJsonLd();
+      break;
+    case 'calculator':
+      jsonLd = buildCalculatorJsonLd();
+      break;
+    case 'buildout':
+      jsonLd = buildBuildoutCalculatorJsonLd();
+      break;
+    case 'funding':
+      jsonLd = buildFundingJsonLd();
+      break;
+    case 'templates':
+      jsonLd = buildTemplatesJsonLd();
+      break;
+    case 'pricing':
+      jsonLd = buildPricingJsonLd();
+      break;
+    case 'buyers':
+      jsonLd = buildBrokeragePageJsonLd('buyers');
+      break;
+    case 'sellers':
+      jsonLd = buildBrokeragePageJsonLd('sellers');
+      break;
+    case 'blog':
+      jsonLd = buildBlogIndexJsonLd(publishedPosts);
+      break;
+    case 'contact':
+    case 'privacy':
+    case 'tos':
+    case 'refundPolicy':
+      jsonLd = buildTrustPageJsonLd(meta.key);
+      break;
+    default:
+      jsonLd = null;
+      break;
+  }
+
+  return {
+    title: meta.title,
+    description: meta.description,
+    canonicalUrl,
+    ogType: meta.ogType,
+    ogImage: meta.ogImage || DEFAULT_OG_IMAGE_URL,
+    robots: meta.noIndex
+      ? 'noindex, nofollow'
+      : 'index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1',
+    isNotFound: false,
+    jsonLd,
+  };
+}
+
+/**
+ * Injects route-specific <title>, <meta>, <link rel="canonical">, OG, Twitter Card,
+ * and JSON-LD tags into an HTML document template for SSR/crawler fidelity.
+ */
+export function injectRouteSeoIntoHtml(
+  html: string,
+  seo: ServerRouteSeoPayload
+): string {
+  const safeTitle = escapeHtmlAttr(seo.title);
+  const safeDesc = escapeHtmlAttr(seo.description);
+  const safeCanonical = escapeHtmlAttr(seo.canonicalUrl);
+  const safeImage = escapeHtmlAttr(seo.ogImage);
+  const safeImageAlt = escapeHtmlAttr(seo.ogImageAlt || seo.title);
+  const safeRobots = escapeHtmlAttr(seo.robots);
+  const safeSiteName = escapeHtmlAttr(SITE_NAME);
+  const safeOgType = escapeHtmlAttr(seo.ogType);
+
+  // Strip existing static SEO head tags so there are never duplicate title/meta/canonical tags
+  let out = html
+    .replace(/<title>[\s\S]*?<\/title>/gi, '')
+    .replace(/<meta\s+name=["']description["'][^>]*>/gi, '')
+    .replace(/<meta\s+name=["']robots["'][^>]*>/gi, '')
+    .replace(/<link\s+rel=["']canonical["'][^>]*>/gi, '')
+    .replace(/<meta\s+property=["']og:[^"']+["'][^>]*>/gi, '')
+    .replace(/<meta\s+property=["']article:[^"']+["'][^>]*>/gi, '')
+    .replace(/<meta\s+name=["']twitter:[^"']+["'][^>]*>/gi, '')
+    .replace(
+      /<script\s+type=["']application\/ld\+json["'][^>]*data-wbh-seo-jsonld=["']true["'][^>]*>[\s\S]*?<\/script>/gi,
+      ''
+    );
+
+  const headTags: string[] = [
+    `<title>${safeTitle}</title>`,
+    `<meta name="description" content="${safeDesc}" />`,
+    `<meta name="robots" content="${safeRobots}" />`,
+    `<link rel="canonical" href="${safeCanonical}" />`,
+    `<meta property="og:site_name" content="${safeSiteName}" />`,
+    `<meta property="og:locale" content="en_US" />`,
+    `<meta property="og:type" content="${safeOgType}" />`,
+    `<meta property="og:title" content="${safeTitle}" />`,
+    `<meta property="og:description" content="${safeDesc}" />`,
+    `<meta property="og:url" content="${safeCanonical}" />`,
+    `<meta property="og:image" content="${safeImage}" />`,
+    `<meta property="og:image:width" content="${seo.ogImageWidth ?? 1200}" />`,
+    `<meta property="og:image:height" content="${seo.ogImageHeight ?? 630}" />`,
+    `<meta property="og:image:alt" content="${safeImageAlt}" />`,
+    `<meta name="twitter:card" content="summary_large_image" />`,
+    `<meta name="twitter:title" content="${safeTitle}" />`,
+    `<meta name="twitter:description" content="${safeDesc}" />`,
+    `<meta name="twitter:image" content="${safeImage}" />`,
+    `<meta name="twitter:image:alt" content="${safeImageAlt}" />`,
+  ];
+
+  if (seo.ogType === 'article' && seo.publishedTime) {
+    headTags.push(
+      `<meta property="article:published_time" content="${escapeHtmlAttr(seo.publishedTime)}" />`
+    );
+  }
+  if (seo.ogType === 'article' && seo.modifiedTime) {
+    headTags.push(
+      `<meta property="article:modified_time" content="${escapeHtmlAttr(seo.modifiedTime)}" />`
+    );
+  }
+  if (seo.jsonLd) {
+    headTags.push(
+      `<script type="application/ld+json" data-wbh-seo-jsonld="true">${safeSerializeJsonLd(seo.jsonLd)}</script>`
+    );
+  }
+
+  const block = `    ${headTags.join('\n    ')}\n`;
+  if (out.includes('</head>')) {
+    return out.replace('</head>', `${block}  </head>`);
+  }
+  return `${block}${out}`;
+}
+
+export { PUBLIC_INDEXABLE_SEO_ROUTES };

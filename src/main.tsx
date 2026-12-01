@@ -4,6 +4,8 @@ import './index.css';
 import App from './App';
 import ErrorBoundary from './components/ErrorBoundary';
 import GoogleMapsProvider from './components/GoogleMapsProvider';
+import { ActiveDealProvider } from './context/ActiveDealContext';
+import { CreditsProvider } from './context/CreditsContext';
 
 const rootElement = document.getElementById('root');
 if (!rootElement) {
@@ -14,7 +16,11 @@ createRoot(rootElement).render(
   <StrictMode>
     <ErrorBoundary>
       <GoogleMapsProvider>
-        <App />
+        <ActiveDealProvider>
+          <CreditsProvider>
+            <App />
+          </CreditsProvider>
+        </ActiveDealProvider>
       </GoogleMapsProvider>
     </ErrorBoundary>
   </StrictMode>

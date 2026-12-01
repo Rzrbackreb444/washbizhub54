@@ -1,11 +1,14 @@
 export type WorkspaceSection =
   | 'broker-desk'
+  | 'buyers-crm'
   | 'deal-dossier'
   | 'underwriting'
   | 'email-automation'
+  | 'content-seo'
   | 'partner-menu'
   | 'cleanbi'
   | 'calculators'
+  | 'google-workspace'
   | 'diagnostics'
   | 'catalog'
   | 'markets'
@@ -24,6 +27,11 @@ export interface LocationRecord {
   status: LocationStatus;
   monthlyRent: number;
   createdAt: string;
+  cleanbiScore?: number;
+  monthlyRevenue?: number;
+  estimatedValue?: number;
+  previousPerformanceScore?: number;
+  previousMonthlyRevenue?: number;
 }
 
 export interface EquipmentRecord {

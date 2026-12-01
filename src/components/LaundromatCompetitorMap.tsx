@@ -7,8 +7,13 @@ import {
   useMap,
   useMapsLibrary,
 } from '@vis.gl/react-google-maps';
-import { ExternalLink, MapPin, Star } from 'lucide-react';
+import { ArrowLeft, ArrowRight, ExternalLink, Loader2, MapPin, Star } from 'lucide-react';
 import { useMapsAvailability } from './GoogleMapsProvider';
+import {
+  CompetitorRosterSkeleton,
+  InstitutionalEmptyState,
+  MapPanelSkeleton,
+} from './InstitutionalStates';
 import {
   DEFAULT_COMPETITOR_RADIUS_MILES,
   DEFAULT_US_CENTER,
@@ -28,6 +33,16 @@ interface LaundromatCompetitorMapProps {
   radiusMiles?: number;
   title?: string;
   onCompetitorsLoaded?: (competitors: NearbyLaundromat[], center: LatLngPoint) => void;
+  /** 1-click competitor underwriting trigger from map pin InfoWindow & competitor roster */
+  onAnalyzeCompetitor?: (competitor: NearbyLaundromat) => void;
+  /** ID of the competitor currently being underwritten (disables duplicate clicks & shows spinner) */
+  analyzingCompetitorId?: string | null;
+  /** Contextual button label, e.g. 'Analyze Competitor →' or 'Grade This Store (1 Credit)' */
+  creditActionLabel?: string;
+  /** Original subject store address when user drilled into a competitor for side-by-side comparison */
+  originalSubjectAddress?: string | null;
+  /** Returns to the saved primary subject store without losing its state */
+  onReturnToOriginalSubject?: () => void;
 }
 
 function MapCameraSync({
@@ -74,6 +89,11 @@ function LaundromatCompetitorMapInner({
   radiusMiles = DEFAULT_COMPETITOR_RADIUS_MILES,
   title = 'Live Subject Site & Competitor Map',
   onCompetitorsLoaded,
+  onAnalyzeCompetitor,
+  analyzingCompetitorId = null,
+  creditActionLabel = 'Analyze Competitor →',
+  originalSubjectAddress = null,
+  onReturnToOriginalSubject,
 }: LaundromatCompetitorMapProps) {
   const placesLib = useMapsLibrary('places');
   const onCompetitorsLoadedRef = useRef(onCompetitorsLoaded);
@@ -277,6 +297,31 @@ function LaundromatCompetitorMapInner({
         </div>
       </div>
 
+      {/* Side-by-Side Comparison Breadcrumb when inspecting a competitor */}
+      {originalSubjectAddress && onReturnToOriginalSubject && (
+        <div
+          data-testid="competitor-comparison-breadcrumb"
+          className="px-4 py-2.5 bg-[#0A1628] text-white border-b border-[#C8A661]/35 flex flex-wrap items-center justify-between gap-2 text-xs"
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="px-2 py-0.5 rounded bg-[#C8A661]/20 border border-[#C8A661]/50 text-[#E5C989] font-mono text-[10px] font-bold uppercase tracking-wider shrink-0">
+              Competitor Mode
+            </span>
+            <span className="text-slate-300 truncate">
+              Original Subject: <strong className="text-white">{originalSubjectAddress}</strong>
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={onReturnToOriginalSubject}
+            className="min-h-[34px] px-3 py-1 rounded-md bg-[#C8A661] hover:bg-[#b8954d] text-[#0A1628] text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Back to Original Subject Store</span>
+          </button>
+        </div>
+      )}
+
       {statusError && (
         <div
           role="alert"
@@ -342,7 +387,7 @@ function LaundromatCompetitorMapInner({
                 position={selectedCompetitor.location}
                 onCloseClick={() => setSelectedId(null)}
               >
-                <div className="max-w-[230px] p-1 space-y-1.5 text-left">
+                <div className="max-w-[250px] p-1 space-y-2 text-left">
                   <div className="text-sm font-bold text-[#0A1628] leading-snug">
                     {selectedCompetitor.name}
                   </div>
@@ -367,6 +412,26 @@ function LaundromatCompetitorMapInner({
                       </>
                     )}
                   </div>
+                  {onAnalyzeCompetitor && (
+                    <button
+                      type="button"
+                      disabled={Boolean(analyzingCompetitorId)}
+                      onClick={() => onAnalyzeCompetitor(selectedCompetitor)}
+                      className="w-full min-h-[34px] px-3 py-1.5 rounded-md bg-[#0A1628] hover:bg-[#132542] disabled:opacity-60 text-[#E5C989] border border-[#C8A661]/55 text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                    >
+                      {analyzingCompetitorId === selectedCompetitor.id ? (
+                        <>
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                          <span>Underwriting Rival...</span>
+                        </>
+                      ) : (
+                        <>
+                          <span>{creditActionLabel}</span>
+                          <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                        </>
+                      )}
+                    </button>
+                  )}
                   {selectedCompetitor.googleMapsURI && (
                     <a
                       href={selectedCompetitor.googleMapsURI}
@@ -397,20 +462,30 @@ function LaundromatCompetitorMapInner({
 
           <div className="flex-1 overflow-y-auto divide-y divide-slate-100">
             {loading ? (
-              <div className="p-5 text-xs text-slate-500">
-                Querying Google Maps Places for operating laundromats...
-              </div>
+              <CompetitorRosterSkeleton rows={5} />
             ) : competitors.length === 0 ? (
-              <div className="p-5 text-xs text-slate-500 leading-relaxed">
-                No operating laundromats returned within {radiusMiles} miles of this coordinate.
+              <div className="p-4">
+                <InstitutionalEmptyState
+                  schematic="radar"
+                  compact
+                  eyebrow="Low-Saturation Pricing Power Signal"
+                  title={`No direct self-serve rivals within ${radiusMiles} miles`}
+                  description="No active self-serve laundromats appeared in Google Places inside this radius (dry cleaners & carpet services excluded)."
+                  framework={{
+                    what: `Zero verified self-serve competitors inside ${radiusMiles} mi gives you local vend-price leadership.`,
+                    why: 'Low saturation lets you price 60–80lb washers $0.50–$1.00 higher—every +$500/mo in vend lift adds ~$25,000 in asking price.',
+                    how: 'Pair this with the tract renter share above; if renter density is 40%+, expand to 3 mi to audit the nearest full-service rival.',
+                  }}
+                />
               </div>
             ) : (
               competitors.map((comp) => {
                 const isSelected = comp.id === selectedId;
+                const isAnalyzingThis = analyzingCompetitorId === comp.id;
                 return (
                   <div
                     key={comp.id}
-                    className={`p-3.5 transition-colors ${
+                    className={`p-3.5 transition-colors space-y-2 ${
                       isSelected ? 'bg-slate-100/90' : 'hover:bg-slate-50'
                     }`}
                   >
@@ -432,7 +507,7 @@ function LaundromatCompetitorMapInner({
                       </span>
                     </div>
 
-                    <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px] text-slate-600">
+                    <div className="flex items-center justify-between gap-2 text-[11px] text-slate-600">
                       <span className="font-mono tabular-nums">
                         {comp.rating !== null
                           ? `${comp.rating.toFixed(1)}★ (${comp.userRatingCount ?? 0})`
@@ -450,6 +525,27 @@ function LaundromatCompetitorMapInner({
                         </a>
                       )}
                     </div>
+
+                    {onAnalyzeCompetitor && (
+                      <button
+                        type="button"
+                        disabled={Boolean(analyzingCompetitorId)}
+                        onClick={() => onAnalyzeCompetitor(comp)}
+                        data-testid={`analyze-competitor-btn-${comp.id}`}
+                        className="w-full min-h-[34px] px-2.5 py-1.5 rounded-md bg-[#0A1628] hover:bg-[#132542] disabled:opacity-60 text-white border border-[#C8A661]/45 text-[11px] font-bold inline-flex items-center justify-center gap-1.5 transition-colors"
+                      >
+                        {isAnalyzingThis ? (
+                          <>
+                            <Loader2 className="w-3 h-3 text-[#C8A661] animate-spin" aria-hidden="true" />
+                            <span>Underwriting Rival...</span>
+                          </>
+                        ) : (
+                          <>
+                            <span className="text-[#E5C989]">{creditActionLabel}</span>
+                          </>
+                        )}
+                      </button>
+                    )}
                   </div>
                 );
               })
@@ -466,12 +562,13 @@ export default function LaundromatCompetitorMap(props: LaundromatCompetitorMapPr
 
   if (!configResolved) {
     return (
-      <div
-        data-testid="laundromat-competitor-map"
-        className="border border-slate-200 rounded-lg bg-[#F8FAFC] p-6 h-[240px] flex items-center justify-center text-xs text-slate-500"
-      >
-        Initializing Google Maps Platform...
-      </div>
+      <MapPanelSkeleton
+        testId="laundromat-competitor-map"
+        title={props.title ?? 'Live Subject Site & Competitor Map'}
+        subtitle="Scanning verified self-serve laundromats (excluding dry cleaners) within the trade radius..."
+        whyNote="Rival density and Google star ratings directly determine your safe vend-price ceiling (+$25k–$95k in exit value)."
+        rosterHeading={`Nearby Laundromats (${props.radiusMiles ?? DEFAULT_COMPETITOR_RADIUS_MILES} mi)`}
+      />
     );
   }
 

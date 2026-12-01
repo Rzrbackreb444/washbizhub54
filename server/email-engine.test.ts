@@ -1,173 +1,371 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  buildUnsubscribeUrl,
+  buyerIntakeEmailSchema,
+  createSignedUnsubscribeToken,
   createUnsubscribeToken,
   dispatchViaResend,
   escapeHtml,
+  freeGradeDripRequestSchema,
+  getAllSampleTemplates,
+  paymentFailedDunningSchema,
+  PRIVACY_POLICY_URL,
+  purchaseReceiptRequestSchema,
   renderBuyerIntakeAdminAlert,
   renderBuyerIntakeAutoResponder,
-  renderFreeGradeDripEmail,
+  renderFreeGradeDay0Email,
+  renderFreeGradeDay2Email,
+  renderFreeGradeDay4Email,
+  renderFreeGradeDay7Email,
+  renderPaymentFailedDunningEmail,
   renderPurchaseReceiptEmail,
   renderSellerIntakeAdminAlert,
   renderSellerIntakeAutoResponder,
+  sellerIntakeEmailSchema,
+  verifySignedUnsubscribeToken,
   verifyUnsubscribeToken,
-} from './email-engine.ts';
+} from './services/emailService.ts';
 
-test('escapeHtml neutralizes untrusted script tags in email templates', () => {
-  const rendered = renderBuyerIntakeAutoResponder({
-    name: '<script>alert(1)</script>',
-    targetStates: ['TX'],
-    minBudget: 100000,
-    maxBudget: 300000,
-    liquidCapital: 80000,
-    timeline: '1–3 months',
-    serviceInterests: [],
-    appBaseUrl: 'https://washbizhub.example',
-  });
+test('escapeHtml neutralizes HTML injection characters and script tags', () => {
+  assert.equal(escapeHtml(`A & "B" 'C' <script>`), 'A &amp; &quot;B&quot; &#39;C&#39; &lt;script&gt;');
+
+  const rendered = renderBuyerIntakeAutoResponder(
+    buyerIntakeEmailSchema.parse({
+      name: '<script>alert(1)</script>',
+      email: 'buyer@example.com',
+      targetLocation: 'Austin, TX',
+      targetStates: ['TX'],
+      budgetLabel: '$250k–$500k',
+      liquidCashLabel: '$100k',
+      timeline: '1_3_months',
+    }),
+    'https://washbizhub.com'
+  );
 
   assert.ok(!rendered.html.includes('<script>'));
   assert.ok(rendered.html.includes('&lt;script&gt;alert(1)&lt;/script&gt;'));
-  assert.ok(rendered.html.includes('WashBizHub™ and CLEANBI™ are trademarks of WashBizHub.'));
-  assert.ok(rendered.html.includes('84,000+'));
-  assert.ok(rendered.html.includes('35,000+'));
+  assert.ok(rendered.html.includes('1 business day'));
+  assert.ok(rendered.html.includes(PRIVACY_POLICY_URL));
+  assert.ok(rendered.text.includes('1 business day'));
 });
 
-test('HMAC unsubscribe token verifies matching email and rejects tampering', () => {
-  const token = createUnsubscribeToken('Buyer@Example.com');
-  assert.equal(verifyUnsubscribeToken('buyer@example.com', token), true);
-  assert.equal(verifyUnsubscribeToken('other@example.com', token), false);
-  assert.equal(verifyUnsubscribeToken('buyer@example.com', 'bad-token'), false);
+test('Zod schemas validate required brokerage, drip, receipt, and dunning payloads', () => {
+  assert.throws(() =>
+    buyerIntakeEmailSchema.parse({
+      name: '',
+      email: 'not-an-email',
+      targetLocation: '',
+    })
+  );
+
+  assert.throws(() =>
+    sellerIntakeEmailSchema.parse({
+      sellerName: 'Owner',
+      sellerEmail: 'bad-email',
+      storeAddress: '',
+    })
+  );
+
+  assert.throws(() =>
+    freeGradeDripRequestSchema.parse({
+      email: 'invalid',
+      address: '1',
+    })
+  );
+
+  assert.throws(() =>
+    purchaseReceiptRequestSchema.parse({
+      buyerEmail: 'invalid',
+      tierId: '',
+      tierName: '',
+      priceDisplay: '',
+      orderId: '',
+    })
+  );
+
+  assert.throws(() =>
+    paymentFailedDunningSchema.parse({
+      customerEmail: 'bad',
+      invoiceId: '',
+    })
+  );
+
+  const validBuyer = buyerIntakeEmailSchema.parse({
+    name: 'Jordan Mercer',
+    email: 'jordan@example.com',
+    targetLocation: 'Dallas, TX',
+  });
+  assert.equal(validBuyer.budgetLabel, 'Not specified');
+  assert.equal(validBuyer.hotBuyer, false);
 });
 
-test('Free Grade drip Day 0, Day 2, and Day 5 templates include unsubscribe link and CLEANBI copy', () => {
-  for (const day of [0, 2, 5] as const) {
-    const email = renderFreeGradeDripEmail({
-      day,
-      recipientEmail: 'lead@example.com',
-      address: '1200 Main St, Austin, TX',
-      grade: 'B+',
-      score: 82,
-      renterDensityPercent: 58,
-      competitorsWithin1_5Miles: 2,
-      appBaseUrl: 'https://washbizhub.example',
-    });
-    assert.ok(email.html.includes('/unsubscribe?email=lead%40example.com'));
-    assert.ok(email.html.includes('CLEANBI™'));
-    assert.ok(!email.html.toLowerCase().includes('kremercore'));
+test('Standalone signed HMAC unsubscribe token verifies round-trip and rejects tampering', () => {
+  const secret = 'unit-test-unsub-secret-32chars!!';
+  const token = createSignedUnsubscribeToken(
+    { email: 'Buyer@Example.com', sequenceId: 'drip-abc-123' },
+    secret
+  );
+
+  const valid = verifySignedUnsubscribeToken(token, secret);
+  assert.equal(valid.valid, true);
+  if (valid.valid) {
+    assert.equal(valid.email, 'buyer@example.com');
+    assert.equal(valid.sequenceId, 'drip-abc-123');
   }
+
+  // Tamper signature
+  const [payloadPart, sigPart] = token.split('.');
+  const mutatedSig = (sigPart[0] === 'a' ? 'b' : 'a') + sigPart.slice(1);
+  const badSigResult = verifySignedUnsubscribeToken(`${payloadPart}.${mutatedSig}`, secret);
+  assert.equal(badSigResult.valid, false);
+
+  // Tamper payload
+  const tamperedPayload = Buffer.from(JSON.stringify({ e: 'victim@example.com' })).toString('base64url');
+  const badPayloadResult = verifySignedUnsubscribeToken(`${tamperedPayload}.${sigPart}`, secret);
+  assert.equal(badPayloadResult.valid, false);
+
+  // Malformed token
+  assert.equal(verifySignedUnsubscribeToken('not-a-valid-token', secret).valid, false);
+
+  // Legacy email+token helper still works
+  const legacyToken = createUnsubscribeToken('Buyer@Example.com', secret);
+  assert.equal(verifyUnsubscribeToken('buyer@example.com', legacyToken, secret), true);
+  assert.equal(verifyUnsubscribeToken('other@example.com', legacyToken, secret), false);
 });
 
-test('Purchase receipt includes /refund-policy and billing portal links', () => {
+test('Brokerage admin alert templates format [NEW BUYER LEAD] / [NEW SELLER LEAD], include /broker link, and escape HTML', () => {
+  const buyerEmail = renderBuyerIntakeAdminAlert(
+    buyerIntakeEmailSchema.parse({
+      buyerId: 'buyer-123',
+      name: '<img src=x onerror=alert(1)>',
+      email: 'buyer@example.com',
+      phone: '214-555-0100',
+      targetLocation: 'Dallas, TX',
+      targetStates: ['TX'],
+      budgetLabel: '$500k–$1M',
+      liquidCashLabel: '$250k–$500k',
+      timeline: 'ready_now',
+      hotBuyer: true,
+      serviceInterests: ['SBA Financing'],
+      notes: 'Cash ready',
+    }),
+    'https://washbizhub.com'
+  );
+
+  assert.ok(buyerEmail.subject.startsWith('[NEW BUYER LEAD] '));
+  assert.ok(buyerEmail.subject.includes('$500k–$1M'));
+  assert.ok(buyerEmail.subject.includes('Dallas, TX'));
+  assert.ok(buyerEmail.html.includes('https://washbizhub.com/broker'));
+  assert.ok(!buyerEmail.html.includes('<img src=x'));
+  assert.ok(buyerEmail.html.includes(PRIVACY_POLICY_URL));
+
+  const sellerEmail = renderSellerIntakeAdminAlert(
+    sellerIntakeEmailSchema.parse({
+      dealId: 'deal-99',
+      sellerName: '<b>Owner</b>',
+      sellerEmail: 'owner@example.com',
+      sellerPhone: '512-555-0199',
+      storeAddress: '1200 Congress Ave, Austin, TX',
+      city: 'Austin',
+      state: 'TX',
+      askingPrice: 0,
+      needValuation: true,
+      monthlyGross: 28000,
+      monthlyRent: 4800,
+      leaseYearsRemaining: 9,
+      realEstateIncluded: false,
+      washerCount: 30,
+      dryerCount: 28,
+      avgEquipmentAgeYears: 6,
+      sellingTimeline: 'ready_now',
+      motivatedSeller: true,
+      sellerInterests: ['Confidential Listing'],
+      notes: 'Retiring soon',
+    }),
+    'https://washbizhub.com'
+  );
+
+  assert.ok(sellerEmail.subject.startsWith('[NEW SELLER LEAD] '));
+  assert.ok(sellerEmail.subject.includes('Austin, TX'));
+  assert.ok(sellerEmail.subject.includes('Need Valuation (BOV)'));
+  assert.ok(sellerEmail.html.includes('https://washbizhub.com/broker'));
+  assert.ok(!sellerEmail.html.includes('<b>Owner</b>'));
+  assert.ok(sellerEmail.html.includes('&lt;b&gt;Owner&lt;/b&gt;'));
+
+  const sellerReply = renderSellerIntakeAutoResponder(
+    sellerIntakeEmailSchema.parse({
+      sellerName: 'Jordan',
+      sellerEmail: 'jordan@example.com',
+      storeAddress: '1200 Congress Ave, Austin, TX',
+      city: 'Austin',
+      state: 'TX',
+      needValuation: true,
+      sellingTimeline: 'ready_now',
+    }),
+    'https://washbizhub.com'
+  );
+
+  assert.ok(sellerReply.html.includes('1 business day'));
+  assert.ok(sellerReply.html.includes('https://washbizhub.com/#simulator'));
+});
+
+test('4-step CLEANBI drip templates include required copy, links, and signed unsubscribe URL', () => {
+  const unsubUrl = buildUnsubscribeUrl('https://washbizhub.com', 'lead@example.com', 'drip-1', 'test-secret');
+  assert.ok(unsubUrl.startsWith('https://washbizhub.com/api/emails/unsubscribe?token='));
+
+  const day0 = renderFreeGradeDay0Email({
+    address: '1200 Main St, Austin, TX',
+    grade: 'B+',
+    score: 82,
+    renterDensityPercent: 58,
+    competitorsWithin1_5Miles: 2,
+    appBaseUrl: 'https://washbizhub.com',
+    unsubscribeUrl: unsubUrl,
+  });
+  assert.ok(day0.html.includes('B+'));
+  assert.ok(day0.html.includes('82/100'));
+  assert.ok(day0.html.includes('/api/emails/unsubscribe?token='));
+
+  const day2 = renderFreeGradeDay2Email({
+    address: '1200 Main St, Austin, TX',
+    grade: 'B+',
+    appBaseUrl: 'https://washbizhub.com',
+    unsubscribeUrl: unsubUrl,
+  });
+  assert.equal(day2.subject, 'The 3 numbers SBA lenders check first');
+  assert.ok(day2.html.includes('1.25x'));
+  assert.ok(day2.html.includes('20%'));
+  assert.ok(day2.html.includes('10'));
+
+  const day4 = renderFreeGradeDay4Email({
+    address: '1200 Main St, Austin, TX',
+    grade: 'B+',
+    appBaseUrl: 'https://washbizhub.com',
+    unsubscribeUrl: unsubUrl,
+  });
+  assert.equal(day4.subject, 'How to spot an inflated laundromat P&L in 60 seconds');
+  assert.ok(day4.html.includes('$49'));
+  assert.ok(day4.html.includes('$129'));
+
+  const day7 = renderFreeGradeDay7Email({
+    address: '1200 Main St, Austin, TX',
+    appBaseUrl: 'https://washbizhub.com',
+    unsubscribeUrl: unsubUrl,
+  });
+  assert.equal(day7.subject, 'Looking to buy or sell?');
+  assert.ok(day7.html.includes('https://washbizhub.com/buyers'));
+  assert.ok(day7.html.includes('https://washbizhub.com/sellers'));
+  assert.ok(day7.html.includes('$149/mo'));
+});
+
+test('Purchase receipt and payment-failed dunning emails include tool access & Billing Portal links', () => {
   const receipt = renderPurchaseReceiptEmail({
     orderId: 'WBH-9001',
-    buyerEmail: 'buyer@example.com',
     buyerName: 'Alex',
-    tierId: 'acquisition_memo',
+    tierName: 'WashBizHub Pro ($149/mo)',
+    priceDisplay: '$149/mo',
     address: '500 Elm St, Dallas, TX',
-    appBaseUrl: 'https://washbizhub.example',
+    appBaseUrl: 'https://washbizhub.com',
+    isSubscription: true,
+    toolAccessUrl: 'https://washbizhub.com/calculators',
+    billingPortalUrl: 'https://billing.stripe.com/session/live_123',
   });
 
-  assert.ok(receipt.subject.includes('$129'));
-  assert.ok(receipt.html.includes('https://washbizhub.example/refund-policy'));
-  assert.ok(receipt.html.includes('Manage / Cancel Billing'));
+  assert.ok(receipt.subject.includes('$149/mo'));
+  assert.ok(receipt.html.includes('https://washbizhub.com/calculators'));
+  assert.ok(receipt.html.includes('https://billing.stripe.com/session/live_123'));
+  assert.ok(receipt.html.includes(PRIVACY_POLICY_URL));
+
+  const dunning = renderPaymentFailedDunningEmail({
+    customerName: 'Alex',
+    planName: 'WashBizHub Pro ($149/mo)',
+    amountDueDisplay: '$149.00',
+    invoiceId: 'in_999',
+    failureReason: 'Insufficient funds',
+    billingPortalUrl: 'https://billing.stripe.com/session/update_card',
+    appBaseUrl: 'https://washbizhub.com',
+  });
+
+  assert.ok(dunning.subject.includes('Action needed: Payment failed'));
+  assert.ok(dunning.html.includes('https://billing.stripe.com/session/update_card'));
+  assert.ok(dunning.html.includes('Insufficient funds'));
+  assert.ok(dunning.text.includes('https://billing.stripe.com/session/update_card'));
+
+  const samples = getAllSampleTemplates('https://washbizhub.com');
+  assert.equal(samples.length, 10);
 });
 
-test('dispatchViaResend fails loud when RESEND_API_KEY is missing', async () => {
-  const prev = process.env.RESEND_API_KEY;
+test('dispatchViaResend fails loud when RESEND_API_KEY is missing or Resend returns an error, and sends CC + headers on 200', async () => {
+  const prevKey = process.env.RESEND_API_KEY;
   delete process.env.RESEND_API_KEY;
   try {
-    const rendered = renderPurchaseReceiptEmail({
-      orderId: 'WBH-TEST',
-      buyerEmail: 'test@example.com',
-      buyerName: 'Test',
-      tierId: 'full_cleanbi',
-      appBaseUrl: 'https://washbizhub.example',
-    });
-    const record = await dispatchViaResend({
+    // 1. Missing API key -> fails loud (status: 'failed', httpStatus: 503)
+    const missingKeyRecord = await dispatchViaResend({
+      templateKey: 'purchase_receipt',
       to: 'test@example.com',
-      rendered,
-      metadataSummary: 'Unit test',
+      subject: 'Test Receipt',
+      html: '<p>Test</p>',
+      text: 'Test',
+      metadataSummary: 'Unit test missing key',
     });
-    assert.equal(record.status, 'failed');
-    assert.ok(record.errorMessage.includes('RESEND_API_KEY'));
+    assert.equal(missingKeyRecord.status, 'failed');
+    assert.equal(missingKeyRecord.httpStatus, 503);
+    assert.ok(missingKeyRecord.errorMessage.includes('RESEND_API_KEY'));
+
+    // 2. Resend 422 API error -> fails loud, never fakes 200
+    const errorFetch: typeof fetch = async () =>
+      new Response(JSON.stringify({ message: 'Domain not verified' }), {
+        status: 422,
+        headers: { 'Content-Type': 'application/json' },
+      });
+
+    const apiErrorRecord = await dispatchViaResend({
+      templateKey: 'buyer_intake_admin_alert',
+      to: 'thelaundromatfb@gmail.com',
+      cc: ['nick@washbizhub.com'],
+      subject: '[NEW BUYER LEAD] Test',
+      html: '<p>Lead</p>',
+      text: 'Lead',
+      metadataSummary: 'Unit test 422',
+      apiKeyOverride: 're_test_key',
+      fetchImpl: errorFetch,
+    });
+    assert.equal(apiErrorRecord.status, 'failed');
+    assert.equal(apiErrorRecord.httpStatus, 422);
+    assert.ok(apiErrorRecord.errorMessage.includes('Domain not verified'));
+
+    // 3. Successful 200 -> sends deduplicated CC & List-Unsubscribe headers
+    let capturedBody: Record<string, unknown> = {};
+    const okFetch: typeof fetch = async (_url, init) => {
+      capturedBody = JSON.parse(String(init?.body || '{}')) as Record<string, unknown>;
+      return new Response(JSON.stringify({ id: 're_msg_98765' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    };
+
+    const sentRecord = await dispatchViaResend({
+      templateKey: 'buyer_intake_admin_alert',
+      to: 'thelaundromatfb@gmail.com',
+      cc: ['nick@washbizhub.com', 'thelaundromatfb@gmail.com', 'nick@washbizhub.com'],
+      subject: '[NEW BUYER LEAD] Jordan — $500k / Dallas',
+      html: '<p>Lead</p>',
+      text: 'Lead',
+      metadataSummary: 'Unit test 200',
+      unsubscribeUrl: 'https://washbizhub.com/api/emails/unsubscribe?token=abc.123',
+      apiKeyOverride: 're_test_key',
+      fromEmailOverride: 'WashBizHub <nick@washbizhub.com>',
+      fetchImpl: okFetch,
+    });
+
+    assert.equal(sentRecord.status, 'sent');
+    assert.equal(sentRecord.providerMessageId, 're_msg_98765');
+    assert.deepEqual(capturedBody.cc, ['nick@washbizhub.com']);
+    assert.equal(capturedBody.from, 'WashBizHub <nick@washbizhub.com>');
+    const headers = capturedBody.headers as Record<string, string>;
+    assert.equal(headers['List-Unsubscribe-Post'], 'List-Unsubscribe=One-Click');
   } finally {
-    if (prev !== undefined) process.env.RESEND_API_KEY = prev;
+    if (prevKey !== undefined) process.env.RESEND_API_KEY = prevKey;
   }
-});
-
-test('escapeHtml escapes quotes and ampersands', () => {
-  assert.equal(escapeHtml(`A & "B" 'C'`), 'A &amp; &quot;B&quot; &#39;C&#39;');
-});
-
-test('renderBuyerIntakeAdminAlert prefixes [HOT BUYER] and escapes untrusted HTML', () => {
-  const email = renderBuyerIntakeAdminAlert({
-    buyerId: 'buyer-123',
-    name: '<img src=x onerror=alert(1)>',
-    contact: '214-555-0100 · buyer@example.com',
-    targetLocation: 'Dallas, TX',
-    targetStates: ['TX'],
-    minBudget: 500_000,
-    maxBudget: 1_000_000,
-    budgetLabel: '$500k–$1M',
-    liquidCapital: 250_000,
-    liquidCashLabel: '$250k–$500k',
-    timeline: 'Ready Now (0–30d)',
-    hotBuyer: true,
-    serviceInterests: ['Financing / SBA'],
-    notes: 'Cash ready',
-    appBaseUrl: 'https://washbizhub.example',
-  });
-
-  assert.ok(email.subject.startsWith('[HOT BUYER] '));
-  assert.ok(email.html.includes('HOT BUYER ALERT'));
-  assert.ok(!email.html.includes('<img src=x'));
-  assert.ok(email.html.includes('WashBizHub™ and CLEANBI™ are trademarks of WashBizHub.'));
-});
-
-test('renderSellerIntakeAdminAlert and AutoResponder include Motivated Seller badge and escape HTML', () => {
-  const adminEmail = renderSellerIntakeAdminAlert({
-    dealId: 'deal-99',
-    sellerName: '<b>Owner</b>',
-    sellerEmail: 'owner@example.com',
-    sellerPhone: '512-555-0199',
-    storeAddress: '1200 Congress Ave, Austin, TX',
-    city: 'Austin',
-    state: 'TX',
-    askingPrice: 0,
-    needValuation: true,
-    monthlyGross: 28000,
-    monthlyRent: 4800,
-    leaseYearsRemaining: 9,
-    realEstateIncluded: false,
-    washerCount: 30,
-    dryerCount: 28,
-    avgEquipmentAgeYears: 6,
-    sellingTimeline: 'Ready Now (0–30d)',
-    motivatedSeller: true,
-    sellerInterests: ['Confidential Listing'],
-    notes: 'Retiring soon',
-    appBaseUrl: 'https://washbizhub.example',
-  });
-
-  assert.ok(adminEmail.subject.startsWith('[MOTIVATED SELLER] '));
-  assert.ok(adminEmail.subject.includes('Need Valuation / BOV'));
-  assert.ok(adminEmail.html.includes('MOTIVATED SELLER ALERT'));
-  assert.ok(!adminEmail.html.includes('<b>Owner</b>'));
-  assert.ok(adminEmail.html.includes('&lt;b&gt;Owner&lt;/b&gt;'));
-  assert.ok(adminEmail.html.includes('WashBizHub™ and CLEANBI™ are trademarks of WashBizHub.'));
-
-  const sellerReply = renderSellerIntakeAutoResponder({
-    sellerName: 'Jordan',
-    storeAddress: '1200 Congress Ave, Austin, TX',
-    askingPrice: 0,
-    needValuation: true,
-    monthlyGross: 28000,
-    sellingTimeline: 'Ready Now (0–30d)',
-    sellerInterests: ['Confidential Listing'],
-    appBaseUrl: 'https://washbizhub.example',
-  });
-
-  assert.equal(sellerReply.templateKey, 'seller_intake_autoresponder');
-  assert.ok(sellerReply.html.includes('Confidential Valuation / BOV Requested'));
-  assert.ok(sellerReply.html.includes('WashBizHub™ and CLEANBI™ are trademarks of WashBizHub.'));
 });

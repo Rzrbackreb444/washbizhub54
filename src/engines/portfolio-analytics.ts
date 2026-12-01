@@ -1,0 +1,1727 @@
+import type {
+  EquipmentCategory,
+  EquipmentRecord,
+  EquipmentStatus,
+  LocationRecord,
+  LocationStatus,
+} from '../types/washbiz';
+
+export interface MaintenanceFlaggedItem {
+  equipmentId: string;
+  locationId: string;
+  storeName: string;
+  storeAddress: string;
+  label: string;
+  category: EquipmentCategory;
+  capacity: string;
+  status: EquipmentStatus;
+  vendPrice: number;
+  recommendedAction: string;
+}
+
+export interface StoreMaintenanceSummary {
+  locationId: string;
+  storeName: string;
+  storeAddress: string;
+  totalMachines: number;
+  operationalCount: number;
+  serviceDueCount: number;
+  outOfServiceCount: number;
+  flaggedCount: number;
+  healthPercent: number;
+}
+
+export interface MaintenanceHealthReport {
+  scopeLabel: string;
+  scopeAddress: string;
+  totalMachines: number;
+  operationalCount: number;
+  serviceDueCount: number;
+  outOfServiceCount: number;
+  flaggedCount: number;
+  healthPercent: number;
+  flaggedItems: MaintenanceFlaggedItem[];
+  byLocation: StoreMaintenanceSummary[];
+}
+
+export type EfficiencyVerdict =
+  | 'efficient'
+  | 'watch'
+  | 'over_leased'
+  | 'no_equipment';
+
+export interface StoreRentEfficiencyMetric {
+  locationId: string;
+  storeName: string;
+  shortName: string;
+  address: string;
+  locationStatus: LocationStatus;
+  monthlyRent: number;
+  machineCount: number;
+  operationalCount: number;
+  flaggedCount: number;
+  rentPerMachine: number;
+  avgVendPrice: number;
+  efficiencyVerdict: EfficiencyVerdict;
+  verdictLabel: string;
+}
+
+function recommendedActionForEquipment(
+  status: EquipmentStatus,
+  category: EquipmentCategory
+): string {
+  if (status === 'out_of_service') {
+    if (category === 'Washer') {
+      return 'Lock out unit; inspect door latch, drain valve/pump, and VFD error log.';
+    }
+    if (category === 'Dryer') {
+      return 'Lock out unit; test igniter/gas valve, thermal fuse, and airflow lint trap.';
+    }
+    if (category === 'Payment Terminal') {
+      return 'Inspect card reader telemetry, power supply, and coin/bill validator jam.';
+    }
+    if (category === 'Water Heater') {
+      return 'Check boiler flame sensor, mixing valve, and pressure relief safety loop.';
+    }
+    return 'Tag out unit immediately and log OEM diagnostic code before re-enabling.';
+  }
+
+  if (category === 'Washer') {
+    return 'Schedule preventive belt tension, inlet screen flush, and soap box rinse.';
+  }
+  if (category === 'Dryer') {
+    return 'Vacuum exhaust plenum, inspect tumbler rollers, and verify burner flame.';
+  }
+  if (category === 'Payment Terminal') {
+    return 'Clean acceptor optics, verify cellular sync, and test vend pulse relay.';
+  }
+  if (category === 'Water Heater') {
+    return 'Flush sediment trap and verify 140F loop target temperature.';
+  }
+  return 'Perform scheduled PM inspection and verify normal vend operation.';
+}
+
+export function buildMaintenanceHealthReport(
+  locations: LocationRecord[],
+  equipment: EquipmentRecord[],
+  selectedLocationId: string = 'all'
+): MaintenanceHealthReport {
+  const locationById = new globalThis.Map<string, LocationRecord>(
+    locations.map((loc) => [loc.id, loc])
+  );
+
+  const byLocation: StoreMaintenanceSummary[] = locations.map((loc) => {
+    const storeEq = equipment.filter((eq) => eq.locationId === loc.id);
+    const totalMachines = storeEq.length;
+    const operationalCount = storeEq.filter((eq) => eq.status === 'operational').length;
+    const serviceDueCount = storeEq.filter((eq) => eq.status === 'service_due').length;
+    const outOfServiceCount = storeEq.filter((eq) => eq.status === 'out_of_service').length;
+    const flaggedCount = serviceDueCount + outOfServiceCount;
+    const healthPercent =
+      totalMachines > 0 ? Math.round((operationalCount / totalMachines) * 100) : 100;
+
+    return {
+      locationId: loc.id,
+      storeName: loc.name,
+      storeAddress: loc.address,
+      totalMachines,
+      operationalCount,
+      serviceDueCount,
+      outOfServiceCount,
+      flaggedCount,
+      healthPercent,
+    };
+  });
+
+  const scopedEquipment =
+    selectedLocationId === 'all'
+      ? equipment
+      : equipment.filter((eq) => eq.locationId === selectedLocationId);
+
+  const totalMachines = scopedEquipment.length;
+  const operationalCount = scopedEquipment.filter((eq) => eq.status === 'operational').length;
+  const serviceDueCount = scopedEquipment.filter((eq) => eq.status === 'service_due').length;
+  const outOfServiceCount = scopedEquipment.filter((eq) => eq.status === 'out_of_service').length;
+  const flaggedCount = serviceDueCount + outOfServiceCount;
+  const healthPercent =
+    totalMachines > 0 ? Math.round((operationalCount / totalMachines) * 100) : 100;
+
+  const flaggedItems: MaintenanceFlaggedItem[] = scopedEquipment
+    .filter((eq) => eq.status === 'service_due' || eq.status === 'out_of_service')
+    .sort((a, b) => {
+      if (a.status !== b.status) {
+        return a.status === 'out_of_service' ? -1 : 1;
+      }
+      const storeA = locationById.get(a.locationId)?.name ?? 'ZZZ';
+      const storeB = locationById.get(b.locationId)?.name ?? 'ZZZ';
+      return storeA.localeCompare(storeB) || a.label.localeCompare(b.label);
+    })
+    .map((eq) => {
+      const store = eq.locationId ? locationById.get(eq.locationId) : undefined;
+      return {
+        equipmentId: eq.id,
+        locationId: eq.locationId,
+        storeName: store?.name ?? 'Unassigned Inventory',
+        storeAddress: store?.address ?? 'No store assigned',
+        label: eq.label,
+        category: eq.category,
+        capacity: eq.capacity,
+        status: eq.status,
+        vendPrice: eq.vendPrice,
+        recommendedAction: recommendedActionForEquipment(eq.status, eq.category),
+      };
+    });
+
+  const selectedStore =
+    selectedLocationId !== 'all' ? locationById.get(selectedLocationId) : undefined;
+
+  return {
+    scopeLabel: selectedStore ? selectedStore.name : 'All Portfolio Locations',
+    scopeAddress: selectedStore
+      ? selectedStore.address
+      : `${locations.length} tracked location${locations.length === 1 ? '' : 's'}`,
+    totalMachines,
+    operationalCount,
+    serviceDueCount,
+    outOfServiceCount,
+    flaggedCount,
+    healthPercent,
+    flaggedItems,
+    byLocation,
+  };
+}
+
+function shortenStoreName(name: string): string {
+  const trimmed = name.trim();
+  if (trimmed.length <= 16) return trimmed;
+  return `${trimmed.slice(0, 15).trim()}…`;
+}
+
+export function buildRevenueToRentEfficiencyMetrics(
+  locations: LocationRecord[],
+  equipment: EquipmentRecord[]
+): StoreRentEfficiencyMetric[] {
+  return locations
+    .map((loc) => {
+      const storeEq = equipment.filter((eq) => eq.locationId === loc.id);
+      const machineCount = storeEq.length;
+      const operationalCount = storeEq.filter((eq) => eq.status === 'operational').length;
+      const flaggedCount = storeEq.filter(
+        (eq) => eq.status === 'service_due' || eq.status === 'out_of_service'
+      ).length;
+      const avgVendPrice =
+        machineCount > 0
+          ? Math.round(
+              (storeEq.reduce((sum, eq) => sum + Math.max(0, eq.vendPrice), 0) /
+                machineCount) *
+                100
+            ) / 100
+          : 0;
+      const rentPerMachine =
+        machineCount > 0
+          ? Math.round((loc.monthlyRent / machineCount) * 100) / 100
+          : Math.round(loc.monthlyRent * 100) / 100;
+
+      let efficiencyVerdict: EfficiencyVerdict = 'efficient';
+      let verdictLabel = 'Healthy Density';
+
+      if (machineCount === 0) {
+        efficiencyVerdict = 'no_equipment';
+        verdictLabel = loc.monthlyRent > 0 ? 'No Machines Logged' : 'Pending Fleet';
+      } else if (rentPerMachine > 180) {
+        efficiencyVerdict = 'over_leased';
+        verdictLabel = 'High Rent Burden';
+      } else if (rentPerMachine > 110) {
+        efficiencyVerdict = 'watch';
+        verdictLabel = 'Moderate Load';
+      }
+
+      return {
+        locationId: loc.id,
+        storeName: loc.name,
+        shortName: shortenStoreName(loc.name),
+        address: loc.address,
+        locationStatus: loc.status,
+        monthlyRent: loc.monthlyRent,
+        machineCount,
+        operationalCount,
+        flaggedCount,
+        rentPerMachine,
+        avgVendPrice,
+        efficiencyVerdict,
+        verdictLabel,
+      };
+    })
+    .sort((a, b) => b.rentPerMachine - a.rentPerMachine);
+}
+
+function toAsciiPdfSafe(input: string): string {
+  return input
+    .replace(/[^\x20-\x7E]/g, ' ')
+    .replace(/\\/g, '\\\\')
+    .replace(/\(/g, '\\(')
+    .replace(/\)/g, '\\)');
+}
+
+function wrapTextLine(text: string, maxChars: number): string[] {
+  const words = text.trim().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return [''];
+  const lines: string[] = [];
+  let current = '';
+
+  for (const word of words) {
+    if (!current) {
+      current = word;
+    } else if (current.length + 1 + word.length <= maxChars) {
+      current = `${current} ${word}`;
+    } else {
+      lines.push(current);
+      current = word;
+    }
+  }
+  if (current) lines.push(current);
+  return lines;
+}
+
+interface PdfLineSpec {
+  text: string;
+  size: number;
+  bold?: boolean;
+  spacingAfter?: number;
+}
+
+/**
+ * Generates a valid, self-contained PDF 1.4 binary document (`Uint8Array`)
+ * containing a field-ready Store Maintenance Checklist without external libraries.
+ */
+export function buildMaintenanceChecklistPdfBytes(
+  report: MaintenanceHealthReport,
+  generatedDateIso: string = new Date().toISOString().slice(0, 10)
+): Uint8Array {
+  const lines: PdfLineSpec[] = [
+    {
+      text: 'WASHBIZHUB - STORE MAINTENANCE CHECKLIST',
+      size: 14,
+      bold: true,
+      spacingAfter: 18,
+    },
+    {
+      text: `Store / Scope: ${report.scopeLabel}`,
+      size: 11,
+      bold: true,
+      spacingAfter: 14,
+    },
+    {
+      text: `Location: ${report.scopeAddress}   |   Generated: ${generatedDateIso}`,
+      size: 9,
+      spacingAfter: 16,
+    },
+    {
+      text: `Fleet Summary: ${report.totalMachines} Machines  |  ${report.operationalCount} Operational (${report.healthPercent}%)  |  ${report.serviceDueCount} Service Due  |  ${report.outOfServiceCount} Out of Service`,
+      size: 9,
+      bold: true,
+      spacingAfter: 20,
+    },
+  ];
+
+  if (report.flaggedItems.length === 0) {
+    lines.push({
+      text: 'STATUS: ALL MONITORED MACHINES OPERATIONAL - PREVENTIVE WALKTHROUGH CHECKLIST',
+      size: 10,
+      bold: true,
+      spacingAfter: 16,
+    });
+    const pmTasks = [
+      '[ ] Verify washer door seals, drain screens, and vibration isolation mounts.',
+      '[ ] Clean dryer lint screens, exhaust booster ducts, and check ignition cycles.',
+      '[ ] Test card/coin payment kiosks for cellular telemetry and vend-pulse accuracy.',
+      '[ ] Inspect water heater loop pressure/temperature (140F) and floor drain flow.',
+    ];
+    for (const task of pmTasks) {
+      for (const wrapped of wrapTextLine(task, 90)) {
+        lines.push({ text: wrapped, size: 9.5, spacingAfter: 14 });
+      }
+    }
+  } else {
+    lines.push({
+      text: `FLAGGED EQUIPMENT ACTION ITEMS (${report.flaggedItems.length})`,
+      size: 10.5,
+      bold: true,
+      spacingAfter: 16,
+    });
+
+    report.flaggedItems.forEach((item, index) => {
+      const statusTag =
+        item.status === 'out_of_service' ? 'OUT OF SERVICE' : 'SERVICE DUE';
+      const headerLine = `[ ] ${index + 1}. ${item.label} [${statusTag}] - ${item.category} (${item.capacity}) @ ${item.storeName}`;
+      for (const wrapped of wrapTextLine(headerLine, 88)) {
+        lines.push({ text: wrapped, size: 9.5, bold: true, spacingAfter: 13 });
+      }
+      const actionLine = `    Action: ${item.recommendedAction}   Tech Notes: ____________________`;
+      for (const wrapped of wrapTextLine(actionLine, 92)) {
+        lines.push({ text: wrapped, size: 9, spacingAfter: 15 });
+      }
+    });
+  }
+
+  lines.push({
+    text: 'Technician Sign-Off: ____________________________    Date Completed: ______________',
+    size: 9.5,
+    bold: true,
+    spacingAfter: 14,
+  });
+
+  // Paginate cleanly across US Letter (612 x 792 pt)
+  const pagesContentStreams: string[] = [];
+  let currentOps: string[] = [];
+  let cursorY = 746;
+
+  for (const spec of lines) {
+    const step = spec.spacingAfter ?? 14;
+    if (cursorY - step < 52 && currentOps.length > 0) {
+      pagesContentStreams.push(currentOps.join('\n'));
+      currentOps = [];
+      cursorY = 746;
+    }
+    const fontRef = spec.bold ? '/F2' : '/F1';
+    currentOps.push(
+      `BT ${fontRef} ${spec.size} Tf 48 ${cursorY} Td (${toAsciiPdfSafe(spec.text)}) Tj ET`
+    );
+    cursorY -= step;
+  }
+  if (currentOps.length > 0) {
+    pagesContentStreams.push(currentOps.join('\n'));
+  }
+
+  // Assemble PDF 1.4 objects
+  // 1: Catalog, 2: Pages, 3: Helvetica Regular, 4: Helvetica Bold, 5+: pairs of Page + Content
+  const objects: string[] = [];
+  const pageObjNumbers: number[] = [];
+
+  const firstPageObjNum = 5;
+  for (let i = 0; i < pagesContentStreams.length; i += 1) {
+    pageObjNumbers.push(firstPageObjNum + i * 2);
+  }
+
+  objects.push('1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n');
+  objects.push(
+    `2 0 obj\n<< /Type /Pages /Kids [${pageObjNumbers
+      .map((n) => `${n} 0 R`)
+      .join(' ')}] /Count ${pageObjNumbers.length} >>\nendobj\n`
+  );
+  objects.push(
+    '3 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n'
+  );
+  objects.push(
+    '4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>\nendobj\n'
+  );
+
+  pagesContentStreams.forEach((streamText, i) => {
+    const pageObjNum = firstPageObjNum + i * 2;
+    const contentObjNum = pageObjNum + 1;
+    objects.push(
+      `${pageObjNum} 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents ${contentObjNum} 0 R >>\nendobj\n`
+    );
+    objects.push(
+      `${contentObjNum} 0 obj\n<< /Length ${streamText.length} >>\nstream\n${streamText}\nendstream\nendobj\n`
+    );
+  });
+
+  let pdf = '%PDF-1.4\n';
+  const offsets: number[] = [0];
+  for (const obj of objects) {
+    offsets.push(pdf.length);
+    pdf += obj;
+  }
+  const xrefStart = pdf.length;
+  pdf += `xref\n0 ${objects.length + 1}\n`;
+  pdf += '0000000000 65535 f \n';
+  for (let i = 1; i <= objects.length; i += 1) {
+    pdf += `${String(offsets[i]).padStart(10, '0')} 00000 n \n`;
+  }
+  pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefStart}\n%%EOF`;
+
+  return new TextEncoder().encode(pdf);
+}
+
+export type PortfolioCleanbiGrade = 'A' | 'B' | 'C' | 'D';
+
+export type LocationPerformanceTier =
+  | 'Top Performer'
+  | 'Strong'
+  | 'Watch'
+  | 'At Risk';
+
+export interface LocationPerformanceBreakdown {
+  cleanbiComponent: number;
+  revenueComponent: number;
+  efficiencyComponent: number;
+}
+
+export interface LocationPerformanceResult {
+  score: number;
+  tier: LocationPerformanceTier;
+  breakdown: LocationPerformanceBreakdown;
+}
+
+export type PerformanceTrendDirection = 'improving' | 'declining' | 'stable';
+
+export interface StorePerformanceTrendPoint {
+  period: string;
+  fullPeriodLabel: string;
+  score: number;
+  monthlyRevenue: number;
+  cleanbiScore: number;
+}
+
+export interface StorePerformanceTrend {
+  currentScore: number;
+  previousPeriodScore: number;
+  deltaPoints: number;
+  direction: PerformanceTrendDirection;
+  previousPeriodLabel: string;
+  currentPeriodLabel: string;
+  points: StorePerformanceTrendPoint[];
+}
+
+export interface SparklineCoordinate {
+  x: number;
+  y: number;
+  value: number;
+}
+
+export interface SparklineGeometry {
+  points: SparklineCoordinate[];
+  linePath: string;
+  areaPath: string;
+  min: number;
+  max: number;
+}
+
+export interface PortfolioStoreMetric {
+  locationId: string;
+  storeName: string;
+  address: string;
+  status: LocationStatus;
+  monthlyRent: number;
+  monthlyRevenue: number;
+  annualRevenue: number;
+  cleanbiScore: number;
+  cleanbiGrade: PortfolioCleanbiGrade;
+  performanceScore: number;
+  performanceTier: LocationPerformanceTier;
+  performanceBreakdown: LocationPerformanceBreakdown;
+  performanceTrend: StorePerformanceTrend;
+  estimatedValue: number;
+  machineCount: number;
+  operationalCount: number;
+  rentToRevenuePercent: number;
+}
+
+export interface PortfolioSummaryMetrics {
+  locationCount: number;
+  activeLocationCount: number;
+  totalPortfolioValue: number;
+  averageStoreValue: number;
+  averageCleanbiScore: number | null;
+  averageCleanbiGrade: PortfolioCleanbiGrade | null;
+  totalAnnualRevenue: number;
+  totalMonthlyRevenue: number;
+  totalMonthlyRent: number;
+  totalAnnualRent: number;
+  rentToRevenuePercent: number;
+  stores: PortfolioStoreMetric[];
+}
+
+export type PortfolioDateRange = '6m' | 'ytd' | '12m' | 'all';
+
+export const PORTFOLIO_DATE_RANGE_LABELS: Record<PortfolioDateRange, string> = {
+  '6m': 'Last 6 Months',
+  ytd: 'Year-to-Date',
+  '12m': 'Last 12 Months',
+  all: 'All Time',
+};
+
+export interface PortfolioProjectionAssumptions {
+  cleanbiBand?: 'A' | 'B' | 'C';
+  valueAddChips?: readonly string[];
+  monthlyGrossLiftPercent?: number;
+  leaseEscalationPercent?: number;
+  realEstateIncluded?: boolean;
+}
+
+export interface PortfolioMonthlyTrendPoint {
+  period: string;
+  fullPeriodLabel: string;
+  monthIndex: number;
+  year: number;
+  monthlyRevenue: number;
+  monthlyRent: number;
+  netAfterRent: number;
+  rentToRevenuePercent: number;
+  revenueMomPercent: number | null;
+  rentMomPercent: number | null;
+  estimatedPortfolioValue: number;
+  portfolioValueMomPercent: number | null;
+  activeStoreCount: number;
+}
+
+export interface PortfolioProjectedTrendPoint {
+  period: string;
+  fullPeriodLabel: string;
+  monthIndex: number;
+  year: number;
+  baselineRevenue: number;
+  projectedRevenue: number;
+  baselineRent: number;
+  projectedRent: number;
+  revenueUpsideDollars: number;
+  revenueUpsidePercent: number;
+  projectedRevenueMomPercent: number | null;
+  projectedRentMomPercent: number | null;
+  projectedRentToRevenuePercent: number;
+  activeStoreCount: number;
+}
+
+export interface PortfolioHistoricalTrendResult {
+  summary: PortfolioSummaryMetrics;
+  dateRange: PortfolioDateRange;
+  rangeLabel: string;
+  monthCount: number;
+  series: PortfolioMonthlyTrendPoint[];
+  projectedSeries: PortfolioProjectedTrendPoint[];
+  periodRevenue: number;
+  periodRentalCost: number;
+  periodGrowthPercent: number | null;
+  periodStartPortfolioValue: number;
+  periodEndPortfolioValue: number;
+  periodValueChangeDollars: number;
+  periodValueChangePercent: number | null;
+  averagePortfolioValue: number;
+  peakPortfolioValue: number;
+  peakPortfolioValuePeriod: string | null;
+  projectedPeriodRevenue: number;
+  projectedPeriodRentalCost: number;
+  projectedUpsideDollars: number;
+  projectedUpsidePercent: number;
+  projectedAnnualizedGrowthPercent: number;
+  activeProjectionDrivers: string[];
+  ttmRevenue: number;
+  ttmRentalCost: number;
+  averageMonthlyRevenue: number;
+  averageMonthlyRent: number;
+  projectedAverageMonthlyRevenue: number;
+  projectedAverageMonthlyRent: number;
+  sbaRentCeilingMonthly: number;
+  peakRevenuePeriod: string | null;
+  peakMonthlyRevenue: number;
+  peakProjectedPeriod: string | null;
+  peakProjectedRevenue: number;
+}
+
+export interface PortfolioAnalyticsOptions {
+  syncedAddress?: string | null;
+  syncedCleanbiScore?: number | null;
+  referenceMonthIndex?: number;
+  referenceYear?: number;
+  dateRange?: PortfolioDateRange;
+  projectionAssumptions?: PortfolioProjectionAssumptions;
+}
+
+const PORTFOLIO_MONTH_ABBR = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+] as const;
+
+// Commercial laundromat seasonal demand weights summing cleanly to 12.00
+const PORTFOLIO_SEASONAL_WEIGHTS = [
+  1.05, // Jan — winter heavy laundry peak
+  1.01, // Feb
+  1.03, // Mar — spring turnover
+  0.99, // Apr
+  0.97, // May
+  0.94, // Jun — early summer dip
+  0.93, // Jul — seasonal trough
+  0.96, // Aug — back-to-school ramp
+  1.0, // Sep
+  1.02, // Oct
+  1.04, // Nov — holiday/winter buildup
+  1.06, // Dec — winter peak
+] as const;
+
+const DAYS_PER_MONTH = 30.4;
+
+function normalizeAddressKey(address: string): string {
+  return address.trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
+export function scoreToPortfolioCleanbiGrade(score: number): PortfolioCleanbiGrade {
+  if (score >= 85) return 'A';
+  if (score >= 70) return 'B';
+  if (score >= 55) return 'C';
+  return 'D';
+}
+
+export function classifyLocationPerformanceTier(score: number): LocationPerformanceTier {
+  if (score >= 82) return 'Top Performer';
+  if (score >= 68) return 'Strong';
+  if (score >= 52) return 'Watch';
+  return 'At Risk';
+}
+
+/**
+ * Deterministic 0-100 Location Performance Score combining:
+ * - CLEANBI™ Location Score (50% weight -> 0-50 pts)
+ * - Monthly Revenue Velocity vs. commercial laundromat benchmarks (35% weight -> 0-35 pts;
+ *   $15,000/mo stabilized median = 22 pts, $30,000+/mo flagship = 35 pts)
+ * - Rent-to-Revenue Margin Health (15% weight -> 0-15 pts; <=18% = 15, <=22% = 11, <=26% = 6, >26% = 2)
+ */
+export function calculateLocationPerformanceScore(params: {
+  cleanbiScore: number;
+  monthlyRevenue: number;
+  monthlyRent?: number;
+  rentToRevenuePercent?: number;
+}): LocationPerformanceResult {
+  const safeCleanbi = Number.isFinite(params.cleanbiScore)
+    ? Math.min(100, Math.max(0, params.cleanbiScore))
+    : 0;
+  const safeRevenue = Number.isFinite(params.monthlyRevenue)
+    ? Math.max(0, params.monthlyRevenue)
+    : 0;
+  const safeRent =
+    typeof params.monthlyRent === 'number' && Number.isFinite(params.monthlyRent)
+      ? Math.max(0, params.monthlyRent)
+      : 0;
+
+  const cleanbiComponent = Math.round(safeCleanbi * 0.5);
+
+  let revenueRaw = 0;
+  if (safeRevenue > 0) {
+    if (safeRevenue <= 15_000) {
+      revenueRaw = (safeRevenue / 15_000) * 22;
+    } else if (safeRevenue < 30_000) {
+      revenueRaw = 22 + ((safeRevenue - 15_000) / 15_000) * 13;
+    } else {
+      revenueRaw = 35;
+    }
+  }
+  const revenueComponent = Math.min(35, Math.max(0, Math.round(revenueRaw)));
+
+  let efficiencyComponent = 0;
+  if (safeRevenue > 0) {
+    const ratioPct =
+      typeof params.rentToRevenuePercent === 'number' &&
+      Number.isFinite(params.rentToRevenuePercent)
+        ? Math.max(0, params.rentToRevenuePercent)
+        : (safeRent / safeRevenue) * 100;
+
+    if (ratioPct <= 18) {
+      efficiencyComponent = 15;
+    } else if (ratioPct <= 22) {
+      efficiencyComponent = 11;
+    } else if (ratioPct <= 26) {
+      efficiencyComponent = 6;
+    } else {
+      efficiencyComponent = 2;
+    }
+  }
+
+  const score = Math.min(
+    100,
+    Math.max(0, cleanbiComponent + revenueComponent + efficiencyComponent)
+  );
+
+  return {
+    score,
+    tier: classifyLocationPerformanceTier(score),
+    breakdown: {
+      cleanbiComponent,
+      revenueComponent,
+      efficiencyComponent,
+    },
+  };
+}
+
+/**
+ * Computes a deterministic multi-period Performance Score sparkline series and
+ * previous-period delta for a single store, reconciled strictly to `currentScore`.
+ */
+export function calculateStorePerformanceTrend(params: {
+  currentScore: number;
+  cleanbiScore: number;
+  monthlyRevenue: number;
+  monthlyRent: number;
+  rentToRevenuePercent: number;
+  status: LocationStatus;
+  machineCount: number;
+  operationalCount: number;
+  serviceDueCount?: number;
+  previousPerformanceScore?: number;
+  previousMonthlyRevenue?: number;
+  dateRange?: PortfolioDateRange;
+  referenceMonthIndex?: number;
+  referenceYear?: number;
+}): StorePerformanceTrend {
+  const safeCurrentScore = Number.isFinite(params.currentScore)
+    ? Math.min(100, Math.max(0, Math.round(params.currentScore)))
+    : 0;
+  const safeCleanbi = Number.isFinite(params.cleanbiScore)
+    ? Math.min(100, Math.max(0, Math.round(params.cleanbiScore)))
+    : 0;
+  const safeRevenue = Number.isFinite(params.monthlyRevenue)
+    ? Math.max(0, Math.round(params.monthlyRevenue))
+    : 0;
+  const safeRent = Number.isFinite(params.monthlyRent)
+    ? Math.max(0, Math.round(params.monthlyRent))
+    : 0;
+  const safeRentRatio = Number.isFinite(params.rentToRevenuePercent)
+    ? Math.max(0, params.rentToRevenuePercent)
+    : 0;
+
+  const now = new Date();
+  const refMonth =
+    typeof params.referenceMonthIndex === 'number' &&
+    Number.isInteger(params.referenceMonthIndex) &&
+    params.referenceMonthIndex >= 0 &&
+    params.referenceMonthIndex <= 11
+      ? params.referenceMonthIndex
+      : now.getMonth();
+  const refYear =
+    typeof params.referenceYear === 'number' &&
+    Number.isInteger(params.referenceYear) &&
+    params.referenceYear >= 2000 &&
+    params.referenceYear <= 2100
+      ? params.referenceYear
+      : now.getFullYear();
+
+  const dateRange: PortfolioDateRange = params.dateRange ?? '6m';
+  let monthOffsets: number[];
+  if (dateRange === 'ytd') {
+    const span = Math.max(1, refMonth);
+    const pointCount = Math.min(6, Math.max(2, span + 1));
+    monthOffsets = Array.from({ length: pointCount }, (_, idx) => {
+      if (idx === pointCount - 1) return 0;
+      const ratio = (pointCount - 1 - idx) / (pointCount - 1);
+      return Math.max(1, Math.round(span * ratio));
+    });
+    // Ensure strictly decreasing offsets ending at 0
+    for (let i = monthOffsets.length - 2; i >= 0; i -= 1) {
+      if (monthOffsets[i] <= monthOffsets[i + 1]) {
+        monthOffsets[i] = monthOffsets[i + 1] + 1;
+      }
+    }
+  } else if (dateRange === '12m') {
+    monthOffsets = [10, 8, 6, 4, 2, 0];
+  } else if (dateRange === 'all') {
+    monthOffsets = [20, 16, 12, 8, 4, 0];
+  } else {
+    monthOffsets = [5, 4, 3, 2, 1, 0];
+  }
+
+  const safeServiceDue =
+    typeof params.serviceDueCount === 'number' && Number.isFinite(params.serviceDueCount)
+      ? Math.max(0, params.serviceDueCount)
+      : 0;
+  const uptimeRatio =
+    params.machineCount > 0
+      ? Math.min(1, (params.operationalCount + safeServiceDue * 0.75) / params.machineCount)
+      : 1;
+
+  let previousPeriodScore: number;
+  if (
+    typeof params.previousPerformanceScore === 'number' &&
+    Number.isFinite(params.previousPerformanceScore)
+  ) {
+    previousPeriodScore = Math.min(100, Math.max(0, Math.round(params.previousPerformanceScore)));
+  } else if (
+    typeof params.previousMonthlyRevenue === 'number' &&
+    Number.isFinite(params.previousMonthlyRevenue) &&
+    params.previousMonthlyRevenue >= 0
+  ) {
+    previousPeriodScore = calculateLocationPerformanceScore({
+      cleanbiScore: safeCleanbi,
+      monthlyRevenue: params.previousMonthlyRevenue,
+      monthlyRent: safeRent,
+    }).score;
+  } else if (safeCurrentScore === 0 && safeRevenue === 0) {
+    previousPeriodScore = 0;
+  } else {
+    let momentumDelta = 0;
+    if (params.status === 'maintenance') {
+      momentumDelta = uptimeRatio < 0.6 ? -4 : -3;
+    } else if (params.status === 'setup') {
+      momentumDelta = safeRevenue > 0 ? 2 : 0;
+    } else {
+      const hasFleetDrag = params.machineCount > 0 && uptimeRatio < 0.75;
+      const hasRentDrag = safeRentRatio > 26;
+      if (hasFleetDrag && hasRentDrag) {
+        momentumDelta = -3;
+      } else if (hasFleetDrag || hasRentDrag) {
+        momentumDelta = -2;
+      } else if (safeCleanbi >= 85 && safeRevenue >= 20_000 && safeRentRatio <= 20) {
+        momentumDelta = 3;
+      } else if (safeCleanbi >= 75 && safeRevenue >= 12_000 && safeRentRatio <= 22) {
+        momentumDelta = 2;
+      } else if (safeCleanbi >= 65 && safeRevenue > 0 && safeRentRatio <= 24) {
+        momentumDelta = 1;
+      } else {
+        momentumDelta = 0;
+      }
+    }
+    previousPeriodScore = Math.min(100, Math.max(0, safeCurrentScore - momentumDelta));
+  }
+
+  const deltaPoints = safeCurrentScore - previousPeriodScore;
+  const direction: PerformanceTrendDirection =
+    deltaPoints > 0 ? 'improving' : deltaPoints < 0 ? 'declining' : 'stable';
+
+  const lastIdx = monthOffsets.length - 1;
+  const points: StorePerformanceTrendPoint[] = monthOffsets.map((monthsAgo, idx) => {
+    const absoluteMonth = refYear * 12 + refMonth - monthsAgo;
+    const year = Math.floor(absoluteMonth / 12);
+    const monthIndex = ((absoluteMonth % 12) + 12) % 12;
+    const shortYear = String(year).slice(-2);
+    const period =
+      dateRange === 'all'
+        ? `${PORTFOLIO_MONTH_ABBR[monthIndex]} '${shortYear}`
+        : PORTFOLIO_MONTH_ABBR[monthIndex];
+    const fullPeriodLabel = `${PORTFOLIO_MONTH_ABBR[monthIndex]} ${year}`;
+    const seasonalWeight = PORTFOLIO_SEASONAL_WEIGHTS[monthIndex];
+
+    if (idx === lastIdx) {
+      return {
+        period,
+        fullPeriodLabel,
+        score: safeCurrentScore,
+        monthlyRevenue: safeRevenue,
+        cleanbiScore: safeCleanbi,
+      };
+    }
+
+    if (idx === lastIdx - 1) {
+      const prevRev =
+        typeof params.previousMonthlyRevenue === 'number' &&
+        Number.isFinite(params.previousMonthlyRevenue) &&
+        params.previousMonthlyRevenue >= 0
+          ? Math.round(params.previousMonthlyRevenue)
+          : Math.max(
+              0,
+              Math.round(safeRevenue * (1 - deltaPoints * 0.018) * (0.97 + (seasonalWeight - 1) * 0.4))
+            );
+      return {
+        period,
+        fullPeriodLabel,
+        score: previousPeriodScore,
+        monthlyRevenue: prevRev,
+        cleanbiScore: safeCleanbi,
+      };
+    }
+
+    const stepsBack = lastIdx - idx;
+    const seasonalNudge = Math.round((seasonalWeight - 1) * 28);
+    // Smooth trajectory anchored to deltaPoints with gentle seasonal inflection
+    const projectedBackScore =
+      deltaPoints === 0
+        ? safeCurrentScore + (safeRevenue > 0 ? Math.max(-1, Math.min(1, seasonalNudge)) : 0)
+        : Math.round(
+            safeCurrentScore -
+              deltaPoints * (0.65 * stepsBack + 0.35) +
+              Math.max(-1, Math.min(1, seasonalNudge))
+          );
+
+    const clampedScore = Math.min(100, Math.max(0, projectedBackScore));
+    const estRevenue = Math.max(
+      0,
+      Math.round(safeRevenue * Math.max(0.55, 1 - deltaPoints * stepsBack * 0.012) * seasonalWeight)
+    );
+
+    return {
+      period,
+      fullPeriodLabel,
+      score: clampedScore,
+      monthlyRevenue: estRevenue,
+      cleanbiScore: safeCleanbi,
+    };
+  });
+
+  const prevPoint = points[Math.max(0, lastIdx - 1)];
+  const currPoint = points[lastIdx];
+
+  return {
+    currentScore: safeCurrentScore,
+    previousPeriodScore,
+    deltaPoints,
+    direction,
+    previousPeriodLabel: prevPoint?.fullPeriodLabel ?? 'Prior Period',
+    currentPeriodLabel: currPoint?.fullPeriodLabel ?? 'Current Period',
+    points,
+  };
+}
+
+/**
+ * Pure SVG coordinate & path builder for compact sparklines.
+ * Enforces a minimum vertical scale span so small 1-2 pt moves look proportionate,
+ * and handles flat, single-point, or empty inputs cleanly without NaN.
+ */
+export function buildSparklineGeometry(
+  values: readonly number[],
+  width: number = 56,
+  height: number = 20,
+  padding: number = 2.5
+): SparklineGeometry {
+  const cleanValues = values.map((v) => (Number.isFinite(v) ? v : 0));
+  if (cleanValues.length === 0) {
+    return { points: [], linePath: '', areaPath: '', min: 0, max: 0 };
+  }
+
+  const rawMin = Math.min(...cleanValues);
+  const rawMax = Math.max(...cleanValues);
+  const innerWidth = Math.max(1, width - padding * 2);
+  const innerHeight = Math.max(1, height - padding * 2);
+
+  const spread = rawMax - rawMin;
+  const effectiveSpan = Math.max(spread, 8);
+  const mid = (rawMin + rawMax) / 2;
+  const domainMin = mid - effectiveSpan / 2;
+  const domainMax = mid + effectiveSpan / 2;
+
+  const points: SparklineCoordinate[] = cleanValues.map((value, idx) => {
+    const x =
+      cleanValues.length === 1
+        ? width / 2
+        : padding + (idx / (cleanValues.length - 1)) * innerWidth;
+    const norm = spread === 0 ? 0.5 : (value - domainMin) / (domainMax - domainMin);
+    const y = padding + (1 - Math.min(1, Math.max(0, norm))) * innerHeight;
+    return {
+      x: Math.round(x * 100) / 100,
+      y: Math.round(y * 100) / 100,
+      value,
+    };
+  });
+
+  const linePath = points
+    .map((pt, idx) => `${idx === 0 ? 'M' : 'L'} ${pt.x} ${pt.y}`)
+    .join(' ');
+  const baselineY = Math.round((height - 1) * 100) / 100;
+  const firstPt = points[0];
+  const lastPt = points[points.length - 1];
+  const areaPath =
+    points.length >= 2
+      ? `${linePath} L ${lastPt.x} ${baselineY} L ${firstPt.x} ${baselineY} Z`
+      : '';
+
+  return {
+    points,
+    linePath,
+    areaPath,
+    min: rawMin,
+    max: rawMax,
+  };
+}
+
+function valuationMultipleForGrade(grade: PortfolioCleanbiGrade): number {
+  if (grade === 'A') return 4.35;
+  if (grade === 'B') return 3.85;
+  if (grade === 'C') return 3.35;
+  return 2.85;
+}
+
+function statusProductivityFactor(status: LocationStatus): number {
+  if (status === 'active') return 1.0;
+  if (status === 'maintenance') return 0.84;
+  return 0.25;
+}
+
+function estimateMonthlyRevenueFromEquipment(
+  storeEquipment: EquipmentRecord[],
+  status: LocationStatus
+): number {
+  const statusFactor = statusProductivityFactor(status);
+  let monthlyGross = 0;
+
+  for (const machine of storeEquipment) {
+    if (machine.status === 'out_of_service') continue;
+    const uptimeFactor = machine.status === 'service_due' ? 0.75 : 1.0;
+
+    if (machine.category === 'Washer') {
+      const vend = machine.vendPrice > 0 ? machine.vendPrice : 4.75;
+      monthlyGross += vend * 3.8 * DAYS_PER_MONTH * uptimeFactor;
+    } else if (machine.category === 'Dryer') {
+      const vend = machine.vendPrice > 0 ? machine.vendPrice : 2.25;
+      monthlyGross += vend * 3.4 * DAYS_PER_MONTH * uptimeFactor;
+    } else if (machine.vendPrice > 0) {
+      monthlyGross += machine.vendPrice * 2.0 * DAYS_PER_MONTH * uptimeFactor;
+    }
+  }
+
+  return Math.round(monthlyGross * statusFactor);
+}
+
+/**
+ * Dynamically calculates Total Portfolio Value, Average CLEANBI™ Score, and
+ * Total Annual Revenue across all saved locations in the portfolio.
+ */
+export function buildPortfolioSummaryMetrics(
+  locations: LocationRecord[],
+  equipment: EquipmentRecord[],
+  options?: PortfolioAnalyticsOptions
+): PortfolioSummaryMetrics {
+  const syncedKey =
+    options?.syncedAddress && options.syncedAddress.trim().length > 0
+      ? normalizeAddressKey(options.syncedAddress)
+      : null;
+
+  const stores: PortfolioStoreMetric[] = locations.map((loc) => {
+    const storeEq = equipment.filter((eq) => eq.locationId === loc.id);
+    const machineCount = storeEq.length;
+    const operationalCount = storeEq.filter((eq) => eq.status === 'operational').length;
+    const safeRent = Number.isFinite(loc.monthlyRent) ? Math.max(0, loc.monthlyRent) : 0;
+
+    // 1. Monthly & annual revenue
+    let monthlyRevenue = 0;
+    if (
+      typeof loc.monthlyRevenue === 'number' &&
+      Number.isFinite(loc.monthlyRevenue) &&
+      loc.monthlyRevenue > 0
+    ) {
+      monthlyRevenue = Math.round(loc.monthlyRevenue);
+    } else if (machineCount > 0) {
+      monthlyRevenue = estimateMonthlyRevenueFromEquipment(storeEq, loc.status);
+    } else if (safeRent > 0) {
+      // Commercial 18% rent-to-revenue benchmark scaled by store status when fleet is not yet logged
+      monthlyRevenue = Math.round((safeRent / 0.18) * statusProductivityFactor(loc.status));
+    }
+
+    const annualRevenue = monthlyRevenue * 12;
+    const rentRatio = monthlyRevenue > 0 ? safeRent / monthlyRevenue : safeRent > 0 ? 1 : 0;
+    const rentToRevenuePercent =
+      monthlyRevenue > 0 ? Math.round(rentRatio * 1000) / 10 : 0;
+
+    // 2. CLEANBI™ score (explicit persisted score -> synced CLEANBI match -> deterministic store underwriting score)
+    let cleanbiScore: number;
+    if (typeof loc.cleanbiScore === 'number' && Number.isFinite(loc.cleanbiScore)) {
+      cleanbiScore = Math.min(100, Math.max(0, Math.round(loc.cleanbiScore)));
+    } else if (
+      syncedKey &&
+      typeof options?.syncedCleanbiScore === 'number' &&
+      Number.isFinite(options.syncedCleanbiScore) &&
+      normalizeAddressKey(loc.address) === syncedKey
+    ) {
+      cleanbiScore = Math.min(100, Math.max(0, Math.round(options.syncedCleanbiScore)));
+    } else {
+      let computed = 74;
+      if (loc.status === 'active') computed += 8;
+      else if (loc.status === 'maintenance') computed -= 6;
+      else computed -= 10;
+
+      if (machineCount > 0) {
+        const uptimeRatio = operationalCount / machineCount;
+        computed += Math.round((uptimeRatio - 0.85) * 28);
+      }
+
+      if (monthlyRevenue > 0 && safeRent > 0) {
+        if (rentRatio <= 0.18) computed += 6;
+        else if (rentRatio <= 0.22) computed += 2;
+        else if (rentRatio <= 0.28) computed -= 6;
+        else computed -= 14;
+      }
+
+      cleanbiScore = Math.min(96, Math.max(30, computed));
+    }
+
+    const cleanbiGrade = scoreToPortfolioCleanbiGrade(cleanbiScore);
+
+    // 3. Estimated store value (explicit value -> SDE × CLEANBI multiple with equipment asset floor)
+    let estimatedValue: number;
+    if (
+      typeof loc.estimatedValue === 'number' &&
+      Number.isFinite(loc.estimatedValue) &&
+      loc.estimatedValue > 0
+    ) {
+      estimatedValue = Math.round(loc.estimatedValue);
+    } else {
+      const sdeMargin =
+        monthlyRevenue > 0 && safeRent > 0
+          ? Math.max(0.18, Math.min(0.42, 0.52 - rentRatio))
+          : 0.34;
+      const multiple = valuationMultipleForGrade(cleanbiGrade);
+      const earningsValue = Math.round(annualRevenue * sdeMargin * multiple);
+      const equipmentAssetFloor = machineCount * 6_500;
+      estimatedValue = Math.max(earningsValue, equipmentAssetFloor);
+    }
+
+    const performance = calculateLocationPerformanceScore({
+      cleanbiScore,
+      monthlyRevenue,
+      monthlyRent: safeRent,
+      rentToRevenuePercent,
+    });
+
+    const serviceDueCount = storeEq.filter((eq) => eq.status === 'service_due').length;
+
+    const performanceTrend = calculateStorePerformanceTrend({
+      currentScore: performance.score,
+      cleanbiScore,
+      monthlyRevenue,
+      monthlyRent: safeRent,
+      rentToRevenuePercent,
+      status: loc.status,
+      machineCount,
+      operationalCount,
+      serviceDueCount,
+      previousPerformanceScore: loc.previousPerformanceScore,
+      previousMonthlyRevenue: loc.previousMonthlyRevenue,
+      dateRange: options?.dateRange,
+      referenceMonthIndex: options?.referenceMonthIndex,
+      referenceYear: options?.referenceYear,
+    });
+
+    return {
+      locationId: loc.id,
+      storeName: loc.name,
+      address: loc.address,
+      status: loc.status,
+      monthlyRent: Math.round(safeRent),
+      monthlyRevenue,
+      annualRevenue,
+      cleanbiScore,
+      cleanbiGrade,
+      performanceScore: performance.score,
+      performanceTier: performance.tier,
+      performanceBreakdown: performance.breakdown,
+      performanceTrend,
+      estimatedValue,
+      machineCount,
+      operationalCount,
+      rentToRevenuePercent,
+    };
+  });
+
+  const locationCount = stores.length;
+  const activeLocationCount = stores.filter((s) => s.status === 'active').length;
+  const totalPortfolioValue = stores.reduce((sum, s) => sum + s.estimatedValue, 0);
+  const averageStoreValue =
+    locationCount > 0 ? Math.round(totalPortfolioValue / locationCount) : 0;
+  const averageCleanbiScore =
+    locationCount > 0
+      ? Math.round((stores.reduce((sum, s) => sum + s.cleanbiScore, 0) / locationCount) * 10) / 10
+      : null;
+  const averageCleanbiGrade =
+    averageCleanbiScore !== null ? scoreToPortfolioCleanbiGrade(averageCleanbiScore) : null;
+  const totalMonthlyRevenue = stores.reduce((sum, s) => sum + s.monthlyRevenue, 0);
+  const totalAnnualRevenue = stores.reduce((sum, s) => sum + s.annualRevenue, 0);
+  const totalMonthlyRent = stores.reduce((sum, s) => sum + s.monthlyRent, 0);
+  const totalAnnualRent = totalMonthlyRent * 12;
+  const rentToRevenuePercent =
+    totalMonthlyRevenue > 0
+      ? Math.round((totalMonthlyRent / totalMonthlyRevenue) * 1000) / 10
+      : 0;
+
+  return {
+    locationCount,
+    activeLocationCount,
+    totalPortfolioValue,
+    averageStoreValue,
+    averageCleanbiScore,
+    averageCleanbiGrade,
+    totalAnnualRevenue,
+    totalMonthlyRevenue,
+    totalMonthlyRent,
+    totalAnnualRent,
+    rentToRevenuePercent,
+    stores,
+  };
+}
+
+/**
+ * Generates a historical monthly revenue & rental cost time series aggregated
+ * across all saved locations in the current portfolio, filterable by date range
+ * ('6m', 'ytd', '12m', 'all').
+ */
+export function buildPortfolioHistoricalTrend(
+  locations: LocationRecord[],
+  equipment: EquipmentRecord[],
+  options?: PortfolioAnalyticsOptions
+): PortfolioHistoricalTrendResult {
+  const summary = buildPortfolioSummaryMetrics(locations, equipment, options);
+  const dateRange: PortfolioDateRange = options?.dateRange ?? '12m';
+  const now = new Date();
+  const refMonth =
+    typeof options?.referenceMonthIndex === 'number' &&
+    Number.isInteger(options.referenceMonthIndex) &&
+    options.referenceMonthIndex >= 0 &&
+    options.referenceMonthIndex <= 11
+      ? options.referenceMonthIndex
+      : now.getMonth();
+  const refYear =
+    typeof options?.referenceYear === 'number' &&
+    Number.isInteger(options.referenceYear) &&
+    options.referenceYear >= 2000 &&
+    options.referenceYear <= 2100
+      ? options.referenceYear
+      : now.getFullYear();
+
+  // Always synthesize a 24-month master timeline so TTM reconciles cleanly to
+  // totalAnnualRevenue and shorter windows ('6m', 'ytd') inherit accurate prior-month MoM %.
+  const TOTAL_HISTORY_MONTHS = 24;
+  const masterPoints = Array.from({ length: TOTAL_HISTORY_MONTHS }, (_, idx) => {
+    const monthsAgo = TOTAL_HISTORY_MONTHS - 1 - idx; // 23 .. 0
+    const absoluteMonth = refYear * 12 + refMonth - monthsAgo;
+    const year = Math.floor(absoluteMonth / 12);
+    const monthIndex = ((absoluteMonth % 12) + 12) % 12;
+    const weight = PORTFOLIO_SEASONAL_WEIGHTS[monthIndex];
+
+    // Trailing 12 months run at 1.0x current portfolio run-rate; prior year (12..23 months ago)
+    // reflects a realistic ~4.5% commercial vend & occupancy maturation ramp.
+    const isPriorYear = monthsAgo >= 12;
+    const yearScale = isPriorYear ? 0.94 + ((idx / 11) * 0.04) : 1.0;
+    const rentYearScale = isPriorYear ? 0.97 : 1.0;
+
+    const monthlyRevenue = Math.round(summary.totalMonthlyRevenue * weight * yearScale);
+    const monthlyRent = Math.round(summary.totalMonthlyRent * rentYearScale);
+    const shortYear = String(year).slice(-2);
+
+    return {
+      period:
+        dateRange === 'all'
+          ? `${PORTFOLIO_MONTH_ABBR[monthIndex]} '${shortYear}`
+          : PORTFOLIO_MONTH_ABBR[monthIndex],
+      fullPeriodLabel: `${PORTFOLIO_MONTH_ABBR[monthIndex]} ${year}`,
+      monthIndex,
+      year,
+      monthlyRevenue,
+      monthlyRent,
+    };
+  });
+
+  // Reconcile rounding drift on the final month so the trailing 12 months sum
+  // to summary.totalAnnualRevenue exactly.
+  const trailing12Slice = masterPoints.slice(TOTAL_HISTORY_MONTHS - 12);
+  if (summary.totalAnnualRevenue > 0 && trailing12Slice.length === 12) {
+    const ttmSum = trailing12Slice.reduce((acc, p) => acc + p.monthlyRevenue, 0);
+    const delta = summary.totalAnnualRevenue - ttmSum;
+    masterPoints[TOTAL_HISTORY_MONTHS - 1].monthlyRevenue = Math.max(
+      0,
+      masterPoints[TOTAL_HISTORY_MONTHS - 1].monthlyRevenue + delta
+    );
+  }
+
+  // Derive smooth, earnings-anchored monthly Estimated Portfolio Value across the
+  // 24-month master timeline so the terminal month reconciles exactly to summary.totalPortfolioValue.
+  const totalEquipmentAssetFloor = Math.min(
+    summary.totalPortfolioValue,
+    summary.stores.reduce((sum, s) => sum + s.machineCount * 6_500, 0)
+  );
+  const earningsValuationComponent = Math.max(
+    0,
+    summary.totalPortfolioValue - totalEquipmentAssetFloor
+  );
+
+  const rollingEarningsBasis = masterPoints.map((_, idx) => {
+    const windowStart = Math.max(0, idx - 2);
+    let sumBasis = 0;
+    let count = 0;
+    for (let j = windowStart; j <= idx; j += 1) {
+      const m = masterPoints[j];
+      const net = m.monthlyRevenue - m.monthlyRent;
+      sumBasis += net > 0 ? net : m.monthlyRevenue;
+      count += 1;
+    }
+    return count > 0 ? sumBasis / count : 0;
+  });
+
+  const terminalEarningsBasis = rollingEarningsBasis[TOTAL_HISTORY_MONTHS - 1] ?? 0;
+
+  const masterWithValue = masterPoints.map((pt, idx) => {
+    let estimatedPortfolioValue = 0;
+    if (summary.totalPortfolioValue > 0) {
+      if (idx === TOTAL_HISTORY_MONTHS - 1) {
+        estimatedPortfolioValue = summary.totalPortfolioValue;
+      } else if (terminalEarningsBasis > 0) {
+        const rawRatio = rollingEarningsBasis[idx] / terminalEarningsBasis;
+        const clampedRatio = Math.max(0.75, Math.min(1.15, rawRatio));
+        // Gentle maturation trajectory reflecting equipment/lease seasoning alongside trailing earnings
+        const monthsBack = TOTAL_HISTORY_MONTHS - 1 - idx;
+        const seasoningFactor = 1 - monthsBack * 0.0022;
+        estimatedPortfolioValue = Math.max(
+          totalEquipmentAssetFloor,
+          Math.round(
+            totalEquipmentAssetFloor +
+              earningsValuationComponent * clampedRatio * seasoningFactor
+          )
+        );
+      } else {
+        const monthsBack = TOTAL_HISTORY_MONTHS - 1 - idx;
+        estimatedPortfolioValue = Math.max(
+          0,
+          Math.round(summary.totalPortfolioValue * (1 - monthsBack * 0.002))
+        );
+      }
+    }
+    return {
+      ...pt,
+      estimatedPortfolioValue,
+    };
+  });
+
+  const windowCount =
+    dateRange === '6m'
+      ? 6
+      : dateRange === 'ytd'
+        ? refMonth + 1
+        : dateRange === 'all'
+          ? TOTAL_HISTORY_MONTHS
+          : 12;
+
+  const startIndex = Math.max(0, TOTAL_HISTORY_MONTHS - windowCount);
+  const windowPoints = masterWithValue.slice(startIndex);
+
+  let peakRevenuePeriod: string | null = null;
+  let peakMonthlyRevenue = 0;
+  let peakPortfolioValuePeriod: string | null = null;
+  let peakPortfolioValue = 0;
+
+  const series: PortfolioMonthlyTrendPoint[] = windowPoints.map((pt, idx) => {
+    const masterIdx = startIndex + idx;
+    // Keep the first visible point in '12m' and 'all' as baseline (null) while giving
+    // sub-window filters ('6m', 'ytd') accurate MoM % against their preceding month.
+    const prevPoint =
+      idx > 0
+        ? windowPoints[idx - 1]
+        : (dateRange === '6m' || dateRange === 'ytd') && masterIdx > 0
+          ? masterWithValue[masterIdx - 1]
+          : null;
+
+    const revenueMomPercent =
+      prevPoint !== null && prevPoint.monthlyRevenue > 0
+        ? Math.round(((pt.monthlyRevenue - prevPoint.monthlyRevenue) / prevPoint.monthlyRevenue) * 1000) /
+          10
+        : null;
+
+    const rentMomPercent =
+      prevPoint !== null && prevPoint.monthlyRent > 0
+        ? Math.round(((pt.monthlyRent - prevPoint.monthlyRent) / prevPoint.monthlyRent) * 1000) /
+          10
+        : null;
+
+    const portfolioValueMomPercent =
+      prevPoint !== null && prevPoint.estimatedPortfolioValue > 0
+        ? Math.round(
+            ((pt.estimatedPortfolioValue - prevPoint.estimatedPortfolioValue) /
+              prevPoint.estimatedPortfolioValue) *
+              1000
+          ) / 10
+        : null;
+
+    const rentToRevenuePercent =
+      pt.monthlyRevenue > 0
+        ? Math.round((pt.monthlyRent / pt.monthlyRevenue) * 1000) / 10
+        : 0;
+
+    if (pt.monthlyRevenue > peakMonthlyRevenue) {
+      peakMonthlyRevenue = pt.monthlyRevenue;
+      peakRevenuePeriod = pt.fullPeriodLabel;
+    }
+
+    if (pt.estimatedPortfolioValue > peakPortfolioValue) {
+      peakPortfolioValue = pt.estimatedPortfolioValue;
+      peakPortfolioValuePeriod = pt.fullPeriodLabel;
+    }
+
+    return {
+      period: pt.period,
+      fullPeriodLabel: pt.fullPeriodLabel,
+      monthIndex: pt.monthIndex,
+      year: pt.year,
+      monthlyRevenue: pt.monthlyRevenue,
+      monthlyRent: pt.monthlyRent,
+      netAfterRent: pt.monthlyRevenue - pt.monthlyRent,
+      rentToRevenuePercent,
+      revenueMomPercent,
+      rentMomPercent,
+      estimatedPortfolioValue: pt.estimatedPortfolioValue,
+      portfolioValueMomPercent,
+      activeStoreCount: summary.activeLocationCount,
+    };
+  });
+
+  const periodRevenue = series.reduce((sum, p) => sum + p.monthlyRevenue, 0);
+  const periodRentalCost = series.reduce((sum, p) => sum + p.monthlyRent, 0);
+  const ttmRevenue = masterPoints
+    .slice(TOTAL_HISTORY_MONTHS - 12)
+    .reduce((sum, p) => sum + p.monthlyRevenue, 0);
+  const ttmRentalCost = masterPoints
+    .slice(TOTAL_HISTORY_MONTHS - 12)
+    .reduce((sum, p) => sum + p.monthlyRent, 0);
+
+  const monthCount = series.length;
+  const averageMonthlyRevenue = monthCount > 0 ? Math.round(periodRevenue / monthCount) : 0;
+  const averageMonthlyRent = monthCount > 0 ? Math.round(periodRentalCost / monthCount) : 0;
+  const sbaRentCeilingMonthly = Math.round(averageMonthlyRevenue * 0.2);
+
+  const firstRev = series[0]?.monthlyRevenue ?? 0;
+  const lastRev = series[series.length - 1]?.monthlyRevenue ?? 0;
+  const periodGrowthPercent =
+    monthCount >= 2 && firstRev > 0
+      ? Math.round(((lastRev - firstRev) / firstRev) * 1000) / 10
+      : null;
+
+  const periodStartPortfolioValue = series[0]?.estimatedPortfolioValue ?? 0;
+  const periodEndPortfolioValue = series[series.length - 1]?.estimatedPortfolioValue ?? 0;
+  const periodValueChangeDollars = periodEndPortfolioValue - periodStartPortfolioValue;
+  const periodValueChangePercent =
+    monthCount >= 2 && periodStartPortfolioValue > 0
+      ? Math.round((periodValueChangeDollars / periodStartPortfolioValue) * 1000) / 10
+      : null;
+  const averagePortfolioValue =
+    monthCount > 0
+      ? Math.round(
+          series.reduce((sum, p) => sum + p.estimatedPortfolioValue, 0) / monthCount
+        )
+      : 0;
+
+  // Forward projected growth curve driven by aggregated portfolio run-rate + ActiveDealContext assumptions
+  const assumptions = options?.projectionAssumptions;
+  const cleanbiBand =
+    assumptions?.cleanbiBand ??
+    (summary.averageCleanbiGrade === 'A'
+      ? 'A'
+      : summary.averageCleanbiGrade === 'B'
+        ? 'B'
+        : 'C');
+
+  const organicAnnualGrowth =
+    cleanbiBand === 'A' ? 0.065 : cleanbiBand === 'B' ? 0.045 : 0.025;
+
+  const chips = new Set(assumptions?.valueAddChips ?? []);
+  const activeProjectionDrivers: string[] = [
+    `CLEANBI Grade ${cleanbiBand} organic demand (+${(organicAnnualGrowth * 100).toFixed(1)}%/yr)`,
+  ];
+
+  let leverLiftTarget = 0;
+  if (chips.has('vend_price_lift')) {
+    leverLiftTarget += 0.08;
+    activeProjectionDrivers.push('Vend Price Lift (+8%)');
+  }
+  if (chips.has('wdf')) {
+    leverLiftTarget += 0.14;
+    activeProjectionDrivers.push('Wash-Dry-Fold Expansion (+14%)');
+  }
+  if (chips.has('pickup_delivery')) {
+    leverLiftTarget += 0.09;
+    activeProjectionDrivers.push('Pickup & Delivery (+9%)');
+  }
+  if (chips.has('dexter_retool')) {
+    leverLiftTarget += 0.11;
+    activeProjectionDrivers.push('High-Spin Equipment Retool (+11%)');
+  }
+
+  const extraDealLift =
+    typeof assumptions?.monthlyGrossLiftPercent === 'number' &&
+    Number.isFinite(assumptions.monthlyGrossLiftPercent) &&
+    assumptions.monthlyGrossLiftPercent > 0
+      ? Math.min(0.45, assumptions.monthlyGrossLiftPercent / 100)
+      : 0;
+  if (extraDealLift > 0) {
+    leverLiftTarget = Math.max(leverLiftTarget, extraDealLift);
+    activeProjectionDrivers.push(
+      `Deal Simulator Upside (+${Math.round(extraDealLift * 100)}%)`
+    );
+  }
+
+  const leaseEscalationRate =
+    assumptions?.realEstateIncluded || chips.has('real_estate_included')
+      ? 0
+      : typeof assumptions?.leaseEscalationPercent === 'number' &&
+          Number.isFinite(assumptions.leaseEscalationPercent)
+        ? Math.max(0, Math.min(0.1, assumptions.leaseEscalationPercent / 100))
+        : 0.03;
+
+  if (assumptions?.realEstateIncluded || chips.has('real_estate_included')) {
+    activeProjectionDrivers.push('Real Estate Owned (0% rent escalation)');
+  }
+
+  const projectedCount = Math.max(1, windowCount);
+  const rawProjected = Array.from({ length: projectedCount }, (_, idx) => {
+    const step = idx + 1;
+    const absoluteMonth = refYear * 12 + refMonth + step;
+    const year = Math.floor(absoluteMonth / 12);
+    const monthIndex = ((absoluteMonth % 12) + 12) % 12;
+    const weight = PORTFOLIO_SEASONAL_WEIGHTS[monthIndex];
+    const shortYear = String(year).slice(-2);
+
+    const baselineRevenue = Math.round(summary.totalMonthlyRevenue * weight);
+    const organicFactor = Math.pow(1 + organicAnnualGrowth, step / 12);
+    // Value-add levers phase in smoothly over the first 9 months of execution
+    const rampProgress = Math.min(1, step / 9);
+    const leverFactor = 1 + leverLiftTarget * rampProgress;
+    const projectedRevenue = Math.round(baselineRevenue * organicFactor * leverFactor);
+
+    const baselineRent = Math.round(summary.totalMonthlyRent);
+    const completedYears = Math.floor((step - 1) / 12);
+    const rentEscalationFactor = Math.pow(1 + leaseEscalationRate, completedYears);
+    const projectedRent = Math.round(baselineRent * rentEscalationFactor);
+
+    return {
+      period:
+        dateRange === 'all'
+          ? `${PORTFOLIO_MONTH_ABBR[monthIndex]} '${shortYear}`
+          : `${PORTFOLIO_MONTH_ABBR[monthIndex]} '${shortYear}`,
+      fullPeriodLabel: `${PORTFOLIO_MONTH_ABBR[monthIndex]} ${year} (Proj.)`,
+      monthIndex,
+      year,
+      baselineRevenue,
+      projectedRevenue,
+      baselineRent,
+      projectedRent,
+    };
+  });
+
+  let peakProjectedPeriod: string | null = null;
+  let peakProjectedRevenue = 0;
+
+  const projectedSeries: PortfolioProjectedTrendPoint[] = rawProjected.map((pt, idx) => {
+    const prevProjectedRev =
+      idx > 0
+        ? rawProjected[idx - 1].projectedRevenue
+        : masterPoints[TOTAL_HISTORY_MONTHS - 1]?.monthlyRevenue ?? summary.totalMonthlyRevenue;
+    const prevProjectedRent =
+      idx > 0
+        ? rawProjected[idx - 1].projectedRent
+        : masterPoints[TOTAL_HISTORY_MONTHS - 1]?.monthlyRent ?? summary.totalMonthlyRent;
+
+    const projectedRevenueMomPercent =
+      prevProjectedRev > 0
+        ? Math.round(((pt.projectedRevenue - prevProjectedRev) / prevProjectedRev) * 1000) / 10
+        : null;
+    const projectedRentMomPercent =
+      prevProjectedRent > 0
+        ? Math.round(((pt.projectedRent - prevProjectedRent) / prevProjectedRent) * 1000) / 10
+        : null;
+
+    const revenueUpsideDollars = pt.projectedRevenue - pt.baselineRevenue;
+    const revenueUpsidePercent =
+      pt.baselineRevenue > 0
+        ? Math.round((revenueUpsideDollars / pt.baselineRevenue) * 1000) / 10
+        : 0;
+    const projectedRentToRevenuePercent =
+      pt.projectedRevenue > 0
+        ? Math.round((pt.projectedRent / pt.projectedRevenue) * 1000) / 10
+        : 0;
+
+    if (pt.projectedRevenue > peakProjectedRevenue) {
+      peakProjectedRevenue = pt.projectedRevenue;
+      peakProjectedPeriod = pt.fullPeriodLabel;
+    }
+
+    return {
+      period: pt.period,
+      fullPeriodLabel: pt.fullPeriodLabel,
+      monthIndex: pt.monthIndex,
+      year: pt.year,
+      baselineRevenue: pt.baselineRevenue,
+      projectedRevenue: pt.projectedRevenue,
+      baselineRent: pt.baselineRent,
+      projectedRent: pt.projectedRent,
+      revenueUpsideDollars,
+      revenueUpsidePercent,
+      projectedRevenueMomPercent,
+      projectedRentMomPercent,
+      projectedRentToRevenuePercent,
+      activeStoreCount: summary.activeLocationCount,
+    };
+  });
+
+  const projectedPeriodRevenue = projectedSeries.reduce((sum, p) => sum + p.projectedRevenue, 0);
+  const projectedPeriodRentalCost = projectedSeries.reduce((sum, p) => sum + p.projectedRent, 0);
+  const baselineForwardRevenue = projectedSeries.reduce((sum, p) => sum + p.baselineRevenue, 0);
+  const projectedUpsideDollars = projectedPeriodRevenue - baselineForwardRevenue;
+  const projectedUpsidePercent =
+    baselineForwardRevenue > 0
+      ? Math.round((projectedUpsideDollars / baselineForwardRevenue) * 1000) / 10
+      : 0;
+  const projectedAnnualizedGrowthPercent =
+    Math.round((organicAnnualGrowth + leverLiftTarget) * 1000) / 10;
+  const projectedAverageMonthlyRevenue =
+    projectedSeries.length > 0 ? Math.round(projectedPeriodRevenue / projectedSeries.length) : 0;
+  const projectedAverageMonthlyRent =
+    projectedSeries.length > 0
+      ? Math.round(projectedPeriodRentalCost / projectedSeries.length)
+      : 0;
+
+  return {
+    summary,
+    dateRange,
+    rangeLabel: PORTFOLIO_DATE_RANGE_LABELS[dateRange],
+    monthCount,
+    series,
+    projectedSeries,
+    periodRevenue,
+    periodRentalCost,
+    periodGrowthPercent,
+    periodStartPortfolioValue,
+    periodEndPortfolioValue,
+    periodValueChangeDollars,
+    periodValueChangePercent,
+    averagePortfolioValue,
+    peakPortfolioValue,
+    peakPortfolioValuePeriod,
+    projectedPeriodRevenue,
+    projectedPeriodRentalCost,
+    projectedUpsideDollars,
+    projectedUpsidePercent,
+    projectedAnnualizedGrowthPercent,
+    activeProjectionDrivers,
+    ttmRevenue,
+    ttmRentalCost,
+    averageMonthlyRevenue,
+    averageMonthlyRent,
+    projectedAverageMonthlyRevenue,
+    projectedAverageMonthlyRent,
+    sbaRentCeilingMonthly,
+    peakRevenuePeriod,
+    peakMonthlyRevenue,
+    peakProjectedPeriod,
+    peakProjectedRevenue,
+  };
+}
+
+const PORTFOLIO_USD_FORMATTER = new Intl.NumberFormat('en-US', {
+  style: 'currency',
+  currency: 'USD',
+  maximumFractionDigits: 0,
+});
+
+/**
+ * Custom Recharts tooltip formatter that renders any numeric, numeric-string,
+ * or array tooltip value with an explicit USD currency symbol (`$`).
+ */
+export function formatPortfolioTooltipCurrency(
+  value: number | string | ReadonlyArray<number | string> | null | undefined
+): string {
+  const raw = Array.isArray(value) ? value[0] : value;
+  const numeric = typeof raw === 'number' ? raw : Number(raw);
+  if (!Number.isFinite(numeric)) {
+    return '$0';
+  }
+  return PORTFOLIO_USD_FORMATTER.format(numeric);
+}
+
+export function formatSignedPortfolioCurrency(value: number): string {
+  if (!Number.isFinite(value) || value === 0) {
+    return '$0';
+  }
+  const absFormatted = PORTFOLIO_USD_FORMATTER.format(Math.abs(value));
+  return value > 0 ? `+${absFormatted}` : `-${absFormatted}`;
+}
+

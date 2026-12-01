@@ -1,17 +1,25 @@
 import { useState } from 'react';
-import { ArrowLeft, CreditCard, ExternalLink, Mail, ShieldCheck } from 'lucide-react';
+import { Clock, CreditCard, ExternalLink, Mail, ShieldCheck } from 'lucide-react';
 import {
-  LEGAL_COPY,
-  LOGO_ASSETS,
+  BRAND_NAME,
+  POLICY_EFFECTIVE_DATE,
+  SCORE_NAME,
   SUPPORT_EMAIL,
 } from '../config/brand-constants';
+import CompliancePageShell from './CompliancePageShell';
 
 interface RefundPolicyViewProps {
   onNavigate: (path: string) => void;
+  isAdmin?: boolean;
+  userEmail?: string | null;
 }
 
-export default function RefundPolicyView({ onNavigate }: RefundPolicyViewProps) {
-  const [portalEmail, setPortalEmail] = useState('');
+export default function RefundPolicyView({
+  onNavigate,
+  isAdmin = false,
+  userEmail = null,
+}: RefundPolicyViewProps) {
+  const [portalEmail, setPortalEmail] = useState(userEmail ?? '');
   const [portalLoading, setPortalLoading] = useState(false);
   const [portalUrl, setPortalUrl] = useState<string | null>(null);
   const [portalError, setPortalError] = useState<string | null>(null);
@@ -21,7 +29,7 @@ export default function RefundPolicyView({ onNavigate }: RefundPolicyViewProps) 
     if (portalLoading) return;
     const trimmed = portalEmail.trim();
     if (!trimmed || !trimmed.includes('@')) {
-      setPortalError('Enter the email address used during checkout.');
+      setPortalError('Enter the email address used during Stripe checkout.');
       return;
     }
 
@@ -42,100 +50,154 @@ export default function RefundPolicyView({ onNavigate }: RefundPolicyViewProps) 
       if (!resp.ok || !data.url) {
         setPortalError(
           data.error ||
-            'Unable to open Stripe Billing Portal. Email support for immediate help.'
+            `Unable to open Stripe Billing Portal. Email ${SUPPORT_EMAIL} for immediate help.`
         );
         return;
       }
       setPortalUrl(data.url);
     } catch {
-      setPortalError('Could not reach the billing portal service. Try again shortly.');
+      setPortalError(
+        `Could not reach the billing portal service. Email ${SUPPORT_EMAIL} and we will assist within 1 business day.`
+      );
     } finally {
       setPortalLoading(false);
     }
   }
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC] text-[#0A1628] flex flex-col">
-      <header className="bg-white border-b border-slate-200 h-14">
-        <div className="max-w-4xl mx-auto h-full px-4 sm:px-6 flex items-center justify-between gap-4">
-          <button
-            type="button"
-            onClick={() => onNavigate('/')}
-            className="h-10 w-40 overflow-hidden flex items-center shrink-0"
-            aria-label="WashBizHub Home"
-          >
-            <img
-              src={LOGO_ASSETS.horizontal}
-              alt="WashBizHub"
-              className="w-full h-full object-contain object-left scale-[1.42] origin-left"
-            />
-          </button>
-          <button
-            type="button"
-            onClick={() => onNavigate('/')}
-            className="text-xs font-semibold text-[#1D3461] hover:text-[#0A1628] flex items-center gap-1.5 whitespace-nowrap"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Back to WashBizHub</span>
-          </button>
-        </div>
-      </header>
-
-      <main className="flex-1 max-w-3xl w-full mx-auto px-4 sm:px-6 py-12 space-y-8">
-        <div className="space-y-2">
-          <div className="text-xs font-semibold uppercase tracking-wide text-[#2BB5B2]">
-            Clear Guarantee &amp; Billing Control
-          </div>
-          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#0A1628]">
-            30-Day Money-Back Guarantee &amp; Refund Policy
-          </h1>
-          <p className="text-sm text-slate-600">
-            Plain-language terms for every WashBizHub underwriting report, Acquisition Memo, Buyer Bundle, and subscription plan.
-          </p>
-        </div>
-
-        <section className="bg-white border border-slate-200 rounded-lg p-6 sm:p-8 space-y-6 text-sm text-slate-700 leading-relaxed">
-          <div className="flex items-start gap-3 p-4 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-900">
-            <ShieldCheck className="w-5 h-5 shrink-0 mt-0.5" aria-hidden="true" />
-            <p className="font-medium">{LEGAL_COPY.refundGuarantee}</p>
-          </div>
-
-          <div className="space-y-2">
-            <h2 className="text-base font-bold text-[#0A1628]">
-              1. Paid Underwriting Reports ($49, $129, $249)
-            </h2>
-            <p>
-              If a Full CLEANBI™ Report, Acquisition Memo, or Buyer Bundle is not useful for evaluating your laundromat deal, email{' '}
-              <span className="font-mono font-medium text-[#0A1628]">{SUPPORT_EMAIL}</span> within 30 calendar days of purchase with your order reference number. We issue a 100% refund back to your original payment method—no forms, no retention runaround.
+    <CompliancePageShell
+      activePath="/refund-policy"
+      eyebrow="30-Day Money-Back Guarantee & Billing Policy"
+      title="30-Day Money-Back Guarantee & Stripe Billing Control"
+      subtitle="Straightforward refund protection on every one-time report and first-month subscription, with 1-click self-serve cancellation via Stripe."
+      effectiveDate={POLICY_EFFECTIVE_DATE}
+      onNavigate={onNavigate}
+      isAdmin={isAdmin}
+      userEmail={userEmail}
+    >
+      <div className="space-y-6">
+        {/* Guarantee Summary Strip */}
+        <section className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div className="bg-[#0D1B30] border border-[#1E3354] rounded-lg p-5 space-y-1.5">
+            <div className="flex items-center gap-2 text-xs font-bold text-[#2BB5B2]">
+              <ShieldCheck className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span>Guarantee Window</span>
+            </div>
+            <div className="text-2xl font-bold font-mono tabular-nums text-white">30 Days</div>
+            <p className="text-xs text-slate-400">
+              100% money-back guarantee on one-time reports and first-month subscriptions.
             </p>
           </div>
 
-          <div className="space-y-2">
-            <h2 className="text-base font-bold text-[#0A1628]">
-              2. Pro ($149/mo) &amp; Broker/Elite ($399/mo) Subscriptions
-            </h2>
-            <p>
-              Monthly subscriptions renew automatically until cancelled and include a 30-day money-back guarantee on your initial charge. You can cancel anytime prior to your next billing date to stop future charges immediately.
+          <div className="bg-[#0D1B30] border border-[#1E3354] rounded-lg p-5 space-y-1.5">
+            <div className="flex items-center gap-2 text-xs font-bold text-[#C8A661]">
+              <Clock className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span>Refund Turnaround</span>
+            </div>
+            <div className="text-2xl font-bold font-mono tabular-nums text-white">
+              3 Business Days
+            </div>
+            <p className="text-xs text-slate-400">
+              Processed back to your original Stripe payment method upon email request.
             </p>
           </div>
 
-          <div id="manage-billing" className="pt-4 border-t border-slate-200 space-y-4">
-            <h2 className="text-base font-bold text-[#0A1628]">
-              3. Self-Service Stripe Billing Portal &amp; Direct Support
+          <div className="bg-[#0D1B30] border border-[#1E3354] rounded-lg p-5 space-y-1.5">
+            <div className="flex items-center gap-2 text-xs font-bold text-slate-200">
+              <CreditCard className="w-4 h-4 text-[#2BB5B2] shrink-0" aria-hidden="true" />
+              <span>Self-Serve Cancellation</span>
+            </div>
+            <div className="text-2xl font-bold font-mono tabular-nums text-white">Anytime</div>
+            <p className="text-xs text-slate-400">
+              Update cards, download invoices, or cancel directly in the Stripe Billing Portal.
+            </p>
+          </div>
+        </section>
+
+        {/* Detailed Policy Sections */}
+        <article className="bg-[#0D1B30] border border-[#1E3354] rounded-lg divide-y divide-[#1E3354] text-sm text-slate-300 leading-relaxed">
+          <section className="p-6 sm:p-8 space-y-3">
+            <h2 className="text-lg font-bold text-white">
+              01. One-Time Underwriting Reports ($49, $129, $249)
             </h2>
             <p>
-              Subscribers can update payment methods, download invoices, switch tiers, or cancel in one click through Stripe Billing Portal.
+              Every one-time purchase — including the <strong className="text-white">Full {SCORE_NAME}™ Report ($49)</strong>,{' '}
+              <strong className="text-white">Acquisition Memo ($129)</strong>, and{' '}
+              <strong className="text-white">Buyer Bundle ($249)</strong> — is backed by an unconditional{' '}
+              <strong className="text-white">30-day money-back guarantee</strong>. If the report is not useful for underwriting your laundromat deal, request a full 100% refund within 30 calendar days of purchase.
+            </p>
+          </section>
+
+          <section className="p-6 sm:p-8 space-y-3">
+            <h2 className="text-lg font-bold text-white">
+              02. First-Month Guarantee on Pro ($149/mo) &amp; Broker/Elite ($399/mo) Subscriptions
+            </h2>
+            <p>
+              Your initial month on <strong className="text-white">Pro ($149/mo)</strong> or{' '}
+              <strong className="text-white">Broker / Elite ($399/mo)</strong> is fully covered by our{' '}
+              <strong className="text-white">30-day money-back guarantee</strong>. Monthly subscriptions renew automatically via Stripe unless cancelled prior to the next billing date. You can cancel anytime to stop future renewals immediately, retaining access through the end of your current paid billing period.
+            </p>
+          </section>
+
+          <section className="p-6 sm:p-8 space-y-4">
+            <h2 className="text-lg font-bold text-white">
+              03. How to Request a Refund (Processed Within 3 Business Days)
+            </h2>
+            <p>
+              No cancellation hoops, phone calls, or multi-step forms. To request a refund:
+            </p>
+            <ol className="list-decimal pl-5 space-y-1.5 text-slate-300">
+              <li>
+                Send an email to{' '}
+                <a
+                  href={`mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent(
+                    'WashBizHub Refund Request'
+                  )}`}
+                  className="font-mono font-semibold text-[#2BB5B2] hover:text-white underline underline-offset-4"
+                >
+                  {SUPPORT_EMAIL}
+                </a>{' '}
+                using the email address associated with your Stripe receipt.
+              </li>
+              <li>
+                Include your Stripe receipt number or the property address / plan name purchased.
+              </li>
+              <li>
+                We confirm and issue your full refund in Stripe within{' '}
+                <strong className="text-white font-mono">3 business days</strong> (your bank or card issuer typically posts the credit within 5–10 business days after Stripe issues it).
+              </li>
+            </ol>
+            <div className="pt-1">
+              <a
+                href={`mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent(
+                  'WashBizHub Refund Request'
+                )}`}
+                className="min-h-[40px] px-4 py-2 rounded-md bg-[#C8A661] hover:bg-[#b8954d] text-[#0A1628] text-xs font-bold inline-flex items-center gap-2 transition-colors"
+              >
+                <Mail className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span>Request Refund via Email ({SUPPORT_EMAIL})</span>
+              </a>
+            </div>
+          </section>
+
+          <section id="manage-billing" className="p-6 sm:p-8 space-y-4">
+            <h2 className="text-lg font-bold text-white">
+              04. Manage or Cancel Subscription via Stripe Billing Portal
+            </h2>
+            <p>
+              Active {BRAND_NAME} subscribers can update payment methods, download itemized Stripe PDF invoices, switch between Pro and Broker/Elite, or cancel in one click through the secure Stripe Customer Billing Portal.
             </p>
 
             <form
               onSubmit={(e) => void handleOpenBillingPortal(e)}
-              className="p-4 rounded-md bg-[#F8FAFC] border border-slate-200 space-y-3"
+              className="p-4 sm:p-5 rounded-md bg-[#0A1628] border border-[#1E3354] space-y-3"
+              noValidate
             >
               <label
                 htmlFor="portal-email-input"
-                className="block text-xs font-semibold text-[#0A1628]"
+                className="block text-xs font-semibold text-slate-200"
               >
-                Account Email for Stripe Billing Portal
+                Checkout Email Address for Stripe Billing Portal
               </label>
               <div className="flex flex-col sm:flex-row gap-2.5">
                 <input
@@ -148,62 +210,45 @@ export default function RefundPolicyView({ onNavigate }: RefundPolicyViewProps) 
                     if (portalError) setPortalError(null);
                   }}
                   placeholder="you@example.com"
-                  className="flex-1 min-h-[40px] px-3 py-2 text-sm bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-[#2BB5B2]"
+                  className="flex-1 min-h-[42px] px-3.5 py-2 text-sm bg-[#07101F] text-white placeholder:text-slate-500 border border-[#1E3354] rounded-md focus:outline-none focus:ring-2 focus:ring-[#2BB5B2]"
                 />
                 <button
                   type="submit"
                   disabled={portalLoading}
-                  className="min-h-[40px] px-4 py-2 rounded-md bg-[#0A1628] hover:bg-[#1D3461] disabled:opacity-60 text-white text-xs font-semibold inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0"
+                  className="min-h-[42px] px-4 py-2 rounded-md bg-[#2BB5B2] hover:bg-[#249e9b] disabled:opacity-60 text-[#0A1628] text-xs font-bold inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0 transition-colors"
                 >
-                  <CreditCard className="w-4 h-4 text-[#C8A661]" aria-hidden="true" />
-                  <span>{portalLoading ? 'Opening Portal...' : 'Open Billing Portal'}</span>
+                  <CreditCard className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  <span>{portalLoading ? 'Opening Portal...' : 'Open Stripe Billing Portal'}</span>
                 </button>
               </div>
               {portalError && (
                 <p
                   role="alert"
-                  className="text-xs text-red-700 bg-red-50 border border-red-200 rounded px-3 py-2"
+                  className="text-xs text-red-200 bg-red-950/60 border border-red-500/40 rounded px-3 py-2"
                 >
                   {portalError}
                 </p>
               )}
               {portalUrl && (
-                <div className="p-3 rounded bg-emerald-50 border border-emerald-200 flex flex-wrap items-center justify-between gap-2 text-xs text-emerald-900">
-                  <span className="font-medium">Your secure Stripe Billing Portal session is ready.</span>
+                <div className="p-3 rounded bg-emerald-950/60 border border-emerald-500/40 flex flex-wrap items-center justify-between gap-2 text-xs text-emerald-100">
+                  <span className="font-medium">
+                    Your secure Stripe Billing Portal session is ready.
+                  </span>
                   <a
                     href={portalUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="font-bold text-[#0A1628] underline underline-offset-4 inline-flex items-center gap-1"
+                    className="font-bold text-[#C8A661] hover:text-white underline underline-offset-4 inline-flex items-center gap-1"
                   >
-                    <span>Launch Billing Portal</span>
+                    <span>Launch Stripe Billing Portal</span>
                     <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
                   </a>
                 </div>
               )}
             </form>
-
-            <div className="pt-1">
-              <a
-                href={`mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent(
-                  'WashBizHub Billing / Refund Request'
-                )}`}
-                className="inline-flex items-center gap-2 min-h-[40px] px-4 py-2 rounded-md border border-slate-300 bg-white hover:bg-slate-50 text-[#0A1628] text-xs font-semibold"
-              >
-                <Mail className="w-4 h-4 text-[#1D3461]" aria-hidden="true" />
-                <span>Email Billing Support ({SUPPORT_EMAIL})</span>
-              </a>
-            </div>
-          </div>
-        </section>
-      </main>
-
-      <footer className="bg-white border-t border-slate-200 py-6">
-        <div className="max-w-4xl mx-auto px-4 sm:px-6 text-xs text-slate-500 space-y-1">
-          <p className="font-medium text-slate-700">{LEGAL_COPY.trademarkFooter}</p>
-          <p>{LEGAL_COPY.notFinancialAdvice}</p>
-        </div>
-      </footer>
-    </div>
+          </section>
+        </article>
+      </div>
+    </CompliancePageShell>
   );
 }

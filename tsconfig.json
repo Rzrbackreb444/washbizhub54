@@ -17,6 +17,6 @@
     "noUnusedParameters": true,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["src", "vite.config.ts"],
-  "exclude": ["src/**/*.test.ts", "vault"]
+  "include": ["src", "shared", "vite.config.ts"],
+  "exclude": ["src/**/*.test.ts", "shared/**/*.test.ts", "vault"]
 }

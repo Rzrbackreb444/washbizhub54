@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Building2,
@@ -57,15 +57,37 @@ import DossierReconVisualStrip, {
   SourceStatusBadge,
 } from './DossierReconVisualStrip';
 import DossierPdfPreviewModal from './DossierPdfPreviewModal';
+import UnderwritingProgressDeck from './UnderwritingProgressDeck';
+import {
+  InstitutionalEmptyState,
+  StrategistDraftingSkeleton,
+} from './InstitutionalStates';
 import SystemHealthCard from './SystemHealthCard';
 import LeaseRedFlagScorerCard from './LeaseRedFlagScorerCard';
 import { DscrGaugeDial, ExpenseWaterfallBar } from './DealVisualCharts';
+import GrossRevenueTrendChart from './GrossRevenueTrendChart';
+import LivePricingBandBar from './LivePricingBandBar';
+import SbaGuardrailsPanel from './SbaGuardrailsPanel';
+import EquipmentValuationPanel from './EquipmentValuationPanel';
+import { ClickableMetric, MetricInspectorProvider } from './MetricInspector';
+import {
+  DealAnalyticsChartsRow,
+  SbaGuardrailCompactStrip,
+  TopHeroKpiStrip,
+  type DashboardControlTab,
+} from './DealDashboardLayers';
+import type { RevenueTrendMode } from '../engines/revenue-trend';
 import {
   evaluateLeaseRedFlags,
   type AssignmentClauseRisk,
   type DemolitionClauseRisk,
 } from '../engines/lease-scorer';
 import type { ExpenseWaterfallSegment } from '../engines/deal-simulator-pro';
+import { useActiveDeal } from '../context/ActiveDealContext';
+import {
+  EQUIPMENT_AGE_META,
+  LEASE_TERM_META,
+} from '../engines/active-deal-pricing';
 import type {
   CapexRetoolRisk,
   DossierReconResponse,
@@ -182,9 +204,29 @@ interface LiveDealDossierViewProps {
 export default function LiveDealDossierView({
   prefilledDeal,
 }: LiveDealDossierViewProps) {
+  const {
+    syncedLocation,
+    simProInput,
+    levers,
+    viewPerspective,
+    equipmentInput,
+    workingCapitalReserve,
+    pricing,
+    updateSimProInput,
+    updateLevers,
+    setViewPerspective,
+    updateEquipmentInput,
+    updateEquipmentTier,
+    setWorkingCapitalReserve,
+    setValuationMode,
+    applyRecommendedPrice,
+  } = useActiveDeal();
+  const initialActiveSyncRef = useRef(false);
+
   const [address, setAddress] = useState('');
   const [includePerplexity, setIncludePerplexity] = useState(false);
   const [reconLoading, setReconLoading] = useState(false);
+  const [reconCompleting, setReconCompleting] = useState(false);
   const [reconError, setReconError] = useState<string | null>(null);
   const [recon, setRecon] = useState<DossierReconResponse | null>(null);
 
@@ -194,6 +236,71 @@ export default function LiveDealDossierView({
   const [notes, setNotes] = useState('');
 
   const [activeMode, setActiveMode] = useState<StrategistMode>('buyer');
+  const [controlTab, setControlTab] = useState<DashboardControlTab>('deal_financing');
+
+  const applyActiveDealToDossier = useCallback(() => {
+    const resolvedAddr =
+      syncedLocation?.address?.trim() ||
+      (simProInput.propertyLabel &&
+      simProInput.propertyLabel !== 'Oakridge Plaza Laundromat (28 Washers)'
+        ? simProInput.propertyLabel.trim()
+        : '');
+    if (resolvedAddr) {
+      setAddress(resolvedAddr);
+    }
+    const realEstateIncluded = levers.valueAddChips.includes('real_estate_included');
+    const equipAvgYears = EQUIPMENT_AGE_META[levers.equipmentAge].avgYears;
+    const leaseYrs = LEASE_TERM_META[levers.leaseTerm].leaseYearsValue;
+    setInputs((prev) => ({
+      ...prev,
+      askingPrice: simProInput.askingPrice > 0 ? simProInput.askingPrice : prev.askingPrice,
+      monthlyGrossRevenue:
+        simProInput.monthlyGrossRevenue > 0
+          ? simProInput.monthlyGrossRevenue
+          : prev.monthlyGrossRevenue,
+      monthlyBaseAndNnnRent: realEstateIncluded
+        ? 0
+        : simProInput.monthlyRent >= 0
+          ? simProInput.monthlyRent
+          : prev.monthlyBaseAndNnnRent,
+      monthlyWaterBill:
+        simProInput.monthlyWaterSewerBill > 0
+          ? Math.round(simProInput.monthlyWaterSewerBill * 0.58)
+          : prev.monthlyWaterBill,
+      monthlySewerBill:
+        simProInput.monthlyWaterSewerBill > 0
+          ? Math.round(simProInput.monthlyWaterSewerBill * 0.42)
+          : prev.monthlySewerBill,
+      monthlyGasBill:
+        simProInput.monthlyGasElectricBill > 0
+          ? Math.round(simProInput.monthlyGasElectricBill * 0.45)
+          : prev.monthlyGasBill,
+      monthlyElectricBill:
+        simProInput.monthlyGasElectricBill > 0
+          ? Math.round(simProInput.monthlyGasElectricBill * 0.55)
+          : prev.monthlyElectricBill,
+      monthlyPayroll:
+        simProInput.monthlyPayroll >= 0 ? simProInput.monthlyPayroll : prev.monthlyPayroll,
+      washerCount:
+        simProInput.washerCount > 0 ? simProInput.washerCount : prev.washerCount,
+      avgEquipmentAgeYears: equipAvgYears,
+      leaseYearsRemaining: leaseYrs,
+      realEstateIncluded,
+      estimatedRealEstateValue: levers.realEstateValueEstimate,
+      avgWashVendPrice: simProInput.baseAvgVendPrice,
+      waterRatePerKGal: simProInput.waterSewerCostPerKGal,
+      wdfMonthlyRevenue: levers.valueAddChips.includes('wdf')
+        ? Math.max(2_800, simProInput.wdfMonthlyRevenue)
+        : simProInput.wdfMonthlyRevenue,
+    }));
+  }, [syncedLocation, simProInput, levers]);
+
+  // Auto-hydrate from global ActiveDealContext on initial mount when no broker pipeline deal overrides
+  useEffect(() => {
+    if (prefilledDeal || initialActiveSyncRef.current) return;
+    initialActiveSyncRef.current = true;
+    applyActiveDealToDossier();
+  }, [prefilledDeal, applyActiveDealToDossier]);
 
   useEffect(() => {
     if (!prefilledDeal) return;
@@ -259,6 +366,9 @@ export default function LiveDealDossierView({
     useState<AssignmentClauseRisk>('landlord_consent_required');
   const [demolitionClause, setDemolitionClause] =
     useState<DemolitionClauseRisk>('none');
+  const [revenueTrendMode, setRevenueTrendMode] =
+    useState<RevenueTrendMode>('historical');
+  const [showProjectedOverlay, setShowProjectedOverlay] = useState<boolean>(false);
 
   const underwriting = useMemo(
     () => evaluateLiveDealUnderwriting(inputs),
@@ -406,10 +516,12 @@ export default function LiveDealDossierView({
       return;
     }
 
+    setReconCompleting(false);
     setReconLoading(true);
     setReconError(null);
     setSaveMessage(null);
     setSaveError(null);
+    let succeeded = false;
 
     try {
       const token = await getAdminToken();
@@ -436,12 +548,17 @@ export default function LiveDealDossierView({
       setAddress(payload.formattedAddress || queryAddress);
       setStrategiesByMode({});
       setStrategyError(null);
+      succeeded = true;
     } catch (err) {
       setReconError(
         err instanceof Error ? err.message : 'Unable to reach Live Deal Dossier API.'
       );
     } finally {
       setReconLoading(false);
+      if (succeeded) {
+        setReconCompleting(true);
+        window.setTimeout(() => setReconCompleting(false), 400);
+      }
     }
   }
 
@@ -601,7 +718,8 @@ export default function LiveDealDossierView({
   }
 
   return (
-    <div className="space-y-6">
+    <MetricInspectorProvider isAdmin={true} viewPerspective={viewPerspective}>
+      <div className="space-y-6">
       {/* Page Header & One-Address Command Bar */}
       <section className="bg-white border border-slate-200 rounded-lg p-5 space-y-4">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-slate-200 pb-4">
@@ -648,6 +766,101 @@ export default function LiveDealDossierView({
               <span>Branded PDF Dossier</span>
             </button>
           </div>
+        </div>
+
+        {/* 3-LAYER BROKER COMMAND DECK (Synced with ActiveDealContext; Broker Talk Track strictly Broker Split only) */}
+        <div className="space-y-4">
+          {/* Layer 1: 4 Hero KPI Cards */}
+          <TopHeroKpiStrip
+            isAdmin={true}
+            viewPerspective={viewPerspective}
+            onChangeViewPerspective={setViewPerspective}
+            actionSlot={
+              <button
+                type="button"
+                onClick={applyActiveDealToDossier}
+                className="min-h-[36px] md:min-h-[30px] px-3 py-1 rounded-md border border-slate-700 bg-[#0F172A] hover:border-[#C8A661] text-xs font-semibold text-white inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+              >
+                <RefreshCw className="w-3.5 h-3.5 text-[#C8A661]" aria-hidden="true" />
+                <span>Sync Call Inputs</span>
+              </button>
+            }
+          />
+
+          {/* Layer 2: Two High-Impact Recharts Analytics (Waterfall + Expense/Margin Donut) */}
+          <DealAnalyticsChartsRow />
+
+          {/* Layer 3: Pinned 4 SBA Guardrail Badges + 3 Clean Progressive Disclosure Tabs */}
+          <SbaGuardrailCompactStrip
+            activeTab={controlTab}
+            onSelectTab={setControlTab}
+          />
+
+          {controlTab === 'deal_financing' && (
+            <div role="tabpanel" aria-label="Deal and Financing controls">
+              <LivePricingBandBar
+                compact
+                isAdmin
+                viewPerspective={viewPerspective}
+                onChangeViewPerspective={setViewPerspective}
+                askingPrice={simProInput.askingPrice}
+                onChangeAskingPrice={(nextPrice) => {
+                  updateSimProInput({ askingPrice: nextPrice });
+                  setInputs((prev) => ({ ...prev, askingPrice: nextPrice }));
+                }}
+                onSnapPrice={(target) => {
+                  applyRecommendedPrice(target);
+                  const snapped =
+                    target === 'recommended_ask'
+                      ? pricing.recommendedAskingPrice
+                      : target === 'max_sba'
+                        ? pricing.maxSbaBankableOffer
+                        : pricing.targetNegotiationPrice;
+                  if (snapped > 0) {
+                    setInputs((prev) => ({
+                      ...prev,
+                      askingPrice: Math.round(snapped / 1_000) * 1_000,
+                    }));
+                  }
+                }}
+                onChangeValuationMode={setValuationMode}
+                pricing={pricing}
+                syncedLocation={syncedLocation}
+                propertyLabel={address || simProInput.propertyLabel}
+              />
+            </div>
+          )}
+
+          {controlTab === 'equipment_retool' && (
+            <div role="tabpanel" aria-label="Equipment and Retool controls">
+              <EquipmentValuationPanel
+                compact
+                equipmentInput={equipmentInput}
+                equipmentValuation={pricing.equipmentValuation}
+                assetFloorTriggered={pricing.assetFloorTriggered}
+                assetFloorBanner={pricing.assetFloorBanner}
+                cashFlowBusinessValuation={pricing.cashFlowBusinessValuation}
+                equipmentAgeBand={levers.equipmentAge}
+                onUpdateEquipmentInput={updateEquipmentInput}
+                onUpdateEquipmentTier={updateEquipmentTier}
+                onSelectEquipmentAgeBand={(band) => updateLevers({ equipmentAge: band })}
+              />
+            </div>
+          )}
+
+          {controlTab === 'sba_guardrails' && (
+            <div role="tabpanel" aria-label="SBA Guardrails controls">
+              <SbaGuardrailsPanel
+                compact
+                guardrails={pricing.guardrails}
+                workingCapitalReserve={workingCapitalReserve}
+                onChangeWorkingCapitalReserve={setWorkingCapitalReserve}
+                monthlyWaterSewerBill={simProInput.monthlyWaterSewerBill}
+                monthlyGasElectricBill={simProInput.monthlyGasElectricBill}
+                onChangeUtilityBills={(patch) => updateSimProInput(patch)}
+              />
+            </div>
+          )}
         </div>
 
         <form
@@ -706,6 +919,16 @@ export default function LiveDealDossierView({
             </div>
           </div>
         </form>
+
+        {(reconLoading || reconCompleting) && (
+          <UnderwritingProgressDeck
+            active={reconLoading}
+            completing={reconCompleting}
+            address={address}
+            mode="dossier"
+            includePerplexity={includePerplexity}
+          />
+        )}
 
         {reconError && (
           <div
@@ -1108,6 +1331,19 @@ export default function LiveDealDossierView({
             </section>
           )}
 
+          {/* Gross Revenue Trend Visualization (Historical TTM, Projected Growth Overlay & 5-Yr Forecast) */}
+          <GrossRevenueTrendChart
+            liveMonthlyGrossOverride={inputs.monthlyGrossRevenue}
+            liveWdfMonthlyOverride={inputs.wdfMonthlyRevenue}
+            liveWaterImpliedAnnualOverride={underwriting.waterImpliedAnnualGross}
+            liveAnnualSdeOverride={underwriting.verifiedAnnualSde}
+            liveEbitdaMultiple={pricing.adjustedEbitdaMultiple}
+            mode={revenueTrendMode}
+            onModeChange={setRevenueTrendMode}
+            showProjectedOverlay={showProjectedOverlay}
+            onToggleProjectedOverlay={setShowProjectedOverlay}
+          />
+
           {/* 4-Mode AI Deal Strategist */}
           <section
             aria-label="4-Mode AI Deal Strategist"
@@ -1195,7 +1431,14 @@ export default function LiveDealDossierView({
                 </div>
               )}
 
-              {activeStrategy ? (
+              {strategyLoading ? (
+                <StrategistDraftingSkeleton
+                  modeLabel={
+                    STRATEGIST_MODES.find((m) => m.id === activeMode)?.label ??
+                    'Deal Strategy'
+                  }
+                />
+              ) : activeStrategy ? (
                 <div className="space-y-4">
                   <div>
                     <div className="text-[11px] font-bold uppercase tracking-wider text-[#2BB5B2]">
@@ -1314,14 +1557,27 @@ export default function LiveDealDossierView({
                   )}
                 </div>
               ) : (
-                <div className="text-center py-6 space-y-2">
-                  <p className="text-sm font-semibold text-[#0A1628]">
-                    Select a mode and click Generate Strategy
-                  </p>
-                  <p className="text-xs text-slate-600 max-w-md mx-auto">
-                    Combines your live location reconnaissance, water-bill audit, rent ratio, verified SDE, SBA DSCR, and equipment age into an actionable broker playbook.
-                  </p>
-                </div>
+                <InstitutionalEmptyState
+                  schematic="dossier"
+                  compact
+                  eyebrow="AI Deal Strategist Ready"
+                  title={`Generate a ${
+                    STRATEGIST_MODES.find((m) => m.id === activeMode)?.shortLabel ?? 'Deal'
+                  } underwriting & equity playbook`}
+                  description="Turns your live location recon, metered water-bill audit, lease ratio, SDE, SBA DSCR, and fleet age into a clear negotiation and equity-lift blueprint."
+                  framework={{
+                    what: 'Produces 3 grounded price anchors (Low Anchor, Fair Market Target, Optimized Exit Ceiling) plus exact seller/buyer talk tracks.',
+                    why: 'Quantifies whether a listing is overpriced—or if vend increases, lease extensions, or a Dexter retool can add +$25k to +$250k+ in post-close equity.',
+                    how: 'Confirm the live call numbers on the right, then click below to draft your broker-ready brief in ~10 seconds.',
+                  }}
+                  primaryAction={{
+                    label: `Generate ${
+                      STRATEGIST_MODES.find((m) => m.id === activeMode)?.shortLabel ??
+                      'Strategy'
+                    } Strategy`,
+                    onClick: () => void handleGenerateStrategy(activeMode),
+                  }}
+                />
               )}
             </div>
           </section>
@@ -1360,8 +1616,13 @@ export default function LiveDealDossierView({
                   <div className="text-[11px] font-medium text-slate-500">
                     Verified Annual SDE
                   </div>
-                  <div className="mt-1 text-lg font-bold font-mono text-[#0A1628] tabular-nums">
-                    {fmtUsd(underwriting.verifiedAnnualSde)}
+                  <div className="mt-1">
+                    <ClickableMetric
+                      metricKey="sde_ebitda"
+                      surface="light"
+                      className="text-lg font-bold font-mono text-[#0A1628] tabular-nums"
+                      value={fmtUsd(underwriting.verifiedAnnualSde)}
+                    />
                   </div>
                   <div className="text-[11px] text-slate-600">
                     {underwriting.sdeMarginPercent}% margin
@@ -1372,16 +1633,19 @@ export default function LiveDealDossierView({
                   <div className="text-[11px] font-medium text-slate-500">
                     SBA 7(a) DSCR
                   </div>
-                  <div
-                    className={`mt-1 text-lg font-bold font-mono tabular-nums ${
-                      underwriting.dscrVerdict === 'bankable'
-                        ? 'text-emerald-700'
-                        : underwriting.dscrVerdict === 'borderline'
-                          ? 'text-amber-700'
-                          : 'text-red-700'
-                    }`}
-                  >
-                    {underwriting.sba7aDscr.toFixed(2)}x
+                  <div className="mt-1">
+                    <ClickableMetric
+                      metricKey="dscr"
+                      surface="light"
+                      className={`text-lg font-bold font-mono tabular-nums ${
+                        underwriting.dscrVerdict === 'bankable'
+                          ? 'text-emerald-700'
+                          : underwriting.dscrVerdict === 'borderline'
+                            ? 'text-amber-700'
+                            : 'text-red-700'
+                      }`}
+                      value={`${underwriting.sba7aDscr.toFixed(2)}x`}
+                    />
                   </div>
                   <div className="text-[11px] text-slate-600 uppercase font-semibold">
                     {underwriting.dscrVerdict.replace('_', ' ')} · Yr-1{' '}
@@ -1393,18 +1657,23 @@ export default function LiveDealDossierView({
                   <div className="text-[11px] font-medium text-slate-500">
                     Rent-to-Revenue
                   </div>
-                  <div
-                    className={`mt-1 text-lg font-bold font-mono tabular-nums ${
-                      underwriting.rentHealth === 'red_flag'
-                        ? 'text-red-700'
-                        : underwriting.rentHealth === 'watch'
-                          ? 'text-amber-700'
-                          : 'text-[#0A1628]'
-                    }`}
-                  >
-                    {inputs.realEstateIncluded
-                      ? 'Owned RE'
-                      : `${underwriting.rentToRevenuePercent}%`}
+                  <div className="mt-1">
+                    <ClickableMetric
+                      metricKey="rent_to_revenue"
+                      surface="light"
+                      className={`text-lg font-bold font-mono tabular-nums ${
+                        underwriting.rentHealth === 'red_flag'
+                          ? 'text-red-700'
+                          : underwriting.rentHealth === 'watch'
+                            ? 'text-amber-700'
+                            : 'text-[#0A1628]'
+                      }`}
+                      value={
+                        inputs.realEstateIncluded
+                          ? 'Owned RE'
+                          : `${underwriting.rentToRevenuePercent}%`
+                      }
+                    />
                   </div>
                   <div className="text-[11px] text-slate-600">
                     Utilities: {underwriting.utilityToRevenuePercent}% of gross
@@ -1415,17 +1684,20 @@ export default function LiveDealDossierView({
                   <div className="text-[11px] font-medium text-slate-500">
                     CapEx Retool Risk
                   </div>
-                  <div
-                    className={`mt-1 text-lg font-bold font-mono uppercase tabular-nums ${
-                      underwriting.capexRetoolRisk === 'critical' ||
-                      underwriting.capexRetoolRisk === 'high'
-                        ? 'text-red-700'
-                        : underwriting.capexRetoolRisk === 'moderate'
-                          ? 'text-amber-700'
-                          : 'text-emerald-700'
-                    }`}
-                  >
-                    {underwriting.capexRetoolRisk}
+                  <div className="mt-1">
+                    <ClickableMetric
+                      metricKey="retool_capex"
+                      surface="light"
+                      className={`text-lg font-bold font-mono uppercase tabular-nums ${
+                        underwriting.capexRetoolRisk === 'critical' ||
+                        underwriting.capexRetoolRisk === 'high'
+                          ? 'text-red-700'
+                          : underwriting.capexRetoolRisk === 'moderate'
+                            ? 'text-amber-700'
+                            : 'text-emerald-700'
+                      }`}
+                      value={underwriting.capexRetoolRisk}
+                    />
                   </div>
                   <div className="text-[11px] text-slate-600">
                     Est. {fmtUsd(underwriting.estimatedRetoolCost)}
@@ -1788,8 +2060,45 @@ export default function LiveDealDossierView({
         </div>
 
         {filteredSavedDossiers.length === 0 ? (
-          <div className="p-8 text-center text-sm text-slate-500">
-            No saved deal dossiers match this filter yet. Run recon on an address and click <strong>Save Dossier</strong>.
+          <div className="p-5">
+            <InstitutionalEmptyState
+              schematic="dossier"
+              compact
+              eyebrow={savedFilter === 'all' ? 'Saved Deal Dossiers' : 'Filtered Dossiers'}
+              title={
+                savedFilter === 'all'
+                  ? 'Save your first live deal dossier to compare exit upside side-by-side'
+                  : 'No saved dossiers match this CRM filter'
+              }
+              description={
+                savedFilter === 'all'
+                  ? 'Run live reconnaissance on any U.S. laundromat address above and save it to persist your CLEANBI™ grade, SDE model, and GSE sync status across devices.'
+                  : 'Switch back to All dossiers to inspect every saved underwriting record.'
+              }
+              framework={
+                savedFilter === 'all'
+                  ? {
+                      what: 'Archives every analyzed address with its verified CLEANBI™ grade, metered water audit, DSCR, and asking-price band.',
+                      why: 'Comparing multiple deals side-by-side exposes which store delivers the cleanest $25k–$250k+ value-add upside before you risk earnest money.',
+                      how: 'Run the live Dallas sample recon below or paste any seller listing address at the top, then click Save Dossier.',
+                    }
+                  : undefined
+              }
+              primaryAction={
+                savedFilter !== 'all'
+                  ? {
+                      label: 'Show All Dossiers',
+                      onClick: () => setSavedFilter('all'),
+                    }
+                  : {
+                      label: 'Run Sample Deal Recon',
+                      onClick: () => {
+                        setAddress('2100 Ross Ave, Dallas, TX 75201');
+                        void runReconLookup('2100 Ross Ave, Dallas, TX 75201');
+                      },
+                    }
+              }
+            />
           </div>
         ) : (
           <div className="overflow-x-auto">
@@ -1890,6 +2199,8 @@ export default function LiveDealDossierView({
           inputs={inputs}
           underwriting={underwriting}
           leaseScore={leaseScore}
+          pricing={pricing}
+          levers={levers}
           strategy={activeStrategy}
           activeMode={activeMode}
           crmSyncStatus={crmSyncStatus}
@@ -1897,6 +2208,7 @@ export default function LiveDealDossierView({
           notes={notes}
         />
       )}
-    </div>
+      </div>
+    </MetricInspectorProvider>
   );
 }

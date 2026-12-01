@@ -1,0 +1,153 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  calculateDepreciatedUnitValue,
+  calculatePiecewiseResidualRatio,
+  DEFAULT_EQUIPMENT_VALUATION_INPUT,
+  EQUIPMENT_BRAND_PROFILES,
+  evaluateEquipmentFleetValuation,
+  SALVAGE_FLOOR_RATIO,
+} from './equipmentValuation';
+import { DEFAULT_DEAL_LEVERS, evaluateActiveDealPricing } from './active-deal-pricing';
+import { DEFAULT_DEAL_SIMULATOR_PRO_INPUT } from './deal-simulator-pro';
+
+test('Piecewise brand depreciation matches exact curves for Speed Queen, Dexter, and Other at ages 3, 7, and 13', () => {
+  const cost = 100_000;
+
+  // Age 3 (<= 5): cost * (residualAt5)^(3/5)
+  const sq3 = calculateDepreciatedUnitValue({ replacementCost: cost, brand: 'speed_queen', ageYears: 3 });
+  const dex3 = calculateDepreciatedUnitValue({ replacementCost: cost, brand: 'dexter', ageYears: 3 });
+  const oth3 = calculateDepreciatedUnitValue({ replacementCost: cost, brand: 'other', ageYears: 3 });
+
+  assert.equal(sq3, Math.round(cost * Math.pow(0.7, 3 / 5)));
+  assert.equal(dex3, Math.round(cost * Math.pow(0.65, 3 / 5)));
+  assert.equal(oth3, Math.round(cost * Math.pow(0.5, 3 / 5)));
+  assert.ok(sq3 > dex3 && dex3 > oth3);
+
+  // Age 7 (5 < age <= 10): cost * residualAt5 * (residualAt10/residualAt5)^(2/5)
+  const sq7 = calculateDepreciatedUnitValue({ replacementCost: cost, brand: 'speed_queen', ageYears: 7 });
+  const dex7 = calculateDepreciatedUnitValue({ replacementCost: cost, brand: 'dexter', ageYears: 7 });
+  const oth7 = calculateDepreciatedUnitValue({ replacementCost: cost, brand: 'other', ageYears: 7 });
+
+  assert.equal(sq7, Math.round(cost * 0.7 * Math.pow(0.45 / 0.7, 2 / 5)));
+  assert.equal(dex7, Math.round(cost * 0.65 * Math.pow(0.4 / 0.65, 2 / 5)));
+  assert.equal(oth7, Math.round(cost * 0.5 * Math.pow(0.25 / 0.5, 2 / 5)));
+  assert.ok(sq7 > dex7 && dex7 > oth7);
+
+  // Age 13 (> 10): linear decline from residualAt10 to 12% salvage floor at usefulLife
+  // Speed Queen (usefulLife 15): 0.45 - ((13-10)/(15-10))*(0.45 - 0.12) = 0.252 -> $25,200
+  const sq13 = calculateDepreciatedUnitValue({ replacementCost: cost, brand: 'speed_queen', ageYears: 13 });
+  assert.equal(sq13, 25_200);
+
+  // Dexter (usefulLife 14): 0.40 - ((13-10)/(14-10))*(0.40 - 0.12) = 0.19 -> $19,000
+  const dex13 = calculateDepreciatedUnitValue({ replacementCost: cost, brand: 'dexter', ageYears: 13 });
+  assert.equal(dex13, 19_000);
+
+  // Other (usefulLife 10): clamped cleanly at 12% salvage floor -> $12,000
+  const oth13 = calculateDepreciatedUnitValue({ replacementCost: cost, brand: 'other', ageYears: 13 });
+  assert.equal(oth13, Math.round(cost * SALVAGE_FLOOR_RATIO));
+  assert.equal(calculatePiecewiseResidualRatio('other', 13), SALVAGE_FLOOR_RATIO);
+});
+
+test('All 11 commercial laundry brands and 4 condition multipliers behave deterministically', () => {
+  assert.equal(Object.keys(EQUIPMENT_BRAND_PROFILES).length, 11);
+
+  const excellent = evaluateEquipmentFleetValuation({
+    ...DEFAULT_EQUIPMENT_VALUATION_INPUT,
+    brand: 'speed_queen',
+    averageAgeYears: 6,
+    condition: 'excellent',
+  });
+  const good = evaluateEquipmentFleetValuation({
+    ...DEFAULT_EQUIPMENT_VALUATION_INPUT,
+    brand: 'speed_queen',
+    averageAgeYears: 6,
+    condition: 'good',
+  });
+  const fair = evaluateEquipmentFleetValuation({
+    ...DEFAULT_EQUIPMENT_VALUATION_INPUT,
+    brand: 'speed_queen',
+    averageAgeYears: 6,
+    condition: 'fair',
+  });
+  const poor = evaluateEquipmentFleetValuation({
+    ...DEFAULT_EQUIPMENT_VALUATION_INPUT,
+    brand: 'speed_queen',
+    averageAgeYears: 6,
+    condition: 'poor',
+  });
+
+  assert.ok(excellent.depreciatedEquipmentFmv > good.depreciatedEquipmentFmv);
+  assert.ok(good.depreciatedEquipmentFmv > fair.depreciatedEquipmentFmv);
+  assert.ok(fair.depreciatedEquipmentFmv > poor.depreciatedEquipmentFmv);
+  assert.equal(
+    good.assetFloorValue,
+    good.depreciatedEquipmentFmv + good.infrastructureBuildoutValue
+  );
+});
+
+test('Strict No Double-Counting on profitable stores vs Asset-Floor override on turnaround deals', () => {
+  // 1. Profitable store: Cash-Flow Valuation ($674k) exceeds Asset Floor (~$357k)
+  // NEVER add Depreciated Equipment FMV on top of (SDE x Multiple)
+  const profitable = evaluateActiveDealPricing(
+    DEFAULT_DEAL_SIMULATOR_PRO_INPUT,
+    { ...DEFAULT_DEAL_LEVERS, valueAddChips: [] },
+    DEFAULT_EQUIPMENT_VALUATION_INPUT
+  );
+
+  assert.equal(profitable.assetFloorTriggered, false);
+  assert.equal(profitable.assetFloorBanner, null);
+  assert.equal(
+    profitable.recommendedAskingPrice,
+    profitable.cashFlowBusinessValuation,
+    'Profitable store MUST NOT double-count depreciated equipment FMV on top of SDE x Multiple'
+  );
+  assert.ok(profitable.equipmentValuation.depreciatedEquipmentFmv > 100_000);
+
+  // 2. Turnaround / Low-Cash-Flow store: Cash-Flow Valuation drops below Asset / Infrastructure Floor
+  const turnaroundInput = {
+    ...DEFAULT_DEAL_SIMULATOR_PRO_INPUT,
+    monthlyGrossRevenue: 11_000,
+    monthlyRent: 3_500,
+    monthlyWaterSewerBill: 1_200,
+    monthlyGasElectricBill: 1_100,
+    monthlyPayroll: 1_500,
+    retoolEnabled: false,
+  };
+  const turnaroundEquip = {
+    ...DEFAULT_EQUIPMENT_VALUATION_INPUT,
+    brand: 'speed_queen' as const,
+    averageAgeYears: 4,
+    condition: 'good' as const,
+    infrastructureBuildoutValue: 120_000,
+  };
+  const turnaround = evaluateActiveDealPricing(
+    turnaroundInput,
+    { ...DEFAULT_DEAL_LEVERS, equipmentAge: '0_5', valueAddChips: [] },
+    turnaroundEquip
+  );
+
+  assert.ok(turnaround.cashFlowBusinessValuation < turnaround.equipmentValuation.assetFloorValue);
+  assert.equal(turnaround.assetFloorTriggered, true);
+  assert.equal(turnaround.recommendedAskingPrice, turnaround.equipmentValuation.assetFloorValue);
+  assert.ok(
+    turnaround.assetFloorBanner &&
+      turnaround.assetFloorBanner.includes('Asset-Floor / Turnaround Deal')
+  );
+});
+
+test('Fleet age 11+ flags explicit 5-Year Retool CapEx Liability while 0-5 yrs has $0 liability', () => {
+  const modern = evaluateEquipmentFleetValuation({
+    ...DEFAULT_EQUIPMENT_VALUATION_INPUT,
+    brand: 'dexter',
+    averageAgeYears: 3,
+  });
+  const aging = evaluateEquipmentFleetValuation({
+    ...DEFAULT_EQUIPMENT_VALUATION_INPUT,
+    brand: 'dexter',
+    averageAgeYears: 13,
+  });
+
+  assert.equal(modern.fiveYearRetoolCapexLiability, 0);
+  assert.ok(aging.fiveYearRetoolCapexLiability > 100_000);
+});

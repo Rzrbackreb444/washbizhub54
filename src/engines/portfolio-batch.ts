@@ -1,0 +1,496 @@
+import type { EquipmentRecord, LocationRecord, LocationStatus } from '../types/washbiz';
+
+export type PortfolioMapTypeId = 'roadmap' | 'satellite' | 'terrain';
+
+export interface PortfolioMapTypeOption {
+  id: PortfolioMapTypeId;
+  label: string;
+  description: string;
+}
+
+export const PORTFOLIO_MAP_TYPE_OPTIONS: readonly PortfolioMapTypeOption[] = [
+  {
+    id: 'roadmap',
+    label: 'Roadmap',
+    description: 'Standard street grid, intersections, and traffic corridors',
+  },
+  {
+    id: 'satellite',
+    label: 'Satellite',
+    description: 'Aerial imagery for parking lots, frontage, and facility layout',
+  },
+  {
+    id: 'terrain',
+    label: 'Terrain',
+    description: 'Topographic contour and elevation view of the surrounding site',
+  },
+] as const;
+
+export const DEFAULT_PORTFOLIO_MAP_TYPE: PortfolioMapTypeId = 'roadmap';
+export const FIRESTORE_SAFE_BATCH_LIMIT = 400;
+
+export function normalizePortfolioMapType(value: unknown): PortfolioMapTypeId {
+  if (value === 'roadmap' || value === 'satellite' || value === 'terrain') {
+    return value;
+  }
+  return DEFAULT_PORTFOLIO_MAP_TYPE;
+}
+
+export function cyclePortfolioMapType(current: PortfolioMapTypeId): PortfolioMapTypeId {
+  const index = PORTFOLIO_MAP_TYPE_OPTIONS.findIndex((opt) => opt.id === current);
+  if (index === -1) return DEFAULT_PORTFOLIO_MAP_TYPE;
+  return PORTFOLIO_MAP_TYPE_OPTIONS[(index + 1) % PORTFOLIO_MAP_TYPE_OPTIONS.length].id;
+}
+
+export function reconcileSelectedLocationIds(
+  selectedIds: readonly string[],
+  existingLocationIds: readonly string[]
+): string[] {
+  const existingSet = new Set(existingLocationIds);
+  const seen = new Set<string>();
+  const next: string[] = [];
+
+  for (const id of selectedIds) {
+    if (existingSet.has(id) && !seen.has(id)) {
+      seen.add(id);
+      next.push(id);
+    }
+  }
+  return next;
+}
+
+export function toggleLocationSelection(
+  selectedIds: readonly string[],
+  locationId: string
+): string[] {
+  if (selectedIds.includes(locationId)) {
+    return selectedIds.filter((id) => id !== locationId);
+  }
+  return [...selectedIds, locationId];
+}
+
+export function toggleSelectAllVisible(
+  selectedIds: readonly string[],
+  visibleLocationIds: readonly string[]
+): string[] {
+  if (visibleLocationIds.length === 0) {
+    return [...selectedIds];
+  }
+
+  const selectedSet = new Set(selectedIds);
+  const allVisibleSelected = visibleLocationIds.every((id) => selectedSet.has(id));
+
+  if (allVisibleSelected) {
+    const visibleSet = new Set(visibleLocationIds);
+    return selectedIds.filter((id) => !visibleSet.has(id));
+  }
+
+  const merged = [...selectedIds];
+  for (const id of visibleLocationIds) {
+    if (!selectedSet.has(id)) {
+      selectedSet.add(id);
+      merged.push(id);
+    }
+  }
+  return merged;
+}
+
+export interface VisibleSelectionState {
+  allSelected: boolean;
+  someSelected: boolean;
+  selectedVisibleCount: number;
+  totalSelectedCount: number;
+  hiddenSelectedCount: number;
+}
+
+export function getVisibleSelectionState(
+  selectedIds: readonly string[],
+  visibleLocationIds: readonly string[]
+): VisibleSelectionState {
+  const selectedSet = new Set(selectedIds);
+  let selectedVisibleCount = 0;
+
+  for (const id of visibleLocationIds) {
+    if (selectedSet.has(id)) {
+      selectedVisibleCount += 1;
+    }
+  }
+
+  const totalSelectedCount = selectedSet.size;
+  const allSelected =
+    visibleLocationIds.length > 0 && selectedVisibleCount === visibleLocationIds.length;
+  const someSelected = selectedVisibleCount > 0 && !allSelected;
+  const hiddenSelectedCount = Math.max(0, totalSelectedCount - selectedVisibleCount);
+
+  return {
+    allSelected,
+    someSelected,
+    selectedVisibleCount,
+    totalSelectedCount,
+    hiddenSelectedCount,
+  };
+}
+
+export interface BatchStatusUpdatePlan {
+  targetIds: string[];
+  unchangedCount: number;
+  chunkedBatches: string[][];
+}
+
+export function planBatchStatusUpdate(
+  locations: readonly Pick<LocationRecord, 'id' | 'name' | 'status'>[],
+  selectedIds: readonly string[],
+  nextStatus: LocationStatus,
+  maxBatchSize: number = FIRESTORE_SAFE_BATCH_LIMIT
+): BatchStatusUpdatePlan {
+  const safeBatchSize = Math.max(1, Math.floor(maxBatchSize));
+  const selectedSet = new Set(selectedIds);
+  const targetIds: string[] = [];
+  let unchangedCount = 0;
+
+  for (const loc of locations) {
+    if (!selectedSet.has(loc.id)) continue;
+    if (loc.status === nextStatus) {
+      unchangedCount += 1;
+    } else {
+      targetIds.push(loc.id);
+    }
+  }
+
+  const chunkedBatches: string[][] = [];
+  for (let i = 0; i < targetIds.length; i += safeBatchSize) {
+    chunkedBatches.push(targetIds.slice(i, i + safeBatchSize));
+  }
+
+  return {
+    targetIds,
+    unchangedCount,
+    chunkedBatches,
+  };
+}
+
+export function formatBatchStatusNotice(
+  updatedCount: number,
+  unchangedCount: number,
+  statusLabel: string
+): string {
+  if (updatedCount === 0) {
+    if (unchangedCount === 1) {
+      return `The selected store is already set to ${statusLabel}.`;
+    }
+    return `All ${unchangedCount} selected stores are already set to ${statusLabel}.`;
+  }
+
+  const updatedPhrase = `Updated ${updatedCount} store${updatedCount === 1 ? '' : 's'} to ${statusLabel}`;
+  if (unchangedCount > 0) {
+    return `${updatedPhrase} (${unchangedCount} already ${statusLabel}).`;
+  }
+  return `${updatedPhrase}.`;
+}
+
+export type LocationStatusFilter = 'all' | LocationStatus;
+
+export interface LocationStatusLegendItem {
+  status: LocationStatus;
+  label: string;
+  description: string;
+}
+
+export const LOCATION_STATUS_LEGEND_ITEMS: readonly LocationStatusLegendItem[] = [
+  {
+    status: 'active',
+    label: 'Active',
+    description: 'Open and generating daily vend revenue under normal floor operations.',
+  },
+  {
+    status: 'setup',
+    label: 'In Setup',
+    description: 'Under buildout, equipment retooling, or pre-opening lease onboarding.',
+  },
+  {
+    status: 'maintenance',
+    label: 'Maintenance',
+    description: 'Temporary service hold, utility work, or multi-unit floor repairs underway.',
+  },
+] as const;
+
+export function toggleLocationStatusFilter(
+  current: LocationStatusFilter,
+  clicked: LocationStatus
+): LocationStatusFilter {
+  return current === clicked ? 'all' : clicked;
+}
+
+export function countLocationsByStatus(
+  locations: readonly Pick<LocationRecord, 'status'>[]
+): Record<LocationStatus, number> {
+  const counts: Record<LocationStatus, number> = {
+    active: 0,
+    setup: 0,
+    maintenance: 0,
+  };
+  for (const loc of locations) {
+    if (loc.status in counts) {
+      counts[loc.status] += 1;
+    }
+  }
+  return counts;
+}
+
+export function filterLocations(
+  locations: readonly LocationRecord[],
+  searchQuery: string,
+  statusFilter: LocationStatusFilter
+): LocationRecord[] {
+  const q = searchQuery.trim().toLowerCase();
+  const labelByStatus: Record<LocationStatus, string> = {
+    active: 'active',
+    setup: 'in setup',
+    maintenance: 'maintenance',
+  };
+
+  return locations.filter((loc) => {
+    if (statusFilter !== 'all' && loc.status !== statusFilter) {
+      return false;
+    }
+    if (!q) return true;
+    return (
+      loc.name.toLowerCase().includes(q) ||
+      loc.address.toLowerCase().includes(q) ||
+      labelByStatus[loc.status].includes(q)
+    );
+  });
+}
+
+export type LocationSortColumn = 'name' | 'monthlyRent' | 'status' | 'performanceScore';
+export type SortDirection = 'asc' | 'desc';
+
+export interface LocationSortConfig {
+  column: LocationSortColumn;
+  direction: SortDirection;
+}
+
+export const LOCATION_STATUS_SORT_ORDER: Record<LocationStatus, number> = {
+  active: 0,
+  setup: 1,
+  maintenance: 2,
+};
+
+export function toggleLocationSort(
+  current: LocationSortConfig | null,
+  column: LocationSortColumn
+): LocationSortConfig {
+  if (current && current.column === column) {
+    return {
+      column,
+      direction: current.direction === 'asc' ? 'desc' : 'asc',
+    };
+  }
+  return {
+    column,
+    direction: column === 'performanceScore' ? 'desc' : 'asc',
+  };
+}
+
+export function sortLocations(
+  locations: readonly LocationRecord[],
+  sortConfig: LocationSortConfig | null,
+  performanceScoreById?: ReadonlyMap<string, number> | Readonly<Record<string, number>>
+): LocationRecord[] {
+  if (!sortConfig) {
+    return [...locations];
+  }
+
+  const multiplier = sortConfig.direction === 'asc' ? 1 : -1;
+
+  const resolvePerformanceScore = (loc: LocationRecord): number => {
+    if (performanceScoreById) {
+      const value =
+        performanceScoreById instanceof Map
+          ? performanceScoreById.get(loc.id)
+          : (performanceScoreById as Readonly<Record<string, number>>)[loc.id];
+      if (typeof value === 'number' && Number.isFinite(value)) {
+        return value;
+      }
+    }
+    return typeof loc.cleanbiScore === 'number' && Number.isFinite(loc.cleanbiScore)
+      ? loc.cleanbiScore
+      : 0;
+  };
+
+  return [...locations].sort((a, b) => {
+    let comparison = 0;
+    if (sortConfig.column === 'name') {
+      comparison = a.name.localeCompare(b.name, undefined, {
+        sensitivity: 'base',
+        numeric: true,
+      });
+    } else if (sortConfig.column === 'monthlyRent') {
+      const rentA = Number.isFinite(a.monthlyRent) ? a.monthlyRent : 0;
+      const rentB = Number.isFinite(b.monthlyRent) ? b.monthlyRent : 0;
+      comparison = rentA - rentB;
+    } else if (sortConfig.column === 'status') {
+      const rankA = LOCATION_STATUS_SORT_ORDER[a.status] ?? 99;
+      const rankB = LOCATION_STATUS_SORT_ORDER[b.status] ?? 99;
+      comparison = rankA - rankB;
+    } else if (sortConfig.column === 'performanceScore') {
+      comparison = resolvePerformanceScore(a) - resolvePerformanceScore(b);
+    }
+
+    if (comparison !== 0) {
+      return comparison * multiplier;
+    }
+
+    const nameTiebreaker = a.name.localeCompare(b.name, undefined, {
+      sensitivity: 'base',
+      numeric: true,
+    });
+    if (nameTiebreaker !== 0) {
+      return nameTiebreaker;
+    }
+    return a.id.localeCompare(b.id);
+  });
+}
+
+export type BatchDeleteOperation =
+  | { type: 'unassign_equipment'; equipmentId: string }
+  | { type: 'delete_location'; locationId: string };
+
+export interface BatchDeleteLocationsPlan {
+  locationIds: string[];
+  unassignedEquipmentIds: string[];
+  chunkedBatches: BatchDeleteOperation[][];
+}
+
+export function planBatchDeleteLocations(
+  locations: readonly Pick<LocationRecord, 'id'>[],
+  equipment: readonly Pick<EquipmentRecord, 'id' | 'locationId'>[],
+  selectedIds: readonly string[],
+  maxBatchSize: number = FIRESTORE_SAFE_BATCH_LIMIT
+): BatchDeleteLocationsPlan {
+  const safeBatchSize = Math.max(1, Math.floor(maxBatchSize));
+  const selectedSet = new Set(selectedIds);
+  const locationIds: string[] = [];
+
+  for (const loc of locations) {
+    if (selectedSet.has(loc.id)) {
+      locationIds.push(loc.id);
+    }
+  }
+
+  const deleteLocationSet = new Set(locationIds);
+  const unassignedEquipmentIds: string[] = [];
+  for (const item of equipment) {
+    if (item.locationId && deleteLocationSet.has(item.locationId)) {
+      unassignedEquipmentIds.push(item.id);
+    }
+  }
+
+  // Unassign linked equipment before deleting location documents so chunked batches leave zero broken references
+  const operations: BatchDeleteOperation[] = [
+    ...unassignedEquipmentIds.map((equipmentId): BatchDeleteOperation => ({
+      type: 'unassign_equipment',
+      equipmentId,
+    })),
+    ...locationIds.map((locationId): BatchDeleteOperation => ({
+      type: 'delete_location',
+      locationId,
+    })),
+  ];
+
+  const chunkedBatches: BatchDeleteOperation[][] = [];
+  for (let i = 0; i < operations.length; i += safeBatchSize) {
+    chunkedBatches.push(operations.slice(i, i + safeBatchSize));
+  }
+
+  return {
+    locationIds,
+    unassignedEquipmentIds,
+    chunkedBatches,
+  };
+}
+
+export function formatBatchDeleteNotice(
+  deletedCount: number,
+  unassignedEquipmentCount: number
+): string {
+  const storePhrase = `Deleted ${deletedCount} store${deletedCount === 1 ? '' : 's'}`;
+  if (unassignedEquipmentCount > 0) {
+    return `${storePhrase} and unassigned ${unassignedEquipmentCount} linked machine${
+      unassignedEquipmentCount === 1 ? '' : 's'
+    }.`;
+  }
+  return `${storePhrase}.`;
+}
+
+export const MAX_LOCATION_NAME_LENGTH = 120;
+export const MAX_LOCATION_ADDRESS_LENGTH = 200;
+export const MAX_LOCATION_MONTHLY_RENT = 1_000_000;
+
+export interface LocationFormInput {
+  name: string;
+  address: string;
+  status: LocationStatus;
+  monthlyRentInput: string;
+}
+
+export interface NormalizedLocationPayload {
+  name: string;
+  address: string;
+  status: LocationStatus;
+  monthlyRent: number;
+}
+
+export function buildLocationFormValues(
+  location: Pick<LocationRecord, 'name' | 'address' | 'status' | 'monthlyRent'>
+): LocationFormInput {
+  return {
+    name: location.name,
+    address: location.address,
+    status: location.status,
+    monthlyRentInput: Number.isFinite(location.monthlyRent)
+      ? String(location.monthlyRent)
+      : '0',
+  };
+}
+
+export function validateLocationFormInput(
+  input: LocationFormInput
+): { ok: true; data: NormalizedLocationPayload } | { ok: false; error: string } {
+  const trimmedName = input.name.trim();
+  const trimmedAddress = input.address.trim();
+  const trimmedRent = input.monthlyRentInput.trim();
+  const parsedRent = trimmedRent === '' ? 0 : Number(trimmedRent);
+
+  if (!trimmedName) {
+    return { ok: false, error: 'Enter a location name.' };
+  }
+  if (!trimmedAddress) {
+    return { ok: false, error: 'Enter a street address or market area.' };
+  }
+  if (input.status !== 'active' && input.status !== 'setup' && input.status !== 'maintenance') {
+    return { ok: false, error: 'Select a valid store status.' };
+  }
+  if (!Number.isFinite(parsedRent) || parsedRent < 0) {
+    return { ok: false, error: 'Monthly rent must be a valid non-negative number.' };
+  }
+  if (parsedRent > MAX_LOCATION_MONTHLY_RENT) {
+    return {
+      ok: false,
+      error: `Monthly rent cannot exceed $${MAX_LOCATION_MONTHLY_RENT.toLocaleString('en-US')}.`,
+    };
+  }
+
+  return {
+    ok: true,
+    data: {
+      name: trimmedName.slice(0, MAX_LOCATION_NAME_LENGTH),
+      address: trimmedAddress.slice(0, MAX_LOCATION_ADDRESS_LENGTH),
+      status: input.status,
+      monthlyRent: Math.round(parsedRent * 100) / 100,
+    },
+  };
+}
+
+
+

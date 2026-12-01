@@ -1,10 +1,15 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
   Briefcase,
   Building2,
   Calculator,
+  Calendar,
   ClipboardCheck,
   Compass,
+  Download,
   ExternalLink,
   FileSpreadsheet,
   Landmark,
@@ -12,10 +17,15 @@ import {
   LogOut,
   Mail,
   Package,
+  Pencil,
   Plus,
   Radar,
   Search,
+  Share2,
+  Sparkles,
   Trash2,
+  Upload,
+  Users,
   Wrench,
   X,
 } from 'lucide-react';
@@ -30,19 +40,23 @@ import {
   setDoc,
   updateDoc,
   where,
+  writeBatch,
 } from 'firebase/firestore';
 import {
   auth,
   db,
+  fetchFirestoreUserRole,
   handleFirestoreError,
   isAuthorizedAdminUser,
   OperationType,
   signInWithGoogle,
   signOutAdmin,
   timestampToIso,
+  trackPageView,
   WORKSPACE_SCOPE,
 } from './lib/firebase';
 import BrokerDeskView from './components/BrokerDeskView';
+import BuyersCrmTab from './components/broker/BuyersCrmTab';
 import LiveDealDossierView from './components/LiveDealDossierView';
 import UnderwritingBovView, { type UnderwritingTab } from './components/UnderwritingBovView';
 import EmailAutomationView from './components/EmailAutomationView';
@@ -50,14 +64,91 @@ import PartnerMenuView from './components/PartnerMenuView';
 import PublicBuyerIntakeView from './components/PublicBuyerIntakeView';
 import PublicSellerIntakeView from './components/PublicSellerIntakeView';
 import PublicHomepageView from './components/PublicHomepageView';
+import Header from './components/Header';
+import FundingPage from './pages/FundingPage';
+import TemplatesPage from './pages/TemplatesPage';
+import BuildoutCalculatorPage from './pages/BuildoutCalculatorPage';
+import PricingPageView from './components/PricingPageView';
+import ResourcesBlogView from './components/ResourcesBlogView';
+import BlogArticleView from './components/BlogArticleView';
+import ContentSeoEngineView from './components/ContentSeoEngineView';
+import GoogleWorkspaceSuite from './components/GoogleWorkspaceSuite';
+import SeoHead from './components/SeoHead';
+import DirectAnswerBox from './components/DirectAnswerBox';
+import PrivacyPolicyView from './components/PrivacyPolicyView';
+import TermsOfServiceView from './components/TermsOfServiceView';
 import RefundPolicyView from './components/RefundPolicyView';
+import ContactSupportView from './components/ContactSupportView';
+import GlobalPublicFooter from './components/GlobalPublicFooter';
 import UnsubscribeView from './components/UnsubscribeView';
+import NotFoundView from './components/NotFoundView';
+import { SEO_METADATA } from './config/seoMetadata';
+import {
+  extractBlogSlug,
+  getCanonicalComplianceRedirect,
+  resolvePublicRoute,
+} from './lib/public-routes';
+import {
+  buildBrokeragePageJsonLd,
+  buildBuildoutCalculatorJsonLd,
+  buildCalculatorJsonLd,
+  buildFundingJsonLd,
+  buildHomepageJsonLd,
+  buildPricingJsonLd,
+  buildTemplatesJsonLd,
+  buildTrustPageJsonLd,
+} from './lib/seo-schemas';
 import type { BrokerDeal } from './engines/broker-underwriting';
+import {
+  buildPortfolioExportCsv,
+  type ParsedLocationImportRow,
+} from './engines/portfolio-csv';
+import {
+  buildLocationFormValues,
+  countLocationsByStatus,
+  filterLocations,
+  formatBatchDeleteNotice,
+  formatBatchStatusNotice,
+  getVisibleSelectionState,
+  planBatchDeleteLocations,
+  planBatchStatusUpdate,
+  reconcileSelectedLocationIds,
+  sortLocations,
+  toggleLocationSelection,
+  toggleLocationSort,
+  toggleLocationStatusFilter,
+  toggleSelectAllVisible,
+  validateLocationFormInput,
+  type LocationSortColumn,
+  type LocationSortConfig,
+  type LocationStatusFilter,
+} from './engines/portfolio-batch';
 import CleanbiView from './components/CleanbiView';
 import CalculatorsView from './components/CalculatorsView';
 import DiagnosticsView from './components/DiagnosticsView';
 import EquipmentCatalogView from './components/EquipmentCatalogView';
 import MarketsFundingView from './components/MarketsFundingView';
+import MyStoresPortfolioMap from './components/MyStoresPortfolioMap';
+import BulkLocationImportModal from './components/BulkLocationImportModal';
+import {
+  InstitutionalEmptyState,
+  WorkspaceBootScreen,
+} from './components/InstitutionalStates';
+import MaintenanceHealthCard from './components/MaintenanceHealthCard';
+import RevenueToRentEfficiencyChart from './components/RevenueToRentEfficiencyChart';
+import PortfolioRevenueTrendChart from './components/PortfolioRevenueTrendChart';
+import { PORTFOLIO_DATE_RANGE_OPTIONS } from './components/PortfolioDateRangePicker';
+import PortfolioSummaryCards from './components/PortfolioSummaryCards';
+import PerformanceScoreInfoTooltip from './components/PerformanceScoreInfoTooltip';
+import PerformanceScoreSparkline from './components/PerformanceScoreSparkline';
+import {
+  buildPortfolioSummaryMetrics,
+  type LocationPerformanceTier,
+  type PortfolioDateRange,
+  type PortfolioStoreMetric,
+} from './engines/portfolio-analytics';
+import LocationStatusLegend, { LocationStatusBadge } from './components/LocationStatusLegend';
+import { useActiveDeal } from './context/ActiveDealContext';
 import type {
   EquipmentCategory,
   EquipmentRecord,
@@ -108,57 +199,74 @@ const NAV_ITEMS: {
   icon: typeof Building2;
 }[] = [
   { id: 'broker-desk', label: 'Broker Desk', shortLabel: 'Broker Desk', group: 'brokerage', icon: Briefcase },
+  { id: 'buyers-crm', label: 'Buyers CRM', shortLabel: 'Buyers CRM', group: 'brokerage', icon: Users },
   { id: 'deal-dossier', label: 'Live Deal Dossier', shortLabel: 'Deal Dossier', group: 'brokerage', icon: Radar },
   { id: 'underwriting', label: 'Underwriting & BOV', shortLabel: 'Underwriting', group: 'brokerage', icon: ClipboardCheck },
   { id: 'email-automation', label: 'Email Automation', shortLabel: 'Emails', group: 'brokerage', icon: Mail },
+  { id: 'content-seo', label: 'Content & SEO Engine', shortLabel: 'Content & SEO', group: 'brokerage', icon: Sparkles },
   { id: 'partner-menu', label: 'Partner Menu', shortLabel: 'Partner Menu', group: 'brokerage', icon: FileSpreadsheet },
   { id: 'cleanbi', label: 'CLEANBI Prospector', shortLabel: 'CLEANBI', group: 'intelligence', icon: Compass },
   { id: 'calculators', label: 'Calculators', shortLabel: 'Calculators', group: 'intelligence', icon: Calculator },
+  { id: 'google-workspace', label: 'Google Workspace', shortLabel: 'Workspace', group: 'intelligence', icon: Share2 },
   { id: 'diagnostics', label: 'Error Codes', shortLabel: 'Error Codes', group: 'intelligence', icon: Wrench },
   { id: 'catalog', label: '2025 Equipment', shortLabel: 'Equipment', group: 'intelligence', icon: Package },
   { id: 'markets', label: 'Markets & Funding', shortLabel: 'Markets', group: 'intelligence', icon: Landmark },
   { id: 'overview', label: 'My Stores', shortLabel: 'My Stores', group: 'intelligence', icon: Building2 },
 ];
 
-type PublicRoute =
-  | 'home'
-  | 'buyers'
-  | 'sellers'
-  | 'simulator'
-  | 'refund-policy'
-  | 'unsubscribe'
-  | 'broker';
-
-function resolveRoute(pathname: string): PublicRoute {
-  const normalized = pathname.replace(/\/+$/, '') || '/';
-  if (normalized === '/buyers') return 'buyers';
-  if (normalized === '/sellers') return 'sellers';
-  if (normalized === '/simulator') return 'simulator';
-  if (normalized === '/refund-policy') return 'refund-policy';
-  if (normalized === '/unsubscribe') return 'unsubscribe';
-  if (normalized === '/broker' || normalized.startsWith('/broker/')) return 'broker';
-  return 'home';
+function resolveRoute(pathname: string) {
+  return resolvePublicRoute(pathname);
 }
 
 export default function App() {
+  const { syncPortfolio, syncedLocation } = useActiveDeal();
   const [pathname, setPathname] = useState<string>(() => window.location.pathname);
   const [user, setUser] = useState<User | null>(null);
+  const [firestoreRole, setFirestoreRole] = useState<string | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [signingIn, setSigningIn] = useState(false);
 
   const [locations, setLocations] = useState<LocationRecord[]>([]);
   const [equipment, setEquipment] = useState<EquipmentRecord[]>([]);
-  const [section, setSection] = useState<WorkspaceSection>('broker-desk');
+  const [section, setSection] = useState<WorkspaceSection>(() => {
+    const params = new URLSearchParams(window.location.search);
+    const requestedTab = params.get('tab');
+    if (requestedTab === 'buyers-crm') return 'buyers-crm';
+    if (requestedTab === 'deal-dossier') return 'deal-dossier';
+    if (requestedTab === 'calculators') return 'calculators';
+    if (requestedTab === 'google-workspace') return 'google-workspace';
+    if (requestedTab === 'underwriting') return 'underwriting';
+    if (requestedTab === 'content-seo') return 'content-seo';
+    if (requestedTab === 'overview') return 'overview';
+    return 'broker-desk';
+  });
   const [underwritingTab, setUnderwritingTab] = useState<UnderwritingTab>('water');
   const [prefilledDeal, setPrefilledDeal] = useState<BrokerDeal | null>(null);
   const [dossierPrefillDeal, setDossierPrefillDeal] = useState<BrokerDeal | null>(null);
   const [searchQuery, setSearchQuery] = useState<string>('');
+  const [locationStatusFilter, setLocationStatusFilter] = useState<LocationStatusFilter>('all');
+  const [locationSort, setLocationSort] = useState<LocationSortConfig | null>(null);
   const [equipmentFilter, setEquipmentFilter] = useState<'all' | EquipmentStatus>('all');
-  const [activeModal, setActiveModal] = useState<'none' | 'location' | 'equipment'>('none');
+  const [activeModal, setActiveModal] = useState<
+    'none' | 'location' | 'equipment' | 'import-locations'
+  >('none');
   const [formError, setFormError] = useState<string | null>(null);
+  const [portfolioNotice, setPortfolioNotice] = useState<string | null>(null);
+  const [selectedMapStoreId, setSelectedMapStoreId] = useState<string | null>(null);
+  const [selectedMaintenanceStoreId, setSelectedMaintenanceStoreId] = useState<string>('all');
+  const [portfolioDateRange, setPortfolioDateRange] = useState<PortfolioDateRange>('all');
+  const [selectedLocationIds, setSelectedLocationIds] = useState<string[]>([]);
+  const [batchTargetStatus, setBatchTargetStatus] = useState<LocationStatus>('maintenance');
+  const [batchUpdatingStatus, setBatchUpdatingStatus] = useState<boolean>(false);
+  const [batchDeletingLocations, setBatchDeletingLocations] = useState<boolean>(false);
+  const [confirmingBatchDelete, setConfirmingBatchDelete] = useState<boolean>(false);
+  const [batchActionError, setBatchActionError] = useState<string | null>(null);
+  const selectAllLocationsRef = useRef<HTMLInputElement | null>(null);
 
-  // Location form state
+  // Location form state (shared by Add & Edit Location modal)
+  const [editingLocationId, setEditingLocationId] = useState<string | null>(null);
+  const [savingLocation, setSavingLocation] = useState<boolean>(false);
   const [locName, setLocName] = useState<string>('');
   const [locAddress, setLocAddress] = useState<string>('');
   const [locStatus, setLocStatus] = useState<LocationStatus>('active');
@@ -178,13 +286,47 @@ export default function App() {
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
 
+  useEffect(() => {
+    const canonical = getCanonicalComplianceRedirect(pathname);
+    if (canonical && window.location.pathname !== canonical) {
+      window.history.replaceState({}, '', `${canonical}${window.location.search}${window.location.hash}`);
+      setPathname(canonical);
+      return;
+    }
+    trackPageView(pathname);
+  }, [pathname]);
+
   function navigateTo(nextPath: string) {
-    const currentFull = `${window.location.pathname}${window.location.search}`;
-    if (currentFull !== nextPath) {
-      window.history.pushState({}, '', nextPath);
-      const nextPathname = nextPath.split('?')[0] || '/';
-      setPathname(nextPathname);
-      window.scrollTo({ top: 0, behavior: 'auto' });
+    const currentFull = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+    const [withoutHash, nextHashRaw] = nextPath.split('#');
+    const [nextPathnameRaw, nextSearchRaw] = (withoutHash || '/').split('?');
+    const rawPathname = nextPathnameRaw || '/';
+    const canonicalPathname = getCanonicalComplianceRedirect(rawPathname) ?? rawPathname;
+    const canonicalFull = `${canonicalPathname}${nextSearchRaw ? `?${nextSearchRaw}` : ''}${
+      nextHashRaw ? `#${nextHashRaw}` : ''
+    }`;
+    if (nextSearchRaw) {
+      const params = new URLSearchParams(nextSearchRaw);
+      const requestedTab = params.get('tab');
+      if (
+        requestedTab &&
+        NAV_ITEMS.some((item) => item.id === requestedTab)
+      ) {
+        setSection(requestedTab as WorkspaceSection);
+      }
+    }
+    if (currentFull !== canonicalFull) {
+      window.history.pushState({}, '', canonicalFull);
+      setPathname(canonicalPathname);
+      if (nextHashRaw) {
+        window.setTimeout(() => {
+          document.getElementById(nextHashRaw)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }, 80);
+      } else {
+        window.scrollTo({ top: 0, behavior: 'auto' });
+      }
+    } else if (nextHashRaw) {
+      document.getElementById(nextHashRaw)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
   }
 
@@ -196,7 +338,28 @@ export default function App() {
     return () => unsubscribe();
   }, []);
 
-  const isAdmin = useMemo(() => isAuthorizedAdminUser(user), [user]);
+  useEffect(() => {
+    if (!user) {
+      setFirestoreRole(null);
+      return;
+    }
+    let cancelled = false;
+    fetchFirestoreUserRole(user.uid)
+      .then((role) => {
+        if (!cancelled) setFirestoreRole(role);
+      })
+      .catch(() => {
+        if (!cancelled) setFirestoreRole(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [user]);
+
+  const isAdmin = useMemo(
+    () => isAuthorizedAdminUser(user, firestoreRole),
+    [user, firestoreRole]
+  );
 
   useEffect(() => {
     if (!authReady || !isAdmin) {
@@ -220,7 +383,7 @@ export default function App() {
         const list: LocationRecord[] = snapshot.docs
           .map((snap) => {
             const d = snap.data() as Record<string, unknown>;
-            return {
+            const record: LocationRecord = {
               id: snap.id,
               name: String(d.name ?? ''),
               address: String(d.address ?? ''),
@@ -228,6 +391,28 @@ export default function App() {
               monthlyRent: Number(d.monthlyRent ?? 0),
               createdAt: timestampToIso(d.createdAt),
             };
+            if (typeof d.cleanbiScore === 'number' && Number.isFinite(d.cleanbiScore)) {
+              record.cleanbiScore = d.cleanbiScore;
+            }
+            if (typeof d.monthlyRevenue === 'number' && Number.isFinite(d.monthlyRevenue)) {
+              record.monthlyRevenue = d.monthlyRevenue;
+            }
+            if (typeof d.estimatedValue === 'number' && Number.isFinite(d.estimatedValue)) {
+              record.estimatedValue = d.estimatedValue;
+            }
+            if (
+              typeof d.previousPerformanceScore === 'number' &&
+              Number.isFinite(d.previousPerformanceScore)
+            ) {
+              record.previousPerformanceScore = d.previousPerformanceScore;
+            }
+            if (
+              typeof d.previousMonthlyRevenue === 'number' &&
+              Number.isFinite(d.previousMonthlyRevenue)
+            ) {
+              record.previousMonthlyRevenue = d.previousMonthlyRevenue;
+            }
+            return record;
           })
           .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
         setLocations(list);
@@ -268,21 +453,83 @@ export default function App() {
     };
   }, [authReady, isAdmin]);
 
+  useEffect(() => {
+    syncPortfolio(locations, equipment);
+  }, [locations, equipment, syncPortfolio]);
+
   const locationMap = useMemo(
     () => new Map(locations.map((loc) => [loc.id, loc])),
     [locations]
   );
 
-  const filteredLocations = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    if (!q) return locations;
-    return locations.filter(
-      (loc) =>
-        loc.name.toLowerCase().includes(q) ||
-        loc.address.toLowerCase().includes(q) ||
-        LOCATION_STATUS_LABELS[loc.status].toLowerCase().includes(q)
-    );
-  }, [locations, searchQuery]);
+  const locationStatusCounts = useMemo(
+    () => countLocationsByStatus(locations),
+    [locations]
+  );
+
+  const portfolioMetrics = useMemo(
+    () =>
+      buildPortfolioSummaryMetrics(locations, equipment, {
+        syncedAddress: syncedLocation?.address ?? null,
+        syncedCleanbiScore: syncedLocation?.score ?? null,
+        dateRange: portfolioDateRange,
+      }),
+    [locations, equipment, syncedLocation, portfolioDateRange]
+  );
+
+  const storeMetricsByLocationId = useMemo(
+    () => new Map<string, PortfolioStoreMetric>(portfolioMetrics.stores.map((s) => [s.locationId, s])),
+    [portfolioMetrics.stores]
+  );
+
+  const performanceScoreByLocationId = useMemo(
+    () => new Map<string, number>(portfolioMetrics.stores.map((s) => [s.locationId, s.performanceScore])),
+    [portfolioMetrics.stores]
+  );
+
+  const filteredLocations = useMemo(
+    () => filterLocations(locations, searchQuery, locationStatusFilter),
+    [locations, searchQuery, locationStatusFilter]
+  );
+
+  const sortedFilteredLocations = useMemo(
+    () => sortLocations(filteredLocations, locationSort, performanceScoreByLocationId),
+    [filteredLocations, locationSort, performanceScoreByLocationId]
+  );
+
+  useEffect(() => {
+    const existingIds = locations.map((loc) => loc.id);
+    setSelectedLocationIds((prev) => {
+      const reconciled = reconcileSelectedLocationIds(prev, existingIds);
+      return reconciled.length === prev.length ? prev : reconciled;
+    });
+  }, [locations]);
+
+  useEffect(() => {
+    setConfirmingBatchDelete(false);
+  }, [selectedLocationIds]);
+
+  const visibleLocationIds = useMemo(
+    () => sortedFilteredLocations.map((loc) => loc.id),
+    [sortedFilteredLocations]
+  );
+
+  const locationSelectionState = useMemo(
+    () => getVisibleSelectionState(selectedLocationIds, visibleLocationIds),
+    [selectedLocationIds, visibleLocationIds]
+  );
+
+  const selectedDeleteLinkedEquipmentCount = useMemo(() => {
+    if (selectedLocationIds.length === 0) return 0;
+    const selectedSet = new Set(selectedLocationIds);
+    return equipment.filter((eq) => eq.locationId && selectedSet.has(eq.locationId)).length;
+  }, [equipment, selectedLocationIds]);
+
+  useEffect(() => {
+    if (selectAllLocationsRef.current) {
+      selectAllLocationsRef.current.indeterminate = locationSelectionState.someSelected;
+    }
+  }, [locationSelectionState.someSelected]);
 
   const filteredEquipment = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -333,123 +580,341 @@ export default function App() {
   }
 
   const activeRoute = resolveRoute(pathname);
+  const getIdToken = user ? () => user.getIdToken() : undefined;
 
   // Public Flagship Homepage (/)
   if (activeRoute === 'home') {
-    return <PublicHomepageView onNavigate={navigateTo} />;
+    return (
+      <>
+        <SeoHead
+          title={SEO_METADATA.home.title}
+          description={SEO_METADATA.home.description}
+          canonicalPath={SEO_METADATA.home.canonicalPath}
+          jsonLd={buildHomepageJsonLd()}
+        />
+        <PublicHomepageView
+          onNavigate={navigateTo}
+          isAdmin={isAdmin}
+          userEmail={user?.email ?? null}
+          emailVerified={user?.emailVerified ?? false}
+          userRole={firestoreRole}
+          getIdToken={getIdToken}
+        />
+      </>
+    );
   }
 
-  // Public Buyer Intake Route (/buyers) — always accessible without authentication
+  // Dedicated Pricing Page (/pricing)
+  if (activeRoute === 'pricing') {
+    return (
+      <>
+        <SeoHead
+          title={SEO_METADATA.pricing.title}
+          description={SEO_METADATA.pricing.description}
+          canonicalPath={SEO_METADATA.pricing.canonicalPath}
+          jsonLd={buildPricingJsonLd()}
+        />
+        <PricingPageView
+          onNavigate={navigateTo}
+          isAdmin={isAdmin}
+          userEmail={user?.email ?? null}
+        />
+      </>
+    );
+  }
+
+  // Operator Insights & Blog Index (/blog)
+  if (activeRoute === 'blog') {
+    return (
+      <ResourcesBlogView
+        onNavigate={navigateTo}
+        isAdmin={isAdmin}
+        userEmail={user?.email ?? null}
+      />
+    );
+  }
+
+  // Individual Blog Article (/blog/:slug)
+  if (activeRoute === 'blog-post') {
+    const blogSlug = extractBlogSlug(pathname) ?? '';
+    return (
+      <BlogArticleView
+        slug={blogSlug}
+        onNavigate={navigateTo}
+        isAdmin={isAdmin}
+        userEmail={user?.email ?? null}
+      />
+    );
+  }
+
+  // Public Buyer Intake Route (/buy-a-laundromat) — always 100% free and ungated
   if (activeRoute === 'buyers') {
     return (
-      <PublicBuyerIntakeView
-        onOpenBrokerDesk={() => navigateTo('/broker')}
-        onOpenHomepage={() => navigateTo('/')}
-        onOpenPublicSellers={() => navigateTo('/sellers')}
-      />
+      <>
+        <SeoHead
+          title={SEO_METADATA.buyers.title}
+          description={SEO_METADATA.buyers.description}
+          canonicalPath={SEO_METADATA.buyers.canonicalPath}
+          jsonLd={buildBrokeragePageJsonLd('buyers')}
+        />
+        <PublicBuyerIntakeView
+          onOpenBrokerDesk={() => navigateTo('/broker')}
+          onOpenHomepage={() => navigateTo('/')}
+          onOpenPublicSellers={() => navigateTo('/sell-your-laundromat')}
+          onNavigate={navigateTo}
+          isAdmin={isAdmin}
+          userEmail={user?.email ?? null}
+        />
+      </>
     );
   }
 
-  // Public Confidential Seller & Valuation Intake Route (/sellers)
+  // Public Confidential Seller & Valuation Intake Route (/sell-your-laundromat) — always 100% free and ungated
   if (activeRoute === 'sellers') {
     return (
-      <PublicSellerIntakeView
-        onOpenBrokerDesk={() => navigateTo('/broker')}
-        onOpenHomepage={() => navigateTo('/')}
-        onOpenPublicBuyers={() => navigateTo('/buyers')}
-      />
+      <>
+        <SeoHead
+          title={SEO_METADATA.sellers.title}
+          description={SEO_METADATA.sellers.description}
+          canonicalPath={SEO_METADATA.sellers.canonicalPath}
+          jsonLd={buildBrokeragePageJsonLd('sellers')}
+        />
+        <PublicSellerIntakeView
+          onOpenBrokerDesk={() => navigateTo('/broker')}
+          onOpenHomepage={() => navigateTo('/')}
+          onOpenPublicBuyers={() => navigateTo('/buy-a-laundromat')}
+          onNavigate={navigateTo}
+          isAdmin={isAdmin}
+          userEmail={user?.email ?? null}
+        />
+      </>
     );
   }
 
-  // Public Deal Simulator Pro (/simulator)
+  // Commercial Funding & Equipment Hub (/funding)
+  if (activeRoute === 'funding') {
+    return (
+      <>
+        <SeoHead
+          title={SEO_METADATA.funding.title}
+          description={SEO_METADATA.funding.description}
+          canonicalPath={SEO_METADATA.funding.canonicalPath}
+          jsonLd={buildFundingJsonLd()}
+        />
+        <FundingPage
+          onNavigate={navigateTo}
+          isAdmin={isAdmin}
+          userEmail={user?.email ?? null}
+          emailVerified={user?.emailVerified ?? false}
+          userRole={firestoreRole}
+        />
+      </>
+    );
+  }
+
+  // Commercial Mechanical & Buildout Sizing Suite (/laundromat-buildout-calculator)
+  if (activeRoute === 'buildout') {
+    return (
+      <>
+        <SeoHead
+          title={SEO_METADATA.buildout.title}
+          description={SEO_METADATA.buildout.description}
+          canonicalPath={SEO_METADATA.buildout.canonicalPath}
+          jsonLd={buildBuildoutCalculatorJsonLd()}
+        />
+        <BuildoutCalculatorPage
+          onNavigate={navigateTo}
+          isAdmin={isAdmin}
+          userEmail={user?.email ?? null}
+          emailVerified={user?.emailVerified ?? false}
+          userRole={firestoreRole}
+        />
+      </>
+    );
+  }
+
+  // Commercial Operator Templates & Workbooks Storefront (/templates)
+  if (activeRoute === 'templates') {
+    return (
+      <>
+        <SeoHead
+          title={SEO_METADATA.templates.title}
+          description={SEO_METADATA.templates.description}
+          canonicalPath={SEO_METADATA.templates.canonicalPath}
+          jsonLd={buildTemplatesJsonLd()}
+        />
+        <TemplatesPage
+          onNavigate={navigateTo}
+          isAdmin={isAdmin}
+          userEmail={user?.email ?? null}
+          getIdToken={getIdToken}
+        />
+      </>
+    );
+  }
+
+  // Public Laundromat Valuation Calculator & Deal Simulator Pro (/laundromat-valuation-calculator)
   if (activeRoute === 'simulator') {
     return (
       <div className="min-h-screen flex flex-col bg-[#F4F7FA] text-slate-900">
-        <header className="sticky top-0 z-40 h-14 bg-[#1B365D] border-b border-white/10 px-4 sm:px-6 flex items-center justify-between gap-4 shrink-0">
-          <button
-            type="button"
-            onClick={() => navigateTo('/')}
-            className="flex items-center gap-2.5 text-left shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2BB3A3] rounded"
-          >
-            <div className="w-8 h-8 rounded-md bg-white overflow-hidden flex items-center justify-center shrink-0">
-              <img
-                src={LOGO_ICON}
-                alt="WashBizHub Emblem"
-                className="w-full h-full object-contain scale-125"
-              />
-            </div>
-            <div className="leading-tight">
-              <div className="text-sm font-bold tracking-tight text-white">WASHBIZHUB</div>
-              <div className="text-[10px] font-medium tracking-wider text-[#2BB3A3]">
-                DEAL SIMULATOR PRO
-              </div>
-            </div>
-          </button>
+        <SeoHead
+          title={SEO_METADATA.calculator.title}
+          description={SEO_METADATA.calculator.description}
+          canonicalPath={SEO_METADATA.calculator.canonicalPath}
+          jsonLd={buildCalculatorJsonLd()}
+        />
+        <Header
+          activePath="/laundromat-valuation-calculator"
+          onNavigate={navigateTo}
+          isAdmin={isAdmin}
+          userEmail={user?.email ?? null}
+        />
 
-          <nav aria-label="Simulator navigation" className="flex items-center gap-3 sm:gap-5 text-xs font-semibold shrink-0">
-            <button
-              type="button"
-              onClick={() => navigateTo('/')}
-              className="text-white/85 hover:text-white whitespace-nowrap shrink-0"
-            >
-              Home
-            </button>
-            <button
-              type="button"
-              onClick={() => navigateTo('/buyers')}
-              className="hidden sm:inline-block text-white/85 hover:text-white whitespace-nowrap shrink-0"
-            >
-              Buyer List
-            </button>
-            <button
-              type="button"
-              onClick={() => navigateTo('/sellers')}
-              className="hidden sm:inline-block text-white/85 hover:text-white whitespace-nowrap shrink-0"
-            >
-              Sell a Store
-            </button>
-            <button
-              type="button"
-              onClick={() => navigateTo('/broker')}
-              className="px-3 py-1.5 rounded bg-[#2BB3A3] hover:bg-[#239a8c] text-white whitespace-nowrap shrink-0"
-            >
-              Broker Login
-            </button>
-          </nav>
-        </header>
-
-        <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-8">
-          <CalculatorsView />
+        <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-8 space-y-6">
+          {SEO_METADATA.calculator.directAnswer && (
+            <DirectAnswerBox
+              heading={SEO_METADATA.calculator.directAnswerHeading}
+              summary={SEO_METADATA.calculator.directAnswer}
+            />
+          )}
+          <CalculatorsView
+            onOpenBrokerDossier={() => navigateTo('/broker?tab=deal-dossier')}
+            isBrokerAdmin={isAdmin}
+            userEmail={user?.email ?? null}
+            emailVerified={user?.emailVerified ?? false}
+            userRole={firestoreRole}
+          />
         </main>
 
-        <footer className="border-t border-slate-200 bg-white px-4 sm:px-6 py-5 text-center text-xs text-slate-500">
-          WashBizHub™ and CLEANBI™ are trademarks of WashBizHub. Underwriting outputs are for educational deal modeling and do not constitute formal lending commitments.
-        </footer>
+        <GlobalPublicFooter onNavigate={navigateTo} />
       </div>
     );
   }
 
-  // Public 30-Day Refund Policy & Billing Management (/refund-policy)
+  // Public Compliance & Trust Pages (/privacy, /tos, /terms, /refund-policy, /contact) — 100% un-gated
+  if (activeRoute === 'privacy') {
+    return (
+      <>
+        <SeoHead
+          title={SEO_METADATA.privacy.title}
+          description={SEO_METADATA.privacy.description}
+          canonicalPath={SEO_METADATA.privacy.canonicalPath}
+          jsonLd={buildTrustPageJsonLd('privacy')}
+        />
+        <PrivacyPolicyView
+          onNavigate={navigateTo}
+          isAdmin={isAdmin}
+          userEmail={user?.email ?? null}
+        />
+      </>
+    );
+  }
+
+  if (activeRoute === 'tos') {
+    return (
+      <>
+        <SeoHead
+          title={SEO_METADATA.tos.title}
+          description={SEO_METADATA.tos.description}
+          canonicalPath={SEO_METADATA.tos.canonicalPath}
+          jsonLd={buildTrustPageJsonLd('tos')}
+        />
+        <TermsOfServiceView
+          onNavigate={navigateTo}
+          isAdmin={isAdmin}
+          userEmail={user?.email ?? null}
+        />
+      </>
+    );
+  }
+
   if (activeRoute === 'refund-policy') {
-    return <RefundPolicyView onNavigate={navigateTo} />;
+    return (
+      <>
+        <SeoHead
+          title={SEO_METADATA.refundPolicy.title}
+          description={SEO_METADATA.refundPolicy.description}
+          canonicalPath={SEO_METADATA.refundPolicy.canonicalPath}
+          jsonLd={buildTrustPageJsonLd('refundPolicy')}
+        />
+        <RefundPolicyView
+          onNavigate={navigateTo}
+          isAdmin={isAdmin}
+          userEmail={user?.email ?? null}
+        />
+      </>
+    );
+  }
+
+  if (activeRoute === 'contact') {
+    return (
+      <>
+        <SeoHead
+          title={SEO_METADATA.contact.title}
+          description={SEO_METADATA.contact.description}
+          canonicalPath={SEO_METADATA.contact.canonicalPath}
+          jsonLd={buildTrustPageJsonLd('contact')}
+        />
+        <ContactSupportView
+          onNavigate={navigateTo}
+          isAdmin={isAdmin}
+          userEmail={user?.email ?? null}
+        />
+      </>
+    );
   }
 
   // Public One-Click Unsubscribe Confirmation (/unsubscribe)
   if (activeRoute === 'unsubscribe') {
-    return <UnsubscribeView onNavigate={navigateTo} />;
+    return (
+      <>
+        <SeoHead
+          title={SEO_METADATA.unsubscribe.title}
+          description={SEO_METADATA.unsubscribe.description}
+          canonicalPath={SEO_METADATA.unsubscribe.canonicalPath}
+          noIndex
+        />
+        <UnsubscribeView onNavigate={navigateTo} />
+      </>
+    );
+  }
+
+  // Real 404 View for Unknown Paths (paired with server HTTP 404 + noindex)
+  if (activeRoute === 'not-found') {
+    return (
+      <>
+        <SeoHead
+          title={SEO_METADATA.notFound.title}
+          description={SEO_METADATA.notFound.description}
+          canonicalPath={SEO_METADATA.notFound.canonicalPath}
+          noIndex
+        />
+        <NotFoundView
+          pathname={pathname}
+          onNavigate={navigateTo}
+          isAdmin={isAdmin}
+          userEmail={user?.email ?? null}
+        />
+      </>
+    );
   }
 
   // Loading Firebase auth session
   if (!authReady) {
     return (
-      <div className="min-h-screen bg-slate-50 flex flex-col items-center justify-center p-6 gap-4">
-        <img
-          src={LOGO_STACKED}
-          alt="WashBizHub"
-          className="w-20 h-20 object-contain"
+      <>
+        <SeoHead
+          title={SEO_METADATA.broker.title}
+          description={SEO_METADATA.broker.description}
+          canonicalPath={SEO_METADATA.broker.canonicalPath}
+          noIndex
         />
-        <p className="text-sm text-slate-500">Connecting to WashBizHub Broker Command...</p>
-      </div>
+        <WorkspaceBootScreen
+          logoSrc={LOGO_STACKED}
+          title="WashBizHub Broker Command"
+          subtitle="Verifying session credentials and synchronizing workspace..."
+        />
+      </>
     );
   }
 
@@ -457,6 +922,12 @@ export default function App() {
   if (!user || !isAdmin) {
     return (
       <div className="min-h-screen bg-slate-50 flex flex-col">
+        <SeoHead
+          title={SEO_METADATA.broker.title}
+          description={SEO_METADATA.broker.description}
+          canonicalPath={SEO_METADATA.broker.canonicalPath}
+          noIndex
+        />
         <header className="h-14 bg-[#0A1628] border-b border-[#C8A661]/25 px-6 flex items-center justify-between gap-4">
           <button
             type="button"
@@ -487,10 +958,10 @@ export default function App() {
             </button>
             <button
               type="button"
-              onClick={() => navigateTo('/buyers')}
+              onClick={() => navigateTo('/buy-a-laundromat')}
               className="text-xs font-medium text-[#C8A661] hover:text-white flex items-center gap-1.5 whitespace-nowrap"
             >
-              <span>Public /buyers Form</span>
+              <span>Buyer Intake</span>
               <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
             </button>
           </div>
@@ -559,25 +1030,45 @@ export default function App() {
               <span>Looking to buy a laundromat?</span>
               <button
                 type="button"
-                onClick={() => navigateTo('/buyers')}
+                onClick={() => navigateTo('/buy-a-laundromat')}
                 className="font-semibold text-[#0A1628] hover:text-[#C8A661] underline underline-offset-4"
               >
-                Open Buyer Intake (/buyers)
+                Open Buyer Intake
               </button>
             </div>
           </section>
         </main>
+
+        <GlobalPublicFooter onNavigate={navigateTo} />
       </div>
     );
   }
 
   function openLocationModal(): void {
     setFormError(null);
+    setEditingLocationId(null);
     setLocName('');
     setLocAddress('');
     setLocStatus('active');
     setLocRent('');
     setActiveModal('location');
+  }
+
+  function openEditLocationModal(location: LocationRecord): void {
+    const prefilled = buildLocationFormValues(location);
+    setFormError(null);
+    setEditingLocationId(location.id);
+    setLocName(prefilled.name);
+    setLocAddress(prefilled.address);
+    setLocStatus(prefilled.status);
+    setLocRent(prefilled.monthlyRentInput);
+    setActiveModal('location');
+  }
+
+  function closeLocationModal(): void {
+    setFormError(null);
+    setEditingLocationId(null);
+    setActiveModal('none');
   }
 
   function openEquipmentModal(): void {
@@ -591,41 +1082,63 @@ export default function App() {
     setActiveModal('equipment');
   }
 
-  async function handleCreateLocation(event: React.FormEvent<HTMLFormElement>): Promise<void> {
+  async function handleSaveLocation(event: React.FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
-    const trimmedName = locName.trim();
-    const trimmedAddress = locAddress.trim();
-    const parsedRent = locRent.trim() === '' ? 0 : Number(locRent);
+    if (savingLocation) return;
 
-    if (!trimmedName) {
-      setFormError('Enter a location name.');
-      return;
-    }
-    if (!trimmedAddress) {
-      setFormError('Enter a street address or market area.');
-      return;
-    }
-    if (Number.isNaN(parsedRent) || parsedRent < 0) {
-      setFormError('Monthly rent must be a valid non-negative number.');
+    const validated = validateLocationFormInput({
+      name: locName,
+      address: locAddress,
+      status: locStatus,
+      monthlyRentInput: locRent,
+    });
+    if (!validated.ok) {
+      setFormError(validated.error);
       return;
     }
 
-    const locationId = `loc-${crypto.randomUUID().replace(/[^a-zA-Z0-9_-]/g, '')}`;
+    setSavingLocation(true);
+    setFormError(null);
     try {
-      await setDoc(doc(db, 'locations', locationId), {
-        id: locationId,
-        workspaceScope: WORKSPACE_SCOPE,
-        name: trimmedName.slice(0, 120),
-        address: trimmedAddress.slice(0, 200),
-        status: locStatus,
-        monthlyRent: parsedRent,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-      setSection('overview');
-      setActiveModal('none');
+      if (editingLocationId) {
+        await updateDoc(doc(db, 'locations', editingLocationId), {
+          name: validated.data.name,
+          address: validated.data.address,
+          status: validated.data.status,
+          monthlyRent: validated.data.monthlyRent,
+          updatedAt: serverTimestamp(),
+        });
+        setEditingLocationId(null);
+        setActiveModal('none');
+        setPortfolioNotice(`Updated "${validated.data.name}".`);
+      } else {
+        const locationId = `loc-${crypto.randomUUID().replace(/[^a-zA-Z0-9_-]/g, '')}`;
+        await setDoc(doc(db, 'locations', locationId), {
+          id: locationId,
+          workspaceScope: WORKSPACE_SCOPE,
+          name: validated.data.name,
+          address: validated.data.address,
+          status: validated.data.status,
+          monthlyRent: validated.data.monthlyRent,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        setSection('overview');
+        setActiveModal('none');
+      }
     } catch (err) {
-      handleFirestoreError(err, OperationType.CREATE, `locations/${locationId}`);
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Failed to save location. Please verify your inputs and admin session.';
+      setFormError(msg);
+      handleFirestoreError(
+        err,
+        editingLocationId ? OperationType.UPDATE : OperationType.CREATE,
+        editingLocationId ? `locations/${editingLocationId}` : 'locations'
+      );
+    } finally {
+      setSavingLocation(false);
     }
   }
 
@@ -702,10 +1215,184 @@ export default function App() {
     }
   }
 
+  function handleExportPortfolioCsv(): void {
+    const csvContent = buildPortfolioExportCsv(locations, equipment, locations);
+    const blob = new Blob([`\uFEFF${csvContent}`], {
+      type: 'text/csv;charset=utf-8;',
+    });
+    const url = URL.createObjectURL(blob);
+    const dateStamp = new Date().toISOString().slice(0, 10);
+    const filename = `washbizhub-my-stores-${dateStamp}.csv`;
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = filename;
+    document.body.appendChild(anchor);
+    anchor.click();
+    document.body.removeChild(anchor);
+    URL.revokeObjectURL(url);
+
+    setPortfolioNotice(
+      `Exported entire 'My Stores' inventory (${locations.length} location${
+        locations.length === 1 ? '' : 's'
+      }, ${equipment.length} machine${
+        equipment.length === 1 ? '' : 's'
+      }) to ${filename}.`
+    );
+  }
+
+  async function handleBulkImportLocations(rows: ParsedLocationImportRow[]): Promise<void> {
+    const CHUNK_SIZE = 400;
+    try {
+      for (let i = 0; i < rows.length; i += CHUNK_SIZE) {
+        const chunk = rows.slice(i, i + CHUNK_SIZE);
+        const batch = writeBatch(db);
+        for (const row of chunk) {
+          const locationId = `loc-${crypto.randomUUID().replace(/[^a-zA-Z0-9_-]/g, '')}`;
+          batch.set(doc(db, 'locations', locationId), {
+            id: locationId,
+            workspaceScope: WORKSPACE_SCOPE,
+            name: row.name.slice(0, 120),
+            address: row.address.slice(0, 200),
+            status: row.status,
+            monthlyRent: row.monthlyRent,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
+        await batch.commit();
+      }
+      setActiveModal('none');
+      setPortfolioNotice(
+        `Imported ${rows.length} location${rows.length === 1 ? '' : 's'} into your portfolio.`
+      );
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, 'locations');
+    }
+  }
+
+  const batchBusy = batchUpdatingStatus || batchDeletingLocations;
+
+  async function handleBatchUpdateLocationStatus(): Promise<void> {
+    if (batchBusy || selectedLocationIds.length === 0) return;
+
+    const plan = planBatchStatusUpdate(locations, selectedLocationIds, batchTargetStatus);
+    const statusLabel = LOCATION_STATUS_LABELS[batchTargetStatus];
+
+    if (plan.targetIds.length === 0) {
+      setBatchActionError(null);
+      setSelectedLocationIds([]);
+      setPortfolioNotice(formatBatchStatusNotice(0, plan.unchangedCount, statusLabel));
+      return;
+    }
+
+    setBatchUpdatingStatus(true);
+    setConfirmingBatchDelete(false);
+    setBatchActionError(null);
+    try {
+      for (const batchIds of plan.chunkedBatches) {
+        const batch = writeBatch(db);
+        for (const id of batchIds) {
+          batch.update(doc(db, 'locations', id), {
+            status: batchTargetStatus,
+            updatedAt: serverTimestamp(),
+          });
+        }
+        await batch.commit();
+      }
+      setSelectedLocationIds([]);
+      setPortfolioNotice(
+        formatBatchStatusNotice(plan.targetIds.length, plan.unchangedCount, statusLabel)
+      );
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Failed to update selected store statuses. Please try again.';
+      setBatchActionError(msg);
+      handleFirestoreError(err, OperationType.WRITE, 'locations');
+    } finally {
+      setBatchUpdatingStatus(false);
+    }
+  }
+
+  async function handleBatchDeleteLocations(): Promise<void> {
+    if (!isAdmin || batchBusy || selectedLocationIds.length === 0) return;
+
+    const plan = planBatchDeleteLocations(locations, equipment, selectedLocationIds);
+    if (plan.locationIds.length === 0) {
+      setSelectedLocationIds([]);
+      setConfirmingBatchDelete(false);
+      return;
+    }
+
+    setBatchDeletingLocations(true);
+    setBatchActionError(null);
+    try {
+      for (const ops of plan.chunkedBatches) {
+        const batch = writeBatch(db);
+        for (const op of ops) {
+          if (op.type === 'unassign_equipment') {
+            batch.update(doc(db, 'equipment', op.equipmentId), {
+              locationId: '',
+              updatedAt: serverTimestamp(),
+            });
+          } else {
+            batch.delete(doc(db, 'locations', op.locationId));
+          }
+        }
+        await batch.commit();
+      }
+
+      const deletedSet = new Set(plan.locationIds);
+      if (selectedMapStoreId && deletedSet.has(selectedMapStoreId)) {
+        setSelectedMapStoreId(null);
+      }
+      if (selectedMaintenanceStoreId !== 'all' && deletedSet.has(selectedMaintenanceStoreId)) {
+        setSelectedMaintenanceStoreId('all');
+      }
+
+      setSelectedLocationIds([]);
+      setConfirmingBatchDelete(false);
+      setPortfolioNotice(
+        formatBatchDeleteNotice(plan.locationIds.length, plan.unassignedEquipmentIds.length)
+      );
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Failed to delete selected stores. Please verify your admin session and try again.';
+      setBatchActionError(msg);
+      handleFirestoreError(err, OperationType.DELETE, 'locations');
+    } finally {
+      setBatchDeletingLocations(false);
+    }
+  }
+
+  function handleSortLocationColumn(column: LocationSortColumn): void {
+    setLocationSort((prev) => toggleLocationSort(prev, column));
+  }
+
+  function renderLocationSortIcon(column: LocationSortColumn) {
+    if (locationSort?.column !== column) {
+      return <ArrowUpDown className="w-3.5 h-3.5 text-slate-400 shrink-0" aria-hidden="true" />;
+    }
+    return locationSort.direction === 'asc' ? (
+      <ArrowUp className="w-3.5 h-3.5 text-[#C8A661] shrink-0" aria-hidden="true" />
+    ) : (
+      <ArrowDown className="w-3.5 h-3.5 text-[#C8A661] shrink-0" aria-hidden="true" />
+    );
+  }
+
   const activeNav = NAV_ITEMS.find((n) => n.id === section);
 
   return (
     <div className="min-h-screen flex flex-col bg-slate-50/40 text-slate-900">
+      <SeoHead
+        title={SEO_METADATA.broker.title}
+        description={SEO_METADATA.broker.description}
+        canonicalPath={SEO_METADATA.broker.canonicalPath}
+        noIndex
+      />
       {/* Solid Navy Top Bar with Official WashBizHub Logo */}
       <header className="sticky top-0 z-40 h-14 bg-[#0A1628] border-b border-[#C8A661]/25 px-5 flex items-center justify-between gap-6 shrink-0">
         <button
@@ -760,18 +1447,18 @@ export default function App() {
           </button>
           <button
             type="button"
-            onClick={() => navigateTo('/buyers')}
+            onClick={() => navigateTo('/buy-a-laundromat')}
             className="hidden sm:flex items-center gap-1 text-xs font-medium text-white/80 hover:text-[#C8A661] whitespace-nowrap"
           >
-            <span>/buyers</span>
+            <span>Buyers</span>
             <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
           </button>
           <button
             type="button"
-            onClick={() => navigateTo('/sellers')}
+            onClick={() => navigateTo('/sell-your-laundromat')}
             className="hidden sm:flex items-center gap-1 text-xs font-medium text-white/80 hover:text-[#C8A661] whitespace-nowrap"
           >
-            <span>/sellers</span>
+            <span>Sellers</span>
             <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
           </button>
           <button
@@ -891,7 +1578,7 @@ export default function App() {
                 key={item.id}
                 type="button"
                 onClick={() => setSection(item.id)}
-                className={`px-3 py-1.5 text-xs font-medium rounded whitespace-nowrap shrink-0 ${
+                className={`min-h-[40px] px-3 py-1.5 text-xs font-medium rounded whitespace-nowrap shrink-0 ${
                   section === item.id
                     ? 'bg-[#0A1628] text-white'
                     : 'text-slate-600 bg-slate-100'
@@ -902,7 +1589,7 @@ export default function App() {
             ))}
           </div>
 
-          <main className="flex-1 p-6 lg:p-8 max-w-6xl w-full mx-auto">
+          <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-6xl w-full mx-auto min-w-0">
             {section === 'broker-desk' && (
               <BrokerDeskView
                 onUnderwriteDeal={(deal) => {
@@ -914,9 +1601,12 @@ export default function App() {
                   setDossierPrefillDeal(deal);
                   setSection('deal-dossier');
                 }}
-                onOpenPublicBuyers={() => navigateTo('/buyers')}
-                onOpenPublicSellers={() => navigateTo('/sellers')}
+                onOpenPublicBuyers={() => navigateTo('/buy-a-laundromat')}
+                onOpenPublicSellers={() => navigateTo('/sell-your-laundromat')}
               />
+            )}
+            {section === 'buyers-crm' && (
+              <BuyersCrmTab getIdToken={getIdToken} />
             )}
             {section === 'deal-dossier' && (
               <LiveDealDossierView prefilledDeal={dossierPrefillDeal} />
@@ -928,6 +1618,9 @@ export default function App() {
               />
             )}
             {section === 'email-automation' && <EmailAutomationView />}
+            {section === 'content-seo' && (
+              <ContentSeoEngineView getIdToken={getIdToken} onNavigate={navigateTo} />
+            )}
             {section === 'partner-menu' && (
               <PartnerMenuView
                 onNavigate={(target, subTab) => {
@@ -937,7 +1630,16 @@ export default function App() {
               />
             )}
             {section === 'cleanbi' && <CleanbiView />}
-            {section === 'calculators' && <CalculatorsView />}
+            {section === 'calculators' && (
+              <CalculatorsView
+                onOpenBrokerDossier={() => setSection('deal-dossier')}
+                isBrokerAdmin={isAdmin}
+                userEmail={user?.email ?? null}
+                emailVerified={user?.emailVerified ?? false}
+                userRole={firestoreRole}
+              />
+            )}
+            {section === 'google-workspace' && <GoogleWorkspaceSuite />}
             {section === 'diagnostics' && <DiagnosticsView />}
             {section === 'catalog' && <EquipmentCatalogView />}
             {section === 'markets' && <MarketsFundingView />}
@@ -953,23 +1655,82 @@ export default function App() {
                       Track your active laundromat locations, lease obligations, and floor equipment status.
                     </p>
                   </div>
-                  <div className="flex items-center gap-2.5 shrink-0">
+                  <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                    <div className="inline-flex items-center gap-1.5 min-h-[40px] px-3 rounded-md border border-slate-200 bg-white focus-within:ring-2 focus-within:ring-[#C8A661]">
+                      <Calendar className="w-4 h-4 text-[#2BB5B2] shrink-0" aria-hidden="true" />
+                      <label htmlFor="my-stores-date-range" className="sr-only">
+                        Portfolio Date Range
+                      </label>
+                      <select
+                        id="my-stores-date-range"
+                        data-testid="my-stores-date-range-select"
+                        aria-label="Portfolio Date Range"
+                        value={portfolioDateRange}
+                        onChange={(e) =>
+                          setPortfolioDateRange(e.target.value as PortfolioDateRange)
+                        }
+                        className="bg-transparent text-sm font-medium text-[#0A1628] pr-1 py-1.5 focus:outline-none cursor-pointer"
+                      >
+                        {PORTFOLIO_DATE_RANGE_OPTIONS.map((option) => (
+                          <option key={option.id} value={option.id}>
+                            {option.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFormError(null);
+                        setActiveModal('import-locations');
+                      }}
+                      className="min-h-[40px] px-3.5 py-2 rounded-md border border-slate-200 bg-white text-[#0A1628] text-sm font-medium hover:bg-slate-50 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                    >
+                      <Upload className="w-4 h-4 text-[#2BB5B2]" aria-hidden="true" />
+                      <span>Import CSV</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleExportPortfolioCsv}
+                      disabled={locations.length === 0 && equipment.length === 0}
+                      className="min-h-[40px] px-3.5 py-2 rounded-md border border-slate-200 bg-white text-[#0A1628] text-sm font-medium hover:bg-slate-50 disabled:opacity-50 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                    >
+                      <Download className="w-4 h-4 text-[#C8A661]" aria-hidden="true" />
+                      <span>Export CSV</span>
+                    </button>
                     <button
                       type="button"
                       onClick={openLocationModal}
-                      className="min-h-[38px] px-4 py-2 rounded-md bg-[#0A1628] text-white text-sm font-medium hover:bg-[#132542] whitespace-nowrap shrink-0"
+                      className="min-h-[40px] px-4 py-2 rounded-md bg-[#0A1628] text-white text-sm font-medium hover:bg-[#132542] whitespace-nowrap shrink-0"
                     >
                       Add Location
                     </button>
                     <button
                       type="button"
                       onClick={openEquipmentModal}
-                      className="min-h-[38px] px-4 py-2 rounded-md border border-slate-200 bg-white text-[#0A1628] text-sm font-medium hover:bg-slate-50 whitespace-nowrap shrink-0"
+                      className="min-h-[40px] px-4 py-2 rounded-md border border-slate-200 bg-white text-[#0A1628] text-sm font-medium hover:bg-slate-50 whitespace-nowrap shrink-0"
                     >
                       Add Machine
                     </button>
                   </div>
                 </div>
+
+                {portfolioNotice && (
+                  <div
+                    role="status"
+                    className="flex items-center justify-between gap-3 px-4 py-2.5 rounded-md border border-emerald-200 bg-emerald-50 text-xs font-medium text-emerald-900"
+                  >
+                    <span>{portfolioNotice}</span>
+                    <button
+                      type="button"
+                      onClick={() => setPortfolioNotice(null)}
+                      aria-label="Dismiss notification"
+                      className="text-emerald-700 hover:text-emerald-950 p-1 rounded"
+                    >
+                      <X className="w-3.5 h-3.5" aria-hidden="true" />
+                    </button>
+                  </div>
+                )}
 
                 {/* KPI Summary Strip */}
                 <section
@@ -1022,7 +1783,7 @@ export default function App() {
                       />
                     </div>
 
-                    <div className="inline-flex items-center p-1 bg-slate-100 rounded-md self-start">
+                    <div className="inline-flex items-center p-1 bg-slate-100 rounded-md self-start max-w-full overflow-x-auto">
                       {(
                         [
                           ['all', 'All'],
@@ -1035,7 +1796,7 @@ export default function App() {
                           key={value}
                           type="button"
                           onClick={() => setEquipmentFilter(value)}
-                          className={`px-3 py-1.5 text-xs font-medium rounded whitespace-nowrap shrink-0 ${
+                          className={`min-h-[38px] px-3 py-1.5 text-xs font-medium rounded whitespace-nowrap shrink-0 ${
                             equipmentFilter === value
                               ? 'bg-[#0A1628] text-white'
                               : 'text-slate-600 hover:text-slate-900'
@@ -1048,82 +1809,567 @@ export default function App() {
                   </div>
                 )}
 
+                {/* Geographic Portfolio Distribution Map */}
+                <MyStoresPortfolioMap
+                  locations={locations}
+                  totalLocationsCount={locations.length}
+                  equipment={equipment}
+                  selectedStoreId={selectedMapStoreId}
+                  onSelectStore={(locationId) => {
+                    setSelectedMapStoreId(locationId);
+                    if (locationId) {
+                      setSelectedMaintenanceStoreId(locationId);
+                    }
+                  }}
+                />
+
+                {/* Maintenance Health & Portfolio Analytics */}
+                <MaintenanceHealthCard
+                  locations={locations}
+                  equipment={equipment}
+                  selectedStoreId={selectedMaintenanceStoreId}
+                  onSelectStoreId={(id) => {
+                    setSelectedMaintenanceStoreId(id);
+                    setSelectedMapStoreId(id === 'all' ? null : id);
+                  }}
+                  onChecklistGenerated={(msg) => setPortfolioNotice(msg)}
+                />
+
+                <PortfolioRevenueTrendChart
+                  dateRange={portfolioDateRange}
+                  onDateRangeChange={setPortfolioDateRange}
+                />
+
+                <RevenueToRentEfficiencyChart
+                  locations={locations}
+                  equipment={equipment}
+                />
+
+                {/* Dynamic Portfolio Valuation, CLEANBI™ Score & Annual Revenue Summary Cards */}
+                <PortfolioSummaryCards dateRange={portfolioDateRange} />
+
                 {/* Locations */}
                 <section className="space-y-3">
-                  <div className="flex items-center justify-between">
-                    <h2 className="text-base font-semibold text-[#0A1628]">Locations</h2>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      <h2 className="text-base font-semibold text-[#0A1628]">Locations</h2>
+                      {locationStatusFilter !== 'all' && (
+                        <button
+                          type="button"
+                          onClick={() => setLocationStatusFilter('all')}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-[#0A1628]/20 bg-[#F8FAFC] text-xs font-medium text-[#0A1628] hover:bg-slate-100 whitespace-nowrap"
+                        >
+                          <span>Status: {LOCATION_STATUS_LABELS[locationStatusFilter]}</span>
+                          <X className="w-3 h-3 text-slate-500" aria-hidden="true" />
+                        </button>
+                      )}
+                    </div>
                     <span className="text-xs text-slate-500 font-mono tabular-nums">
-                      {filteredLocations.length} shown
+                      {filteredLocations.length}
+                      {locationStatusFilter !== 'all' || searchQuery.trim()
+                        ? ` of ${locations.length}`
+                        : ''}{' '}
+                      shown
                     </span>
                   </div>
 
-                  {locations.length === 0 ? (
-                    <div className="border border-slate-200 rounded-lg p-10 text-center bg-white">
-                      <h3 className="text-base font-semibold text-[#0A1628]">
-                        No locations saved yet
-                      </h3>
-                      <p className="mt-1 text-sm text-slate-600 max-w-md mx-auto">
-                        Add your first laundromat store to track lease overhead and assign floor equipment.
-                      </p>
-                      <div className="mt-5">
-                        <button
-                          type="button"
-                          onClick={openLocationModal}
-                          className="min-h-[40px] px-4 py-2 rounded-md bg-[#0A1628] text-white text-sm font-medium hover:bg-[#132542]"
-                        >
-                          Add First Location
-                        </button>
+                  {selectedLocationIds.length > 0 && (
+                    <div
+                      role="region"
+                      aria-label="Batch location actions"
+                      data-testid="locations-batch-toolbar"
+                      className="flex flex-col gap-3 px-4 py-3 rounded-lg border border-[#0A1628]/20 bg-[#F8FAFC]"
+                    >
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div className="flex flex-wrap items-center gap-2 text-xs text-[#0A1628]">
+                          <span className="font-semibold font-mono tabular-nums">
+                            {locationSelectionState.totalSelectedCount} store
+                            {locationSelectionState.totalSelectedCount === 1 ? '' : 's'} selected
+                          </span>
+                          {locationSelectionState.hiddenSelectedCount > 0 && (
+                            <span className="text-slate-500">
+                              ({locationSelectionState.hiddenSelectedCount} outside current filter)
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2">
+                          <label
+                            htmlFor="batch-location-status"
+                            className="text-xs font-medium text-slate-600 whitespace-nowrap"
+                          >
+                            Set status:
+                          </label>
+                          <select
+                            id="batch-location-status"
+                            data-testid="batch-location-status-select"
+                            value={batchTargetStatus}
+                            disabled={batchBusy}
+                            onChange={(e) => {
+                              setBatchActionError(null);
+                              setBatchTargetStatus(e.target.value as LocationStatus);
+                            }}
+                            className="min-h-[36px] px-2.5 py-1.5 rounded-md border border-slate-300 bg-white text-xs font-medium text-[#0A1628] focus:outline-none focus:ring-2 focus:ring-[#C8A661]"
+                          >
+                            <option value="active">{LOCATION_STATUS_LABELS.active}</option>
+                            <option value="setup">{LOCATION_STATUS_LABELS.setup}</option>
+                            <option value="maintenance">{LOCATION_STATUS_LABELS.maintenance}</option>
+                          </select>
+                          <button
+                            type="button"
+                            data-testid="batch-apply-status-btn"
+                            disabled={batchBusy}
+                            onClick={() => void handleBatchUpdateLocationStatus()}
+                            className="min-h-[36px] px-3.5 py-1.5 rounded-md bg-[#0A1628] hover:bg-[#132542] disabled:opacity-60 text-white text-xs font-semibold whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C8A661]"
+                          >
+                            {batchUpdatingStatus ? 'Updating...' : 'Apply Status'}
+                          </button>
+                          {isAdmin && (
+                            <button
+                              type="button"
+                              data-testid="batch-delete-selected-btn"
+                              disabled={batchBusy}
+                              onClick={() => {
+                                setBatchActionError(null);
+                                setConfirmingBatchDelete(true);
+                              }}
+                              className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-red-200 bg-red-50 hover:bg-red-100 disabled:opacity-60 text-red-700 text-xs font-semibold whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                              <span>
+                                {batchDeletingLocations ? 'Deleting...' : 'Delete Selected'}
+                              </span>
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            data-testid="batch-clear-selection-btn"
+                            disabled={batchBusy}
+                            onClick={() => {
+                              setBatchActionError(null);
+                              setConfirmingBatchDelete(false);
+                              setSelectedLocationIds([]);
+                            }}
+                            className="min-h-[36px] px-3 py-1.5 rounded-md border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-50 text-xs font-medium text-slate-700 whitespace-nowrap shrink-0"
+                          >
+                            Clear
+                          </button>
+                        </div>
                       </div>
+
+                      {isAdmin && confirmingBatchDelete && (
+                        <div
+                          role="alertdialog"
+                          aria-label="Confirm batch deletion"
+                          data-testid="batch-delete-confirm-bar"
+                          className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pt-2.5 border-t border-red-200/80 text-xs"
+                        >
+                          <p className="text-red-800 font-medium">
+                            Permanently delete{' '}
+                            <span className="font-mono font-bold tabular-nums">
+                              {locationSelectionState.totalSelectedCount}
+                            </span>{' '}
+                            selected store
+                            {locationSelectionState.totalSelectedCount === 1 ? '' : 's'}?
+                            {selectedDeleteLinkedEquipmentCount > 0 && (
+                              <span className="text-red-700 font-normal">
+                                {' '}
+                                ({selectedDeleteLinkedEquipmentCount} assigned machine
+                                {selectedDeleteLinkedEquipmentCount === 1 ? '' : 's'} will be
+                                unassigned)
+                              </span>
+                            )}
+                          </p>
+                          <div className="flex items-center gap-2 shrink-0">
+                            <button
+                              type="button"
+                              data-testid="batch-confirm-delete-btn"
+                              disabled={batchBusy}
+                              onClick={() => void handleBatchDeleteLocations()}
+                              className="min-h-[32px] px-3 py-1 rounded-md bg-red-600 hover:bg-red-700 disabled:opacity-60 text-white text-xs font-semibold whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500"
+                            >
+                              {batchDeletingLocations ? 'Deleting...' : 'Confirm Delete'}
+                            </button>
+                            <button
+                              type="button"
+                              data-testid="batch-cancel-delete-btn"
+                              disabled={batchBusy}
+                              onClick={() => setConfirmingBatchDelete(false)}
+                              className="min-h-[32px] px-3 py-1 rounded-md border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-50 text-xs font-medium text-slate-700 whitespace-nowrap"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        </div>
+                      )}
                     </div>
+                  )}
+
+                  {batchActionError && (
+                    <div
+                      role="alert"
+                      className="flex items-center justify-between gap-3 px-4 py-2.5 rounded-md border border-red-200 bg-red-50 text-xs font-medium text-red-800"
+                    >
+                      <span>{batchActionError}</span>
+                      <button
+                        type="button"
+                        onClick={() => setBatchActionError(null)}
+                        aria-label="Dismiss batch error"
+                        className="text-red-600 hover:text-red-900 p-1 rounded"
+                      >
+                        <X className="w-3.5 h-3.5" aria-hidden="true" />
+                      </button>
+                    </div>
+                  )}
+
+                  {locations.length === 0 ? (
+                    <InstitutionalEmptyState
+                      schematic="storefront"
+                      eyebrow="Portfolio Operations · Exit-Ready Ledger"
+                      title="Track every store as an exit-ready asset from day one"
+                      description="Log your first laundromat (or bulk-import a CSV) to monitor monthly lease ratios, Performance Scores, and portfolio equity upside."
+                      framework={{
+                        what: 'Centralizes gross revenue, lease rent, utility ratio, and live Performance Scores for every store you own or evaluate.',
+                        why: 'Every store is always potentially for sale. Clean, verifiable store-by-store metrics command 0.5x–1.0x higher exit multiples from SBA buyers and aggregators.',
+                        where: 'Spots margin leaks early—especially rent creep above 20% of gross or lagging turns/day compared to local tract renters.',
+                        how: 'Add one store manually below or upload your spreadsheet with automatic column mapping; pins sync straight to the portfolio map.',
+                      }}
+                      whatIfScenarios={[
+                        {
+                          exitEquityLift: '+$25k+ / Store',
+                          bottomLineImpact: '+$500/mo SDE',
+                          move: 'Spot underpriced giant washers & eliminate 1–2% utility drift across tracked stores.',
+                        },
+                        {
+                          exitEquityLift: '+$95k+ / Store',
+                          bottomLineImpact: '≤20% Rent Ratio',
+                          move: 'Flag lease renewals 24 months early so you lock 10+ yr SBA-bankable options before listing.',
+                        },
+                        {
+                          exitEquityLift: '+$250k+ Portfolio',
+                          bottomLineImpact: 'Multi-Unit Multiple',
+                          move: 'Document 2–3+ clustered stores with clean P&Ls to trade at institutional EBITDA multiples.',
+                        },
+                      ]}
+                      primaryAction={{
+                        label: 'Add First Location',
+                        onClick: openLocationModal,
+                      }}
+                      secondaryAction={{
+                        label: 'Import CSV',
+                        onClick: () => {
+                          setFormError(null);
+                          setActiveModal('import-locations');
+                        },
+                      }}
+                    />
                   ) : (
                     <div className="border border-slate-200 rounded-lg bg-white overflow-x-auto">
                       <table className="w-full text-left border-collapse text-sm">
                         <thead>
                           <tr className="border-b border-slate-200 bg-slate-50 text-xs font-medium text-slate-500">
-                            <th className="py-3 px-4">Location</th>
+                            <th className="py-3 pl-4 pr-2 w-10">
+                              <input
+                                ref={selectAllLocationsRef}
+                                type="checkbox"
+                                data-testid="locations-select-all"
+                                aria-label="Select all shown locations"
+                                checked={locationSelectionState.allSelected}
+                                disabled={sortedFilteredLocations.length === 0 || batchBusy}
+                                onChange={() => {
+                                  setBatchActionError(null);
+                                  setSelectedLocationIds((prev) =>
+                                    toggleSelectAllVisible(prev, visibleLocationIds)
+                                  );
+                                }}
+                                className="h-4 w-4 rounded border-slate-300 text-[#0A1628] accent-[#0A1628] cursor-pointer focus:ring-2 focus:ring-[#C8A661]"
+                              />
+                            </th>
+                            <th
+                              className="py-3 px-4"
+                              aria-sort={
+                                locationSort?.column === 'name'
+                                  ? locationSort.direction === 'asc'
+                                    ? 'ascending'
+                                    : 'descending'
+                                  : 'none'
+                              }
+                            >
+                              <button
+                                type="button"
+                                data-testid="locations-sort-name"
+                                onClick={() => handleSortLocationColumn('name')}
+                                className={`inline-flex items-center gap-1.5 font-medium transition-colors rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C8A661] ${
+                                  locationSort?.column === 'name'
+                                    ? 'text-[#0A1628] font-semibold'
+                                    : 'text-slate-500 hover:text-[#0A1628]'
+                                }`}
+                                aria-label={`Sort by Name (${
+                                  locationSort?.column === 'name' && locationSort.direction === 'asc'
+                                    ? 'currently ascending, switch to descending'
+                                    : 'switch to ascending'
+                                })`}
+                              >
+                                <span>Name</span>
+                                {renderLocationSortIcon('name')}
+                              </button>
+                            </th>
                             <th className="py-3 px-4">Address</th>
-                            <th className="py-3 px-4">Status</th>
-                            <th className="py-3 px-4 text-right">Monthly Rent</th>
+                            <th
+                              className="py-3 px-4"
+                              aria-sort={
+                                locationSort?.column === 'status'
+                                  ? locationSort.direction === 'asc'
+                                    ? 'ascending'
+                                    : 'descending'
+                                  : 'none'
+                              }
+                            >
+                              <button
+                                type="button"
+                                data-testid="locations-sort-status"
+                                onClick={() => handleSortLocationColumn('status')}
+                                className={`inline-flex items-center gap-1.5 font-medium transition-colors rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C8A661] ${
+                                  locationSort?.column === 'status'
+                                    ? 'text-[#0A1628] font-semibold'
+                                    : 'text-slate-500 hover:text-[#0A1628]'
+                                }`}
+                                aria-label={`Sort by Status (${
+                                  locationSort?.column === 'status' &&
+                                  locationSort.direction === 'asc'
+                                    ? 'currently ascending, switch to descending'
+                                    : 'switch to ascending'
+                                })`}
+                              >
+                                <span>Status</span>
+                                {renderLocationSortIcon('status')}
+                              </button>
+                            </th>
+                            <th
+                              className="py-3 px-4 text-right"
+                              aria-sort={
+                                locationSort?.column === 'monthlyRent'
+                                  ? locationSort.direction === 'asc'
+                                    ? 'ascending'
+                                    : 'descending'
+                                  : 'none'
+                              }
+                            >
+                              <button
+                                type="button"
+                                data-testid="locations-sort-monthlyRent"
+                                onClick={() => handleSortLocationColumn('monthlyRent')}
+                                className={`inline-flex items-center justify-end gap-1.5 ml-auto font-medium transition-colors rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C8A661] ${
+                                  locationSort?.column === 'monthlyRent'
+                                    ? 'text-[#0A1628] font-semibold'
+                                    : 'text-slate-500 hover:text-[#0A1628]'
+                                }`}
+                                aria-label={`Sort by Monthly Rent (${
+                                  locationSort?.column === 'monthlyRent' &&
+                                  locationSort.direction === 'asc'
+                                    ? 'currently ascending, switch to descending'
+                                    : 'switch to ascending'
+                                })`}
+                              >
+                                <span>Monthly Rent</span>
+                                {renderLocationSortIcon('monthlyRent')}
+                              </button>
+                            </th>
+                            <th
+                              className="py-3 px-4 text-right"
+                              aria-sort={
+                                locationSort?.column === 'performanceScore'
+                                  ? locationSort.direction === 'asc'
+                                    ? 'ascending'
+                                    : 'descending'
+                                  : 'none'
+                              }
+                            >
+                              <div className="inline-flex items-center justify-end gap-1 ml-auto">
+                                <button
+                                  type="button"
+                                  data-testid="locations-sort-performanceScore"
+                                  onClick={() => handleSortLocationColumn('performanceScore')}
+                                  className={`inline-flex items-center justify-end gap-1.5 font-medium transition-colors rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C8A661] ${
+                                    locationSort?.column === 'performanceScore'
+                                      ? 'text-[#0A1628] font-semibold'
+                                      : 'text-slate-500 hover:text-[#0A1628]'
+                                  }`}
+                                  aria-label={`Sort by Performance Score (${
+                                    locationSort?.column === 'performanceScore' &&
+                                    locationSort.direction === 'desc'
+                                      ? 'currently descending, switch to ascending'
+                                      : 'switch to descending'
+                                  })`}
+                                >
+                                  <span>Performance Score</span>
+                                  {renderLocationSortIcon('performanceScore')}
+                                </button>
+                                <PerformanceScoreInfoTooltip />
+                              </div>
+                            </th>
                             <th className="py-3 px-4 text-right">Action</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-200">
-                          {filteredLocations.map((loc) => (
-                            <tr key={loc.id} className="hover:bg-slate-50/70">
-                              <td className="py-3 px-4 font-medium text-[#0A1628]">{loc.name}</td>
-                              <td className="py-3 px-4 text-slate-600">{loc.address}</td>
-                              <td className="py-3 px-4">
-                                <span
-                                  className={`text-xs font-medium ${
-                                    loc.status === 'active'
-                                      ? 'text-emerald-700'
-                                      : loc.status === 'maintenance'
-                                        ? 'text-amber-700'
-                                        : 'text-slate-600'
-                                  }`}
-                                >
-                                  {LOCATION_STATUS_LABELS[loc.status]}
+                          {sortedFilteredLocations.length === 0 ? (
+                            <tr>
+                              <td
+                                colSpan={7}
+                                className="py-8 px-4 text-center text-xs text-slate-500"
+                              >
+                                <span>
+                                  {locationStatusFilter !== 'all'
+                                    ? `No saved locations currently have status "${LOCATION_STATUS_LABELS[locationStatusFilter]}".`
+                                    : 'No saved locations match your current search filter.'}
                                 </span>
-                              </td>
-                              <td className="py-3 px-4 text-right font-mono tabular-nums text-[#0A1628]">
-                                {formatCurrency(loc.monthlyRent)}
-                              </td>
-                              <td className="py-3 px-4 text-right">
-                                <button
-                                  type="button"
-                                  onClick={() => void handleDeleteLocation(loc.id)}
-                                  aria-label={`Remove ${loc.name}`}
-                                  className="p-2 text-slate-400 hover:text-red-600 rounded"
-                                >
-                                  <Trash2 className="w-4 h-4" aria-hidden="true" />
-                                </button>
+                                {locationStatusFilter !== 'all' && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setLocationStatusFilter('all')}
+                                    className="ml-2 font-semibold text-[#0A1628] underline underline-offset-4 hover:text-[#C8A661]"
+                                  >
+                                    Show all locations
+                                  </button>
+                                )}
                               </td>
                             </tr>
-                          ))}
+                          ) : (
+                            sortedFilteredLocations.map((loc) => {
+                              const isSelected = selectedLocationIds.includes(loc.id);
+                              const storeMetric = storeMetricsByLocationId.get(loc.id);
+                              const perfScore = storeMetric?.performanceScore ?? 0;
+                              const perfTier: LocationPerformanceTier =
+                                storeMetric?.performanceTier ?? 'At Risk';
+                              const perfTierClass =
+                                perfTier === 'Top Performer'
+                                  ? 'text-emerald-700'
+                                  : perfTier === 'Strong'
+                                  ? 'text-[#1D8F8C]'
+                                  : perfTier === 'Watch'
+                                  ? 'text-amber-700'
+                                  : 'text-red-700';
+                              const compactRev =
+                                storeMetric && storeMetric.monthlyRevenue >= 1_000
+                                  ? `$${(storeMetric.monthlyRevenue / 1_000).toFixed(1).replace(/\.0$/, '')}k/mo`
+                                  : storeMetric
+                                  ? `$${storeMetric.monthlyRevenue}/mo`
+                                  : '$0/mo';
+                              const breakdownTitle = storeMetric
+                                ? `Performance ${storeMetric.performanceScore}/100 (${storeMetric.performanceTier}) — CLEANBI ${storeMetric.cleanbiScore} (${storeMetric.performanceBreakdown.cleanbiComponent}/50 pts), Monthly Revenue ${formatCurrency(storeMetric.monthlyRevenue)} (${storeMetric.performanceBreakdown.revenueComponent}/35 pts), Rent Ratio ${storeMetric.rentToRevenuePercent.toFixed(1)}% (${storeMetric.performanceBreakdown.efficiencyComponent}/15 pts)`
+                                : 'Performance Score based on CLEANBI score and store revenue';
+                              return (
+                                <tr
+                                  key={loc.id}
+                                  className={
+                                    isSelected
+                                      ? 'bg-[#0A1628]/[0.04] hover:bg-[#0A1628]/[0.06]'
+                                      : 'hover:bg-slate-50/70'
+                                  }
+                                >
+                                  <td className="py-3 pl-4 pr-2 w-10">
+                                    <input
+                                      type="checkbox"
+                                      data-testid={`location-select-${loc.id}`}
+                                      aria-label={`Select ${loc.name}`}
+                                      checked={isSelected}
+                                      disabled={batchBusy}
+                                      onChange={() => {
+                                        setBatchActionError(null);
+                                        setSelectedLocationIds((prev) =>
+                                          toggleLocationSelection(prev, loc.id)
+                                        );
+                                      }}
+                                      className="h-4 w-4 rounded border-slate-300 text-[#0A1628] accent-[#0A1628] cursor-pointer focus:ring-2 focus:ring-[#C8A661]"
+                                    />
+                                  </td>
+                                  <td className="py-3 px-4 font-medium text-[#0A1628]">{loc.name}</td>
+                                  <td className="py-3 px-4 text-slate-600">{loc.address}</td>
+                                  <td className="py-3 px-4">
+                                    <LocationStatusBadge status={loc.status} />
+                                  </td>
+                                  <td className="py-3 px-4 text-right font-mono tabular-nums text-[#0A1628]">
+                                    {formatCurrency(loc.monthlyRent)}
+                                  </td>
+                                  <td
+                                    className="py-3 px-4 text-right"
+                                    data-testid={`location-performance-score-${loc.id}`}
+                                    title={breakdownTitle}
+                                  >
+                                    <div className="inline-flex items-center justify-end gap-3">
+                                      <div className="inline-flex flex-col items-end gap-0.5">
+                                        <div className="inline-flex items-baseline gap-1.5">
+                                          <span className="font-mono tabular-nums font-bold text-[#0A1628]">
+                                            {perfScore}
+                                          </span>
+                                          <span className="text-[11px] font-mono tabular-nums text-slate-400">
+                                            /100
+                                          </span>
+                                          <span className={`text-[11px] font-semibold ${perfTierClass}`}>
+                                            {perfTier}
+                                          </span>
+                                        </div>
+                                        <div className="text-[11px] font-mono tabular-nums text-slate-500 whitespace-nowrap">
+                                          CLEANBI {storeMetric?.cleanbiScore ?? 0} · {compactRev}
+                                        </div>
+                                      </div>
+                                      {storeMetric && (
+                                        <>
+                                          <span
+                                            className="w-px h-7 bg-slate-200/80 shrink-0"
+                                            aria-hidden="true"
+                                          />
+                                          <PerformanceScoreSparkline
+                                            trend={storeMetric.performanceTrend}
+                                            storeId={loc.id}
+                                            storeName={loc.name}
+                                          />
+                                        </>
+                                      )}
+                                    </div>
+                                  </td>
+                                  <td className="py-3 px-4 text-right">
+                                    <div className="inline-flex items-center justify-end gap-1">
+                                      <button
+                                        type="button"
+                                        data-testid={`location-edit-${loc.id}`}
+                                        disabled={batchBusy}
+                                        onClick={() => openEditLocationModal(loc)}
+                                        aria-label={`Edit ${loc.name}`}
+                                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-[#0A1628] bg-slate-100 hover:bg-slate-200 disabled:opacity-40 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C8A661]"
+                                      >
+                                        <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+                                        <span>Edit</span>
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={batchBusy}
+                                        onClick={() => void handleDeleteLocation(loc.id)}
+                                        aria-label={`Remove ${loc.name}`}
+                                        className="p-2 text-slate-400 hover:text-red-600 disabled:opacity-40 rounded"
+                                      >
+                                        <Trash2 className="w-4 h-4" aria-hidden="true" />
+                                      </button>
+                                    </div>
+                                  </td>
+                                </tr>
+                              );
+                            })
+                          )}
                         </tbody>
                       </table>
                     </div>
                   )}
+
+                  <LocationStatusLegend
+                    activeFilter={locationStatusFilter}
+                    statusCounts={locationStatusCounts}
+                    totalCount={locations.length}
+                    onToggleStatus={(status) =>
+                      setLocationStatusFilter((prev) => toggleLocationStatusFilter(prev, status))
+                    }
+                    onResetFilter={() => setLocationStatusFilter('all')}
+                  />
                 </section>
 
                 {/* Equipment */}
@@ -1138,23 +2384,34 @@ export default function App() {
                   </div>
 
                   {equipment.length === 0 ? (
-                    <div className="border border-slate-200 rounded-lg p-10 text-center bg-white">
-                      <h3 className="text-base font-semibold text-[#0A1628]">
-                        No floor equipment logged
-                      </h3>
-                      <p className="mt-1 text-sm text-slate-600 max-w-md mx-auto">
-                        Log washers, dryers, or payment kiosks to track vend pricing and maintenance status.
-                      </p>
-                      <div className="mt-5">
-                        <button
-                          type="button"
-                          onClick={openEquipmentModal}
-                          className="min-h-[40px] px-4 py-2 rounded-md border border-slate-300 bg-white text-[#0A1628] text-sm font-medium hover:bg-slate-50"
-                        >
-                          Add First Machine
-                        </button>
-                      </div>
-                    </div>
+                    <InstitutionalEmptyState
+                      schematic="fleet"
+                      eyebrow="Floor Fleet Ledger · Collateral & Vend Power"
+                      title="Inventory your iron to unlock hidden vend lift & SBA asset value"
+                      description="Log commercial washers, stack dryers, changers, and card kiosks to track vend pricing by capacity tier (20lb–80lb) and machine uptime."
+                      framework={{
+                        what: 'Tracks machine capacity mix, vend prices, daily turns, and live Operational / Service Due / Offline status across your floor.',
+                        why: 'Buyers and SBA appraisers inspect fleet age & mix first. Documented 40–80lb big-iron fleets command top-tier asking multiples and protect against buyer CapEx haircuts.',
+                        where: 'Idle out-of-order machines and underpriced 60–80lb washers quietly cost operators $400–$1,200/mo in lost SDE.',
+                        how: 'Add your first machine tier below to start tracking vend-price upside and service readiness.',
+                      }}
+                      whatIfScenarios={[
+                        {
+                          exitEquityLift: '+$25k–$35k Asking Price',
+                          bottomLineImpact: '+$550/mo SDE',
+                          move: 'Dial in +$0.50 vend lift on 40–80lb big-load washers while keeping turns/day steady.',
+                        },
+                        {
+                          exitEquityLift: '+$120k–$250k+ Exit',
+                          bottomLineImpact: '100% SBA Collateral',
+                          move: 'Retool aging 15+ yr top-loaders into 200G high-extract washers to slash dryer gas & lift exit multiple +0.8x.',
+                        },
+                      ]}
+                      primaryAction={{
+                        label: 'Add First Machine',
+                        onClick: openEquipmentModal,
+                      }}
+                    />
                   ) : (
                     <div className="border border-slate-200 rounded-lg bg-white overflow-x-auto">
                       <table className="w-full text-left border-collapse text-sm">
@@ -1219,24 +2476,26 @@ export default function App() {
         </div>
       </div>
 
-      {/* Add Location Modal */}
+      {/* Add / Edit Location Modal */}
       {activeModal === 'location' && (
         <div
           className="fixed inset-0 z-50 bg-[#0A1628]/50 flex items-center justify-center p-4"
           role="dialog"
           aria-modal="true"
           aria-labelledby="add-location-title"
+          data-testid="location-modal"
         >
           <div className="bg-white border border-slate-200 rounded-lg max-w-md w-full p-6 space-y-5">
             <div className="flex items-center justify-between">
               <h2 id="add-location-title" className="text-lg font-semibold text-[#0A1628]">
-                Add Location
+                {editingLocationId ? 'Edit Location' : 'Add Location'}
               </h2>
               <button
                 type="button"
-                onClick={() => setActiveModal('none')}
+                disabled={savingLocation}
+                onClick={closeLocationModal}
                 aria-label="Close modal"
-                className="p-1.5 text-slate-400 hover:text-slate-700 rounded"
+                className="p-1.5 text-slate-400 hover:text-slate-700 disabled:opacity-50 rounded"
               >
                 <X className="w-4 h-4" aria-hidden="true" />
               </button>
@@ -1251,7 +2510,7 @@ export default function App() {
               </p>
             )}
 
-            <form onSubmit={(e) => void handleCreateLocation(e)} className="space-y-4">
+            <form onSubmit={(e) => void handleSaveLocation(e)} className="space-y-4">
               <div>
                 <label htmlFor="loc-name" className="block text-xs font-medium text-slate-700 mb-1">
                   Store Name
@@ -1259,6 +2518,7 @@ export default function App() {
                 <input
                   id="loc-name"
                   type="text"
+                  maxLength={120}
                   value={locName}
                   onChange={(e) => setLocName(e.target.value)}
                   placeholder="Midtown Express Wash"
@@ -1276,6 +2536,7 @@ export default function App() {
                 <input
                   id="loc-address"
                   type="text"
+                  maxLength={200}
                   value={locAddress}
                   onChange={(e) => setLocAddress(e.target.value)}
                   placeholder="410 Oak Ave, Suite B"
@@ -1314,6 +2575,7 @@ export default function App() {
                     id="loc-rent"
                     type="number"
                     min="0"
+                    max="1000000"
                     step="0.01"
                     value={locRent}
                     onChange={(e) => setLocRent(e.target.value)}
@@ -1326,16 +2588,25 @@ export default function App() {
               <div className="flex items-center justify-end gap-3 pt-2">
                 <button
                   type="button"
-                  onClick={() => setActiveModal('none')}
-                  className="min-h-[40px] px-4 py-2 text-sm font-medium text-slate-700 border border-slate-200 rounded-md hover:bg-slate-50"
+                  disabled={savingLocation}
+                  onClick={closeLocationModal}
+                  className="min-h-[40px] px-4 py-2 text-sm font-medium text-slate-700 border border-slate-200 rounded-md hover:bg-slate-50 disabled:opacity-50"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="min-h-[40px] px-4 py-2 text-sm font-medium text-white bg-[#0A1628] rounded-md hover:bg-[#132542]"
+                  data-testid="location-modal-submit"
+                  disabled={savingLocation}
+                  className="min-h-[40px] px-4 py-2 text-sm font-medium text-white bg-[#0A1628] rounded-md hover:bg-[#132542] disabled:opacity-60"
                 >
-                  Save Location
+                  {savingLocation
+                    ? editingLocationId
+                      ? 'Updating...'
+                      : 'Saving...'
+                    : editingLocationId
+                      ? 'Update Location'
+                      : 'Save Location'}
                 </button>
               </div>
             </form>
@@ -1510,6 +2781,14 @@ export default function App() {
             </form>
           </div>
         </div>
+      )}
+      {/* Bulk Import Locations Modal */}
+      {activeModal === 'import-locations' && (
+        <BulkLocationImportModal
+          existingLocations={locations}
+          onClose={() => setActiveModal('none')}
+          onImport={handleBulkImportLocations}
+        />
       )}
     </div>
   );

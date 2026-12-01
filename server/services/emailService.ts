@@ -1,0 +1,1573 @@
+import crypto from 'node:crypto';
+import { z } from 'zod';
+
+export type EmailTemplateKey =
+  | 'buyer_intake_autoresponder'
+  | 'buyer_intake_admin_alert'
+  | 'seller_intake_autoresponder'
+  | 'seller_intake_admin_alert'
+  | 'free_grade_day0'
+  | 'free_grade_day2'
+  | 'free_grade_day4'
+  | 'free_grade_day5'
+  | 'free_grade_day7'
+  | 'purchase_receipt'
+  | 'payment_failed_dunning'
+  | 'funding_inquiry_admin_alert';
+
+export interface EmailLogRecord {
+  id: string;
+  templateKey: EmailTemplateKey;
+  to: string;
+  cc?: string[];
+  subject: string;
+  status: 'sent' | 'failed' | 'queued';
+  provider: 'resend';
+  providerMessageId: string;
+  httpStatus?: number;
+  errorMessage: string;
+  metadataSummary: string;
+  createdAtIso: string;
+}
+
+export type EmailDispatchRecord = EmailLogRecord;
+
+export interface RenderedEmail {
+  subject: string;
+  html: string;
+  text: string;
+}
+
+export const DEFAULT_RESEND_FROM_EMAIL = 'WashBizHub <nick@washbizhub.com>';
+export const DEFAULT_ADMIN_ALERT_TO = 'thelaundromatfb@gmail.com';
+export const DEFAULT_ADMIN_ALERT_CC = 'nick@washbizhub.com';
+export const PRIVACY_POLICY_URL = 'https://washbizhub.com/privacy';
+
+// ── Strict Zod Schemas ────────────────────────────────────────────────────────
+
+export const buyerIntakeEmailSchema = z.object({
+  buyerId: z.string().trim().min(1).max(120).optional(),
+  name: z.string().trim().min(1, 'Name is required').max(120),
+  email: z.string().trim().email('Valid email address is required').max(160),
+  phone: z.string().trim().max(40).optional().default(''),
+  targetLocation: z.string().trim().min(1, 'Target location is required').max(160),
+  targetStates: z.array(z.string().trim().max(40)).max(55).optional().default([]),
+  budgetLabel: z.string().trim().min(1).max(80).optional().default('Not specified'),
+  liquidCashLabel: z.string().trim().max(80).optional().default('Not specified'),
+  timeline: z.string().trim().max(60).optional().default('1_3_months'),
+  hotBuyer: z.boolean().optional().default(false),
+  serviceInterests: z.array(z.string().trim().max(80)).max(20).optional().default([]),
+  notes: z.string().trim().max(2500).optional().default(''),
+  webhookUrl: z.string().trim().max(500).optional(),
+});
+
+export const sellerIntakeEmailSchema = z.object({
+  dealId: z.string().trim().min(1).max(120).optional(),
+  sellerName: z.string().trim().min(1, 'Seller name is required').max(120),
+  sellerEmail: z.string().trim().email('Valid seller email is required').max(160),
+  sellerPhone: z.string().trim().max(40).optional().default(''),
+  storeAddress: z.string().trim().min(1, 'Store address is required').max(220),
+  city: z.string().trim().max(80).optional().default('Confidential'),
+  state: z.string().trim().max(40).optional().default('US'),
+  askingPrice: z.coerce.number().min(0).max(50_000_000).optional().default(0),
+  needValuation: z.boolean().optional().default(false),
+  monthlyGross: z.coerce.number().min(0).max(5_000_000).optional().default(0),
+  monthlyRent: z.coerce.number().min(0).max(1_000_000).optional().default(0),
+  leaseYearsRemaining: z.coerce.number().min(0).max(99).optional().default(0),
+  realEstateIncluded: z.boolean().optional().default(false),
+  washerCount: z.coerce.number().int().min(0).max(1000).optional().default(0),
+  dryerCount: z.coerce.number().int().min(0).max(1000).optional().default(0),
+  avgEquipmentAgeYears: z.coerce.number().min(0).max(60).optional().default(0),
+  sellingTimeline: z.string().trim().max(60).optional().default('3_6_months'),
+  motivatedSeller: z.boolean().optional().default(false),
+  sellerInterests: z.array(z.string().trim().max(80)).max(20).optional().default([]),
+  notes: z.string().trim().max(2500).optional().default(''),
+  webhookUrl: z.string().trim().max(500).optional(),
+});
+
+export const freeGradeDripRequestSchema = z.object({
+  email: z.string().trim().email('Valid email address is required').max(160),
+  address: z.string().trim().min(2).max(220),
+  grade: z.string().trim().min(1).max(8).default('B+'),
+  score: z.coerce.number().min(0).max(100).default(78),
+  renterDensityPercent: z.coerce.number().min(0).max(100).optional().default(58),
+  competitorsWithin1_5Miles: z.coerce.number().min(0).max(500).optional().default(3),
+});
+
+export const purchaseReceiptRequestSchema = z.object({
+  buyerEmail: z.string().trim().email('Valid buyer email is required').max(160),
+  buyerName: z.string().trim().min(1).max(120).optional().default('WashBizHub Buyer'),
+  tierId: z.string().trim().min(1).max(64),
+  tierName: z.string().trim().min(1).max(120),
+  priceDisplay: z.string().trim().min(1).max(40),
+  amountPaidCents: z.coerce.number().int().min(0).optional(),
+  address: z.string().trim().max(220).optional().default(''),
+  orderId: z.string().trim().min(1).max(120),
+  isSubscription: z.boolean().optional().default(false),
+  toolAccessUrl: z.string().trim().max(600).optional(),
+  billingPortalUrl: z.string().trim().max(600).optional(),
+});
+
+export const paymentFailedDunningSchema = z.object({
+  customerEmail: z.string().trim().email('Valid customer email is required').max(160),
+  customerName: z.string().trim().max(120).optional().default('WashBizHub Member'),
+  planName: z.string().trim().min(1).max(120).default('WashBizHub Pro'),
+  amountDueDisplay: z.string().trim().min(1).max(40).default('$149.00'),
+  invoiceId: z.string().trim().min(1).max(120),
+  failureReason: z.string().trim().max(300).optional().default('Your card issuer declined the renewal charge.'),
+  billingPortalUrl: z.string().trim().max(600).optional(),
+});
+
+export const processDripRequestSchema = z.object({
+  dryRun: z.boolean().optional().default(false),
+  nowIso: z.string().datetime().optional(),
+});
+
+export type BuyerIntakeEmailInput = z.infer<typeof buyerIntakeEmailSchema>;
+export type SellerIntakeEmailInput = z.infer<typeof sellerIntakeEmailSchema>;
+export type FreeGradeDripEmailInput = z.infer<typeof freeGradeDripRequestSchema>;
+export type PurchaseReceiptEmailInput = z.infer<typeof purchaseReceiptRequestSchema>;
+export type PaymentFailedDunningInput = z.infer<typeof paymentFailedDunningSchema>;
+
+// ── Env & Security Helpers ────────────────────────────────────────────────────
+
+export function getResendConfig() {
+  const apiKey = (process.env.RESEND_API_KEY || '').trim();
+  const fromEmail = (process.env.RESEND_FROM_EMAIL || DEFAULT_RESEND_FROM_EMAIL).trim();
+  const adminAlertTo = (process.env.ALERT_EMAIL_TO || DEFAULT_ADMIN_ALERT_TO).trim();
+  const adminAlertCc = (process.env.ALERT_EMAIL_CC || DEFAULT_ADMIN_ALERT_CC).trim();
+  return {
+    apiKey,
+    configured: Boolean(apiKey),
+    fromEmail,
+    adminAlertTo,
+    adminAlertCc,
+  };
+}
+
+export function getAdminAlertRecipients(): { to: string; cc: string[] } {
+  const { adminAlertTo, adminAlertCc } = getResendConfig();
+  const normalizedTo = adminAlertTo.toLowerCase();
+  const ccList = adminAlertCc
+    .split(',')
+    .map((entry) => entry.trim())
+    .filter((entry) => entry.includes('@') && entry.toLowerCase() !== normalizedTo);
+  return {
+    to: adminAlertTo || DEFAULT_ADMIN_ALERT_TO,
+    cc: ccList,
+  };
+}
+
+export function escapeHtml(input: string): string {
+  return input
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function sanitizeHref(url: string, fallback = 'https://washbizhub.com'): string {
+  const trimmed = url.trim();
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  return fallback;
+}
+
+function normalizeBaseUrl(raw?: string): string {
+  const cleaned = (raw || process.env.APP_URL || 'https://washbizhub.com').trim().replace(/\/+$/, '');
+  return sanitizeHref(cleaned, 'https://washbizhub.com');
+}
+
+function fmtUsd(value: number): string {
+  return new Intl.NumberFormat('en-US', {
+    style: 'currency',
+    currency: 'USD',
+    maximumFractionDigits: 0,
+  }).format(Math.max(0, Number.isFinite(value) ? value : 0));
+}
+
+export function formatCentsUsd(cents: number): string {
+  const dollars = Math.max(0, Number.isFinite(cents) ? cents : 0) / 100;
+  return new Intl.NumberFormat('en-US', {
+    style: 'currency',
+    currency: 'USD',
+    minimumFractionDigits: dollars % 1 === 0 ? 0 : 2,
+    maximumFractionDigits: 2,
+  }).format(dollars);
+}
+
+const TIMELINE_LABELS: Record<string, string> = {
+  ready_now: 'Ready Now (0–30 Days)',
+  '1_3_months': '1–3 Months',
+  '3_6_months': '3–6 Months',
+  '6_12_months': '6–12 Months',
+  '6_18_months': '6–18 Months (Prep to Exit)',
+  just_researching: 'Just Researching',
+  just_curious: 'Just Curious / Valuation Only',
+};
+
+function labelTimeline(code: string): string {
+  return TIMELINE_LABELS[code] ?? code;
+}
+
+// ── HMAC Unsubscribe Tokens (Standalone + Legacy Compatibility) ───────────────
+
+const FALLBACK_UNSUBSCRIBE_KEY = crypto.randomBytes(32).toString('hex');
+
+function getUnsubscribeSecret(secretOverride?: string): string {
+  return (
+    secretOverride ||
+    process.env.UNSUBSCRIBE_SECRET ||
+    process.env.RESEND_API_KEY ||
+    FALLBACK_UNSUBSCRIBE_KEY
+  );
+}
+
+/**
+ * Legacy helper: creates a 32-char HMAC hex digest for a given email.
+ */
+export function createUnsubscribeToken(email: string, secretOverride?: string): string {
+  const secret = getUnsubscribeSecret(secretOverride);
+  return crypto
+    .createHmac('sha256', secret)
+    .update(email.trim().toLowerCase())
+    .digest('hex')
+    .slice(0, 32);
+}
+
+/**
+ * Legacy helper: verifies `?email=...&token=...` using timing-safe comparison.
+ */
+export function verifyUnsubscribeToken(
+  email: string,
+  token: string,
+  secretOverride?: string
+): boolean {
+  if (!email || !token) return false;
+  const expected = createUnsubscribeToken(email, secretOverride);
+  const a = Buffer.from(expected, 'utf8');
+  const b = Buffer.from(token.trim(), 'utf8');
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
+}
+
+export interface SignedUnsubscribePayload {
+  email: string;
+  sequenceId?: string;
+}
+
+/**
+ * Standalone signed token for 1-click `GET /api/emails/unsubscribe?token=...`.
+ * Format: `<base64url(jsonPayload)>.<hmacSha256Hex32>`
+ */
+export function createSignedUnsubscribeToken(
+  payload: SignedUnsubscribePayload,
+  secretOverride?: string
+): string {
+  const normalizedEmail = payload.email.trim().toLowerCase();
+  const compact: { e: string; s?: string } = { e: normalizedEmail };
+  if (payload.sequenceId && payload.sequenceId.trim()) {
+    compact.s = payload.sequenceId.trim().slice(0, 120);
+  }
+  const encodedPayload = Buffer.from(JSON.stringify(compact), 'utf8').toString('base64url');
+  const sig = crypto
+    .createHmac('sha256', getUnsubscribeSecret(secretOverride))
+    .update(encodedPayload)
+    .digest('hex')
+    .slice(0, 32);
+  return `${encodedPayload}.${sig}`;
+}
+
+/**
+ * Verifies a standalone signed token with `crypto.timingSafeEqual` and extracts the email + optional sequenceId.
+ */
+export function verifySignedUnsubscribeToken(
+  token: string,
+  secretOverride?: string
+): { valid: true; email: string; sequenceId?: string } | { valid: false; error: string } {
+  const trimmed = (token || '').trim();
+  const dotIdx = trimmed.indexOf('.');
+  if (dotIdx <= 0 || dotIdx === trimmed.length - 1) {
+    return { valid: false, error: 'Malformed unsubscribe token.' };
+  }
+  const encodedPayload = trimmed.slice(0, dotIdx);
+  const providedSig = trimmed.slice(dotIdx + 1);
+  if (!/^[a-f0-9]{32}$/i.test(providedSig)) {
+    return { valid: false, error: 'Invalid unsubscribe signature format.' };
+  }
+
+  const expectedSig = crypto
+    .createHmac('sha256', getUnsubscribeSecret(secretOverride))
+    .update(encodedPayload)
+    .digest('hex')
+    .slice(0, 32);
+
+  const expectedBuf = Buffer.from(expectedSig, 'utf8');
+  const providedBuf = Buffer.from(providedSig.toLowerCase(), 'utf8');
+  if (expectedBuf.length !== providedBuf.length || !crypto.timingSafeEqual(expectedBuf, providedBuf)) {
+    return { valid: false, error: 'Invalid or tampered unsubscribe token.' };
+  }
+
+  try {
+    const parsed = JSON.parse(Buffer.from(encodedPayload, 'base64url').toString('utf8')) as {
+      e?: unknown;
+      s?: unknown;
+    };
+    const email = typeof parsed.e === 'string' ? parsed.e.trim().toLowerCase() : '';
+    if (!email || !email.includes('@')) {
+      return { valid: false, error: 'Unsubscribe token payload missing valid email.' };
+    }
+    const sequenceId = typeof parsed.s === 'string' && parsed.s.trim() ? parsed.s.trim() : undefined;
+    return { valid: true, email, sequenceId };
+  } catch {
+    return { valid: false, error: 'Unable to decode unsubscribe token payload.' };
+  }
+}
+
+export function buildUnsubscribeUrl(
+  appBaseUrl: string,
+  email: string,
+  sequenceId?: string,
+  secretOverride?: string
+): string {
+  const base = normalizeBaseUrl(appBaseUrl);
+  const token = createSignedUnsubscribeToken({ email, sequenceId }, secretOverride);
+  return `${base}/api/emails/unsubscribe?token=${encodeURIComponent(token)}`;
+}
+
+// ── Dark/Industrial Responsive HTML Layout ────────────────────────────────────
+
+function wrapDarkIndustrialHtml(params: {
+  eyebrow: string;
+  headline: string;
+  bodyHtml: string;
+  ctaLabel?: string;
+  ctaHref?: string;
+  secondaryCtaLabel?: string;
+  secondaryCtaHref?: string;
+  unsubscribeUrl?: string;
+  footerNote?: string;
+}): string {
+  const primaryCta =
+    params.ctaLabel && params.ctaHref
+      ? `<table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin:24px 0 8px 0;">
+          <tr>
+            <td style="border-radius:6px;background:#C8A661;">
+              <a href="${escapeHtml(sanitizeHref(params.ctaHref))}" style="display:inline-block;padding:13px 22px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:14px;font-weight:700;color:#0A1628;text-decoration:none;border-radius:6px;">
+                ${escapeHtml(params.ctaLabel)} &rarr;
+              </a>
+            </td>
+          </tr>
+        </table>`
+      : '';
+
+  const secondaryCta =
+    params.secondaryCtaLabel && params.secondaryCtaHref
+      ? `<p style="margin:8px 0 0 0;font-size:13px;line-height:1.5;color:#94A3B8;">
+          <a href="${escapeHtml(sanitizeHref(params.secondaryCtaHref))}" style="color:#C8A661;font-weight:600;text-decoration:underline;">
+            ${escapeHtml(params.secondaryCtaLabel)}
+          </a>
+        </p>`
+      : '';
+
+  const unsubFooter = params.unsubscribeUrl
+    ? `<p style="margin:8px 0 0 0;font-size:11px;line-height:1.5;color:#94A3B8;">
+        Don&rsquo;t want these underwriting notes?
+        <a href="${escapeHtml(sanitizeHref(params.unsubscribeUrl))}" style="color:#C8A661;text-decoration:underline;">One-click unsubscribe</a>.
+      </p>`
+    : '';
+
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1.0" />
+  <meta name="color-scheme" content="dark" />
+  <title>${escapeHtml(params.headline)}</title>
+</head>
+<body style="margin:0;padding:0;background-color:#070D17;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#E2E8F0;-webkit-text-size-adjust:100%;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:#070D17;padding:24px 12px;">
+    <tr>
+      <td align="center">
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="max-width:600px;background-color:#0F172A;border:1px solid #1E293B;border-radius:10px;overflow:hidden;">
+          <!-- Copper Accent Bar -->
+          <tr>
+            <td style="height:4px;background-color:#C8A661;font-size:0;line-height:0;">&nbsp;</td>
+          </tr>
+          <!-- Header -->
+          <tr>
+            <td style="background-color:#0A1628;padding:20px 26px;border-bottom:1px solid #1E293B;">
+              <div style="font-size:11px;font-weight:700;letter-spacing:0.12em;text-transform:uppercase;color:#C8A661;">
+                ${escapeHtml(params.eyebrow)}
+              </div>
+              <div style="font-size:21px;font-weight:800;color:#F8FAFC;margin-top:6px;line-height:1.25;">
+                ${escapeHtml(params.headline)}
+              </div>
+            </td>
+          </tr>
+          <!-- Main Body -->
+          <tr>
+            <td style="padding:26px;font-size:14px;line-height:1.65;color:#E2E8F0;">
+              ${params.bodyHtml}
+              ${primaryCta}
+              ${secondaryCta}
+            </td>
+          </tr>
+          <!-- Footer -->
+          <tr>
+            <td style="background-color:#0A1628;padding:18px 26px;border-top:1px solid #1E293B;">
+              <p style="margin:0;font-size:11px;line-height:1.6;color:#94A3B8;">
+                <strong style="color:#F8FAFC;">WashBizHub</strong> &middot; Laundromat Intelligence &amp; Underwriting &middot; Nicholas Kremers<br />
+                ${escapeHtml(params.footerNote || 'Informational underwriting estimates only. Not legal, tax, or lending advice.')}
+              </p>
+              <p style="margin:8px 0 0 0;font-size:11px;line-height:1.5;color:#94A3B8;">
+                <a href="${PRIVACY_POLICY_URL}" style="color:#C8A661;text-decoration:underline;">Privacy Policy</a>
+                &nbsp;&middot;&nbsp;
+                <a href="https://washbizhub.com/tos" style="color:#94A3B8;text-decoration:underline;">Terms</a>
+                &nbsp;&middot;&nbsp;
+                <a href="https://washbizhub.com/contact" style="color:#94A3B8;text-decoration:underline;">Contact</a>
+              </p>
+              ${unsubFooter}
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`;
+}
+
+function renderKeyValueRows(rows: Array<{ label: string; value: string; mono?: boolean }>): string {
+  return `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="width:100%;border-collapse:collapse;margin:16px 0;background-color:#0A1628;border:1px solid #1E293B;border-radius:8px;">
+    ${rows
+      .map(
+        (row, idx) => `<tr>
+          <td style="padding:10px 14px;font-size:12px;color:#94A3B8;border-bottom:${idx === rows.length - 1 ? '0' : '1px solid #1E293B'};width:38%;vertical-align:top;">
+            ${escapeHtml(row.label)}
+          </td>
+          <td style="padding:10px 14px;font-size:13px;font-weight:600;color:#F8FAFC;border-bottom:${idx === rows.length - 1 ? '0' : '1px solid #1E293B'};${row.mono ? "font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;" : ''}">
+            ${escapeHtml(row.value)}
+          </td>
+        </tr>`
+      )
+      .join('')}
+  </table>`;
+}
+
+// ── 1. Brokerage Lead Templates (/buyers & /sellers) ──────────────────────────
+
+export function renderBuyerIntakeAdminAlert(
+  payload: BuyerIntakeEmailInput,
+  appBaseUrl: string
+): RenderedEmail {
+  const base = normalizeBaseUrl(appBaseUrl);
+  const brokerUrl = `${base}/broker`;
+  const subject = `[NEW BUYER LEAD] ${payload.name} — ${payload.budgetLabel} / ${payload.targetLocation}`;
+  const statesDisplay = payload.targetStates.length ? payload.targetStates.join(', ') : 'Nationwide / Unspecified';
+  const interestsDisplay = payload.serviceInterests.length ? payload.serviceInterests.join(', ') : 'None selected';
+  const timelineDisplay = labelTimeline(payload.timeline);
+
+  const bodyHtml = `
+    <p style="margin:0 0 12px 0;color:#CBD5E1;">
+      A new confidential buyer mandate was submitted via <strong style="color:#F8FAFC;">/buyers</strong>${
+        payload.hotBuyer ? ' and flagged as <strong style="color:#C8A661;">PRIORITY HOT BUYER</strong>' : ''
+      }.
+    </p>
+    ${renderKeyValueRows([
+      { label: 'Lead ID', value: payload.buyerId || 'pub-buyer', mono: true },
+      { label: 'Buyer Name', value: payload.name },
+      { label: 'Email', value: payload.email },
+      { label: 'Phone', value: payload.phone || 'Not provided' },
+      { label: 'Target Location', value: payload.targetLocation },
+      { label: 'Matched States', value: statesDisplay, mono: true },
+      { label: 'Target Budget', value: payload.budgetLabel, mono: true },
+      { label: 'Liquid Capital', value: payload.liquidCashLabel, mono: true },
+      { label: 'Buying Timeline', value: timelineDisplay },
+      { label: 'Priority Flag', value: payload.hotBuyer ? 'HOT BUYER (Verified High-Intent)' : 'Standard Roster' },
+      { label: 'Help Requested', value: interestsDisplay },
+      { label: 'Notes', value: payload.notes || 'None provided' },
+    ])}
+    <p style="margin:12px 0 0 0;font-size:13px;color:#94A3B8;">
+      Open the Broker Desk to cross-match against confidential seller inventory and log outreach.
+    </p>`;
+
+  const html = wrapDarkIndustrialHtml({
+    eyebrow: payload.hotBuyer ? 'WASHBIZHUB BROKER DESK · PRIORITY HOT BUYER' : 'WASHBIZHUB BROKER DESK · NEW BUYER LEAD',
+    headline: `${payload.name} — ${payload.budgetLabel}`,
+    bodyHtml,
+    ctaLabel: 'Open Broker Desk (/broker)',
+    ctaHref: brokerUrl,
+    footerNote: 'Internal brokerage alert dispatched via WashBizHub Resend Engine.',
+  });
+
+  const text = [
+    subject,
+    '',
+    `Lead ID: ${payload.buyerId || 'pub-buyer'}`,
+    `Name: ${payload.name}`,
+    `Email: ${payload.email}`,
+    `Phone: ${payload.phone || 'Not provided'}`,
+    `Target Location: ${payload.targetLocation}`,
+    `Matched States: ${statesDisplay}`,
+    `Target Budget: ${payload.budgetLabel}`,
+    `Liquid Capital: ${payload.liquidCashLabel}`,
+    `Timeline: ${timelineDisplay}`,
+    `Priority: ${payload.hotBuyer ? 'HOT BUYER' : 'Standard'}`,
+    `Help Requested: ${interestsDisplay}`,
+    `Notes: ${payload.notes || 'None provided'}`,
+    '',
+    `Review in Broker Desk: ${brokerUrl}`,
+    `Privacy Policy: ${PRIVACY_POLICY_URL}`,
+  ].join('\n');
+
+  return { subject, html, text };
+}
+
+export function renderBuyerIntakeAutoResponder(
+  payload: BuyerIntakeEmailInput,
+  appBaseUrl: string
+): RenderedEmail {
+  const base = normalizeBaseUrl(appBaseUrl);
+  const firstName = payload.name.split(/\s+/)[0] || payload.name;
+  const cleanbiUrl = `${base}/`;
+  const simulatorUrl = `${base}/#simulator`;
+  const subject = `Received: Your WashBizHub Buyer Criteria (${payload.targetLocation})`;
+
+  const bodyHtml = `
+    <p style="margin:0 0 14px 0;">Hi ${escapeHtml(firstName)},</p>
+    <p style="margin:0 0 14px 0;color:#CBD5E1;">
+      We received your laundromat buyer mandate and logged it privately inside WashBizHub. I personally review every buyer intake and will follow up within <strong style="color:#F8FAFC;">1 business day</strong> with next steps and any off-market matches in your target area.
+    </p>
+    ${renderKeyValueRows([
+      { label: 'Target Market', value: payload.targetLocation },
+      { label: 'Target Budget', value: payload.budgetLabel, mono: true },
+      { label: 'Liquid Cash', value: payload.liquidCashLabel, mono: true },
+      { label: 'Timeline', value: labelTimeline(payload.timeline) },
+    ])}
+    <p style="margin:14px 0 0 0;color:#CBD5E1;">
+      While you wait, you can paste any address you&rsquo;re considering into <strong style="color:#F8FAFC;">CLEANBI&trade;</strong> for a free 30-second location grade, or stress-test SBA debt coverage in the <strong style="color:#F8FAFC;">Deal Simulator</strong>.
+    </p>
+    <p style="margin:18px 0 0 0;color:#F8FAFC;">
+      &mdash; Nick Kremers<br />
+      <span style="font-size:12px;color:#94A3B8;">WashBizHub &middot; Third-Generation Laundromat Advisory</span>
+    </p>`;
+
+  const html = wrapDarkIndustrialHtml({
+    eyebrow: 'WASHBIZHUB BUYER MANDATE CONFIRMED',
+    headline: 'Your buyer criteria are logged',
+    bodyHtml,
+    ctaLabel: 'Run a Free CLEANBI Grade',
+    ctaHref: cleanbiUrl,
+    secondaryCtaLabel: 'Open the Deal Simulator →',
+    secondaryCtaHref: simulatorUrl,
+    footerNote: 'You received this transactional confirmation because you submitted your buyer criteria at washbizhub.com/buyers.',
+  });
+
+  const text = [
+    `Hi ${firstName},`,
+    '',
+    'We received your laundromat buyer mandate and logged it privately inside WashBizHub.',
+    'Next steps: I personally review every buyer intake and will follow up within 1 business day.',
+    '',
+    `Target Market: ${payload.targetLocation}`,
+    `Target Budget: ${payload.budgetLabel}`,
+    `Liquid Cash: ${payload.liquidCashLabel}`,
+    `Timeline: ${labelTimeline(payload.timeline)}`,
+    '',
+    'While you wait:',
+    `- Run a free CLEANBI grade: ${cleanbiUrl}`,
+    `- Stress-test a deal in the Deal Simulator: ${simulatorUrl}`,
+    '',
+    '— Nick Kremers, WashBizHub',
+    `Privacy Policy: ${PRIVACY_POLICY_URL}`,
+  ].join('\n');
+
+  return { subject, html, text };
+}
+
+export function renderSellerIntakeAdminAlert(
+  payload: SellerIntakeEmailInput,
+  appBaseUrl: string
+): RenderedEmail {
+  const base = normalizeBaseUrl(appBaseUrl);
+  const brokerUrl = `${base}/broker`;
+  const askingDisplay = payload.needValuation
+    ? 'Need Valuation (BOV)'
+    : fmtUsd(payload.askingPrice);
+  const locationShort = `${payload.city}, ${payload.state}`;
+  const subject = `[NEW SELLER LEAD] ${payload.sellerName} — ${locationShort} / ${askingDisplay}`;
+  const interestsDisplay = payload.sellerInterests.length
+    ? payload.sellerInterests.join(', ')
+    : 'Confidential Listing';
+  const timelineDisplay = labelTimeline(payload.sellingTimeline);
+
+  const bodyHtml = `
+    <p style="margin:0 0 12px 0;color:#CBD5E1;">
+      A new confidential seller intake was submitted via <strong style="color:#F8FAFC;">/sellers</strong>${
+        payload.motivatedSeller ? ' (<strong style="color:#C8A661;">MOTIVATED SELLER</strong>)' : ''
+      }.
+    </p>
+    ${renderKeyValueRows([
+      { label: 'Deal ID', value: payload.dealId || 'pub-seller', mono: true },
+      { label: 'Seller Name', value: payload.sellerName },
+      { label: 'Email', value: payload.sellerEmail },
+      { label: 'Phone', value: payload.sellerPhone || 'Not provided' },
+      { label: 'Store Address', value: payload.storeAddress },
+      { label: 'City / State', value: locationShort },
+      { label: 'Asking Price', value: askingDisplay, mono: true },
+      { label: 'Monthly Gross Revenue', value: `${fmtUsd(payload.monthlyGross)}/mo`, mono: true },
+      { label: 'Monthly Base + NNN Rent', value: `${fmtUsd(payload.monthlyRent)}/mo`, mono: true },
+      { label: 'Remaining Lease', value: `${payload.leaseYearsRemaining} yrs`, mono: true },
+      { label: 'Real Estate Included', value: payload.realEstateIncluded ? 'Yes' : 'No' },
+      { label: 'Equipment Mix', value: `${payload.washerCount} washers / ${payload.dryerCount} dryers (${payload.avgEquipmentAgeYears} yrs avg age)`, mono: true },
+      { label: 'Selling Timeline', value: timelineDisplay },
+      { label: 'Support Requested', value: interestsDisplay },
+      { label: 'Notes', value: payload.notes || 'None provided' },
+    ])}
+    <p style="margin:12px 0 0 0;font-size:13px;color:#94A3B8;">
+      Open the Broker Desk to review valuation comps and cross-match against verified buyers.
+    </p>`;
+
+  const html = wrapDarkIndustrialHtml({
+    eyebrow: payload.motivatedSeller ? 'WASHBIZHUB BROKER DESK · MOTIVATED SELLER' : 'WASHBIZHUB BROKER DESK · NEW SELLER LEAD',
+    headline: `${payload.sellerName} — ${locationShort}`,
+    bodyHtml,
+    ctaLabel: 'Open Broker Desk (/broker)',
+    ctaHref: brokerUrl,
+    footerNote: 'Confidential internal brokerage alert dispatched via WashBizHub Resend Engine.',
+  });
+
+  const text = [
+    subject,
+    '',
+    `Deal ID: ${payload.dealId || 'pub-seller'}`,
+    `Seller: ${payload.sellerName}`,
+    `Email: ${payload.sellerEmail}`,
+    `Phone: ${payload.sellerPhone || 'Not provided'}`,
+    `Store Address: ${payload.storeAddress}`,
+    `City / State: ${locationShort}`,
+    `Asking Price: ${askingDisplay}`,
+    `Monthly Gross: ${fmtUsd(payload.monthlyGross)}/mo`,
+    `Monthly Rent: ${fmtUsd(payload.monthlyRent)}/mo`,
+    `Lease Remaining: ${payload.leaseYearsRemaining} yrs`,
+    `Real Estate Included: ${payload.realEstateIncluded ? 'Yes' : 'No'}`,
+    `Equipment: ${payload.washerCount} washers / ${payload.dryerCount} dryers (${payload.avgEquipmentAgeYears} yrs avg)`,
+    `Timeline: ${timelineDisplay}`,
+    `Support Requested: ${interestsDisplay}`,
+    `Notes: ${payload.notes || 'None provided'}`,
+    '',
+    `Review in Broker Desk: ${brokerUrl}`,
+    `Privacy Policy: ${PRIVACY_POLICY_URL}`,
+  ].join('\n');
+
+  return { subject, html, text };
+}
+
+export function renderSellerIntakeAutoResponder(
+  payload: SellerIntakeEmailInput,
+  appBaseUrl: string
+): RenderedEmail {
+  const base = normalizeBaseUrl(appBaseUrl);
+  const firstName = payload.sellerName.split(/\s+/)[0] || payload.sellerName;
+  const askingDisplay = payload.needValuation ? 'Broker Opinion of Value (BOV)' : fmtUsd(payload.askingPrice);
+  const cleanbiUrl = `${base}/`;
+  const simulatorUrl = `${base}/#simulator`;
+  const subject = `Confidential Receipt: Your WashBizHub Store Intake (${payload.city}, ${payload.state})`;
+
+  const bodyHtml = `
+    <p style="margin:0 0 14px 0;">Hi ${escapeHtml(firstName)},</p>
+    <p style="margin:0 0 14px 0;color:#CBD5E1;">
+      We received your confidential store details. Nothing is posted publicly—your address and financials stay inside WashBizHub strictly for NDA-gated valuation and buyer matching.
+    </p>
+    <p style="margin:0 0 14px 0;color:#CBD5E1;">
+      <strong style="color:#F8FAFC;">Next steps:</strong> I will review your numbers and reach out within <strong style="color:#F8FAFC;">1 business day</strong> with initial valuation feedback and qualified buyer interest in your market.
+    </p>
+    ${renderKeyValueRows([
+      { label: 'Store Location', value: payload.storeAddress },
+      { label: 'Target Price / Valuation', value: askingDisplay, mono: true },
+      { label: 'Timeline', value: labelTimeline(payload.sellingTimeline) },
+    ])}
+    <p style="margin:14px 0 0 0;color:#CBD5E1;">
+      While you wait, you can check how buyers will score your trade area using <strong style="color:#F8FAFC;">CLEANBI&trade;</strong> or preview buyer debt coverage in our <strong style="color:#F8FAFC;">Deal Simulator</strong>.
+    </p>
+    <p style="margin:18px 0 0 0;color:#F8FAFC;">
+      &mdash; Nick Kremers<br />
+      <span style="font-size:12px;color:#94A3B8;">WashBizHub &middot; Confidential Laundromat Advisory</span>
+    </p>`;
+
+  const html = wrapDarkIndustrialHtml({
+    eyebrow: 'WASHBIZHUB CONFIDENTIAL SELLER RECEIPT',
+    headline: 'Your store details are safely logged',
+    bodyHtml,
+    ctaLabel: 'Run a Free CLEANBI Grade',
+    ctaHref: cleanbiUrl,
+    secondaryCtaLabel: 'Open the Deal Simulator →',
+    secondaryCtaHref: simulatorUrl,
+    footerNote: 'You received this transactional confirmation because you submitted a confidential intake at washbizhub.com/sellers.',
+  });
+
+  const text = [
+    `Hi ${firstName},`,
+    '',
+    'We received your confidential store details. Nothing is posted publicly.',
+    'Next steps: I will review your numbers and follow up within 1 business day.',
+    '',
+    `Store Location: ${payload.storeAddress}`,
+    `Target Price / Valuation: ${askingDisplay}`,
+    `Timeline: ${labelTimeline(payload.sellingTimeline)}`,
+    '',
+    'While you wait:',
+    `- Run a free CLEANBI grade: ${cleanbiUrl}`,
+    `- Preview buyer math in the Deal Simulator: ${simulatorUrl}`,
+    '',
+    '— Nick Kremers, WashBizHub',
+    `Privacy Policy: ${PRIVACY_POLICY_URL}`,
+  ].join('\n');
+
+  return { subject, html, text };
+}
+
+// ── 2. 4-Email CLEANBI™ Drip Sequence (Day 0, Day 2, Day 4, Day 7) ────────────
+
+export function renderFreeGradeDay0Email(params: {
+  address: string;
+  grade: string;
+  score: number;
+  renterDensityPercent: number;
+  competitorsWithin1_5Miles: number;
+  appBaseUrl: string;
+  unsubscribeUrl: string;
+}): RenderedEmail {
+  const base = normalizeBaseUrl(params.appBaseUrl);
+  const simulatorUrl = `${base}/#simulator`;
+  const pricingUrl = `${base}/pricing`;
+  const subject = `Welcome to WashBizHub — Your CLEANBI™ Grade ${params.grade} (${params.score}/100) for ${params.address}`;
+
+  const bodyHtml = `
+    <p style="margin:0 0 14px 0;color:#CBD5E1;">
+      Your 2 additional free CLEANBI&trade; grades are unlocked, and we&rsquo;ve saved your latest location snapshot below.
+    </p>
+    ${renderKeyValueRows([
+      { label: 'Property Address', value: params.address },
+      { label: 'CLEANBI™ Grade & Score', value: `${params.grade} (${Math.round(params.score)}/100)`, mono: true },
+      { label: 'Renter Density', value: `${params.renterDensityPercent}%`, mono: true },
+      { label: 'Competitors (1.5 mi)', value: `${params.competitorsWithin1_5Miles} stores`, mono: true },
+    ])}
+    <p style="margin:14px 0 0 0;color:#CBD5E1;">
+      <strong style="color:#F8FAFC;">Next step before you make an offer:</strong> plug the seller&rsquo;s asking price, gross revenue, and base + NNN rent into <strong style="color:#F8FAFC;">Deal Simulator Pro</strong> to check SBA DSCR, rent-to-revenue guardrails, and equipment depreciation.
+    </p>`;
+
+  const html = wrapDarkIndustrialHtml({
+    eyebrow: 'CLEANBI™ WELCOME · STEP 1 OF 4',
+    headline: `Grade ${params.grade} (${Math.round(params.score)}/100) Saved`,
+    bodyHtml,
+    ctaLabel: 'Open Deal Simulator Pro',
+    ctaHref: simulatorUrl,
+    secondaryCtaLabel: 'Compare Full Report ($49), Acquisition Memo ($129) & Pro ($149/mo) →',
+    secondaryCtaHref: pricingUrl,
+    unsubscribeUrl: params.unsubscribeUrl,
+  });
+
+  const text = [
+    `Welcome to WashBizHub — Your CLEANBI Grade ${params.grade} (${Math.round(params.score)}/100) is saved.`,
+    '',
+    `Address: ${params.address}`,
+    `Grade: ${params.grade} (${Math.round(params.score)}/100)`,
+    `Renter Density: ${params.renterDensityPercent}%`,
+    `Competitors (1.5 mi): ${params.competitorsWithin1_5Miles}`,
+    '',
+    `Open Deal Simulator Pro: ${simulatorUrl}`,
+    `View Report & Pro Pricing: ${pricingUrl}`,
+    '',
+    `Unsubscribe: ${params.unsubscribeUrl}`,
+    `Privacy Policy: ${PRIVACY_POLICY_URL}`,
+  ].join('\n');
+
+  return { subject, html, text };
+}
+
+export function renderFreeGradeDay2Email(params: {
+  address: string;
+  grade: string;
+  appBaseUrl: string;
+  unsubscribeUrl: string;
+}): RenderedEmail {
+  const base = normalizeBaseUrl(params.appBaseUrl);
+  const simulatorUrl = `${base}/#simulator`;
+  const subject = 'The 3 numbers SBA lenders check first';
+
+  const bodyHtml = `
+    <p style="margin:0 0 14px 0;color:#CBD5E1;">
+      Before you spend weeks negotiating on <strong style="color:#F8FAFC;">${escapeHtml(params.address)}</strong> (Grade ${escapeHtml(params.grade)}), run the exact three thresholds SBA 7(a) underwriters look at in the first five minutes:
+    </p>
+    ${renderKeyValueRows([
+      { label: '1. Debt Service Coverage (DSCR)', value: '>= 1.25x required for bankable SBA debt', mono: true },
+      { label: '2. Rent-to-Gross Revenue', value: '<= 20% (Base + NNN combined)', mono: true },
+      { label: '3. Remaining Lease Term', value: '>= 10 years (including options) to match loan term', mono: true },
+    ])}
+    <p style="margin:14px 0 0 0;color:#CBD5E1;">
+      If a seller&rsquo;s asking price breaks any one of these three rules, you have concrete lender math to re-trade the price—or walk away before burning due-diligence cash.
+    </p>`;
+
+  const html = wrapDarkIndustrialHtml({
+    eyebrow: 'SBA UNDERWRITING FIELD NOTE · DAY 2',
+    headline: 'The 3 numbers SBA lenders check first',
+    bodyHtml,
+    ctaLabel: 'Test Your Deal in the Simulator',
+    ctaHref: simulatorUrl,
+    unsubscribeUrl: params.unsubscribeUrl,
+  });
+
+  const text = [
+    'The 3 numbers SBA lenders check first',
+    '',
+    `Before negotiating further on ${params.address} (Grade ${params.grade}), verify:`,
+    '1. DSCR >= 1.25x (minimum bankable cash flow over debt service)',
+    '2. Rent <= 20% of gross revenue (base + NNN combined)',
+    '3. Lease >= 10 years remaining (including renewal options)',
+    '',
+    `Stress-test your numbers in the Deal Simulator: ${simulatorUrl}`,
+    '',
+    `Unsubscribe: ${params.unsubscribeUrl}`,
+    `Privacy Policy: ${PRIVACY_POLICY_URL}`,
+  ].join('\n');
+
+  return { subject, html, text };
+}
+
+export function renderFreeGradeDay4Email(params: {
+  address: string;
+  grade: string;
+  appBaseUrl: string;
+  unsubscribeUrl: string;
+}): RenderedEmail {
+  const base = normalizeBaseUrl(params.appBaseUrl);
+  const pricingUrl = `${base}/pricing`;
+  const subject = 'How to spot an inflated laundromat P&L in 60 seconds';
+
+  const bodyHtml = `
+    <p style="margin:0 0 14px 0;color:#CBD5E1;">
+      Cash-heavy laundromat P&amp;Ls are notorious for optimistic revenue claims. Two quick reality checks catch 90% of overpriced deals before you ever sign an LOI:
+    </p>
+    ${renderKeyValueRows([
+      {
+        label: '1. Water-Bill Reality Check',
+        value: 'Pull 12 months of municipal water/sewer bills. Gallons consumed map directly to real washer turns—if reported gross revenue outruns water usage by >20%, dig immediately.',
+      },
+      {
+        label: '2. Brand & Age Depreciation',
+        value: '12+ year-old machines carry looming retool CapEx ($150k–$400k+). Commercial Speed Queen / Dexter fleets depreciate differently than worn legacy stacks.',
+      },
+    ])}
+    <p style="margin:14px 0 0 0;color:#CBD5E1;">
+      Ready for full underwriting on <strong style="color:#F8FAFC;">${escapeHtml(params.address)}</strong>? Unlock the <strong style="color:#F8FAFC;">$49 Full CLEANBI&trade; Report</strong> (100-pt factor breakdown + 1/3/5-mile rival map) or the <strong style="color:#F8FAFC;">$129 Lender-Ready Acquisition Memo</strong> with water-bill cross-checks and equipment valuation built in.
+    </p>`;
+
+  const html = wrapDarkIndustrialHtml({
+    eyebrow: 'DUE DILIGENCE PLAYBOOK · DAY 4',
+    headline: 'How to spot an inflated laundromat P&L in 60 seconds',
+    bodyHtml,
+    ctaLabel: 'Unlock $49 Full Report or $129 Acquisition Memo',
+    ctaHref: pricingUrl,
+    unsubscribeUrl: params.unsubscribeUrl,
+  });
+
+  const text = [
+    'How to spot an inflated laundromat P&L in 60 seconds',
+    '',
+    '1. Water-Bill Reality Check: Pull 12 months of water/sewer bills. Gallons used prove actual washer turns.',
+    '2. Brand Depreciation: Factor remaining useful life and looming retool CapEx before paying peak SDE multiples.',
+    '',
+    `Get the $49 Full CLEANBI Report or $129 Acquisition Memo for ${params.address}: ${pricingUrl}`,
+    '',
+    `Unsubscribe: ${params.unsubscribeUrl}`,
+    `Privacy Policy: ${PRIVACY_POLICY_URL}`,
+  ].join('\n');
+
+  return { subject, html, text };
+}
+
+/** Backwards-compatible alias for legacy Day 5 references */
+export function renderFreeGradeDay5Email(params: {
+  address: string;
+  grade: string;
+  appBaseUrl: string;
+  unsubscribeUrl: string;
+}): RenderedEmail {
+  return renderFreeGradeDay4Email(params);
+}
+
+export function renderFreeGradeDay7Email(params: {
+  address: string;
+  appBaseUrl: string;
+  unsubscribeUrl: string;
+}): RenderedEmail {
+  const base = normalizeBaseUrl(params.appBaseUrl);
+  const buyersUrl = `${base}/buyers`;
+  const sellersUrl = `${base}/sellers`;
+  const pricingUrl = `${base}/pricing`;
+  const subject = 'Looking to buy or sell?';
+
+  const bodyHtml = `
+    <p style="margin:0 0 14px 0;color:#CBD5E1;">
+      A week ago you graded <strong style="color:#F8FAFC;">${escapeHtml(params.address)}</strong> on WashBizHub. Whether you&rsquo;re hunting for an off-market store, preparing a confidential exit, or underwriting multiple deals every week, here is the fastest way forward:
+    </p>
+    ${renderKeyValueRows([
+      { label: 'Buying a Laundromat (Free)', value: `Submit your market & budget privately at ${buyersUrl}` },
+      { label: 'Selling Confidentially (Free)', value: `Request a private BOV & NDA buyer match at ${sellersUrl}` },
+      { label: 'Underwriting Actively ($149/mo)', value: `Upgrade to WashBizHub Pro for unlimited CLEANBI™ grades & Deal Simulator Pro` },
+    ])}
+    <p style="margin:14px 0 0 0;color:#CBD5E1;">
+      Reply directly to this email anytime if you want a quick gut-check on a store you&rsquo;re looking at.
+    </p>
+    <p style="margin:16px 0 0 0;color:#F8FAFC;">
+      &mdash; Nick Kremers<br />
+      <span style="font-size:12px;color:#94A3B8;">WashBizHub</span>
+    </p>`;
+
+  const html = wrapDarkIndustrialHtml({
+    eyebrow: 'WASHBIZHUB ADVISORY · DAY 7',
+    headline: 'Looking to buy or sell?',
+    bodyHtml,
+    ctaLabel: 'Join Private Buyer Roster (Free)',
+    ctaHref: buyersUrl,
+    secondaryCtaLabel: 'Selling a store? Submit confidentially at /sellers · Or upgrade to Pro ($149/mo) →',
+    secondaryCtaHref: sellersUrl,
+    unsubscribeUrl: params.unsubscribeUrl,
+  });
+
+  const text = [
+    'Looking to buy or sell?',
+    '',
+    `A week ago you graded ${params.address} on WashBizHub.`,
+    `- Buying? Submit your private criteria (free): ${buyersUrl}`,
+    `- Selling? Request a confidential valuation & NDA match (free): ${sellersUrl}`,
+    `- Underwriting multiple deals? Upgrade to Pro ($149/mo): ${pricingUrl}`,
+    '',
+    '— Nick Kremers, WashBizHub',
+    `Unsubscribe: ${params.unsubscribeUrl}`,
+    `Privacy Policy: ${PRIVACY_POLICY_URL}`,
+  ].join('\n');
+
+  return { subject, html, text };
+}
+
+// ── 3. Post-Purchase Stripe Receipt & Payment Failed Dunning ──────────────────
+
+export function renderPurchaseReceiptEmail(params: {
+  buyerName: string;
+  tierName: string;
+  priceDisplay: string;
+  address: string;
+  orderId: string;
+  appBaseUrl: string;
+  isSubscription?: boolean;
+  toolAccessUrl?: string;
+  billingPortalUrl?: string;
+  downloadLinks?: Array<{ label: string; url: string }>;
+}): RenderedEmail {
+  const base = normalizeBaseUrl(params.appBaseUrl);
+  const accessHref = params.toolAccessUrl
+    ? sanitizeHref(params.toolAccessUrl, `${base}/calculators`)
+    : params.address
+      ? `${base}/?address=${encodeURIComponent(params.address)}`
+      : `${base}/calculators`;
+
+  const subject = `Receipt: ${params.tierName} (${params.priceDisplay}) — WashBizHub`;
+
+  const rows: Array<{ label: string; value: string; mono?: boolean }> = [
+    { label: 'Order / Invoice ID', value: params.orderId, mono: true },
+    { label: 'Customer', value: params.buyerName || 'WashBizHub Member' },
+    { label: 'Product / Plan', value: params.tierName },
+    { label: 'Amount Paid', value: params.priceDisplay, mono: true },
+  ];
+  if (params.address) {
+    rows.push({ label: 'Property Address', value: params.address });
+  }
+
+  const downloads = (params.downloadLinks ?? []).filter((d) => d.label && d.url);
+  const downloadsSection =
+    downloads.length > 0
+      ? `<div style="margin:18px 0;padding:16px;background-color:#0A1628;border:1px solid #C8A661;border-radius:8px;">
+          <div style="font-size:11px;font-weight:700;letter-spacing:0.1em;text-transform:uppercase;color:#C8A661;margin-bottom:10px;">
+            Instant PDF Downloads (30-Day Direct Links)
+          </div>
+          ${downloads
+            .map(
+              (item) => `<div style="margin:6px 0;">
+                <a href="${escapeHtml(sanitizeHref(item.url))}" style="color:#F8FAFC;font-size:13px;font-weight:600;text-decoration:underline;">
+                  Download ${escapeHtml(item.label)} &darr;
+                </a>
+              </div>`
+            )
+            .join('')}
+          <p style="margin:10px 0 0 0;font-size:11px;color:#94A3B8;">
+            Need a fresh link later? Recover anytime at <a href="${escapeHtml(`${base}/templates`)}" style="color:#C8A661;text-decoration:underline;">${escapeHtml(`${base}/templates`)}</a>.
+          </p>
+        </div>`
+      : '';
+
+  const portalSection = params.billingPortalUrl
+    ? `<p style="margin:14px 0 0 0;font-size:13px;color:#CBD5E1;">
+        Manage your subscription, download Stripe invoices, or update your payment method anytime in your
+        <a href="${escapeHtml(sanitizeHref(params.billingPortalUrl))}" style="color:#C8A661;font-weight:600;text-decoration:underline;">Stripe Billing Portal</a>.
+      </p>`
+    : '';
+
+  const bodyHtml = `
+    <p style="margin:0 0 14px 0;color:#CBD5E1;">
+      Thank you for your WashBizHub order. Your payment has been verified by Stripe and your access is active immediately.
+    </p>
+    ${renderKeyValueRows(rows)}
+    ${downloadsSection}
+    ${portalSection}`;
+
+  const primaryCtaLabel = params.isSubscription
+    ? 'Open Deal Simulator Pro'
+    : downloads.length > 0
+      ? 'Open Your Template Downloads'
+      : 'Access Your Unlocked Report';
+
+  const html = wrapDarkIndustrialHtml({
+    eyebrow: params.isSubscription ? 'WASHBIZHUB SUBSCRIPTION RECEIPT' : 'WASHBIZHUB ORDER RECEIPT',
+    headline: `${params.tierName} — ${params.priceDisplay}`,
+    bodyHtml,
+    ctaLabel: primaryCtaLabel,
+    ctaHref: accessHref,
+    secondaryCtaLabel: params.billingPortalUrl ? 'Open Stripe Billing Portal →' : undefined,
+    secondaryCtaHref: params.billingPortalUrl,
+    footerNote: 'Official Stripe-verified receipt from WashBizHub. Keep this email for your business records.',
+  });
+
+  const downloadTextLines =
+    downloads.length > 0
+      ? [
+          '',
+          'Instant PDF Downloads:',
+          ...downloads.map((item) => `- ${item.label}: ${sanitizeHref(item.url)}`),
+        ]
+      : [];
+
+  const text = [
+    `WashBizHub Receipt — ${params.tierName} (${params.priceDisplay})`,
+    '',
+    `Order / Invoice ID: ${params.orderId}`,
+    `Customer: ${params.buyerName || 'WashBizHub Member'}`,
+    `Product / Plan: ${params.tierName}`,
+    `Amount Paid: ${params.priceDisplay}`,
+    params.address ? `Property Address: ${params.address}` : '',
+    ...downloadTextLines,
+    '',
+    `Access your unlocked tool/report: ${accessHref}`,
+    params.billingPortalUrl ? `Manage billing in Stripe Billing Portal: ${params.billingPortalUrl}` : '',
+    '',
+    `Privacy Policy: ${PRIVACY_POLICY_URL}`,
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  return { subject, html, text };
+}
+
+export function renderPaymentFailedDunningEmail(params: {
+  customerName: string;
+  planName: string;
+  amountDueDisplay: string;
+  invoiceId: string;
+  failureReason?: string;
+  billingPortalUrl: string;
+  appBaseUrl: string;
+}): RenderedEmail {
+  const base = normalizeBaseUrl(params.appBaseUrl);
+  const portalHref = sanitizeHref(params.billingPortalUrl, `${base}/pricing`);
+  const subject = `Action needed: Payment failed for ${params.planName} (${params.amountDueDisplay})`;
+
+  const bodyHtml = `
+    <p style="margin:0 0 14px 0;">Hi ${escapeHtml(params.customerName || 'there')},</p>
+    <p style="margin:0 0 14px 0;color:#CBD5E1;">
+      We couldn&rsquo;t process your latest Stripe renewal payment for <strong style="color:#F8FAFC;">${escapeHtml(params.planName)}</strong>. To keep uninterrupted access to unlimited CLEANBI&trade; grades and Deal Simulator Pro, please update your payment method in the Stripe Billing Portal.
+    </p>
+    ${renderKeyValueRows([
+      { label: 'Plan', value: params.planName },
+      { label: 'Amount Due', value: params.amountDueDisplay, mono: true },
+      { label: 'Invoice ID', value: params.invoiceId, mono: true },
+      { label: 'Details', value: params.failureReason || 'Card issuer declined the charge.' },
+    ])}
+    <p style="margin:12px 0 0 0;font-size:13px;color:#94A3B8;">
+      If you have any questions or need help with billing, reply to this email or write to nick@washbizhub.com.
+    </p>`;
+
+  const html = wrapDarkIndustrialHtml({
+    eyebrow: 'WASHBIZHUB BILLING NOTICE',
+    headline: 'Please update your payment method',
+    bodyHtml,
+    ctaLabel: 'Update Payment Method in Stripe',
+    ctaHref: portalHref,
+    footerNote: 'Billing notification triggered by Stripe invoice.payment_failed webhook.',
+  });
+
+  const text = [
+    `Hi ${params.customerName || 'there'},`,
+    '',
+    `We could not process your renewal payment for ${params.planName} (${params.amountDueDisplay}).`,
+    `Invoice ID: ${params.invoiceId}`,
+    `Details: ${params.failureReason || 'Card issuer declined the charge.'}`,
+    '',
+    `Update your payment method in Stripe Billing Portal: ${portalHref}`,
+    '',
+    'Questions? Reply to this email or contact nick@washbizhub.com.',
+    `Privacy Policy: ${PRIVACY_POLICY_URL}`,
+  ].join('\n');
+
+  return { subject, html, text };
+}
+
+// ── 4. Resend API Dispatch (Fail Loud, Never Fake 200) ────────────────────────
+
+export async function dispatchViaResend(params: {
+  templateKey: EmailTemplateKey;
+  to: string;
+  cc?: string[];
+  subject: string;
+  html: string;
+  text: string;
+  replyTo?: string;
+  metadataSummary: string;
+  unsubscribeUrl?: string;
+  fetchImpl?: typeof fetch;
+  apiKeyOverride?: string;
+  fromEmailOverride?: string;
+}): Promise<EmailLogRecord> {
+  const id = `eml-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const createdAtIso = new Date().toISOString();
+  const config = getResendConfig();
+  const apiKey = (params.apiKeyOverride ?? config.apiKey).trim();
+  const fromEmail = (params.fromEmailOverride ?? config.fromEmail).trim() || DEFAULT_RESEND_FROM_EMAIL;
+  const normalizedTo = params.to.trim();
+  const normalizedCc = Array.from(
+    new Set(
+      (params.cc ?? [])
+        .map((addr) => addr.trim())
+        .filter((addr) => addr.includes('@') && addr.toLowerCase() !== normalizedTo.toLowerCase())
+    )
+  );
+
+  if (!apiKey) {
+    const errorMessage =
+      'RESEND_API_KEY is not configured in server environment variables. Live email delivery aborted.';
+    console.error(`[EmailService] FATAL CONFIG ERROR (${params.templateKey} -> ${normalizedTo}): ${errorMessage}`);
+    return {
+      id,
+      templateKey: params.templateKey,
+      to: normalizedTo,
+      cc: normalizedCc.length ? normalizedCc : undefined,
+      subject: params.subject,
+      status: 'failed',
+      provider: 'resend',
+      providerMessageId: '',
+      httpStatus: 503,
+      errorMessage,
+      metadataSummary: params.metadataSummary,
+      createdAtIso,
+    };
+  }
+
+  const body: Record<string, unknown> = {
+    from: fromEmail,
+    to: [normalizedTo],
+    subject: params.subject,
+    html: params.html,
+    text: params.text,
+  };
+  if (normalizedCc.length > 0) {
+    body.cc = normalizedCc;
+  }
+  if (params.replyTo && params.replyTo.includes('@')) {
+    body.reply_to = params.replyTo.trim();
+  }
+  if (params.unsubscribeUrl) {
+    body.headers = {
+      'List-Unsubscribe': `<${sanitizeHref(params.unsubscribeUrl)}>`,
+      'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
+    };
+  }
+
+  const doFetch = params.fetchImpl ?? fetch;
+
+  try {
+    const resp = await doFetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(body),
+    });
+
+    const rawText = await resp.text();
+    let parsed: { id?: string; message?: string; error?: { message?: string } } = {};
+    try {
+      parsed = JSON.parse(rawText) as { id?: string; message?: string; error?: { message?: string } };
+    } catch {
+      // Non-JSON response body
+    }
+
+    if (!resp.ok) {
+      const apiDetail = parsed.message || parsed.error?.message || rawText.slice(0, 300) || `HTTP ${resp.status}`;
+      const errorMessage = `Resend API rejected request (HTTP ${resp.status}): ${apiDetail}`;
+      console.error(
+        `[EmailService] RESEND API ERROR (${params.templateKey} -> ${normalizedTo}): ${errorMessage}`
+      );
+      return {
+        id,
+        templateKey: params.templateKey,
+        to: normalizedTo,
+        cc: normalizedCc.length ? normalizedCc : undefined,
+        subject: params.subject,
+        status: 'failed',
+        provider: 'resend',
+        providerMessageId: '',
+        httpStatus: resp.status,
+        errorMessage: errorMessage.slice(0, 600),
+        metadataSummary: params.metadataSummary,
+        createdAtIso,
+      };
+    }
+
+    return {
+      id,
+      templateKey: params.templateKey,
+      to: normalizedTo,
+      cc: normalizedCc.length ? normalizedCc : undefined,
+      subject: params.subject,
+      status: 'sent',
+      provider: 'resend',
+      providerMessageId: typeof parsed.id === 'string' ? parsed.id : '',
+      httpStatus: resp.status,
+      errorMessage: '',
+      metadataSummary: params.metadataSummary,
+      createdAtIso,
+    };
+  } catch (err) {
+    const errorMessage =
+      err instanceof Error
+        ? `Resend network failure: ${err.message}`
+        : 'Resend network failure: unknown error';
+    console.error(
+      `[EmailService] NETWORK ERROR (${params.templateKey} -> ${normalizedTo}): ${errorMessage}`
+    );
+    return {
+      id,
+      templateKey: params.templateKey,
+      to: normalizedTo,
+      cc: normalizedCc.length ? normalizedCc : undefined,
+      subject: params.subject,
+      status: 'failed',
+      provider: 'resend',
+      providerMessageId: '',
+      httpStatus: 502,
+      errorMessage: errorMessage.slice(0, 600),
+      metadataSummary: params.metadataSummary,
+      createdAtIso,
+    };
+  }
+}
+
+export const sendResendEmail = dispatchViaResend;
+
+export interface SampleTemplatePreview extends RenderedEmail {
+  templateKey: EmailTemplateKey;
+  label: string;
+  trigger: string;
+}
+
+export function getAllSampleTemplates(appBaseUrl: string): SampleTemplatePreview[] {
+  const base = normalizeBaseUrl(appBaseUrl);
+  const sampleUnsub = buildUnsubscribeUrl(base, 'buyer@example.com', 'drip-sample-preview');
+
+  return [
+    {
+      templateKey: 'buyer_intake_admin_alert',
+      label: 'Buyer Lead Admin Alert (to + CC)',
+      trigger: 'Instant on /buyers submit (to thelaundromatfb@gmail.com, CC nick@washbizhub.com)',
+      ...renderBuyerIntakeAdminAlert(
+        {
+          buyerId: 'pub-buyer-sample',
+          name: 'Jordan Mercer',
+          email: 'jordan@example.com',
+          phone: '(214) 555-0199',
+          targetLocation: 'Dallas-Fort Worth, TX',
+          targetStates: ['TX'],
+          budgetLabel: '$500k–$1M',
+          liquidCashLabel: '$100k–$250k',
+          timeline: 'ready_now',
+          hotBuyer: true,
+          serviceInterests: ['SBA Financing', 'Store Evaluation'],
+          notes: 'Seeking 2,800+ sq ft high-spin store with 10+ yr lease.',
+        },
+        base
+      ),
+    },
+    {
+      templateKey: 'buyer_intake_autoresponder',
+      label: 'Buyer Confirmation Auto-Responder',
+      trigger: 'Instant confirmation to submitter on /buyers (1 business day SLA)',
+      ...renderBuyerIntakeAutoResponder(
+        {
+          buyerId: 'pub-buyer-sample',
+          name: 'Jordan Mercer',
+          email: 'jordan@example.com',
+          phone: '(214) 555-0199',
+          targetLocation: 'Dallas-Fort Worth, TX',
+          targetStates: ['TX'],
+          budgetLabel: '$500k–$1M',
+          liquidCashLabel: '$100k–$250k',
+          timeline: 'ready_now',
+          hotBuyer: true,
+          serviceInterests: ['SBA Financing'],
+          notes: '',
+        },
+        base
+      ),
+    },
+    {
+      templateKey: 'seller_intake_admin_alert',
+      label: 'Seller Lead Admin Alert (to + CC)',
+      trigger: 'Instant on /sellers submit (to thelaundromatfb@gmail.com, CC nick@washbizhub.com)',
+      ...renderSellerIntakeAdminAlert(
+        {
+          dealId: 'pub-seller-sample',
+          sellerName: 'Pat Alvarez',
+          sellerEmail: 'owner@example.com',
+          sellerPhone: '(214) 555-0192',
+          storeAddress: '2100 Ross Ave, Dallas, TX 75201',
+          city: 'Dallas',
+          state: 'TX',
+          askingPrice: 525000,
+          needValuation: false,
+          monthlyGross: 29500,
+          monthlyRent: 4600,
+          leaseYearsRemaining: 11,
+          realEstateIncluded: false,
+          washerCount: 30,
+          dryerCount: 28,
+          avgEquipmentAgeYears: 6,
+          sellingTimeline: '3_6_months',
+          motivatedSeller: true,
+          sellerInterests: ['Confidential Listing'],
+          notes: 'Speed Queen fleet, clean tax returns, retiring next spring.',
+        },
+        base
+      ),
+    },
+    {
+      templateKey: 'seller_intake_autoresponder',
+      label: 'Seller Confidential Receipt',
+      trigger: 'Instant confidential receipt to submitter on /sellers (1 business day SLA)',
+      ...renderSellerIntakeAutoResponder(
+        {
+          dealId: 'pub-seller-sample',
+          sellerName: 'Pat Alvarez',
+          sellerEmail: 'owner@example.com',
+          sellerPhone: '(214) 555-0192',
+          storeAddress: '2100 Ross Ave, Dallas, TX 75201',
+          city: 'Dallas',
+          state: 'TX',
+          askingPrice: 525000,
+          needValuation: false,
+          monthlyGross: 29500,
+          monthlyRent: 4600,
+          leaseYearsRemaining: 11,
+          realEstateIncluded: false,
+          washerCount: 30,
+          dryerCount: 28,
+          avgEquipmentAgeYears: 6,
+          sellingTimeline: '3_6_months',
+          motivatedSeller: true,
+          sellerInterests: ['Confidential Listing'],
+          notes: '',
+        },
+        base
+      ),
+    },
+    {
+      templateKey: 'free_grade_day0',
+      label: 'Drip #1 (Day 0): Welcome + CLEANBI™ Summary',
+      trigger: 'Immediate upon unlocking Grades #2 & #3 via email',
+      ...renderFreeGradeDay0Email({
+        address: '2100 Ross Ave, Dallas, TX 75201',
+        grade: 'A-',
+        score: 86,
+        renterDensityPercent: 64,
+        competitorsWithin1_5Miles: 2,
+        appBaseUrl: base,
+        unsubscribeUrl: sampleUnsub,
+      }),
+    },
+    {
+      templateKey: 'free_grade_day2',
+      label: 'Drip #2 (Day 2): 3 Numbers SBA Lenders Check First',
+      trigger: 'Day +2 via /api/emails/process-drip (DSCR >= 1.25x, Rent <= 20%, Lease >= 10 yrs)',
+      ...renderFreeGradeDay2Email({
+        address: '2100 Ross Ave, Dallas, TX 75201',
+        grade: 'A-',
+        appBaseUrl: base,
+        unsubscribeUrl: sampleUnsub,
+      }),
+    },
+    {
+      templateKey: 'free_grade_day4',
+      label: 'Drip #3 (Day 4): Spot an Inflated P&L in 60s',
+      trigger: 'Day +4 via /api/emails/process-drip (Water-bill check + depreciation -> $49/$129 CTA)',
+      ...renderFreeGradeDay4Email({
+        address: '2100 Ross Ave, Dallas, TX 75201',
+        grade: 'A-',
+        appBaseUrl: base,
+        unsubscribeUrl: sampleUnsub,
+      }),
+    },
+    {
+      templateKey: 'free_grade_day7',
+      label: 'Drip #4 (Day 7): Looking to Buy or Sell?',
+      trigger: 'Day +7 via /api/emails/process-drip (/buyers, /sellers & Pro $149/mo CTA)',
+      ...renderFreeGradeDay7Email({
+        address: '2100 Ross Ave, Dallas, TX 75201',
+        appBaseUrl: base,
+        unsubscribeUrl: sampleUnsub,
+      }),
+    },
+    {
+      templateKey: 'purchase_receipt',
+      label: 'Stripe Post-Purchase Receipt',
+      trigger: 'Stripe checkout.session.completed & invoice.payment_succeeded',
+      ...renderPurchaseReceiptEmail({
+        buyerName: 'Jordan Mercer',
+        tierName: 'WashBizHub Pro ($149/mo)',
+        priceDisplay: '$149/mo',
+        address: '2100 Ross Ave, Dallas, TX 75201',
+        orderId: 'WBH-48219A',
+        appBaseUrl: base,
+        isSubscription: true,
+        toolAccessUrl: `${base}/calculators`,
+        billingPortalUrl: `${base}/refund-policy#manage-billing`,
+      }),
+    },
+    {
+      templateKey: 'payment_failed_dunning',
+      label: 'Stripe Payment Failed Dunning Notice',
+      trigger: 'Stripe invoice.payment_failed webhook (includes Billing Portal link)',
+      ...renderPaymentFailedDunningEmail({
+        customerName: 'Jordan Mercer',
+        planName: 'WashBizHub Pro ($149/mo)',
+        amountDueDisplay: '$149.00',
+        invoiceId: 'in_sample_94812',
+        failureReason: 'Card issuer declined the automatic renewal charge.',
+        billingPortalUrl: `${base}/refund-policy#manage-billing`,
+        appBaseUrl: base,
+      }),
+    },
+  ];
+}
+
+export function renderFundingInquiryAdminAlert(
+  payload: {
+    inquiryId: string;
+    partnerTag: string;
+    name: string;
+    email: string;
+    phone: string;
+    targetAmount: number;
+    purpose: string;
+    creditTier: string;
+    notes?: string;
+    propertyLabel?: string;
+    activeAskingPrice?: number;
+    activeMaxSbaLoan?: number;
+    activeRetoolCapex?: number;
+  },
+  appBaseUrl: string
+): RenderedEmail {
+  const base = normalizeBaseUrl(appBaseUrl);
+  const amountFormatted = `$${Math.round(payload.targetAmount).toLocaleString('en-US')}`;
+  const subject = `[FUNDING INQUIRY: ${payload.partnerTag}] ${payload.name} — ${amountFormatted} (${payload.purpose})`;
+
+  const rows: Array<{ label: string; value: string; mono?: boolean }> = [
+    { label: 'Inquiry ID', value: payload.inquiryId, mono: true },
+    { label: 'Requested Partner', value: payload.partnerTag },
+    { label: 'Borrower / Operator', value: payload.name },
+    { label: 'Email', value: payload.email, mono: true },
+    { label: 'Phone', value: payload.phone, mono: true },
+    { label: 'Target Amount', value: amountFormatted, mono: true },
+    { label: 'Purpose', value: payload.purpose },
+    { label: 'Credit Tier', value: payload.creditTier },
+  ];
+
+  if (payload.propertyLabel) {
+    rows.push({ label: 'Active Deal Property', value: payload.propertyLabel });
+  }
+  if (typeof payload.activeAskingPrice === 'number' && payload.activeAskingPrice > 0) {
+    rows.push({
+      label: 'Active Asking Price',
+      value: `$${Math.round(payload.activeAskingPrice).toLocaleString('en-US')}`,
+      mono: true,
+    });
+  }
+  if (typeof payload.activeMaxSbaLoan === 'number' && payload.activeMaxSbaLoan > 0) {
+    rows.push({
+      label: 'SBA 1.25x DSCR Max Loan',
+      value: `$${Math.round(payload.activeMaxSbaLoan).toLocaleString('en-US')}`,
+      mono: true,
+    });
+  }
+  if (typeof payload.activeRetoolCapex === 'number' && payload.activeRetoolCapex > 0) {
+    rows.push({
+      label: 'Estimated Retool CapEx',
+      value: `$${Math.round(payload.activeRetoolCapex).toLocaleString('en-US')}`,
+      mono: true,
+    });
+  }
+
+  const notesBlock = payload.notes?.trim()
+    ? `<div style="margin:16px 0;padding:12px 14px;background-color:#0A1628;border:1px solid #1E293B;border-radius:8px;">
+         <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:#C8A661;margin-bottom:6px;">Operator Notes</div>
+         <div style="font-size:13px;color:#E2E8F0;white-space:pre-wrap;">${escapeHtml(payload.notes.trim())}</div>
+       </div>`
+    : '';
+
+  const bodyHtml = `
+    <p style="margin:0 0 12px 0;">A new commercial financing / equipment inquiry was submitted via the WashBizHub Funding &amp; Equipment Hub (<code>/funding</code>).</p>
+    ${renderKeyValueRows(rows)}
+    ${notesBlock}
+  `;
+
+  const html = wrapDarkIndustrialHtml({
+    eyebrow: 'WASHBIZHUB FUNDING & EQUIPMENT HUB',
+    headline: `${payload.partnerTag} — ${amountFormatted} ${payload.purpose}`,
+    bodyHtml,
+    ctaLabel: 'Open Broker Command',
+    ctaHref: `${base}/broker`,
+    secondaryCtaLabel: `Reply directly to ${payload.email}`,
+    secondaryCtaHref: `mailto:${payload.email}`,
+    footerNote: 'WashBizHub Commercial Funding Routing · Saved to Firestore fundingInquiries.',
+  });
+
+  const text = [
+    `NEW WASHBIZHUB FUNDING INQUIRY (${payload.partnerTag})`,
+    `Inquiry ID: ${payload.inquiryId}`,
+    `Name: ${payload.name}`,
+    `Email: ${payload.email}`,
+    `Phone: ${payload.phone}`,
+    `Target Amount: ${amountFormatted}`,
+    `Purpose: ${payload.purpose}`,
+    `Credit Tier: ${payload.creditTier}`,
+    payload.propertyLabel ? `Active Deal: ${payload.propertyLabel}` : '',
+    payload.notes?.trim() ? `Notes: ${payload.notes.trim()}` : '',
+    `Broker Desk: ${base}/broker`,
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  return { subject, html, text };
+}
+

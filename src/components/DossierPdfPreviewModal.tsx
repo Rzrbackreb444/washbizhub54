@@ -17,6 +17,14 @@ import type {
   StrategistOutput,
 } from '../types/deal-dossier';
 import type { LeaseRedFlagResult } from '../engines/lease-scorer';
+import {
+  BOOKS_VERIFICATION_META,
+  EQUIPMENT_AGE_META,
+  LEASE_TERM_META,
+  VALUE_ADD_CHIPS_META,
+  type BuyerSellerPricingResult,
+  type DealLeversState,
+} from '../engines/active-deal-pricing';
 
 interface DossierPdfPreviewModalProps {
   open: boolean;
@@ -25,6 +33,8 @@ interface DossierPdfPreviewModalProps {
   inputs: LiveCallBusinessInputs;
   underwriting: LiveDossierUnderwriting;
   leaseScore?: LeaseRedFlagResult;
+  pricing?: BuyerSellerPricingResult;
+  levers?: DealLeversState;
   strategy: StrategistOutput | null;
   activeMode: StrategistMode;
   crmSyncStatus: CrmSyncStatus;
@@ -64,6 +74,8 @@ function buildStandaloneHtmlDossier(
     inputs,
     underwriting,
     leaseScore,
+    pricing,
+    levers,
     strategy,
     activeMode,
     crmSyncStatus,
@@ -196,17 +208,133 @@ function buildStandaloneHtmlDossier(
           <tr><th>Underwriting Line Item</th><th>Status / Notes</th><th class="num">Amount / Ratio</th></tr>
         </thead>
         <tbody>
-          <tr><td>Asking Price</td><td>${inputs.realEstateIncluded ? 'Real Estate Included' : `Leased (${underwriting.totalLeaseHorizonYears} yrs incl. options)`}</td><td class="num">${fmtUsd(inputs.askingPrice)} (${underwriting.askingMultiple.toFixed(2)}x SDE)</td></tr>
+          <tr><td>Asking Price</td><td>${inputs.realEstateIncluded || pricing?.realEstateAmortizationActive ? 'Real Estate Included (25-yr SBA 7(a)/504 amort.)' : `Leased (${underwriting.totalLeaseHorizonYears} yrs incl. options)`}</td><td class="num">${fmtUsd(inputs.askingPrice)} (${underwriting.askingMultiple.toFixed(2)}x SDE${pricing ? ` · ${pricing.askingEbitdaMultiple.toFixed(2)}x EBITDA` : ''})</td></tr>
           <tr><td>Seller Claimed Annual Gross</td><td>Includes ${fmtUsd(inputs.wdfMonthlyRevenue)}/mo WDF</td><td class="num">${fmtUsd(underwriting.claimedAnnualGross)}</td></tr>
           <tr><td>Water-Bill Implied Annual Gross</td><td>${escapeHtml(underwriting.waterAuditVerdict.replace('_', ' '))} (${underwriting.revenueDiscrepancyPercent >= 0 ? '+' : ''}${underwriting.revenueDiscrepancyPercent}%)</td><td class="num">${fmtUsd(underwriting.waterImpliedAnnualGross)}</td></tr>
           <tr><td>Rent-to-Revenue Ratio</td><td>${inputs.realEstateIncluded ? 'Owner-Occupied' : `${fmtUsd(inputs.monthlyBaseAndNnnRent)}/mo Base + NNN`}</td><td class="num">${underwriting.rentToRevenuePercent}%</td></tr>
           <tr><td>Annual Utilities</td><td>${underwriting.utilityToRevenuePercent}% of gross</td><td class="num">${fmtUsd(underwriting.annualUtilities)}</td></tr>
           <tr><td>Verified Annual SDE</td><td>${underwriting.sdeMarginPercent}% SDE margin</td><td class="num"><strong>${fmtUsd(underwriting.verifiedAnnualSde)}</strong></td></tr>
-          <tr><td>SBA 7(a) DSCR</td><td>${escapeHtml(underwriting.dscrVerdict.toUpperCase())} · Year-1 Net ${fmtUsd(underwriting.year1NetCashFlow)}</td><td class="num"><strong>${underwriting.sba7aDscr.toFixed(2)}x</strong></td></tr>
+          ${
+            pricing
+              ? `<tr><td>Est. Annual EBITDA</td><td>After ${fmtUsd(pricing.managerSalaryAnnual)}/yr manager salary · Active Mode: ${pricing.activeValuationMode.toUpperCase()}${pricing.autoEbitdaTriggered ? ' (Auto ≥$1M)' : ''}</td><td class="num"><strong>${fmtUsd(pricing.verifiedAnnualEbitda)}</strong> (${pricing.adjustedEbitdaMultiple.toFixed(2)}x)</td></tr>`
+              : ''
+          }
+          <tr><td>${inputs.realEstateIncluded || pricing?.realEstateAmortizationActive ? 'SBA 7(a) / 504 Blended DSCR (25-Yr)' : 'SBA 7(a) DSCR (10-Yr)'}</td><td>${escapeHtml(underwriting.dscrVerdict.toUpperCase())} · Year-1 Net ${fmtUsd(underwriting.year1NetCashFlow)}</td><td class="num"><strong>${underwriting.sba7aDscr.toFixed(2)}x</strong></td></tr>
           <tr><td>CapEx Retool Risk</td><td>${inputs.washerCount}W / ${inputs.dryerCount}D · Avg ${inputs.avgEquipmentAgeYears} yrs</td><td class="num">${escapeHtml(underwriting.capexRetoolRisk.toUpperCase())} (${fmtUsd(underwriting.estimatedRetoolCost)})</td></tr>
         </tbody>
       </table>
     </section>
+
+    ${
+      pricing
+        ? `
+      <section style="margin-top:20px;border:1px solid #1B365D;border-radius:8px;padding:14px 16px;background:#0A1628;color:#fff;">
+        <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid rgba(255,255,255,0.14);padding-bottom:8px;margin-bottom:10px;">
+          <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:#2BB5B2;">
+            Live Buyer / Seller Dynamic Pricing Band · ${pricing.activeValuationMode === 'ebitda' ? `EBITDA Mode${pricing.autoEbitdaTriggered ? ' (Auto ≥$1M)' : ''}` : 'SDE Mode'}${pricing.realEstateAmortizationActive ? ' · 25-Yr SBA RE' : ''}
+          </div>
+          <div style="text-align:right;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;">
+            <div style="font-size:15px;font-weight:800;color:#C8A661;">
+              ${
+                pricing.activeValuationMode === 'ebitda'
+                  ? `${pricing.adjustedEbitdaMultiple.toFixed(2)}x Adjusted EBITDA`
+                  : `${pricing.adjustedMultiple.toFixed(2)}x Adjusted SDE`
+              }
+            </div>
+            <div style="font-size:10px;color:#cbd5e1;">
+              ${
+                pricing.activeValuationMode === 'ebitda'
+                  ? `${pricing.adjustedMultiple.toFixed(2)}x SDE`
+                  : `${pricing.adjustedEbitdaMultiple.toFixed(2)}x EBITDA`
+              } · SDE ${fmtUsd(pricing.verifiedAnnualSde)} · EBITDA ${fmtUsd(pricing.verifiedAnnualEbitda)} (−${fmtUsd(pricing.managerSalaryAnnual)} mgr)
+            </div>
+          </div>
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px;">
+          <div style="background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.14);border-radius:6px;padding:8px 10px;">
+            <div style="font-size:10px;color:#cbd5e1;">Target Negotiation / Value-Add</div>
+            <div style="font-size:16px;font-weight:800;color:#2BB5B2;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;margin-top:2px;">${fmtUsd(pricing.targetNegotiationPrice)}</div>
+          </div>
+          <div style="background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.14);border-radius:6px;padding:8px 10px;">
+            <div style="font-size:10px;color:#cbd5e1;">${pricing.sbaBankable ? `Max SBA-Bankable Offer (${pricing.effectiveSbaTermYears}yr · 1.25x)` : 'Max Cash-Only Offer'}</div>
+            <div style="font-size:16px;font-weight:800;color:#ffffff;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;margin-top:2px;">${fmtUsd(pricing.maxSbaBankableOffer)}</div>
+          </div>
+          <div style="background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.14);border-radius:6px;padding:8px 10px;">
+            <div style="font-size:10px;color:#cbd5e1;">Recommended Asking (Seller / BOV)</div>
+            <div style="font-size:16px;font-weight:800;color:#C8A661;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;margin-top:2px;">${fmtUsd(pricing.recommendedAskingPrice)}</div>
+          </div>
+        </div>
+        ${
+          levers
+            ? `<div style="margin-top:10px;font-size:11px;color:#cbd5e1;">
+                <strong>Active Levers:</strong>
+                CLEANBI™ ${escapeHtml(levers.cleanbiBand)}-Grade ·
+                Equipment ${escapeHtml(EQUIPMENT_AGE_META[levers.equipmentAge].shortLabel)} ·
+                Lease ${levers.valueAddChips.includes('real_estate_included') ? `Owner-Occupied RE (${fmtUsd(levers.realEstateValueEstimate)})` : escapeHtml(LEASE_TERM_META[levers.leaseTerm].shortLabel)} ·
+                Books ${escapeHtml(BOOKS_VERIFICATION_META[levers.booksVerification].shortLabel)}
+                ${
+                  levers.valueAddChips.length > 0
+                    ? ` · Value-Add: ${levers.valueAddChips.map((id) => escapeHtml(VALUE_ADD_CHIPS_META[id].shortLabel)).join(', ')}`
+                    : ''
+                }
+              </div>`
+            : ''
+        }
+        ${
+          pricing.assetFloorTriggered && pricing.assetFloorBanner
+            ? `<div style="margin-top:8px;padding:6px 10px;border-radius:4px;background:rgba(200,166,97,0.22);border:1px solid rgba(200,166,97,0.6);font-size:11px;color:#fef3c7;"><strong>${escapeHtml(pricing.assetFloorBanner)}</strong></div>`
+            : ''
+        }
+        ${
+          pricing.guardrails.leaseHardStop.triggered
+            ? `<div style="margin-top:8px;padding:6px 10px;border-radius:4px;background:rgba(220,38,38,0.24);border:1px solid rgba(248,113,113,0.6);font-size:11px;color:#fee2e2;"><strong>${escapeHtml(pricing.guardrails.leaseHardStop.badgeLabel)}:</strong> ${escapeHtml(pricing.guardrails.leaseHardStop.detail)}</div>`
+            : ''
+        }
+      </section>
+
+      <section style="margin-top:20px;">
+        <h2 style="font-size:14px;margin:0 0 8px;color:#0A1628;">Bank-Grade SBA Guardrails, True Cash to Close &amp; Equipment Asset Floor</h2>
+        <table>
+          <thead>
+            <tr><th>Guardrail / Asset Valuation Metric</th><th>Underwriting Context</th><th class="num">Value</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>Rent-to-Revenue Guardrail</strong></td>
+              <td>${escapeHtml(pricing.guardrails.rentToRevenue.badgeLabel)} — ${escapeHtml(pricing.guardrails.rentToRevenue.detail)}</td>
+              <td class="num"><strong>${pricing.guardrails.rentToRevenue.ratioPercent.toFixed(1)}%</strong></td>
+            </tr>
+            <tr>
+              <td><strong>Utility Reality Check (21% Norm)</strong></td>
+              <td>${escapeHtml(pricing.guardrails.utilityReality.badgeLabel)} — Implied ${fmtUsd(pricing.guardrails.utilityReality.impliedMonthlyGross)}/mo</td>
+              <td class="num"><strong>${pricing.guardrails.utilityReality.utilityToRevenuePercent.toFixed(1)}%</strong> (${fmtUsd(pricing.guardrails.utilityReality.monthlyUtilitiesTotal)}/mo)</td>
+            </tr>
+            <tr>
+              <td><strong>SBA 10-Yr Lease-Horizon Hard Stop</strong></td>
+              <td>${escapeHtml(pricing.guardrails.leaseHardStop.badgeLabel)}</td>
+              <td class="num"><strong>${pricing.guardrails.leaseHardStop.realEstateIncluded ? 'Owner-Occupied (25-Yr)' : `${pricing.guardrails.leaseHardStop.remainingLeaseYears} yrs`}</strong></td>
+            </tr>
+            <tr>
+              <td><strong>True Cash to Close</strong></td>
+              <td>Down ${fmtUsd(pricing.guardrails.trueCashToClose.downPayment)} + SBA Fee (3.0% of ${pricing.guardrails.trueCashToClose.sbaGuaranteedSharePercent}% guar.) ${fmtUsd(pricing.guardrails.trueCashToClose.sbaGuaranteeFee)} + Closing ${fmtUsd(pricing.guardrails.trueCashToClose.estimatedClosingCosts)} + WC ${fmtUsd(pricing.guardrails.trueCashToClose.initialWorkingCapital)}</td>
+              <td class="num"><strong>${fmtUsd(pricing.guardrails.trueCashToClose.totalTrueCashToClose)}</strong></td>
+            </tr>
+            <tr>
+              <td><strong>Equipment FMV (${escapeHtml(pricing.equipmentValuation.brand.label)})</strong></td>
+              <td>${pricing.equipmentValuation.totalWashers}W / ${pricing.equipmentValuation.totalDryers}D · Avg ${pricing.equipmentValuation.averageAgeYears} yrs · ${escapeHtml(pricing.equipmentValuation.condition)} (${pricing.equipmentValuation.conditionMultiplier.toFixed(2)}x) · 5-Yr Retool ${fmtUsd(pricing.equipmentValuation.fiveYearRetoolCapexLiability)}</td>
+              <td class="num"><strong>${fmtUsd(pricing.equipmentValuation.depreciatedEquipmentFmv)}</strong></td>
+            </tr>
+            <tr>
+              <td><strong>Asset / Infrastructure Floor</strong></td>
+              <td>${pricing.assetFloorTriggered ? 'Active Turnaround Floor (Cash-Flow Val below Asset Floor)' : `FMV + ${fmtUsd(pricing.equipmentValuation.infrastructureBuildoutValue)} buildout (Strict No Double-Counting)`}</td>
+              <td class="num"><strong>${fmtUsd(pricing.equipmentValuation.assetFloorValue)}</strong></td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+    `
+        : ''
+    }
 
     ${
       leaseScore
@@ -260,6 +388,8 @@ export default function DossierPdfPreviewModal(props: DossierPdfPreviewModalProp
     inputs,
     underwriting,
     leaseScore,
+    pricing,
+    levers,
     strategy,
     activeMode,
     crmSyncStatus,
@@ -280,6 +410,8 @@ export default function DossierPdfPreviewModal(props: DossierPdfPreviewModalProp
       inputs,
       underwriting,
       leaseScore,
+      pricing,
+      levers,
       strategy,
       activeMode,
       crmSyncStatus,
@@ -529,12 +661,13 @@ export default function DossierPdfPreviewModal(props: DossierPdfPreviewModalProp
                   <tr>
                     <td className="py-2 px-3 font-medium">Asking Price</td>
                     <td className="py-2 px-3 text-slate-600">
-                      {inputs.realEstateIncluded
-                        ? 'Real Estate Included (25-yr amort.)'
+                      {inputs.realEstateIncluded || pricing?.realEstateAmortizationActive
+                        ? 'Real Estate Included (25-yr SBA 7(a)/504 amort.)'
                         : `Leased (${underwriting.totalLeaseHorizonYears} yrs incl. options)`}
                     </td>
                     <td className="py-2 px-3 text-right font-mono font-semibold tabular-nums">
-                      {fmtUsd(inputs.askingPrice)} ({underwriting.askingMultiple.toFixed(2)}x SDE)
+                      {fmtUsd(inputs.askingPrice)} ({underwriting.askingMultiple.toFixed(2)}x SDE
+                      {pricing ? ` · ${pricing.askingEbitdaMultiple.toFixed(2)}x EBITDA` : ''})
                     </td>
                   </tr>
                   <tr>
@@ -566,8 +699,25 @@ export default function DossierPdfPreviewModal(props: DossierPdfPreviewModalProp
                       {fmtUsd(underwriting.verifiedAnnualSde)}
                     </td>
                   </tr>
+                  {pricing && (
+                    <tr>
+                      <td className="py-2 px-3 font-medium">Est. Annual EBITDA</td>
+                      <td className="py-2 px-3 text-slate-600">
+                        After {fmtUsd(pricing.managerSalaryAnnual)}/yr Manager Salary · Mode:{' '}
+                        {pricing.activeValuationMode.toUpperCase()}
+                        {pricing.autoEbitdaTriggered ? ' (Auto ≥$1M)' : ''}
+                      </td>
+                      <td className="py-2 px-3 text-right font-mono font-bold text-[#0A1628] tabular-nums">
+                        {fmtUsd(pricing.verifiedAnnualEbitda)} ({pricing.adjustedEbitdaMultiple.toFixed(2)}x)
+                      </td>
+                    </tr>
+                  )}
                   <tr>
-                    <td className="py-2 px-3 font-medium">SBA 7(a) DSCR &amp; Year-1 Cash Flow</td>
+                    <td className="py-2 px-3 font-medium">
+                      {inputs.realEstateIncluded || pricing?.realEstateAmortizationActive
+                        ? 'SBA 7(a) / 504 Blended DSCR (25-Yr) & Yr-1 CF'
+                        : 'SBA 7(a) DSCR & Year-1 Cash Flow'}
+                    </td>
                     <td className="py-2 px-3 text-slate-600">
                       {underwriting.dscrVerdict.toUpperCase()} · Debt Service {fmtUsd(underwriting.annualDebtService)}/yr
                     </td>
@@ -588,6 +738,203 @@ export default function DossierPdfPreviewModal(props: DossierPdfPreviewModalProp
               </table>
             </div>
           </div>
+
+          {/* Live Buyer / Seller Dynamic Pricing Band */}
+          {pricing && (
+            <div className="rounded-md bg-[#0A1628] text-white p-4 sm:p-5 space-y-3 border border-[#1E3354]">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/15 pb-2.5">
+                <div className="text-xs font-semibold text-[#2BB5B2] flex flex-wrap items-center gap-2">
+                  <span>Live Buyer / Seller Dynamic Pricing Band</span>
+                  <span className="text-white/30" aria-hidden="true">·</span>
+                  <span className="text-[#C8A661]">
+                    {pricing.activeValuationMode === 'ebitda'
+                      ? `EBITDA Mode${pricing.autoEbitdaTriggered ? ' (Auto ≥$1M)' : ''}`
+                      : 'SDE Mode'}
+                  </span>
+                  {pricing.realEstateAmortizationActive && (
+                    <span className="text-emerald-300">· 25-Yr SBA 7(a)/504 RE</span>
+                  )}
+                </div>
+                <div className="text-right">
+                  <div className="font-mono text-base font-extrabold tabular-nums text-[#C8A661]">
+                    {pricing.activeValuationMode === 'ebitda'
+                      ? `${pricing.adjustedEbitdaMultiple.toFixed(2)}x Adjusted EBITDA`
+                      : `${pricing.adjustedMultiple.toFixed(2)}x Adjusted SDE`}
+                  </div>
+                  <div className="font-mono text-[11px] text-slate-300 tabular-nums">
+                    {pricing.activeValuationMode === 'ebitda'
+                      ? `${pricing.adjustedMultiple.toFixed(2)}x SDE`
+                      : `${pricing.adjustedEbitdaMultiple.toFixed(2)}x EBITDA`}
+                  </div>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-mono tabular-nums text-slate-200">
+                <span>
+                  SDE <strong className="text-white">{fmtUsd(pricing.verifiedAnnualSde)}/yr</strong>
+                </span>
+                <span>
+                  Manager Salary <strong className="text-slate-100">−{fmtUsd(pricing.managerSalaryAnnual)}/yr</strong>
+                </span>
+                <span>
+                  EBITDA <strong className="text-[#C8A661]">{fmtUsd(pricing.verifiedAnnualEbitda)}/yr</strong>
+                </span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+                <div className="p-3 rounded bg-white/5 border border-white/10">
+                  <div className="text-[11px] text-slate-300">Target Negotiation / Value-Add</div>
+                  <div className="mt-0.5 font-mono text-base font-extrabold tabular-nums text-[#2BB5B2]">
+                    {fmtUsd(pricing.targetNegotiationPrice)}
+                  </div>
+                </div>
+                <div className="p-3 rounded bg-white/5 border border-white/10">
+                  <div className="text-[11px] text-slate-300">
+                    {pricing.sbaBankable
+                      ? `Max SBA-Bankable Offer (${pricing.effectiveSbaTermYears}yr · 1.25x)`
+                      : 'Max Cash-Only Offer'}
+                  </div>
+                  <div className="mt-0.5 font-mono text-base font-extrabold tabular-nums text-white">
+                    {fmtUsd(pricing.maxSbaBankableOffer)}
+                  </div>
+                </div>
+                <div className="p-3 rounded bg-white/5 border border-white/10">
+                  <div className="text-[11px] text-slate-300">Recommended Asking (Seller / BOV)</div>
+                  <div className="mt-0.5 font-mono text-base font-extrabold tabular-nums text-[#C8A661]">
+                    {fmtUsd(pricing.recommendedAskingPrice)}
+                  </div>
+                </div>
+              </div>
+              {levers && (
+                <div className="pt-2 border-t border-white/10 text-[11px] text-slate-300 flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                  <span className="font-semibold text-white">Active Deal Levers:</span>
+                  <span>CLEANBI™ {levers.cleanbiBand}-Grade</span>
+                  <span aria-hidden="true" className="text-white/30">·</span>
+                  <span>Equipment {EQUIPMENT_AGE_META[levers.equipmentAge].shortLabel}</span>
+                  <span aria-hidden="true" className="text-white/30">·</span>
+                  <span>
+                    Lease{' '}
+                    {levers.valueAddChips.includes('real_estate_included')
+                      ? `Owner-Occupied RE (${fmtUsd(levers.realEstateValueEstimate)})`
+                      : LEASE_TERM_META[levers.leaseTerm].shortLabel}
+                  </span>
+                  <span aria-hidden="true" className="text-white/30">·</span>
+                  <span>Books {BOOKS_VERIFICATION_META[levers.booksVerification].shortLabel}</span>
+                  {levers.valueAddChips.length > 0 && (
+                    <>
+                      <span aria-hidden="true" className="text-white/30">·</span>
+                      <span className="text-[#C8A661]">
+                        Value-Add:{' '}
+                        {levers.valueAddChips
+                          .map((id) => VALUE_ADD_CHIPS_META[id].shortLabel)
+                          .join(', ')}
+                      </span>
+                    </>
+                  )}
+                </div>
+              )}
+              {pricing.assetFloorTriggered && pricing.assetFloorBanner && (
+                <div className="text-[11px] font-semibold text-amber-100 bg-[#C8A661]/25 border border-[#C8A661]/60 rounded px-3 py-1.5">
+                  {pricing.assetFloorBanner}
+                </div>
+              )}
+              {pricing.guardrails.leaseHardStop.triggered && (
+                <div className="text-[11px] text-red-100 bg-red-600/25 border border-red-400/50 rounded px-3 py-1.5">
+                  <strong>{pricing.guardrails.leaseHardStop.badgeLabel}:</strong>{' '}
+                  {pricing.guardrails.leaseHardStop.detail}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Bank-Grade SBA Guardrails & Brand Equipment Asset Floor */}
+          {pricing && (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="border border-slate-200 rounded-md overflow-hidden">
+                <div className="px-3 py-2 bg-slate-50 border-b border-slate-200 text-[11px] font-bold uppercase tracking-wider text-[#0A1628]">
+                  SBA Guardrails &amp; True Cash to Close
+                </div>
+                <dl className="divide-y divide-slate-200 text-xs">
+                  <div className="px-3 py-2 flex items-center justify-between gap-2">
+                    <dt className="text-slate-600">Rent-to-Revenue</dt>
+                    <dd className="font-mono font-bold tabular-nums text-[#0A1628]">
+                      {pricing.guardrails.rentToRevenue.ratioPercent.toFixed(1)}% ·{' '}
+                      {pricing.guardrails.rentToRevenue.badgeLabel}
+                    </dd>
+                  </div>
+                  <div className="px-3 py-2 flex items-center justify-between gap-2">
+                    <dt className="text-slate-600">Utility Reality (21% Norm)</dt>
+                    <dd className="font-mono font-bold tabular-nums text-[#0A1628]">
+                      {pricing.guardrails.utilityReality.utilityToRevenuePercent.toFixed(1)}% ·{' '}
+                      {pricing.guardrails.utilityReality.badgeLabel}
+                    </dd>
+                  </div>
+                  <div className="px-3 py-2 flex items-center justify-between gap-2">
+                    <dt className="text-slate-600">SBA 10-Yr Lease Check</dt>
+                    <dd
+                      className={`font-semibold ${
+                        pricing.guardrails.leaseHardStop.triggered
+                          ? 'text-red-700'
+                          : 'text-emerald-700'
+                      }`}
+                    >
+                      {pricing.guardrails.leaseHardStop.badgeLabel}
+                    </dd>
+                  </div>
+                  <div className="px-3 py-2 space-y-1 bg-slate-50/70">
+                    <div className="flex items-center justify-between font-bold text-[#0A1628]">
+                      <span>True Cash to Close</span>
+                      <span className="font-mono tabular-nums">
+                        {fmtUsd(pricing.guardrails.trueCashToClose.totalTrueCashToClose)}
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-slate-600 font-mono tabular-nums">
+                      Down {fmtUsd(pricing.guardrails.trueCashToClose.downPayment)} + SBA Fee{' '}
+                      {fmtUsd(pricing.guardrails.trueCashToClose.sbaGuaranteeFee)} + Closing{' '}
+                      {fmtUsd(pricing.guardrails.trueCashToClose.estimatedClosingCosts)} + WC{' '}
+                      {fmtUsd(pricing.guardrails.trueCashToClose.initialWorkingCapital)}
+                    </div>
+                  </div>
+                </dl>
+              </div>
+
+              <div className="border border-slate-200 rounded-md overflow-hidden">
+                <div className="px-3 py-2 bg-slate-50 border-b border-slate-200 text-[11px] font-bold uppercase tracking-wider text-[#0A1628]">
+                  Equipment FMV &amp; Asset Floor ({pricing.equipmentValuation.brand.label})
+                </div>
+                <dl className="divide-y divide-slate-200 text-xs">
+                  <div className="px-3 py-2 flex items-center justify-between gap-2">
+                    <dt className="text-slate-600">
+                      Replacement Cost ({pricing.equipmentValuation.totalWashers}W /{' '}
+                      {pricing.equipmentValuation.totalDryers}D)
+                    </dt>
+                    <dd className="font-mono font-semibold tabular-nums text-[#0A1628]">
+                      {fmtUsd(pricing.equipmentValuation.totalReplacementCost)}
+                    </dd>
+                  </div>
+                  <div className="px-3 py-2 flex items-center justify-between gap-2">
+                    <dt className="text-slate-600">
+                      Depreciated FMV ({pricing.equipmentValuation.averageAgeYears} yrs ·{' '}
+                      {pricing.equipmentValuation.condition})
+                    </dt>
+                    <dd className="font-mono font-bold tabular-nums text-[#0A1628]">
+                      {fmtUsd(pricing.equipmentValuation.depreciatedEquipmentFmv)}
+                    </dd>
+                  </div>
+                  <div className="px-3 py-2 flex items-center justify-between gap-2">
+                    <dt className="text-slate-600">Asset / Infrastructure Floor</dt>
+                    <dd className="font-mono font-bold tabular-nums text-[#0A1628]">
+                      {fmtUsd(pricing.equipmentValuation.assetFloorValue)}
+                    </dd>
+                  </div>
+                  <div className="px-3 py-2 flex items-center justify-between gap-2 bg-slate-50/70">
+                    <dt className="text-slate-600">5-Yr Retool CapEx Liability</dt>
+                    <dd className="font-mono font-bold tabular-nums text-amber-800">
+                      {fmtUsd(pricing.equipmentValuation.fiveYearRetoolCapexLiability)}
+                    </dd>
+                  </div>
+                </dl>
+              </div>
+            </div>
+          )}
 
           {/* Lease Red-Flag Bankability Audit */}
           {leaseScore && (

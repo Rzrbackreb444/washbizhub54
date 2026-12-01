@@ -196,7 +196,7 @@ function buildStandaloneBlindTeaserHtml(deal: BrokerDeal): string {
         Contact <strong>${escapeHtml(BRAND_NAME)} Broker Desk</strong>${deal.coBrokerName ? ` · Co-Broker: ${escapeHtml(deal.coBrokerName)}` : ''} — Reference <strong>${escapeHtml(refCode)}</strong>
       </div>
       <div style="font-size:12px;color:#cbd5e1;margin-top:4px;">
-        Email: ${escapeHtml(ADMIN_ALERT_EMAIL)} · Buyer Registration: washbizhub.com/buyers
+        Email: ${escapeHtml(ADMIN_ALERT_EMAIL)} · Buyer Registration: washbizhub.com/buy-a-laundromat
       </div>
     </section>
 

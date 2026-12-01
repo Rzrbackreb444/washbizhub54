@@ -88,12 +88,16 @@ function makeMockStripe(opts?: {
   return { client, createdCustomers, createdSessions, createdPortals };
 }
 
-test('resolveServerPricing resolves all 5 paid tiers strictly from server config and rejects free/unknown', () => {
+test('resolveServerPricing resolves all 9 paid tiers strictly from server config and rejects free/unknown', () => {
   assert.equal(resolveServerPricing('full_cleanbi').unitAmountCents, 4900);
   assert.equal(resolveServerPricing('acquisition_memo').unitAmountCents, 12900);
   assert.equal(resolveServerPricing('buyer_bundle').unitAmountCents, 24900);
   assert.equal(resolveServerPricing('pro_monthly').unitAmountCents, 14900);
   assert.equal(resolveServerPricing('broker_elite').unitAmountCents, 39900);
+  assert.equal(resolveServerPricing('template_business_plan').unitAmountCents, 4900);
+  assert.equal(resolveServerPricing('template_startup_budget').unitAmountCents, 3900);
+  assert.equal(resolveServerPricing('template_equipment_planner').unitAmountCents, 3900);
+  assert.equal(resolveServerPricing('template_operator_vault').unitAmountCents, 9900);
 
   assert.throws(() => resolveServerPricing('free_grade'), /Unsupported/);
   assert.throws(() => resolveServerPricing('custom_hack'), /Unsupported/);
@@ -106,6 +110,10 @@ test('statement descriptors are strictly <= 22 ASCII chars with WASHBIZHUB prefi
     'buyer_bundle',
     'pro_monthly',
     'broker_elite',
+    'template_business_plan',
+    'template_startup_budget',
+    'template_equipment_planner',
+    'template_operator_vault',
   ] as const;
 
   for (const tier of tiers) {
@@ -114,6 +122,32 @@ test('statement descriptors are strictly <= 22 ASCII chars with WASHBIZHUB prefi
     assert.ok(desc.length <= 22, `Descriptor exceeds 22 chars: ${desc}`);
     assert.ok(/^[A-Z0-9 ]+$/.test(desc), `Non-ASCII chars in descriptor: ${desc}`);
   }
+});
+
+test('template SKU checkout routes success and cancel URLs to /templates with tier and session_id', async () => {
+  const { client, createdSessions } = makeMockStripe();
+  const outcome = await createProtectedCheckoutOrPortal(client, {
+    tierId: 'template_operator_vault',
+    buyerEmail: 'operator@example.com',
+    buyerName: 'Alex Operator',
+    appBaseUrl: 'https://washbizhub.com',
+  });
+
+  assert.equal(outcome.action, 'checkout');
+  assert.equal(outcome.unitAmountCents, 9900);
+  assert.equal(createdSessions.length, 1);
+
+  const params = createdSessions[0].params;
+  assert.match(
+    String(params.success_url),
+    /^https:\/\/washbizhub\.com\/templates\?checkout=success&order=WBH-[A-Z0-9-]+&tier=template_operator_vault&session_id=\{CHECKOUT_SESSION_ID\}$/
+  );
+  assert.equal(
+    params.cancel_url,
+    'https://washbizhub.com/templates?checkout=cancelled&tier=template_operator_vault'
+  );
+  const piData = params.payment_intent_data as { statement_descriptor?: string };
+  assert.equal(piData.statement_descriptor, 'WASHBIZHUB VAULT BDL');
 });
 
 test('createProtectedCheckoutOrPortal reuses existing customer by stripeCustomerId and embeds dispute protection + idempotencyKey', async () => {
@@ -269,3 +303,134 @@ test('verifyAndProcessStripeWebhook verifies signature, deduplicates retries, an
   assert.equal(retry.duplicate, true);
   assert.equal(fulfilled.length, 1);
 });
+
+test('verifyAndProcessStripeWebhook handles invoice.payment_succeeded renewals, skips initial subscription_create duplicate, and fires invoice.payment_failed dunning', async () => {
+  const { client } = makeMockStripe();
+  const fulfilledSet = new Set<string>();
+  const paidInvoices: Array<{ invoiceId: string; tierId: string; billingPortalUrl: string }> = [];
+  const failedInvoices: Array<{ invoiceId: string; failureReason: string; billingPortalUrl: string }> = [];
+
+  // 1. Initial subscription_create invoice is skipped (checkout.session.completed already sends receipt)
+  const initialInvoicePayload = JSON.stringify({
+    id: 'evt_inv_init',
+    type: 'invoice.payment_succeeded',
+    data: {
+      object: {
+        id: 'in_initial_1',
+        billing_reason: 'subscription_create',
+        customer: 'cus_pro_1',
+        customer_email: 'pro@example.com',
+        customer_name: 'Pro Buyer',
+        amount_paid: 14900,
+        metadata: { tierId: 'pro_monthly' },
+      },
+    },
+  });
+
+  const initialRes = await verifyAndProcessStripeWebhook(client, {
+    rawBody: initialInvoicePayload,
+    signature: 'valid_sig',
+    webhookSecret: 'whsec_test',
+    appBaseUrl: 'https://washbizhub.com',
+    fulfilledSessionIds: fulfilledSet,
+    onFulfill: async () => {},
+    onInvoicePaid: async (inv) => {
+      paidInvoices.push({
+        invoiceId: inv.invoiceId,
+        tierId: inv.tierId,
+        billingPortalUrl: inv.billingPortalUrl,
+      });
+    },
+  });
+  assert.equal(initialRes.skippedReason, 'initial_checkout_receipt_handled_by_checkout_session_completed');
+  assert.equal(paidInvoices.length, 0);
+
+  // 2. Recurring subscription_cycle renewal sends receipt once and deduplicates retries
+  const renewalPayload = JSON.stringify({
+    id: 'evt_inv_renew',
+    type: 'invoice.payment_succeeded',
+    data: {
+      object: {
+        id: 'in_renew_2',
+        billing_reason: 'subscription_cycle',
+        customer: 'cus_pro_1',
+        customer_email: 'pro@example.com',
+        customer_name: 'Pro Buyer',
+        amount_paid: 14900,
+        subscription: 'sub_pro_1',
+      },
+    },
+  });
+
+  const renewRes = await verifyAndProcessStripeWebhook(client, {
+    rawBody: renewalPayload,
+    signature: 'valid_sig',
+    webhookSecret: 'whsec_test',
+    appBaseUrl: 'https://washbizhub.com',
+    fulfilledSessionIds: fulfilledSet,
+    onFulfill: async () => {},
+    onInvoicePaid: async (inv) => {
+      paidInvoices.push({
+        invoiceId: inv.invoiceId,
+        tierId: inv.tierId,
+        billingPortalUrl: inv.billingPortalUrl,
+      });
+    },
+  });
+  assert.equal(renewRes.invoiceId, 'in_renew_2');
+  assert.equal(paidInvoices.length, 1);
+  assert.equal(paidInvoices[0].tierId, 'pro_monthly');
+  assert.match(paidInvoices[0].billingPortalUrl, /billing\.stripe\.com/);
+
+  const renewRetry = await verifyAndProcessStripeWebhook(client, {
+    rawBody: renewalPayload,
+    signature: 'valid_sig',
+    webhookSecret: 'whsec_test',
+    appBaseUrl: 'https://washbizhub.com',
+    fulfilledSessionIds: fulfilledSet,
+    onFulfill: async () => {},
+    onInvoicePaid: async () => {
+      paidInvoices.push({ invoiceId: 'DUPLICATE', tierId: '', billingPortalUrl: '' });
+    },
+  });
+  assert.equal(renewRetry.duplicate, true);
+  assert.equal(paidInvoices.length, 1);
+
+  // 3. invoice.payment_failed triggers polite dunning with Stripe Billing Portal link
+  const failedPayload = JSON.stringify({
+    id: 'evt_inv_fail',
+    type: 'invoice.payment_failed',
+    data: {
+      object: {
+        id: 'in_fail_3',
+        customer: 'cus_broker_1',
+        customer_email: 'broker@example.com',
+        customer_name: 'Broker Member',
+        amount_due: 39900,
+        subscription: 'sub_broker_1',
+        last_finalization_error: { message: 'Card expired' },
+      },
+    },
+  });
+
+  const failRes = await verifyAndProcessStripeWebhook(client, {
+    rawBody: failedPayload,
+    signature: 'valid_sig',
+    webhookSecret: 'whsec_test',
+    appBaseUrl: 'https://washbizhub.com',
+    fulfilledSessionIds: fulfilledSet,
+    onFulfill: async () => {},
+    onPaymentFailed: async (failed) => {
+      failedInvoices.push({
+        invoiceId: failed.invoiceId,
+        failureReason: failed.failureReason,
+        billingPortalUrl: failed.billingPortalUrl,
+      });
+    },
+  });
+  assert.equal(failRes.invoiceId, 'in_fail_3');
+  assert.equal(failedInvoices.length, 1);
+  assert.equal(failedInvoices[0].failureReason, 'Card expired');
+  assert.match(failedInvoices[0].billingPortalUrl, /billing\.stripe\.com/);
+});
+

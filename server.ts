@@ -1,31 +1,75 @@
+import crypto from 'node:crypto';
 import express, { type Request, type Response } from 'express';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
 import {
+  DEFAULT_RESEND_FROM_EMAIL,
+  buildUnsubscribeUrl,
   dispatchViaResend,
+  formatCentsUsd,
+  getAdminAlertRecipients,
   getAllSampleTemplates,
+  getResendConfig,
+  processDripRequestSchema,
   renderBuyerIntakeAdminAlert,
   renderBuyerIntakeAutoResponder,
-  renderFreeGradeDripEmail,
+  renderFreeGradeDay0Email,
+  renderFreeGradeDay2Email,
+  renderFreeGradeDay4Email,
+  renderFreeGradeDay7Email,
+  renderPaymentFailedDunningEmail,
   renderPurchaseReceiptEmail,
   renderSellerIntakeAdminAlert,
   renderSellerIntakeAutoResponder,
+  verifySignedUnsubscribeToken,
   verifyUnsubscribeToken,
   type EmailDispatchRecord,
   type EmailTemplateKey,
-} from './server/email-engine.ts';
-import { ADMIN_ALERT_EMAIL } from './src/config/brand-constants.ts';
-import type { PricingTierId } from './src/config/pricing.ts';
-import { runLiveCleanbiLookup } from './server/cleanbi-maps.ts';
+} from './server/services/emailService.ts';
 import {
+  createInitialDripRecord,
+  getUnsubscribedEmailSet,
+  listServerDripSequences,
+  markEmailUnsubscribedInMemory,
+  processDueDripSequences,
+  upsertServerDripSequence,
+  verifyCronSecretHeader,
+  type DripSequenceRecord,
+} from './server/services/dripQueueService.ts';
+import { ADMIN_ALERT_EMAIL } from './src/config/brand-constants.ts';
+import { PRICING_TIERS, type PricingTierId } from './src/config/pricing.ts';
+import { isAdminUser, isVerifiedAdminUser } from './src/lib/admin-access.ts';
+import {
+  ANONYMOUS_FREE_GRADE_LIMIT,
+  evaluateCleanbiGate,
+  TOTAL_FREE_GRADE_LIMIT,
+} from './src/engines/cleanbi-gate.ts';
+import {
+  resolveMapsApiKeyCandidates,
+  runLiveCleanbiLookup,
+} from './server/cleanbi-maps.ts';
+import {
+  checkActiveProSubscriptionForEmail,
   createCustomerBillingPortal,
   createProtectedCheckoutOrPortal,
   createStripeClient,
   verifyAndProcessStripeWebhook,
 } from './server/stripe-billing.ts';
-import { recordWebhookFulfillmentInFirestore } from './server/firestore-rest.ts';
+import {
+  createDripSequenceInFirestore,
+  fetchUserCleanbiCreditsFromFirestore,
+  listDripSequencesFromFirestore,
+  listPublishedBlogPostsFromFirestore,
+  listUnsubscribedEmailsFromFirestore,
+  persistCreditPackGrantToFirestore,
+  recordEmailLogInFirestore,
+  recordEmailUnsubscribeInFirestore,
+  recordWebhookFulfillmentInFirestore,
+  syncConsumedCreditToFirestore,
+  updateDripSequenceInFirestore,
+} from './server/firestore-rest.ts';
 import { runLiveDealDossierRecon } from './server/dossier-recon.ts';
 import { generateDealStrategyWithGemini } from './server/dossier-strategist.ts';
 import { evaluateLiveDealUnderwriting } from './src/engines/dossier-underwriting.ts';
@@ -35,17 +79,56 @@ import {
   setActiveLeadRoutingSettings,
   validateWebhookUrlWithDns,
 } from './server/webhook-dispatcher.ts';
+import {
+  buildLlmsFullTxt,
+  buildLlmsTxt,
+  buildRobotsTxt,
+  buildSitemapXml,
+  createApiNotFoundMiddleware,
+  createLegacyRedirectMiddleware,
+  injectRouteSeoIntoHtml,
+  resolveServerRouteSeo,
+} from './server/services/seoService.ts';
+import {
+  blogGenerateRequestSchema,
+  generateBlogArticleWithGemini,
+} from './server/services/blogGeneratorService.ts';
+import { mergePublishedBlogPosts } from './src/config/blog-seed.ts';
+import { blogSeoGuardrailsSchema } from './src/config/seoMetadata.ts';
+import { createBrokerBuyersRouter } from './server/routes/brokerBuyers.ts';
+import { createUnderwritingIntelRouter } from './server/routes/underwritingIntel.ts';
+import { createStripePortalRouter, type VerifiedFirebaseUser } from './server/routes/stripePortal.ts';
+import { createCreditPacksRouter } from './server/routes/creditPacks.ts';
+import {
+  consumeOneCreditAtomically,
+  grantCreditsIdempotently,
+  InMemoryCreditLedgerStore,
+} from './server/services/creditLedgerService.ts';
+import {
+  ensureStripeCreditPackCatalog,
+  getCachedCreditPackCatalogSnapshot,
+  RECOMMENDED_STRIPE_WEBHOOK_EVENTS,
+} from './server/services/stripeCatalogSync.ts';
+import { createFundingInquiryRouter } from './server/routes/fundingInquiry.ts';
+import {
+  buildSignedDownloadLinks,
+  createPaidPdfGuardMiddleware,
+  createTemplatesRouter,
+} from './server/routes/templates.ts';
+import { resolveUnlockedWorkbookIdsForTier } from './src/config/operator-workbooks.ts';
+import {
+  CLEANBI_VIDEO_PUBLIC_URL,
+  cleanbiVideoGenerateRequestSchema,
+  generateCleanbiGuideVideo,
+  getCleanbiVideoStatus,
+  resolveExistingCleanbiVideoFile,
+} from './server/services/cleanbiVideoService.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const PORT = Number(process.env.PORT || 3000);
 const ALERT_RECIPIENT = process.env.ALERT_EMAIL_TO || ADMIN_ALERT_EMAIL;
-
-const ADMIN_EMAILS = new Set([
-  'rzrbackreb444@gmail.com',
-  'thelaundromatfb@gmail.com',
-]);
 
 function readFirebaseApiKey(): string {
   try {
@@ -60,7 +143,7 @@ function readFirebaseApiKey(): string {
 
 const FIREBASE_API_KEY = readFirebaseApiKey();
 
-async function verifyAdminBearerToken(req: Request): Promise<{ ok: true; email: string } | { ok: false; status: number; error: string }> {
+async function verifyAdminBearerToken(req: Request): Promise<{ ok: true; email: string; idToken: string } | { ok: false; status: number; error: string }> {
   const authHeader = req.headers.authorization || '';
   const match = authHeader.match(/^Bearer\s+(.+)$/i);
   if (!match) {
@@ -91,15 +174,92 @@ async function verifyAdminBearerToken(req: Request): Promise<{ ok: true; email: 
     };
     const user = payload.users?.[0];
     const email = user?.email?.toLowerCase() ?? '';
-    if (!user || !user.emailVerified || !ADMIN_EMAILS.has(email)) {
+    if (!user || !isVerifiedAdminUser({ email, emailVerified: Boolean(user.emailVerified) })) {
       return { ok: false, status: 403, error: 'Authenticated account is not an authorized WashBizHub broker admin.' };
     }
-    return { ok: true, email };
+    return { ok: true, email, idToken };
   } catch (err) {
     console.error('Admin token verification failed:', err);
     return { ok: false, status: 502, error: 'Could not verify Firebase ID token.' };
   }
 }
+
+async function verifyUserBearerToken(
+  req: Request
+): Promise<
+  | { ok: true; user: VerifiedFirebaseUser }
+  | { ok: false; status: number; error: string }
+> {
+  const authHeader = req.headers.authorization || '';
+  const match = authHeader.match(/^Bearer\s+(.+)$/i);
+  if (!match) {
+    return { ok: false, status: 401, error: 'Authentication required. Missing Authorization Bearer token.' };
+  }
+  const idToken = match[1].trim();
+  if (!idToken || idToken.length > 4096) {
+    return { ok: false, status: 401, error: 'Invalid Authorization Bearer token.' };
+  }
+  if (!FIREBASE_API_KEY) {
+    return { ok: false, status: 500, error: 'Firebase configuration missing on server.' };
+  }
+
+  try {
+    const resp = await fetch(
+      `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(FIREBASE_API_KEY)}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ idToken }),
+      }
+    );
+    if (!resp.ok) {
+      return { ok: false, status: 401, error: 'Firebase token verification rejected.' };
+    }
+    const payload = (await resp.json()) as {
+      users?: Array<{ localId?: string; email?: string; emailVerified?: boolean }>;
+    };
+    const user = payload.users?.[0];
+    const uid = user?.localId?.trim() ?? '';
+    const email = user?.email?.trim().toLowerCase() ?? '';
+    if (!uid || !email) {
+      return { ok: false, status: 401, error: 'Invalid authenticated Firebase user record.' };
+    }
+    return {
+      ok: true,
+      user: {
+        uid,
+        email,
+        emailVerified: Boolean(user?.emailVerified),
+        idToken,
+      },
+    };
+  } catch (err) {
+    console.error('User token verification failed:', err);
+    return { ok: false, status: 502, error: 'Could not verify Firebase ID token.' };
+  }
+}
+
+async function resolveOptionalVerifiedAdmin(req: Request): Promise<{ isAdmin: boolean; email: string | null }> {
+  const authHeader = req.headers.authorization || '';
+  if (!/^Bearer\s+.+$/i.test(authHeader)) {
+    return { isAdmin: false, email: null };
+  }
+  const verified = await verifyAdminBearerToken(req);
+  if (verified.ok) {
+    return { isAdmin: true, email: verified.email };
+  }
+  return { isAdmin: false, email: null };
+}
+
+function getClientIpHash(req: Request): string {
+  const forwarded = (req.headers['x-forwarded-for'] as string | undefined)?.split(',')[0]?.trim();
+  const rawIp = forwarded || req.ip || req.socket.remoteAddress || 'unknown';
+  return crypto.createHash('sha256').update(`wbh-ip:${rawIp}`).digest('hex').slice(0, 32);
+}
+
+// Server-side IP + Email CLEANBI™ quota store (prevents incognito bypass of Grade #1)
+const cleanbiIpAnonymousCounts = new Map<string, number>();
+const cleanbiEmailAccountCounts = new Map<string, { gradesUsed: number; addresses: string[]; unlockedAt: number }>();
 
 function resolveAppBaseUrl(req: Request): string {
   const configured = process.env.APP_URL?.trim();
@@ -218,7 +378,18 @@ const purchaseReceiptSchema = z.object({
   orderId: z.string().min(2).max(64),
   buyerEmail: z.string().email().max(160),
   buyerName: z.string().min(1).max(120),
-  tierId: z.enum(['free_grade', 'full_cleanbi', 'acquisition_memo', 'buyer_bundle', 'pro_monthly', 'broker_elite']),
+  tierId: z.enum([
+    'free_grade',
+    'full_cleanbi',
+    'acquisition_memo',
+    'buyer_bundle',
+    'pro_monthly',
+    'broker_elite',
+    'template_business_plan',
+    'template_startup_budget',
+    'template_equipment_planner',
+    'template_operator_vault',
+  ]),
   address: z.string().max(200).optional().default(''),
 });
 
@@ -230,14 +401,37 @@ const sendTestEmailSchema = z.object({
     'seller_intake_admin_alert',
     'free_grade_day0',
     'free_grade_day2',
+    'free_grade_day4',
     'free_grade_day5',
+    'free_grade_day7',
     'purchase_receipt',
+    'payment_failed_dunning',
   ]),
   to: z.string().email().max(160),
 });
 
 const cleanbiGradeSchema = z.object({
   address: z.string().trim().min(3).max(200),
+  registeredEmail: z.string().trim().email().max(160).optional().nullable(),
+  clientAnonymousUsed: z.number().int().min(0).max(100).optional().default(0),
+  clientEmailUsed: z.number().int().min(0).max(100).optional().default(0),
+  proSubscriberEmail: z.string().trim().email().max(160).optional().nullable(),
+});
+
+const cleanbiUnlockEmailSchema = z.object({
+  email: z.string().trim().email().max(160),
+  address: z.string().trim().max(200).optional().default(''),
+  grade: z.string().trim().max(8).optional(),
+  score: z.number().min(0).max(100).optional(),
+  renterDensityPercent: z.number().min(0).max(100).optional(),
+  competitorsWithin1_5Miles: z.number().min(0).max(500).optional(),
+  clientAnonymousUsed: z.number().int().min(0).max(100).optional().default(0),
+});
+
+const cleanbiQuotaStatusSchema = z.object({
+  registeredEmail: z.string().trim().email().max(160).optional().nullable(),
+  clientAnonymousUsed: z.number().int().min(0).max(100).optional().default(0),
+  clientEmailUsed: z.number().int().min(0).max(100).optional().default(0),
 });
 
 const stripeCheckoutSchema = z.object({
@@ -247,6 +441,10 @@ const stripeCheckoutSchema = z.object({
     'buyer_bundle',
     'pro_monthly',
     'broker_elite',
+    'template_business_plan',
+    'template_startup_budget',
+    'template_equipment_planner',
+    'template_operator_vault',
   ]),
   buyerEmail: z.string().trim().email().max(160),
   buyerName: z.string().trim().min(1).max(120),
@@ -263,6 +461,10 @@ const billingPortalSchema = z
   .refine((v) => Boolean(v.email || v.stripeCustomerId), {
     message: 'Provide an account email or Stripe customer ID.',
   });
+
+const entitlementCheckSchema = z.object({
+  email: z.string().trim().email().max(160),
+});
 
 const dossierLookupSchema = z.object({
   address: z.string().trim().min(3).max(200),
@@ -314,6 +516,28 @@ const dossierStrategizeSchema = z.object({
 });
 
 const fulfilledStripeSessionIds = new Set<string>();
+const cleanbiCreditStore = new InMemoryCreditLedgerStore({
+  readRemoteBalance: fetchUserCleanbiCreditsFromFirestore,
+  persistGrant: async (tx, nextBalance, authToken) => {
+    await persistCreditPackGrantToFirestore({
+      sessionId: tx.sessionId,
+      uid: tx.uid,
+      packId: tx.packId,
+      creditsDelta: tx.creditsDelta,
+      amountCents: tx.amountCents,
+      customerEmail: tx.customerEmail,
+      nextBalance,
+      authToken,
+    });
+  },
+  persistConsume: async (uid, nextBalance, _address, authToken) => {
+    await syncConsumedCreditToFirestore({
+      uid,
+      nextBalance,
+      authToken,
+    });
+  },
+});
 
 async function handleBuyerIntakeEmail(req: Request, res: Response) {
   const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
@@ -343,62 +567,66 @@ async function handleBuyerIntakeEmail(req: Request, res: Response) {
   const lead = parsed.data;
   const appBaseUrl = resolveAppBaseUrl(req);
   const routing = getActiveLeadRoutingSettings();
-  const alertRecipient = routing.alertEmail || ALERT_RECIPIENT;
+  const adminRecipients = getAdminAlertRecipients();
+  const alertRecipient = routing.alertEmail || adminRecipients.to || ALERT_RECIPIENT;
+  const alertCc = adminRecipients.cc.filter(
+    (addr) => addr.toLowerCase() !== alertRecipient.toLowerCase()
+  );
   const timelineDisplay = TIMELINE_LABELS[lead.timeline] || lead.timeline;
   const interestsDisplay = lead.serviceInterests.map((i) => INTEREST_LABELS[i] || i);
+  const budgetLabel =
+    lead.budgetLabel ||
+    `$${Math.round(lead.minBudget / 1000)}k–$${Math.round(lead.maxBudget / 1000)}k`;
+  const liquidCashLabel =
+    lead.liquidCashLabel || `$${Math.round(lead.liquidCapital).toLocaleString()}`;
   const computedHotBuyer =
     lead.hotBuyer ||
     (lead.liquidCapital >= 100_000 &&
       (lead.timeline === 'immediate_30d' || lead.timeline === '1_3_months'));
   const logs: EmailDispatchRecord[] = [];
 
-  // 1. Admin Lead Alert -> alertRecipient (default thelaundromatfb@gmail.com)
-  const adminRendered = renderBuyerIntakeAdminAlert({
+  const buyerEmailPayload = {
     buyerId: lead.buyerId,
     name: lead.name,
-    contact: lead.contact,
-    email: lead.email,
+    email: lead.email || 'no-email@washbizhub.com',
     phone: lead.phone,
+    targetLocation: lead.targetLocation || lead.targetStates.join(', '),
     targetStates: lead.targetStates,
-    targetLocation: lead.targetLocation,
-    minBudget: lead.minBudget,
-    maxBudget: lead.maxBudget,
-    budgetLabel: lead.budgetLabel || undefined,
-    liquidCapital: lead.liquidCapital,
-    liquidCashLabel: lead.liquidCashLabel || undefined,
+    budgetLabel,
+    liquidCashLabel,
     timeline: timelineDisplay,
     hotBuyer: computedHotBuyer,
     serviceInterests: interestsDisplay,
     notes: lead.notes,
-    appBaseUrl,
-  });
+  };
+
+  // 1. Admin Lead Alert -> thelaundromatfb@gmail.com (CC nick@washbizhub.com)
+  const adminRendered = renderBuyerIntakeAdminAlert(buyerEmailPayload, appBaseUrl);
 
   const adminLog = await dispatchViaResend({
+    templateKey: 'buyer_intake_admin_alert',
     to: alertRecipient,
-    rendered: adminRendered,
+    cc: alertCc,
+    subject: adminRendered.subject,
+    html: adminRendered.html,
+    text: adminRendered.text,
     replyTo: lead.email && lead.email.includes('@') ? lead.email : undefined,
     metadataSummary: `${computedHotBuyer ? 'HOT BUYER ' : 'Buyer '}${lead.name} | ${lead.targetStates.join('/')} | ID ${lead.buyerId}`,
   });
   logs.push(adminLog);
 
-  // 2. Buyer Intake Auto-Responder -> buyer email (if valid email supplied)
+  // 2. Buyer Confirmation Auto-Responder -> submitter email
   const validEmail = z.string().email().safeParse(lead.email.trim());
   if (validEmail.success) {
-    const buyerRendered = renderBuyerIntakeAutoResponder({
-      name: lead.name,
-      targetStates: lead.targetStates,
-      targetLocation: lead.targetLocation,
-      minBudget: lead.minBudget,
-      maxBudget: lead.maxBudget,
-      liquidCapital: lead.liquidCapital,
-      timeline: timelineDisplay,
-      serviceInterests: interestsDisplay,
-      appBaseUrl,
-    });
+    const buyerRendered = renderBuyerIntakeAutoResponder(buyerEmailPayload, appBaseUrl);
     const buyerLog = await dispatchViaResend({
+      templateKey: 'buyer_intake_autoresponder',
       to: validEmail.data,
-      rendered: buyerRendered,
-      metadataSummary: `Auto-responder for ${lead.name} | ${lead.targetStates.join('/')}`,
+      subject: buyerRendered.subject,
+      html: buyerRendered.html,
+      text: buyerRendered.text,
+      replyTo: 'nick@washbizhub.com',
+      metadataSummary: `Buyer confirmation for ${lead.name} | ${lead.targetStates.join('/')}`,
     });
     logs.push(buyerLog);
   }
@@ -418,9 +646,9 @@ async function handleBuyerIntakeEmail(req: Request, res: Response) {
             targetStates: lead.targetStates,
             minBudget: lead.minBudget,
             maxBudget: lead.maxBudget,
-            budgetLabel: lead.budgetLabel,
+            budgetLabel,
             liquidCapital: lead.liquidCapital,
-            liquidCashLabel: lead.liquidCashLabel,
+            liquidCashLabel,
             timeline: timelineDisplay,
             hotBuyer: computedHotBuyer,
             serviceInterests: interestsDisplay,
@@ -431,10 +659,15 @@ async function handleBuyerIntakeEmail(req: Request, res: Response) {
       : { status: 'skipped' as const, errorMessage: '' };
 
   const adminDelivered = adminLog.status === 'sent';
-  res.json({
+  const statusCode = adminDelivered ? 200 : adminLog.httpStatus || 502;
+  if (!adminDelivered) {
+    console.error(`[Buyer Intake Email FAIL] buyerId=${lead.buyerId}: ${adminLog.errorMessage}`);
+  }
+  res.status(statusCode).json({
     dispatched: adminDelivered,
     adminDelivered,
     recipient: alertRecipient,
+    cc: alertCc,
     resendConfigured: Boolean(process.env.RESEND_API_KEY?.trim()),
     errorMessage: adminLog.errorMessage || '',
     adminLog,
@@ -471,7 +704,11 @@ async function handleSellerIntakeEmail(req: Request, res: Response) {
   const lead = parsed.data;
   const appBaseUrl = resolveAppBaseUrl(req);
   const routing = getActiveLeadRoutingSettings();
-  const alertRecipient = routing.alertEmail || ALERT_RECIPIENT;
+  const adminRecipients = getAdminAlertRecipients();
+  const alertRecipient = routing.alertEmail || adminRecipients.to || ALERT_RECIPIENT;
+  const alertCc = adminRecipients.cc.filter(
+    (addr) => addr.toLowerCase() !== alertRecipient.toLowerCase()
+  );
   const timelineDisplay = SELLER_TIMELINE_LABELS[lead.sellingTimeline] || lead.sellingTimeline;
   const interestsDisplay = lead.sellerInterests.map((i) => SELLER_INTEREST_LABELS[i] || i);
   const computedMotivated =
@@ -480,8 +717,7 @@ async function handleSellerIntakeEmail(req: Request, res: Response) {
     lead.sellingTimeline === '3_6_months';
   const logs: EmailDispatchRecord[] = [];
 
-  // 1. Admin Seller Lead Alert
-  const adminRendered = renderSellerIntakeAdminAlert({
+  const sellerEmailPayload = {
     dealId: lead.dealId,
     sellerName: lead.sellerName,
     sellerEmail: lead.sellerEmail,
@@ -502,33 +738,34 @@ async function handleSellerIntakeEmail(req: Request, res: Response) {
     motivatedSeller: computedMotivated,
     sellerInterests: interestsDisplay,
     notes: lead.notes,
-    appBaseUrl,
-  });
+  };
+
+  // 1. Admin Seller Lead Alert -> thelaundromatfb@gmail.com (CC nick@washbizhub.com)
+  const adminRendered = renderSellerIntakeAdminAlert(sellerEmailPayload, appBaseUrl);
 
   const adminLog = await dispatchViaResend({
+    templateKey: 'seller_intake_admin_alert',
     to: alertRecipient,
-    rendered: adminRendered,
+    cc: alertCc,
+    subject: adminRendered.subject,
+    html: adminRendered.html,
+    text: adminRendered.text,
     replyTo: lead.sellerEmail,
     metadataSummary: `${computedMotivated ? 'MOTIVATED SELLER ' : 'Seller '}${lead.city}, ${lead.state} | ID ${lead.dealId}`,
   });
   logs.push(adminLog);
 
-  // 2. Seller Auto-Responder
-  const sellerRendered = renderSellerIntakeAutoResponder({
-    sellerName: lead.sellerName,
-    storeAddress: lead.storeAddress,
-    askingPrice: lead.askingPrice,
-    needValuation: lead.needValuation,
-    monthlyGross: lead.monthlyGross,
-    sellingTimeline: timelineDisplay,
-    sellerInterests: interestsDisplay,
-    appBaseUrl,
-  });
+  // 2. Seller Confirmation Auto-Responder -> submitter email
+  const sellerRendered = renderSellerIntakeAutoResponder(sellerEmailPayload, appBaseUrl);
 
   const sellerLog = await dispatchViaResend({
+    templateKey: 'seller_intake_autoresponder',
     to: lead.sellerEmail,
-    rendered: sellerRendered,
-    metadataSummary: `Seller auto-responder for ${lead.sellerName} | ${lead.city}, ${lead.state}`,
+    subject: sellerRendered.subject,
+    html: sellerRendered.html,
+    text: sellerRendered.text,
+    replyTo: 'nick@washbizhub.com',
+    metadataSummary: `Seller confirmation for ${lead.sellerName} | ${lead.city}, ${lead.state}`,
   });
   logs.push(sellerLog);
 
@@ -565,10 +802,15 @@ async function handleSellerIntakeEmail(req: Request, res: Response) {
       : { status: 'skipped' as const, errorMessage: '' };
 
   const adminDelivered = adminLog.status === 'sent';
-  res.json({
+  const statusCode = adminDelivered ? 200 : adminLog.httpStatus || 502;
+  if (!adminDelivered) {
+    console.error(`[Seller Intake Email FAIL] dealId=${lead.dealId}: ${adminLog.errorMessage}`);
+  }
+  res.status(statusCode).json({
     dispatched: adminDelivered,
     adminDelivered,
     recipient: alertRecipient,
+    cc: alertCc,
     resendConfigured: Boolean(process.env.RESEND_API_KEY?.trim()),
     errorMessage: adminLog.errorMessage || '',
     adminLog,
@@ -616,32 +858,54 @@ async function startServer() {
           appBaseUrl,
           fulfilledSessionIds: fulfilledStripeSessionIds,
           onFulfill: async (order) => {
+            const tierMeta = PRICING_TIERS[order.tierId];
+            const amountDisplay = order.amountTotalCents
+              ? formatCentsUsd(order.amountTotalCents)
+              : tierMeta.priceDisplay;
+            const unlockedWorkbookIds = resolveUnlockedWorkbookIdsForTier(order.tierId);
+            const downloadLinks =
+              unlockedWorkbookIds.length > 0
+                ? buildSignedDownloadLinks({
+                    workbookIds: unlockedWorkbookIds,
+                    appBaseUrl,
+                    subjectEmail: order.buyerEmail || undefined,
+                    ttlSeconds: 60 * 60 * 24 * 30,
+                  }).map((item) => ({ label: item.title, url: item.downloadUrl }))
+                : undefined;
             const rendered = renderPurchaseReceiptEmail({
               orderId: order.orderId,
-              buyerEmail: order.buyerEmail,
               buyerName: order.buyerName,
-              tierId: order.tierId,
+              tierName: tierMeta.name,
+              priceDisplay: amountDisplay,
               address: order.address,
               appBaseUrl,
-              billingPortalUrl: order.billingPortalUrl,
+              isSubscription: order.isSubscription,
+              toolAccessUrl: order.toolAccessUrl,
+              billingPortalUrl: order.isSubscription ? order.billingPortalUrl : undefined,
+              downloadLinks,
             });
 
-            const emailLog = order.buyerEmail
+            const emailLog: EmailDispatchRecord = order.buyerEmail
               ? await dispatchViaResend({
+                  templateKey: 'purchase_receipt',
                   to: order.buyerEmail,
-                  rendered,
-                  metadataSummary: `Stripe Fulfilled ${order.orderId} | Tier ${order.tierId} | Session ${order.sessionId}`,
+                  subject: rendered.subject,
+                  html: rendered.html,
+                  text: rendered.text,
+                  replyTo: 'nick@washbizhub.com',
+                  metadataSummary: `Stripe Checkout ${order.orderId} | ${tierMeta.name} (${amountDisplay}) | Session ${order.sessionId}`,
                 })
               : {
                   id: `eml-stripe-${Date.now()}`,
-                  templateKey: 'purchase_receipt' as const,
+                  templateKey: 'purchase_receipt',
                   to: ALERT_RECIPIENT,
                   subject: rendered.subject,
-                  status: 'failed' as const,
-                  provider: 'resend' as const,
+                  status: 'failed',
+                  provider: 'resend',
                   providerMessageId: '',
                   errorMessage: 'Stripe checkout session completed without buyer email.',
-                  metadataSummary: `Stripe Fulfilled ${order.orderId} | Session ${order.sessionId}`,
+                  metadataSummary: `Stripe Checkout ${order.orderId} | Session ${order.sessionId}`,
+                  createdAtIso: new Date().toISOString(),
                 };
 
             await recordWebhookFulfillmentInFirestore({
@@ -650,6 +914,150 @@ async function startServer() {
               address: order.address,
               sessionId: order.sessionId,
               emailLog,
+              includeFunnelEvent: true,
+            });
+          },
+          onCreditPackFulfill: async (packOrder) => {
+            const grantResult = await grantCreditsIdempotently(cleanbiCreditStore, {
+              sessionId: packOrder.sessionId,
+              uid: packOrder.uid,
+              packId: packOrder.packId,
+              creditsToAdd: packOrder.creditsToAdd,
+              amountCents: packOrder.amountTotalCents,
+              customerEmail: packOrder.buyerEmail,
+            });
+
+            if (grantResult.granted && packOrder.buyerEmail) {
+              const packLabel =
+                packOrder.packId === 'pack_15'
+                  ? '15-Grade CLEANBI™ Credit Pack'
+                  : '5-Grade CLEANBI™ Credit Pack';
+              const amountDisplay = formatCentsUsd(packOrder.amountTotalCents);
+              const rendered = renderPurchaseReceiptEmail({
+                orderId: `CRED-${packOrder.sessionId.slice(-8).toUpperCase()}`,
+                buyerName: packOrder.buyerName,
+                tierName: packLabel,
+                priceDisplay: amountDisplay,
+                address: `${packOrder.creditsToAdd} CLEANBI™ Credits added (Balance: ${grantResult.balanceAfter})`,
+                appBaseUrl,
+                isSubscription: false,
+                toolAccessUrl: `${appBaseUrl}/`,
+              });
+              const emailLog = await dispatchViaResend({
+                templateKey: 'purchase_receipt',
+                to: packOrder.buyerEmail,
+                subject: rendered.subject,
+                html: rendered.html,
+                text: rendered.text,
+                replyTo: 'nick@washbizhub.com',
+                metadataSummary: `Stripe Credit Pack ${packOrder.packId} (+${packOrder.creditsToAdd} credits) | Session ${packOrder.sessionId}`,
+              });
+              await recordEmailLogInFirestore(emailLog);
+            }
+          },
+          onInvoicePaid: async (invoice) => {
+            const amountDisplay = formatCentsUsd(invoice.amountPaidCents);
+            const rendered = renderPurchaseReceiptEmail({
+              orderId: invoice.invoiceId,
+              buyerName: invoice.customerName,
+              tierName: invoice.tierName,
+              priceDisplay: amountDisplay,
+              address: '',
+              appBaseUrl,
+              isSubscription: true,
+              toolAccessUrl: invoice.toolAccessUrl,
+              billingPortalUrl: invoice.billingPortalUrl,
+            });
+
+            const emailLog: EmailDispatchRecord = invoice.customerEmail
+              ? await dispatchViaResend({
+                  templateKey: 'purchase_receipt',
+                  to: invoice.customerEmail,
+                  subject: rendered.subject,
+                  html: rendered.html,
+                  text: rendered.text,
+                  replyTo: 'nick@washbizhub.com',
+                  metadataSummary: `Stripe Renewal ${invoice.invoiceId} | ${invoice.tierName} (${amountDisplay})`,
+                })
+              : {
+                  id: `eml-inv-${Date.now()}`,
+                  templateKey: 'purchase_receipt',
+                  to: ALERT_RECIPIENT,
+                  subject: rendered.subject,
+                  status: 'failed',
+                  provider: 'resend',
+                  providerMessageId: '',
+                  errorMessage: 'Stripe invoice.payment_succeeded missing customer_email.',
+                  metadataSummary: `Stripe Invoice ${invoice.invoiceId}`,
+                  createdAtIso: new Date().toISOString(),
+                };
+
+            await recordWebhookFulfillmentInFirestore({
+              orderId: invoice.invoiceId,
+              tierId: invoice.tierId,
+              address: '',
+              sessionId: invoice.invoiceId,
+              emailLog,
+              includeFunnelEvent: true,
+            });
+          },
+          onPaymentFailed: async (failed) => {
+            const amountDisplay = formatCentsUsd(failed.amountDueCents);
+            const rendered = renderPaymentFailedDunningEmail({
+              customerName: failed.customerName,
+              planName: failed.tierName,
+              amountDueDisplay: amountDisplay,
+              invoiceId: failed.invoiceId,
+              failureReason: failed.failureReason,
+              billingPortalUrl: failed.billingPortalUrl,
+              appBaseUrl,
+            });
+
+            const emailLog: EmailDispatchRecord = failed.customerEmail
+              ? await dispatchViaResend({
+                  templateKey: 'payment_failed_dunning',
+                  to: failed.customerEmail,
+                  subject: rendered.subject,
+                  html: rendered.html,
+                  text: rendered.text,
+                  replyTo: 'nick@washbizhub.com',
+                  metadataSummary: `Stripe Payment Failed ${failed.invoiceId} | ${failed.tierName} (${amountDisplay})`,
+                })
+              : {
+                  id: `eml-dun-${Date.now()}`,
+                  templateKey: 'payment_failed_dunning',
+                  to: ALERT_RECIPIENT,
+                  subject: rendered.subject,
+                  status: 'failed',
+                  provider: 'resend',
+                  providerMessageId: '',
+                  errorMessage: 'Stripe invoice.payment_failed missing customer_email.',
+                  metadataSummary: `Stripe Payment Failed ${failed.invoiceId}`,
+                  createdAtIso: new Date().toISOString(),
+                };
+
+            await recordWebhookFulfillmentInFirestore({
+              orderId: failed.invoiceId,
+              tierId: failed.tierId,
+              address: '',
+              sessionId: failed.invoiceId,
+              emailLog,
+              includeFunnelEvent: false,
+            });
+          },
+          onChargeRefunded: async (refund) => {
+            const amountDisplay = formatCentsUsd(refund.amountRefundedCents);
+            await recordEmailLogInFirestore({
+              id: `eml-ref-${Date.now()}`,
+              templateKey: 'purchase_receipt',
+              to: refund.receiptEmail || ALERT_RECIPIENT,
+              subject: `Stripe Refund Processed — ${amountDisplay} (${refund.chargeId})`,
+              status: 'sent',
+              provider: 'stripe_webhook',
+              providerMessageId: refund.paymentIntentId || refund.chargeId,
+              errorMessage: '',
+              metadataSummary: `Stripe charge.refunded ${refund.chargeId} | ${amountDisplay} | Reason: ${refund.reason}`,
+              createdAtIso: new Date().toISOString(),
             });
           },
         });
@@ -684,7 +1092,160 @@ async function startServer() {
     res.json({ apiKey });
   });
 
-  // Live Google Maps Geocoding + Places API (New) CLEANBI™ Enrichment
+  // CLEANBI™ Server IP + Email Quota Status (hydrates incognito tabs accurately)
+  app.post('/api/cleanbi/quota-status', async (req, res) => {
+    const parsed = cleanbiQuotaStatusSchema.safeParse(req.body ?? {});
+    const ipHash = getClientIpHash(req);
+    const adminSession = await resolveOptionalVerifiedAdmin(req);
+    const serverAnonUsed = cleanbiIpAnonymousCounts.get(ipHash) ?? 0;
+    const registeredEmail = parsed.success ? parsed.data.registeredEmail?.toLowerCase() ?? null : null;
+    const serverEmailRecord = registeredEmail ? cleanbiEmailAccountCounts.get(registeredEmail) : undefined;
+    const anonymousGradesUsed = Math.max(
+      serverAnonUsed,
+      parsed.success ? parsed.data.clientAnonymousUsed : 0
+    );
+    const emailAccountGradesUsed = registeredEmail
+      ? Math.max(
+          serverEmailRecord?.gradesUsed ?? 0,
+          parsed.success ? parsed.data.clientEmailUsed : 0,
+          Math.min(ANONYMOUS_FREE_GRADE_LIMIT, anonymousGradesUsed)
+        )
+      : 0;
+
+    const gateDecision = evaluateCleanbiGate({
+      isAdmin: adminSession.isAdmin,
+      hasProSubscription: false,
+      anonymousGradesUsed,
+      registeredEmail,
+      emailAccountGradesUsed,
+    });
+
+    res.json({
+      ok: true,
+      quota: {
+        anonymousGradesUsed,
+        registeredEmail,
+        emailAccountGradesUsed,
+      },
+      gateDecision,
+    });
+  });
+
+  // CLEANBI™ Email Unlock (Grades #2 & #3 + Welcome/Lead-Capture Hook)
+  app.post('/api/cleanbi/unlock-email', async (req, res) => {
+    const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
+    if (!checkRateLimit(clientIp, 25)) {
+      res.status(429).json({
+        ok: false,
+        error: 'Too many requests from this connection. Please wait a few minutes.',
+      });
+      return;
+    }
+
+    const parsed = cleanbiUnlockEmailSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        ok: false,
+        error: 'Enter a valid email address to unlock 2 additional free CLEANBI™ grades.',
+      });
+      return;
+    }
+
+    const ipHash = getClientIpHash(req);
+    const normalizedEmail = parsed.data.email.trim().toLowerCase();
+    const serverAnonUsed = Math.max(
+      cleanbiIpAnonymousCounts.get(ipHash) ?? 0,
+      parsed.data.clientAnonymousUsed
+    );
+    cleanbiIpAnonymousCounts.set(ipHash, serverAnonUsed);
+
+    const existing = cleanbiEmailAccountCounts.get(normalizedEmail);
+    const baselineGradesUsed = existing
+      ? existing.gradesUsed
+      : Math.min(ANONYMOUS_FREE_GRADE_LIMIT, serverAnonUsed);
+
+    if (!existing) {
+      cleanbiEmailAccountCounts.set(normalizedEmail, {
+        gradesUsed: baselineGradesUsed,
+        addresses: parsed.data.address ? [parsed.data.address] : [],
+        unlockedAt: Date.now(),
+      });
+    }
+
+    // Immediately dispatch Email #1 (Welcome + saved CLEANBI™ summary) & enroll in 4-step drip_sequences
+    const appBaseUrl = resolveAppBaseUrl(req);
+    const savedAddress = parsed.data.address || 'Your Saved Property Search';
+    const savedGrade = parsed.data.grade || 'B+';
+    const savedScore = parsed.data.score ?? 78;
+    const savedRenterDensity = parsed.data.renterDensityPercent ?? 58;
+    const savedCompetitors = parsed.data.competitorsWithin1_5Miles ?? 3;
+
+    const draftSequence = createInitialDripRecord({
+      recipientEmail: normalizedEmail,
+      address: savedAddress,
+      grade: savedGrade,
+      score: savedScore,
+      renterDensityPercent: savedRenterDensity,
+      competitorsWithin1_5Miles: savedCompetitors,
+      step1Sent: false,
+    });
+    const unsubscribeUrl = buildUnsubscribeUrl(appBaseUrl, normalizedEmail, draftSequence.id);
+    const welcomeRendered = renderFreeGradeDay0Email({
+      address: savedAddress,
+      grade: savedGrade,
+      score: savedScore,
+      renterDensityPercent: savedRenterDensity,
+      competitorsWithin1_5Miles: savedCompetitors,
+      appBaseUrl,
+      unsubscribeUrl,
+    });
+
+    const welcomeEmailLog = await dispatchViaResend({
+      templateKey: 'free_grade_day0',
+      to: normalizedEmail,
+      subject: welcomeRendered.subject,
+      html: welcomeRendered.html,
+      text: welcomeRendered.text,
+      replyTo: 'nick@washbizhub.com',
+      unsubscribeUrl,
+      metadataSummary: `CLEANBI Email Unlock (Step 1/4) | ${savedGrade} (${savedScore}/100) | ${savedAddress.slice(0, 100)}`,
+    });
+
+    const welcomeEmailDispatched = welcomeEmailLog.status === 'sent';
+    const enrolledSequence = upsertServerDripSequence({
+      ...draftSequence,
+      step: 1,
+      lastSentStep: welcomeEmailDispatched ? 1 : 0,
+    });
+
+    // Persist drip_sequences state + email_log in Firestore
+    void createDripSequenceInFirestore(enrolledSequence, welcomeEmailLog);
+
+    const adminSession = await resolveOptionalVerifiedAdmin(req);
+    const gateDecision = evaluateCleanbiGate({
+      isAdmin: adminSession.isAdmin,
+      hasProSubscription: false,
+      anonymousGradesUsed: serverAnonUsed,
+      registeredEmail: normalizedEmail,
+      emailAccountGradesUsed: baselineGradesUsed,
+    });
+
+    res.json({
+      ok: true,
+      registeredEmail: normalizedEmail,
+      welcomeEmailDispatched,
+      welcomeEmailLog,
+      dripSequence: enrolledSequence,
+      quota: {
+        anonymousGradesUsed: serverAnonUsed,
+        registeredEmail: normalizedEmail,
+        emailAccountGradesUsed: baselineGradesUsed,
+      },
+      gateDecision,
+    });
+  });
+
+  // Live Google Maps Geocoding + Places API (New) CLEANBI™ Enrichment with 1-Free -> 2-Email -> Hard-Paywall Enforcement
   app.post('/api/cleanbi/grade', async (req, res) => {
     const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
     if (!checkRateLimit(clientIp, 45)) {
@@ -702,13 +1263,155 @@ async function startServer() {
       return;
     }
 
-    const mapsApiKey =
-      process.env.GOOGLE_MAPS_API_KEY?.trim() ||
-      process.env.VITE_GOOGLE_MAPS_API_KEY?.trim() ||
-      '';
+    const ipHash = getClientIpHash(req);
+    const adminSession = await resolveOptionalVerifiedAdmin(req);
+    const optionalUserAuth =
+      typeof req.headers.authorization === 'string' &&
+      req.headers.authorization.startsWith('Bearer ')
+        ? await verifyUserBearerToken(req)
+        : null;
+    const verifiedUser = optionalUserAuth?.ok ? optionalUserAuth.user : null;
 
-    const result = await runLiveCleanbiLookup(parsed.data.address, mapsApiKey);
-    res.json(result);
+    // Check active Stripe Pro/Elite subscription if subscriber email supplied (or verified user email) and Stripe configured
+    let hasActivePro = false;
+    const secretKey = process.env.STRIPE_SECRET_KEY?.trim();
+    const proCheckEmail = parsed.data.proSubscriberEmail || verifiedUser?.email || '';
+    if (!adminSession.isAdmin && secretKey && proCheckEmail) {
+      try {
+        const stripe = createStripeClient(secretKey);
+        const ent = await checkActiveProSubscriptionForEmail(stripe, proCheckEmail);
+        hasActivePro = ent.hasActivePro;
+      } catch {
+        hasActivePro = false;
+      }
+    }
+
+    const registeredEmail =
+      parsed.data.registeredEmail?.trim().toLowerCase() ||
+      verifiedUser?.email?.trim().toLowerCase() ||
+      null;
+    const serverAnonUsed = Math.max(
+      cleanbiIpAnonymousCounts.get(ipHash) ?? 0,
+      parsed.data.clientAnonymousUsed
+    );
+    const serverEmailEntry = registeredEmail ? cleanbiEmailAccountCounts.get(registeredEmail) : undefined;
+    const emailAccountGradesUsed = registeredEmail
+      ? Math.max(
+          serverEmailEntry?.gradesUsed ?? 0,
+          parsed.data.clientEmailUsed,
+          Math.min(ANONYMOUS_FREE_GRADE_LIMIT, serverAnonUsed)
+        )
+      : 0;
+
+    let gateDecision = evaluateCleanbiGate({
+      isAdmin: adminSession.isAdmin,
+      hasProSubscription: hasActivePro,
+      anonymousGradesUsed: serverAnonUsed,
+      registeredEmail,
+      emailAccountGradesUsed,
+    });
+
+    let creditDeducted = false;
+    let creditsRemaining: number | null = verifiedUser
+      ? await cleanbiCreditStore.getBalance(verifiedUser.uid, verifiedUser.idToken)
+      : null;
+
+    // If free grades are exhausted (or user explicitly wants full competitor breakdown with credit balance),
+    // atomically deduct 1 server-side credit for authenticated credit-pack holders.
+    if (!gateDecision.allowed && !adminSession.isAdmin && !hasActivePro && verifiedUser) {
+      const consumeResult = await consumeOneCreditAtomically(cleanbiCreditStore, {
+        uid: verifiedUser.uid,
+        address: parsed.data.address,
+        authToken: verifiedUser.idToken,
+      });
+      creditsRemaining = consumeResult.remainingCredits;
+      if (consumeResult.ok) {
+        creditDeducted = true;
+        gateDecision = {
+          ...gateDecision,
+          allowed: true,
+          fullBreakdownUnlocked: true,
+          showEmailCaptureModal: false,
+          showHardPaywallModal: false,
+          statusBanner: `CLEANBI™ Credit Pack Applied — 1 credit used (${consumeResult.remainingCredits} remaining)`,
+        };
+      } else {
+        res.json({
+          gated: true,
+          reason: 'insufficient_credits',
+          creditsRemaining: 0,
+          gateDecision,
+          quota: {
+            anonymousGradesUsed: serverAnonUsed,
+            registeredEmail,
+            emailAccountGradesUsed,
+          },
+        });
+        return;
+      }
+    }
+
+    if (!gateDecision.allowed) {
+      res.json({
+        gated: true,
+        reason: gateDecision.showEmailCaptureModal ? 'email_required' : 'insufficient_credits',
+        creditsRemaining: creditsRemaining ?? 0,
+        gateDecision,
+        quota: {
+          anonymousGradesUsed: serverAnonUsed,
+          registeredEmail,
+          emailAccountGradesUsed,
+        },
+      });
+      return;
+    }
+
+    // Consume free quota before returning result (skipped for Admin / Pro / Credit Pack redemption)
+    let nextAnonUsed = serverAnonUsed;
+    let nextEmailUsed = emailAccountGradesUsed;
+    if (!adminSession.isAdmin && !hasActivePro && !creditDeducted) {
+      if (!registeredEmail) {
+        nextAnonUsed = serverAnonUsed + 1;
+        cleanbiIpAnonymousCounts.set(ipHash, nextAnonUsed);
+      } else {
+        nextAnonUsed = Math.max(ANONYMOUS_FREE_GRADE_LIMIT, serverAnonUsed);
+        cleanbiIpAnonymousCounts.set(ipHash, nextAnonUsed);
+        nextEmailUsed = Math.min(TOTAL_FREE_GRADE_LIMIT, Math.max(emailAccountGradesUsed, serverAnonUsed) + 1);
+        const existingAddresses = serverEmailEntry?.addresses ?? [];
+        cleanbiEmailAccountCounts.set(registeredEmail, {
+          gradesUsed: nextEmailUsed,
+          addresses: [...existingAddresses, parsed.data.address].slice(-10),
+          unlockedAt: serverEmailEntry?.unlockedAt ?? Date.now(),
+        });
+      }
+    }
+
+    const result = await runLiveCleanbiLookup(parsed.data.address, {
+      apiKeys: resolveMapsApiKeyCandidates(),
+      censusApiKey: process.env.CENSUS_API_KEY?.trim(),
+    });
+
+    // Unlock full 1/3/5-mile breakdown for Admin, Pro/Broker, or Credit Pack redemptions
+    const payload = gateDecision.fullBreakdownUnlocked
+      ? result
+      : {
+          ...result,
+          radiusCounts: null,
+          competitors: [],
+        };
+
+    res.json({
+      ...payload,
+      gated: false,
+      creditDeducted,
+      creditsRemaining,
+      gateDecision,
+      quota: {
+        anonymousGradesUsed: nextAnonUsed,
+        registeredEmail,
+        emailAccountGradesUsed: nextEmailUsed,
+      },
+    });
   });
 
   // Production Stripe Checkout with server-only price resolution & duplicate-subscription guard
@@ -762,6 +1465,84 @@ async function startServer() {
     }
   });
 
+  // Verify active Pro ($149/mo) or Broker / Elite ($399/mo) Stripe subscription by email
+  app.post('/api/stripe/check-entitlement', async (req, res) => {
+    const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
+    if (!checkRateLimit(clientIp, 30)) {
+      res.status(429).json({
+        ok: false,
+        hasActivePro: false,
+        tierId: null,
+        status: null,
+        error: 'Too many verification attempts. Please wait a few minutes.',
+      });
+      return;
+    }
+
+    const parsed = entitlementCheckSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        ok: false,
+        hasActivePro: false,
+        tierId: null,
+        status: null,
+        error: 'Enter the email address associated with your Pro or Broker / Elite subscription.',
+      });
+      return;
+    }
+
+    // Admin free bypass check on entitlement lookup (verified Bearer or known admin email when authenticated)
+    const adminSession = await resolveOptionalVerifiedAdmin(req);
+    if (adminSession.isAdmin && isAdminUser(parsed.data.email)) {
+      res.json({
+        ok: true,
+        stripeConfigured: Boolean(process.env.STRIPE_SECRET_KEY?.trim()),
+        hasActivePro: true,
+        tierId: 'broker_elite',
+        status: 'active',
+        adminBypass: true,
+      });
+      return;
+    }
+
+    const secretKey = process.env.STRIPE_SECRET_KEY?.trim();
+    if (!secretKey) {
+      res.json({
+        ok: true,
+        stripeConfigured: false,
+        hasActivePro: false,
+        tierId: null,
+        status: null,
+        message:
+          'Stripe subscription verification requires STRIPE_SECRET_KEY on the server. Authorized brokers can sign in with Google for immediate access.',
+      });
+      return;
+    }
+
+    try {
+      const stripe = createStripeClient(secretKey);
+      const result = await checkActiveProSubscriptionForEmail(stripe, parsed.data.email);
+      res.json({
+        ok: true,
+        stripeConfigured: true,
+        hasActivePro: result.hasActivePro,
+        tierId: result.tierId,
+        status: result.status,
+      });
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : 'Unable to verify Stripe subscription status.';
+      console.error('[Stripe Entitlement Check FAIL]', message);
+      res.status(502).json({
+        ok: false,
+        hasActivePro: false,
+        tierId: null,
+        status: null,
+        error: message,
+      });
+    }
+  });
+
   // One-click Stripe Billing Portal session
   app.post('/api/billing/portal', async (req, res) => {
     const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
@@ -785,7 +1566,7 @@ async function startServer() {
       res.status(503).json({
         stripeConfigured: false,
         error:
-          'STRIPE_SECRET_KEY is not configured on the server. Contact thelaundromatfb@gmail.com for immediate billing support.',
+          'STRIPE_SECRET_KEY is not configured on the server. Contact nick@washbizhub.com for immediate billing support.',
       });
       return;
     }
@@ -835,9 +1616,7 @@ async function startServer() {
       const result = await runLiveDealDossierRecon(
         parsed.data.address,
         {
-          googleMapsApiKey:
-            process.env.GOOGLE_MAPS_API_KEY?.trim() ||
-            process.env.VITE_GOOGLE_MAPS_API_KEY?.trim(),
+          googleMapsApiKey: resolveMapsApiKeyCandidates()[0],
           streetViewStaticApiKey: process.env.STREET_VIEW_STATIC_API_KEY?.trim(),
           mapsStaticApiKey: process.env.MAPS_STATIC_API_KEY?.trim(),
           aerialViewApiKey: process.env.AERIAL_VIEW_API_KEY?.trim(),
@@ -930,7 +1709,16 @@ async function startServer() {
           scope: 'Server',
           group: 'core',
           purpose:
-            'Buyer intake alerts, auto-responders, free-grade drip, and purchase receipts.',
+            'Buyer/seller lead alerts (+CC), 4-step CLEANBI drip, and Stripe receipts/dunning.',
+        },
+        {
+          key: 'CRON_SECRET',
+          label: 'Drip Queue Cron Secret (POST /api/emails/process-drip)',
+          configured: Boolean(process.env.CRON_SECRET?.trim()),
+          scope: 'Server',
+          group: 'core',
+          purpose:
+            'Constant-time secret header authorizing automated Day 2 / Day 4 / Day 7 drip runs.',
         },
         {
           key: 'UNSUBSCRIBE_SECRET',
@@ -1072,6 +1860,88 @@ async function startServer() {
     });
   });
 
+  // Admin-only: Read live Stripe Credit Pack catalog, webhook readiness & event checklist (never returns secret keys)
+  app.get('/api/broker/stripe/status', async (req, res) => {
+    const authResult = await verifyAdminBearerToken(req);
+    if (!authResult.ok) {
+      res.status(authResult.status).json({ error: authResult.error });
+      return;
+    }
+
+    const secretKey = process.env.STRIPE_SECRET_KEY?.trim() || '';
+    const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET?.trim() || '';
+    const appBaseUrl = resolveAppBaseUrl(req);
+    const snapshot = getCachedCreditPackCatalogSnapshot({
+      secretKey,
+      env: process.env,
+    });
+
+    res.json({
+      ok: true,
+      stripeConfigured: Boolean(secretKey),
+      webhookSecretConfigured: Boolean(webhookSecret),
+      mode: snapshot.mode,
+      webhookEndpointUrl: `${appBaseUrl}/api/stripe/webhook`,
+      canonicalWebhookEndpointUrl: 'https://washbizhub.com/api/stripe/webhook',
+      recommendedWebhookEvents: [...RECOMMENDED_STRIPE_WEBHOOK_EVENTS],
+      syncedAt: snapshot.syncedAt,
+      lastError: snapshot.lastError,
+      packs: Object.values(snapshot.entries),
+    });
+  });
+
+  // Admin-only: Idempotently create/sync persistent CLEANBI™ Credit Pack Products & Prices inside Stripe
+  app.post('/api/broker/stripe/sync-products', async (req, res) => {
+    const authResult = await verifyAdminBearerToken(req);
+    if (!authResult.ok) {
+      res.status(authResult.status).json({ error: authResult.error });
+      return;
+    }
+
+    const secretKey = process.env.STRIPE_SECRET_KEY?.trim() || '';
+    if (!secretKey) {
+      res.status(503).json({
+        ok: false,
+        stripeConfigured: false,
+        error:
+          'Add STRIPE_SECRET_KEY in AI Studio Settings → Secrets (or server environment) before syncing Credit Pack products to Stripe.',
+      });
+      return;
+    }
+
+    try {
+      const stripe = createStripeClient(secretKey);
+      const snapshot = await ensureStripeCreditPackCatalog(stripe, {
+        secretKey,
+        env: process.env,
+        forceRefresh: true,
+      });
+
+      const appBaseUrl = resolveAppBaseUrl(req);
+      res.json({
+        ok: true,
+        stripeConfigured: true,
+        webhookSecretConfigured: Boolean(process.env.STRIPE_WEBHOOK_SECRET?.trim()),
+        mode: snapshot.mode,
+        webhookEndpointUrl: `${appBaseUrl}/api/stripe/webhook`,
+        canonicalWebhookEndpointUrl: 'https://washbizhub.com/api/stripe/webhook',
+        recommendedWebhookEvents: [...RECOMMENDED_STRIPE_WEBHOOK_EVENTS],
+        syncedAt: snapshot.syncedAt,
+        lastError: snapshot.lastError,
+        packs: Object.values(snapshot.entries),
+        envSnippet: {
+          STRIPE_PRICE_PACK_5: snapshot.entries.pack_5.priceId,
+          STRIPE_PRICE_PACK_15: snapshot.entries.pack_15.priceId,
+        },
+      });
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : 'Unable to sync Credit Pack products to Stripe.';
+      console.error('[POST /api/broker/stripe/sync-products FAIL]', message);
+      res.status(502).json({ ok: false, error: message });
+    }
+  });
+
   // Admin-only: Sync & validate custom HTTPS webhook URL + alert email
   app.put('/api/broker/webhook-settings', async (req, res) => {
     const authResult = await verifyAdminBearerToken(req);
@@ -1160,7 +2030,11 @@ async function startServer() {
     const leadType = req.body?.leadType;
     const appBaseUrl = resolveAppBaseUrl(req);
     const routing = getActiveLeadRoutingSettings();
-    const alertRecipient = routing.alertEmail || ALERT_RECIPIENT;
+    const adminRecipients = getAdminAlertRecipients();
+    const alertRecipient = routing.alertEmail || adminRecipients.to || ALERT_RECIPIENT;
+    const alertCc = adminRecipients.cc.filter(
+      (addr) => addr.toLowerCase() !== alertRecipient.toLowerCase()
+    );
 
     if (leadType === 'buyer') {
       const parsed = buyerAlertSchema.safeParse(req.body?.payload);
@@ -1171,33 +2045,39 @@ async function startServer() {
       const lead = parsed.data;
       const timelineDisplay = TIMELINE_LABELS[lead.timeline] || lead.timeline;
       const interestsDisplay = lead.serviceInterests.map((i) => INTEREST_LABELS[i] || i);
-      const rendered = renderBuyerIntakeAdminAlert({
-        buyerId: lead.buyerId,
-        name: lead.name,
-        contact: lead.contact,
-        email: lead.email,
-        phone: lead.phone,
-        targetStates: lead.targetStates,
-        targetLocation: lead.targetLocation,
-        minBudget: lead.minBudget,
-        maxBudget: lead.maxBudget,
-        budgetLabel: lead.budgetLabel || undefined,
-        liquidCapital: lead.liquidCapital,
-        liquidCashLabel: lead.liquidCashLabel || undefined,
-        timeline: timelineDisplay,
-        hotBuyer: lead.hotBuyer,
-        serviceInterests: interestsDisplay,
-        notes: lead.notes,
-        appBaseUrl,
-      });
+      const rendered = renderBuyerIntakeAdminAlert(
+        {
+          buyerId: lead.buyerId,
+          name: lead.name,
+          email: lead.email || 'no-email@washbizhub.com',
+          phone: lead.phone,
+          targetLocation: lead.targetLocation || lead.targetStates.join(', '),
+          targetStates: lead.targetStates,
+          budgetLabel:
+            lead.budgetLabel ||
+            `$${Math.round(lead.minBudget / 1000)}k–$${Math.round(lead.maxBudget / 1000)}k`,
+          liquidCashLabel:
+            lead.liquidCashLabel || `$${Math.round(lead.liquidCapital).toLocaleString()}`,
+          timeline: timelineDisplay,
+          hotBuyer: lead.hotBuyer,
+          serviceInterests: interestsDisplay,
+          notes: lead.notes,
+        },
+        appBaseUrl
+      );
       const adminLog = await dispatchViaResend({
+        templateKey: 'buyer_intake_admin_alert',
         to: alertRecipient,
-        rendered,
+        cc: alertCc,
+        subject: rendered.subject,
+        html: rendered.html,
+        text: rendered.text,
         replyTo: lead.email && lead.email.includes('@') ? lead.email : undefined,
         metadataSummary: `Retry Buyer ${lead.name} | ID ${lead.buyerId}`,
       });
-      res.json({
-        dispatched: adminLog.status === 'sent',
+      const ok = adminLog.status === 'sent';
+      res.status(ok ? 200 : adminLog.httpStatus || 502).json({
+        dispatched: ok,
         adminLog,
         errorMessage: adminLog.errorMessage || '',
       });
@@ -1213,37 +2093,44 @@ async function startServer() {
       const lead = parsed.data;
       const timelineDisplay = SELLER_TIMELINE_LABELS[lead.sellingTimeline] || lead.sellingTimeline;
       const interestsDisplay = lead.sellerInterests.map((i) => SELLER_INTEREST_LABELS[i] || i);
-      const rendered = renderSellerIntakeAdminAlert({
-        dealId: lead.dealId,
-        sellerName: lead.sellerName,
-        sellerEmail: lead.sellerEmail,
-        sellerPhone: lead.sellerPhone,
-        storeAddress: lead.storeAddress,
-        city: lead.city,
-        state: lead.state,
-        askingPrice: lead.askingPrice,
-        needValuation: lead.needValuation,
-        monthlyGross: lead.monthlyGross,
-        monthlyRent: lead.monthlyRent,
-        leaseYearsRemaining: lead.leaseYearsRemaining,
-        realEstateIncluded: lead.realEstateIncluded,
-        washerCount: lead.washerCount,
-        dryerCount: lead.dryerCount,
-        avgEquipmentAgeYears: lead.avgEquipmentAgeYears,
-        sellingTimeline: timelineDisplay,
-        motivatedSeller: lead.motivatedSeller,
-        sellerInterests: interestsDisplay,
-        notes: lead.notes,
-        appBaseUrl,
-      });
+      const rendered = renderSellerIntakeAdminAlert(
+        {
+          dealId: lead.dealId,
+          sellerName: lead.sellerName,
+          sellerEmail: lead.sellerEmail,
+          sellerPhone: lead.sellerPhone,
+          storeAddress: lead.storeAddress,
+          city: lead.city,
+          state: lead.state,
+          askingPrice: lead.askingPrice,
+          needValuation: lead.needValuation,
+          monthlyGross: lead.monthlyGross,
+          monthlyRent: lead.monthlyRent,
+          leaseYearsRemaining: lead.leaseYearsRemaining,
+          realEstateIncluded: lead.realEstateIncluded,
+          washerCount: lead.washerCount,
+          dryerCount: lead.dryerCount,
+          avgEquipmentAgeYears: lead.avgEquipmentAgeYears,
+          sellingTimeline: timelineDisplay,
+          motivatedSeller: lead.motivatedSeller,
+          sellerInterests: interestsDisplay,
+          notes: lead.notes,
+        },
+        appBaseUrl
+      );
       const adminLog = await dispatchViaResend({
+        templateKey: 'seller_intake_admin_alert',
         to: alertRecipient,
-        rendered,
+        cc: alertCc,
+        subject: rendered.subject,
+        html: rendered.html,
+        text: rendered.text,
         replyTo: lead.sellerEmail,
         metadataSummary: `Retry Seller ${lead.city}, ${lead.state} | ID ${lead.dealId}`,
       });
-      res.json({
-        dispatched: adminLog.status === 'sent',
+      const ok = adminLog.status === 'sent';
+      res.status(ok ? 200 : adminLog.httpStatus || 502).json({
+        dispatched: ok,
         adminLog,
         errorMessage: adminLog.errorMessage || '',
       });
@@ -1253,7 +2140,7 @@ async function startServer() {
     res.status(400).json({ error: 'Specify leadType as "buyer" or "seller".' });
   });
 
-  // Free Grade Follow-Up Drip (Day 0 immediate + Day 2 & Day 5 queued records)
+  // Free Grade 4-Email Follow-Up Drip (Step 1 immediate + Day 2, Day 4, Day 7 queued in drip_sequences)
   app.post('/api/email/free-grade-drip', async (req, res) => {
     const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
     if (!checkRateLimit(clientIp)) {
@@ -1268,76 +2155,199 @@ async function startServer() {
     }
 
     const data = parsed.data;
+    const normalizedEmail = data.email.trim().toLowerCase();
     const appBaseUrl = resolveAppBaseUrl(req);
+    const draftSeq = createInitialDripRecord({
+      recipientEmail: normalizedEmail,
+      address: data.address,
+      grade: data.grade,
+      score: data.score,
+      renterDensityPercent: data.renterDensityPercent,
+      competitorsWithin1_5Miles: data.competitorsWithin1_5Miles,
+      step1Sent: false,
+    });
+    const unsubscribeUrl = buildUnsubscribeUrl(appBaseUrl, normalizedEmail, draftSeq.id);
 
-    const day0Rendered = renderFreeGradeDripEmail({
-      day: 0,
-      recipientEmail: data.email,
+    const day0Rendered = renderFreeGradeDay0Email({
       address: data.address,
       grade: data.grade,
       score: data.score,
       renterDensityPercent: data.renterDensityPercent,
       competitorsWithin1_5Miles: data.competitorsWithin1_5Miles,
       appBaseUrl,
+      unsubscribeUrl,
     });
 
     const day0Log = await dispatchViaResend({
-      to: data.email,
-      rendered: day0Rendered,
-      metadataSummary: `Free Grade Day 0 | ${data.grade} (${data.score}/100) | ${data.address.slice(0, 120)}`,
+      templateKey: 'free_grade_day0',
+      to: normalizedEmail,
+      subject: day0Rendered.subject,
+      html: day0Rendered.html,
+      text: day0Rendered.text,
+      replyTo: 'nick@washbizhub.com',
+      unsubscribeUrl,
+      metadataSummary: `Free Grade Drip #1 (Day 0) | ${data.grade} (${data.score}/100) | ${data.address.slice(0, 120)}`,
     });
 
-    const day2Rendered = renderFreeGradeDripEmail({
-      day: 2,
-      recipientEmail: data.email,
+    const enrolledSeq = upsertServerDripSequence({
+      ...draftSeq,
+      step: 1,
+      lastSentStep: day0Log.status === 'sent' ? 1 : 0,
+    });
+    void createDripSequenceInFirestore(enrolledSeq, day0Log);
+
+    const day2Rendered = renderFreeGradeDay2Email({
       address: data.address,
       grade: data.grade,
-      score: data.score,
-      renterDensityPercent: data.renterDensityPercent,
-      competitorsWithin1_5Miles: data.competitorsWithin1_5Miles,
       appBaseUrl,
+      unsubscribeUrl,
     });
-
-    const day5Rendered = renderFreeGradeDripEmail({
-      day: 5,
-      recipientEmail: data.email,
+    const day4Rendered = renderFreeGradeDay4Email({
       address: data.address,
       grade: data.grade,
-      score: data.score,
-      renterDensityPercent: data.renterDensityPercent,
-      competitorsWithin1_5Miles: data.competitorsWithin1_5Miles,
       appBaseUrl,
+      unsubscribeUrl,
+    });
+    const day7Rendered = renderFreeGradeDay7Email({
+      address: data.address,
+      appBaseUrl,
+      unsubscribeUrl,
     });
 
+    const nowIso = new Date().toISOString();
     const queuedLogs: EmailDispatchRecord[] = [
       {
         id: `eml-q2-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
         templateKey: 'free_grade_day2',
-        to: data.email,
+        to: normalizedEmail,
         subject: day2Rendered.subject,
         status: 'queued',
         provider: 'resend',
         providerMessageId: '',
         errorMessage: '',
-        metadataSummary: `Scheduled Day +2 underwriting checklist | ${data.address.slice(0, 120)}`,
+        metadataSummary: `Scheduled Day +2 SBA 3-numbers guide | ${data.address.slice(0, 100)}`,
+        createdAtIso: nowIso,
       },
       {
-        id: `eml-q5-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-        templateKey: 'free_grade_day5',
-        to: data.email,
-        subject: day5Rendered.subject,
+        id: `eml-q4-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        templateKey: 'free_grade_day4',
+        to: normalizedEmail,
+        subject: day4Rendered.subject,
         status: 'queued',
         provider: 'resend',
         providerMessageId: '',
         errorMessage: '',
-        metadataSummary: `Scheduled Day +5 Acquisition Memo offer | ${data.address.slice(0, 120)}`,
+        metadataSummary: `Scheduled Day +4 inflated P&L guide | ${data.address.slice(0, 100)}`,
+        createdAtIso: nowIso,
+      },
+      {
+        id: `eml-q7-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        templateKey: 'free_grade_day7',
+        to: normalizedEmail,
+        subject: day7Rendered.subject,
+        status: 'queued',
+        provider: 'resend',
+        providerMessageId: '',
+        errorMessage: '',
+        metadataSummary: `Scheduled Day +7 Buy/Sell & Pro invite | ${data.address.slice(0, 100)}`,
+        createdAtIso: nowIso,
       },
     ];
 
-    res.json({
+    const sentOk = day0Log.status === 'sent';
+    res.status(sentOk ? 200 : day0Log.httpStatus || 502).json({
       resendConfigured: Boolean(process.env.RESEND_API_KEY?.trim()),
       day0Log,
       queuedLogs,
+      dripSequence: enrolledSeq,
+      error: sentOk ? undefined : day0Log.errorMessage,
+    });
+  });
+
+  // Secure, Idempotent 4-Email CLEANBI™ Drip Queue Processor (CRON_SECRET OR Admin Bearer Token)
+  app.post('/api/emails/process-drip', async (req, res) => {
+    const cronAuthorized = verifyCronSecretHeader({
+      cronSecretHeader: req.headers['x-cron-secret'],
+      authorizationHeader: req.headers.authorization,
+    });
+
+    let adminIdToken: string | undefined;
+    let triggeredBy = 'cron';
+    if (!cronAuthorized) {
+      const adminAuth = await verifyAdminBearerToken(req);
+      if (!adminAuth.ok) {
+        res.status(401).json({
+          ok: false,
+          error:
+            'Unauthorized. Provide a valid x-cron-secret header (matching CRON_SECRET) or an authorized WashBizHub Admin Bearer token.',
+        });
+        return;
+      }
+      adminIdToken = adminAuth.idToken;
+      triggeredBy = adminAuth.email;
+    }
+
+    const parsedBody = processDripRequestSchema.safeParse(req.body ?? {});
+    if (!parsedBody.success) {
+      res.status(400).json({ ok: false, error: 'Invalid drip processor options.' });
+      return;
+    }
+
+    const appBaseUrl = resolveAppBaseUrl(req);
+    const nowMs = parsedBody.data.nowIso ? Date.parse(parsedBody.data.nowIso) : Date.now();
+
+    // Merge server runtime records with Firestore drip_sequences & unsubscribes when Admin token is present
+    const mergedMap = new Map<string, DripSequenceRecord>();
+    for (const seq of listServerDripSequences()) {
+      mergedMap.set(seq.id, seq);
+    }
+
+    const combinedUnsub = new Set<string>(getUnsubscribedEmailSet());
+    if (adminIdToken) {
+      const [firestoreSeqs, firestoreUnsubs] = await Promise.all([
+        listDripSequencesFromFirestore(adminIdToken),
+        listUnsubscribedEmailsFromFirestore(adminIdToken),
+      ]);
+      for (const email of firestoreUnsubs) {
+        combinedUnsub.add(email);
+        markEmailUnsubscribedInMemory(email);
+      }
+      for (const seq of firestoreSeqs) {
+        const existing = mergedMap.get(seq.id);
+        if (!existing || seq.step > existing.step || seq.unsubscribed) {
+          mergedMap.set(seq.id, upsertServerDripSequence(seq));
+        }
+      }
+    }
+
+    const summary = await processDueDripSequences({
+      records: Array.from(mergedMap.values()),
+      nowMs,
+      appBaseUrl,
+      dryRun: parsedBody.data.dryRun,
+      unsubscribedEmails: combinedUnsub,
+      onRecordUpdated: async (updated, log) => {
+        upsertServerDripSequence(updated);
+        if (adminIdToken) {
+          await updateDripSequenceInFirestore(updated, adminIdToken, log);
+        } else if (log) {
+          await recordEmailLogInFirestore(log);
+        }
+      },
+    });
+
+    const hasFailures = summary.failed > 0;
+    if (hasFailures) {
+      console.error(
+        `[Drip Queue FAIL] triggeredBy=${triggeredBy} sent=${summary.sent} failed=${summary.failed}`
+      );
+    }
+
+    res.status(hasFailures ? 502 : 200).json({
+      ok: !hasFailures,
+      triggeredBy,
+      resendConfigured: Boolean(process.env.RESEND_API_KEY?.trim()),
+      ...summary,
     });
   });
 
@@ -1357,24 +2367,35 @@ async function startServer() {
 
     const data = parsed.data;
     const appBaseUrl = resolveAppBaseUrl(req);
+    const tierMeta = PRICING_TIERS[data.tierId as PricingTierId];
     const rendered = renderPurchaseReceiptEmail({
       orderId: data.orderId,
-      buyerEmail: data.buyerEmail,
       buyerName: data.buyerName,
-      tierId: data.tierId as PricingTierId,
+      tierName: tierMeta.name,
+      priceDisplay: tierMeta.priceDisplay,
       address: data.address,
       appBaseUrl,
+      isSubscription: tierMeta.isRecurring,
+      billingPortalUrl: tierMeta.isRecurring
+        ? `${appBaseUrl}/refund-policy#manage-billing`
+        : undefined,
     });
 
     const log = await dispatchViaResend({
+      templateKey: 'purchase_receipt',
       to: data.buyerEmail,
-      rendered,
+      subject: rendered.subject,
+      html: rendered.html,
+      text: rendered.text,
+      replyTo: 'nick@washbizhub.com',
       metadataSummary: `Order ${data.orderId} | Tier ${data.tierId}${data.address ? ` | ${data.address.slice(0, 100)}` : ''}`,
     });
 
-    res.json({
+    const ok = log.status === 'sent';
+    res.status(ok ? 200 : log.httpStatus || 502).json({
       resendConfigured: Boolean(process.env.RESEND_API_KEY?.trim()),
       log,
+      error: ok ? undefined : log.errorMessage,
     });
   });
 
@@ -1387,14 +2408,15 @@ async function startServer() {
     }
 
     const appBaseUrl = resolveAppBaseUrl(req);
+    const config = getResendConfig();
     res.json({
-      resendConfigured: Boolean(process.env.RESEND_API_KEY?.trim()),
-      fromEmail: process.env.RESEND_FROM_EMAIL?.trim() || 'WashBizHub <onboarding@resend.dev>',
+      resendConfigured: config.configured,
+      fromEmail: config.fromEmail || DEFAULT_RESEND_FROM_EMAIL,
       templates: getAllSampleTemplates(appBaseUrl),
     });
   });
 
-  // Admin-only: Send a test email for any template
+  // Admin-only: Send a test email for any template (fail loud — never fake 200 on failure)
   app.post('/api/email/send-test', async (req, res) => {
     const authResult = await verifyAdminBearerToken(req);
     if (!authResult.ok) {
@@ -1410,41 +2432,345 @@ async function startServer() {
 
     const appBaseUrl = resolveAppBaseUrl(req);
     const templates = getAllSampleTemplates(appBaseUrl);
-    const selected = templates.find((t) => t.templateKey === (parsed.data.templateKey as EmailTemplateKey));
+    const requestedKey = (
+      parsed.data.templateKey === 'free_grade_day5' ? 'free_grade_day4' : parsed.data.templateKey
+    ) as EmailTemplateKey;
+    const selected = templates.find((t) => t.templateKey === requestedKey);
     if (!selected) {
       res.status(404).json({ error: 'Template not found.' });
       return;
     }
 
     const log = await dispatchViaResend({
+      templateKey: selected.templateKey,
       to: parsed.data.to,
-      rendered: selected,
+      subject: selected.subject,
+      html: selected.html,
+      text: selected.text,
+      replyTo: 'nick@washbizhub.com',
       metadataSummary: `Admin test send by ${authResult.email}`,
     });
 
-    res.json({
+    const ok = log.status === 'sent';
+    res.status(ok ? 200 : log.httpStatus || 502).json({
       resendConfigured: Boolean(process.env.RESEND_API_KEY?.trim()),
       log,
+      error: ok ? undefined : log.errorMessage,
     });
   });
 
-  // One-click HMAC-verified Unsubscribe endpoint
-  app.get('/api/unsubscribe', (req, res) => {
-    const email = String(req.query.email || '').trim();
+  // Working 1-Click HMAC-Verified Unsubscribe (supports standalone ?token=... AND legacy ?email=...&token=...)
+  async function handleOneClickUnsubscribe(req: Request, res: Response) {
     const token = String(req.query.token || '').trim();
-    if (!email || !token || !verifyUnsubscribeToken(email, token)) {
+    const legacyEmail = String(req.query.email || '').trim().toLowerCase();
+
+    let verifiedEmail = '';
+    let verifiedSequenceId: string | undefined;
+
+    if (token) {
+      const signedCheck = verifySignedUnsubscribeToken(token);
+      if (signedCheck.valid) {
+        verifiedEmail = signedCheck.email;
+        verifiedSequenceId = signedCheck.sequenceId;
+      } else if (legacyEmail && verifyUnsubscribeToken(legacyEmail, token)) {
+        verifiedEmail = legacyEmail;
+      }
+    }
+
+    const wantsHtml =
+      String(req.headers.accept || '').includes('text/html') &&
+      !String(req.headers.accept || '').includes('application/json');
+
+    if (!verifiedEmail) {
+      if (wantsHtml) {
+        res.status(400).type('html').send(`<!DOCTYPE html><html lang="en"><body style="margin:0;background:#070D17;color:#F8FAFC;font-family:system-ui,sans-serif;padding:40px 16px;"><div style="max-width:520px;margin:0 auto;background:#0F172A;border:1px solid #1E293B;border-top:4px solid #C8A661;border-radius:10px;padding:28px;"><h1 style="margin:0 0 12px;font-size:20px;">Invalid Unsubscribe Link</h1><p style="margin:0;color:#CBD5E1;font-size:14px;line-height:1.6;">This unsubscribe link is invalid or tampered. Email <a href="mailto:nick@washbizhub.com" style="color:#C8A661;">nick@washbizhub.com</a> and we will remove you immediately.</p></div></body></html>`);
+        return;
+      }
       res.status(400).json({
         ok: false,
-        error: 'Invalid or expired unsubscribe link. Email thelaundromatfb@gmail.com to be removed immediately.',
+        error: 'Invalid or tampered unsubscribe token. Email nick@washbizhub.com to be removed immediately.',
       });
       return;
     }
+
+    markEmailUnsubscribedInMemory(verifiedEmail, verifiedSequenceId);
+    await recordEmailUnsubscribeInFirestore({
+      email: verifiedEmail,
+      sequenceId: verifiedSequenceId,
+    });
+
+    if (wantsHtml) {
+      const safeEmail = verifiedEmail
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;');
+      res.status(200).type('html').send(`<!DOCTYPE html><html lang="en"><body style="margin:0;background:#070D17;color:#F8FAFC;font-family:system-ui,sans-serif;padding:40px 16px;"><div style="max-width:520px;margin:0 auto;background:#0F172A;border:1px solid #1E293B;border-top:4px solid #C8A661;border-radius:10px;padding:28px;"><div style="font-size:11px;font-weight:700;letter-spacing:0.12em;color:#C8A661;text-transform:uppercase;">WashBizHub Email Preferences</div><h1 style="margin:8px 0 12px;font-size:22px;">You have been unsubscribed</h1><p style="margin:0 0 18px;color:#CBD5E1;font-size:14px;line-height:1.6;"><strong>${safeEmail}</strong> will no longer receive CLEANBI™ follow-up drip emails from WashBizHub. Transactional receipts for completed orders remain unaffected.</p><a href="/" style="display:inline-block;padding:10px 18px;background:#C8A661;color:#0A1628;font-weight:700;font-size:13px;border-radius:6px;text-decoration:none;">Return to WashBizHub</a></div></body></html>`);
+      return;
+    }
+
     res.json({
       ok: true,
-      email,
-      message: `${email} has been unsubscribed from WashBizHub follow-up drip emails.`,
+      email: verifiedEmail,
+      unsubscribed: true,
+      message: `${verifiedEmail} has been unsubscribed from WashBizHub follow-up drip emails.`,
     });
+  }
+
+  app.get('/api/emails/unsubscribe', handleOneClickUnsubscribe);
+  app.get('/api/unsubscribe', handleOneClickUnsubscribe);
+
+  // Legacy Crawl & Indexed URL 301 Redirects (registered BEFORE SPA catch-all; matches exact & trailing-slash variants)
+  app.use(createLegacyRedirectMiddleware());
+
+  // Helper to fetch merged published posts (seed + Firestore) with safe fallback
+  async function getMergedPublishedPosts() {
+    try {
+      const firestorePosts = await listPublishedBlogPostsFromFirestore();
+      return mergePublishedBlogPosts(firestorePosts);
+    } catch {
+      return mergePublishedBlogPosts([]);
+    }
+  }
+
+  // Dynamic Technical SEO, AEO & GEO Endpoints
+  app.get('/sitemap.xml', async (_req, res) => {
+    const publishedPosts = await getMergedPublishedPosts();
+    const xml = buildSitemapXml(publishedPosts);
+    res.setHeader('Cache-Control', 'public, max-age=900');
+    res.type('application/xml; charset=utf-8').send(xml);
   });
+
+  app.get('/robots.txt', (_req, res) => {
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    res.type('text/plain; charset=utf-8').send(buildRobotsTxt());
+  });
+
+  app.get('/llms.txt', async (_req, res) => {
+    const publishedPosts = await getMergedPublishedPosts();
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    res.type('text/plain; charset=utf-8').send(buildLlmsTxt(publishedPosts));
+  });
+
+  app.get('/llms-full.txt', async (_req, res) => {
+    const publishedPosts = await getMergedPublishedPosts();
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    res.type('text/plain; charset=utf-8').send(buildLlmsFullTxt(publishedPosts));
+  });
+
+  app.get('/og-default.png', (_req, res) => {
+    const candidates = [
+      path.resolve(__dirname, 'dist/og-default.png'),
+      path.resolve(__dirname, 'public/og-default.png'),
+      path.resolve(__dirname, 'dist/assets/aistudio/Untitled_design__2__4be4e9ff.png'),
+      path.resolve(__dirname, 'public/assets/aistudio/Untitled_design__2__4be4e9ff.png'),
+      path.resolve(__dirname, 'public/assets/aistudio/washbizhub_horizontal_trimmed.png'),
+    ];
+    const imagePath = candidates.find((candidate) => fs.existsSync(candidate));
+    if (imagePath) {
+      res.setHeader('Cache-Control', 'public, max-age=86400');
+      res.type('image/png');
+      res.sendFile(imagePath);
+      return;
+    }
+    res.status(404).end();
+  });
+
+  // Public Published Blog Posts API (merged seed + Firestore published)
+  app.get('/api/blog', async (_req, res) => {
+    const posts = await getMergedPublishedPosts();
+    res.json({ ok: true, posts });
+  });
+
+  app.get('/api/blog/:slug', async (req, res) => {
+    const slug = String(req.params.slug || '').trim().toLowerCase();
+    const posts = await getMergedPublishedPosts();
+    const match = posts.find((p) => p.slug === slug);
+    if (!match) {
+      res.status(404).json({ ok: false, error: 'Article not found.' });
+      return;
+    }
+    res.json({ ok: true, post: match });
+  });
+
+  // Admin-only Blog SEO Guardrails Validator (Zod enforcement prior to publish)
+  app.post('/api/blog/validate', async (req, res) => {
+    const authResult = await verifyAdminBearerToken(req);
+    if (!authResult.ok) {
+      res.status(authResult.status).json({ ok: false, error: authResult.error });
+      return;
+    }
+    const parsed = blogSeoGuardrailsSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      res.status(400).json({
+        ok: false,
+        errors: parsed.error.issues.map((issue) => issue.message),
+      });
+      return;
+    }
+    res.json({ ok: true, validated: parsed.data });
+  });
+
+  // Admin-only AI Blog Generator (Zod-validated, Firebase Bearer Admin Auth, Gemini 4 Hydrogen)
+  app.post('/api/blog/generate', async (req, res) => {
+    const authResult = await verifyAdminBearerToken(req);
+    if (!authResult.ok) {
+      res.status(authResult.status).json({ ok: false, error: authResult.error });
+      return;
+    }
+
+    const parsed = blogGenerateRequestSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      res.status(400).json({
+        ok: false,
+        error: parsed.error.issues[0]?.message || 'Invalid blog generation parameters.',
+      });
+      return;
+    }
+
+    try {
+      const generated = await generateBlogArticleWithGemini(
+        parsed.data,
+        process.env.GEMINI_API_KEY
+      );
+      res.json({
+        ok: true,
+        generatedBy: authResult.email,
+        article: generated,
+      });
+    } catch (err) {
+      const msg =
+        err instanceof Error ? err.message : 'Failed to generate SEO article with Gemini.';
+      console.error('[Blog Generator FAIL]', msg);
+      const statusCode = msg.includes('GEMINI_API_KEY') ? 503 : 502;
+      res.status(statusCode).json({ ok: false, error: msg });
+    }
+  });
+
+  // CLEANBI™ Instructional Walkthrough Video (Gemini Omni Flash — cached MP4 + status/generation API)
+  app.get('/api/video/cleanbi-guide/status', (_req, res) => {
+    const status = getCleanbiVideoStatus(__dirname);
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ ok: true, ...status });
+  });
+
+  app.post('/api/video/cleanbi-guide/generate', async (req, res) => {
+    const parsed = cleanbiVideoGenerateRequestSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      res.status(400).json({
+        ok: false,
+        error: parsed.error.issues[0]?.message || 'Invalid video generation request.',
+      });
+      return;
+    }
+
+    if (parsed.data.forceRegenerate) {
+      const authResult = await verifyAdminBearerToken(req);
+      if (!authResult.ok) {
+        res.status(authResult.status).json({ ok: false, error: authResult.error });
+        return;
+      }
+    }
+
+    try {
+      const status = await generateCleanbiGuideVideo({
+        apiKey: process.env.GEMINI_API_KEY,
+        workspaceRootDir: __dirname,
+        forceRegenerate: parsed.data.forceRegenerate,
+      });
+      res.json({ ok: true, ...status });
+    } catch (err) {
+      const msg =
+        err instanceof Error ? err.message : 'Failed to generate CLEANBI™ walkthrough video.';
+      console.error('[CLEANBI Video Generator FAIL]', msg);
+      const lower = msg.toLowerCase();
+      const statusCode = msg.includes('GEMINI_API_KEY')
+        ? 503
+        : lower.includes('429') || lower.includes('resource_exhausted') || lower.includes('quota')
+          ? 429
+          : lower.includes('403') || lower.includes('permission_denied')
+            ? 403
+            : 502;
+      res.status(statusCode).json({ ok: false, error: msg });
+    }
+  });
+
+  app.get(CLEANBI_VIDEO_PUBLIC_URL, (_req, res, next) => {
+    const existingPath = resolveExistingCleanbiVideoFile(__dirname);
+    if (!existingPath) {
+      next();
+      return;
+    }
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    res.sendFile(existingPath);
+  });
+
+  // Admin-only Prospective Buyers CRM API (Full CRUD + Filtering + RFC-4180 CSV Export)
+  app.use(
+    '/api/broker/buyers',
+    createBrokerBuyersRouter({ verifyAdmin: verifyAdminBearerToken })
+  );
+
+  // Unit 5 Underwriting Intelligence API (EIA Live Commercial Rates, Census ACS Tract Demographics, Water-Bill Audit)
+  app.use('/api/intel', createUnderwritingIntelRouter());
+
+  // Unit 8 Authenticated Stripe Customer Billing Portal (POST /api/stripe/portal)
+  app.use(
+    '/api/stripe/portal',
+    createStripePortalRouter({
+      verifyUser: verifyUserBearerToken,
+      resolveAppBaseUrl,
+    })
+  );
+
+  // Unit 9 Authenticated CLEANBI™ Credit Packs (GET /api/credits/balance, POST /api/credits/checkout, POST /api/credits/sync-session)
+  app.use(
+    '/api/credits',
+    createCreditPacksRouter({
+      verifyUser: verifyUserBearerToken,
+      creditStore: cleanbiCreditStore,
+      resolveAppBaseUrl,
+      isUnlimitedUser: async (email, emailVerified) => {
+        if (isVerifiedAdminUser({ email, emailVerified })) return true;
+        const secretKey = process.env.STRIPE_SECRET_KEY?.trim();
+        if (!secretKey || !email) return false;
+        try {
+          const stripe = createStripeClient(secretKey);
+          const ent = await checkActiveProSubscriptionForEmail(stripe, email);
+          return ent.hasActivePro;
+        } catch {
+          return false;
+        }
+      },
+    })
+  );
+
+  // Unit 8 Commercial Funding & Equipment Hub Inquiry Intake (POST /api/funding/inquiry)
+  app.use(
+    '/api/funding/inquiry',
+    createFundingInquiryRouter({
+      resolveAppBaseUrl,
+    })
+  );
+
+  // Commercial Operator Templates & Workbooks (Stripe verification, purchase recovery, HMAC-signed PDF downloads)
+  app.use(
+    '/api/templates',
+    createTemplatesRouter({
+      verifyOptionalAdmin: resolveOptionalVerifiedAdmin,
+      resolveAppBaseUrl,
+      workspaceRootDir: __dirname,
+    })
+  );
+
+  // Explicit JSON HTTP 404 catch-all for any unregistered /api/* route
+  app.use('/api', createApiNotFoundMiddleware());
+
+  // Block unauthenticated direct hits to paid template PDFs and unpublished draft PDFs before Vite/static serving
+  app.use(
+    createPaidPdfGuardMiddleware({
+      verifyOptionalAdmin: resolveOptionalVerifiedAdmin,
+    })
+  );
 
   app.get('/favicon.ico', (_req, res) => {
     const candidates = [
@@ -1469,28 +2795,87 @@ async function startServer() {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true, hmr: false },
-      appType: 'spa',
+      appType: 'custom',
     });
     app.use(vite.middlewares);
-  } else {
-    const distDir = path.resolve(__dirname, 'dist');
-    app.use(express.static(distDir));
-    app.use((req, res, next) => {
-      if (req.method !== 'GET' || req.path.startsWith('/api/')) {
+
+    // Server-side HTML meta & JSON-LD injection with real HTTP 404 status for unknown routes in dev
+    app.use(async (req, res, next) => {
+      if (
+        (req.method !== 'GET' && req.method !== 'HEAD') ||
+        req.path.startsWith('/api/') ||
+        /\.[a-z0-9]{2,6}$/i.test(req.path)
+      ) {
         next();
         return;
       }
-      const indexHtml = path.join(distDir, 'index.html');
-      if (fs.existsSync(indexHtml)) {
-        res.sendFile(indexHtml);
-      } else {
+      try {
+        const templatePath = path.resolve(__dirname, 'index.html');
+        const rawTemplate = fs.readFileSync(templatePath, 'utf8');
+        const transformed = await vite.transformIndexHtml(req.originalUrl, rawTemplate);
+        const publishedPosts = await getMergedPublishedPosts();
+        const routeSeo = resolveServerRouteSeo(req.path, publishedPosts);
+        const finalHtml = injectRouteSeoIntoHtml(transformed, routeSeo);
+        if (routeSeo.isNotFound) {
+          res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+        }
+        res
+          .status(routeSeo.isNotFound ? 404 : 200)
+          .setHeader('Content-Type', 'text/html; charset=utf-8')
+          .send(finalHtml);
+      } catch (err) {
+        vite.ssrFixStacktrace(err as Error);
+        next(err);
+      }
+    });
+  } else {
+    const distDir = path.resolve(__dirname, 'dist');
+    app.use(express.static(distDir, { index: false }));
+    app.use(async (req, res, next) => {
+      if (
+        (req.method !== 'GET' && req.method !== 'HEAD') ||
+        req.path.startsWith('/api/')
+      ) {
+        next();
+        return;
+      }
+      const indexHtmlPath = path.join(distDir, 'index.html');
+      if (!fs.existsSync(indexHtmlPath)) {
         res.status(404).send('Build output not found. Run npm run build.');
+        return;
+      }
+      try {
+        const rawHtml = fs.readFileSync(indexHtmlPath, 'utf8');
+        const publishedPosts = await getMergedPublishedPosts();
+        const routeSeo = resolveServerRouteSeo(req.path, publishedPosts);
+        const finalHtml = injectRouteSeoIntoHtml(rawHtml, routeSeo);
+        if (routeSeo.isNotFound) {
+          res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+        }
+        res
+          .status(routeSeo.isNotFound ? 404 : 200)
+          .setHeader('Content-Type', 'text/html; charset=utf-8')
+          .send(finalHtml);
+      } catch (err) {
+        next(err);
       }
     });
   }
 
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`WashBizHub server running on http://0.0.0.0:${PORT}`);
+    const bootStripeKey = process.env.STRIPE_SECRET_KEY?.trim();
+    if (bootStripeKey) {
+      void ensureStripeCreditPackCatalog(createStripeClient(bootStripeKey), {
+        secretKey: bootStripeKey,
+        env: process.env,
+      }).catch((err) => {
+        console.warn(
+          '[Stripe Catalog Boot Sync Warning]',
+          err instanceof Error ? err.message : String(err)
+        );
+      });
+    }
   });
 }
 

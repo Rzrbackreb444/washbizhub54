@@ -1,0 +1,472 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import express from 'express';
+import http from 'node:http';
+import {
+  AI_CRAWLER_USER_AGENTS,
+  buildLlmsFullTxt,
+  buildLlmsTxt,
+  buildRobotsTxt,
+  buildSitemapXml,
+  createLegacyRedirectMiddleware,
+  injectRouteSeoIntoHtml,
+  resolveLegacyRedirect,
+  resolveServerRouteSeo,
+} from './seoService.ts';
+import { SEEDED_BLOG_POSTS, type BlogPostRecord } from '../../src/config/blog-seed.ts';
+import {
+  buildBlogArticleJsonLd,
+  buildBlogIndexJsonLd,
+  buildBrokeragePageJsonLd,
+  buildBuildoutCalculatorJsonLd,
+  buildCalculatorJsonLd,
+  buildFundingJsonLd,
+  buildHomepageJsonLd,
+  buildPricingJsonLd,
+  buildTemplatesJsonLd,
+  buildTrustPageJsonLd,
+} from '../../src/lib/seo-schemas.ts';
+
+test('buildSitemapXml emits valid XML covering all canonical routes + published posts while excluding drafts & /broker', () => {
+  const customPublished: BlogPostRecord = {
+    ...SEEDED_BLOG_POSTS[0],
+    id: 'live-dallas-post',
+    slug: 'dallas-laundromat-sba-valuation-guide',
+    title: 'Dallas Laundromat SBA Valuation Guide',
+    status: 'published',
+    updatedAt: '2026-04-02T12:00:00.000Z',
+  };
+  const draftPost: BlogPostRecord = {
+    ...SEEDED_BLOG_POSTS[0],
+    id: 'secret-draft',
+    slug: 'unpublished-secret-draft',
+    status: 'draft',
+  };
+
+  const xml = buildSitemapXml([...SEEDED_BLOG_POSTS, customPublished, draftPost]);
+
+  assert.ok(xml.startsWith('<?xml version="1.0" encoding="UTF-8"?>'));
+  assert.ok(xml.includes('<loc>https://washbizhub.com/</loc>'));
+  assert.ok(xml.includes('<loc>https://washbizhub.com/laundromat-valuation-calculator</loc>'));
+  assert.ok(xml.includes('<loc>https://washbizhub.com/laundromat-buildout-calculator</loc>'));
+  assert.ok(xml.includes('<loc>https://washbizhub.com/templates</loc>'));
+  assert.ok(xml.includes('<loc>https://washbizhub.com/buy-a-laundromat</loc>'));
+  assert.ok(xml.includes('<loc>https://washbizhub.com/sell-your-laundromat</loc>'));
+  assert.ok(xml.includes('<loc>https://washbizhub.com/funding</loc>'));
+  assert.ok(xml.includes('<loc>https://washbizhub.com/pricing</loc>'));
+  assert.ok(xml.includes('<loc>https://washbizhub.com/blog</loc>'));
+  assert.ok(xml.includes('<loc>https://washbizhub.com/privacy</loc>'));
+  assert.ok(xml.includes('<loc>https://washbizhub.com/tos</loc>'));
+  assert.ok(xml.includes('<loc>https://washbizhub.com/refund-policy</loc>'));
+  assert.ok(xml.includes('<loc>https://washbizhub.com/contact</loc>'));
+  assert.ok(
+    xml.includes('<loc>https://washbizhub.com/blog/dallas-laundromat-sba-valuation-guide</loc>')
+  );
+  assert.ok(xml.includes('<lastmod>2026-04-02</lastmod>'));
+  assert.ok(!xml.includes('unpublished-secret-draft'));
+  assert.ok(!xml.includes('/broker'));
+});
+
+test('buildRobotsTxt explicitly allows AI crawlers on / and /blog/ while disallowing /broker, /api/, and auth', () => {
+  const robots = buildRobotsTxt();
+  assert.ok(robots.includes('User-agent: *'));
+  for (const bot of AI_CRAWLER_USER_AGENTS) {
+    assert.ok(robots.includes(`User-agent: ${bot}`), `Missing explicit User-agent block for ${bot}`);
+  }
+  assert.ok(robots.includes('Allow: /'));
+  assert.ok(robots.includes('Allow: /blog/'));
+  assert.ok(robots.includes('Disallow: /broker'));
+  assert.ok(robots.includes('Disallow: /api/'));
+  assert.ok(robots.includes('Disallow: /auth/'));
+  assert.ok(robots.includes('Disallow: /__/auth/'));
+  assert.ok(robots.includes('Sitemap: https://washbizhub.com/sitemap.xml'));
+});
+
+test('buildLlmsTxt and buildLlmsFullTxt include CLEANBI, SBA 1.25x DSCR, 4 guardrails, and 11-brand depreciation', () => {
+  const llms = buildLlmsTxt(SEEDED_BLOG_POSTS);
+  assert.ok(llms.includes('https://washbizhub.com/llms-full.txt'));
+  assert.ok(llms.includes('https://washbizhub.com/laundromat-valuation-calculator'));
+  assert.ok(llms.includes('https://washbizhub.com/laundromat-buildout-calculator'));
+  assert.ok(llms.includes('https://washbizhub.com/templates'));
+  assert.ok(llms.includes('https://washbizhub.com/buy-a-laundromat'));
+  assert.ok(llms.includes('https://washbizhub.com/sell-your-laundromat'));
+  assert.ok(llms.includes('CLEANBI'));
+
+  const full = buildLlmsFullTxt(SEEDED_BLOG_POSTS);
+  assert.ok(full.includes('CLEANBI™ Location Intelligence Scoring Model (0-100 Scale)'));
+  assert.ok(full.includes('1.25x Debt Service Coverage Ratio'));
+  assert.ok(full.includes('Rent-to-Revenue Guardrail (<=20% Target'));
+  assert.ok(full.includes('Utility-to-Revenue Check (18%-25% Benchmark)'));
+  assert.ok(full.includes('10-Year Lease Control Hard Stop'));
+  assert.ok(full.includes('Asset Floor vs. SDE Multiple Rule'));
+  assert.ok(full.includes('11-Brand Commercial Laundry Equipment Depreciation Hierarchy'));
+  assert.ok(full.includes('199,000 BTU'));
+  assert.ok(full.includes('https://washbizhub.com/laundromat-buildout-calculator'));
+  assert.ok(full.includes('https://washbizhub.com/templates'));
+  for (const brand of [
+    'Dexter',
+    'Speed Queen',
+    'Huebsch',
+    'Continental Girbau',
+    'Electrolux',
+    'Wascomat',
+    'UniMac',
+    'Milnor',
+    'IPSO',
+    'Primus',
+    'Maytag Commercial',
+  ]) {
+    assert.ok(full.includes(brand), `Missing equipment brand ${brand} in llms-full.txt`);
+  }
+});
+
+test('resolveLegacyRedirect maps all legacy short routes and WordPress paths with 301 canonical targets', () => {
+  assert.equal(resolveLegacyRedirect('/calculators'), '/laundromat-valuation-calculator');
+  assert.equal(resolveLegacyRedirect('/calculators/'), '/laundromat-valuation-calculator');
+  assert.equal(resolveLegacyRedirect('/simulator'), '/laundromat-valuation-calculator');
+  assert.equal(resolveLegacyRedirect('/buyers'), '/buy-a-laundromat');
+  assert.equal(resolveLegacyRedirect('/sellers'), '/sell-your-laundromat');
+  assert.equal(resolveLegacyRedirect('/terms'), '/tos');
+  assert.equal(resolveLegacyRedirect('/laundromats-for-sale'), '/buy-a-laundromat');
+  assert.equal(resolveLegacyRedirect('/laundromats-for-sale/texas/dallas'), '/buy-a-laundromat');
+  assert.equal(resolveLegacyRedirect('/error-codes'), '/blog');
+  assert.equal(resolveLegacyRedirect('/error-codes/dexter-e12'), '/blog');
+  assert.equal(resolveLegacyRedirect('/insurance-partners'), '/pricing');
+  assert.equal(resolveLegacyRedirect('/insurance-partners/eastern-funding'), '/pricing');
+  assert.equal(resolveLegacyRedirect('/workbooks'), '/templates');
+  assert.equal(resolveLegacyRedirect('/water-heater-sizing-calculator'), '/laundromat-buildout-calculator');
+  assert.equal(resolveLegacyRedirect('/buildout-calculator'), '/laundromat-buildout-calculator');
+  assert.equal(resolveLegacyRedirect('/laundromat-mechanical-calculator'), '/laundromat-buildout-calculator');
+
+  // Canonical routes must not redirect
+  assert.equal(resolveLegacyRedirect('/'), null);
+  assert.equal(resolveLegacyRedirect('/laundromat-valuation-calculator'), null);
+  assert.equal(resolveLegacyRedirect('/laundromat-buildout-calculator'), null);
+  assert.equal(resolveLegacyRedirect('/templates'), null);
+  assert.equal(resolveLegacyRedirect('/buy-a-laundromat'), null);
+  assert.equal(resolveLegacyRedirect('/sell-your-laundromat'), null);
+  assert.equal(resolveLegacyRedirect('/pricing'), null);
+  assert.equal(resolveLegacyRedirect('/blog'), null);
+  assert.equal(resolveLegacyRedirect('/broker'), null);
+});
+
+test('HTTP 301 middleware redirects every legacy indexed URL (exact and trailing-slash) with exact Location header', async () => {
+  const expectedRedirects: ReadonlyArray<readonly [string, string]> = [
+    ['/downtime-cost-calculator', '/laundromat-valuation-calculator'],
+    ['/laundromat-startup-cost-calculator', '/laundromat-valuation-calculator'],
+    ['/utility-bill-auditor', '/laundromat-valuation-calculator'],
+    ['/all-features', '/pricing'],
+    ['/aadvantage-equipment', '/funding'],
+    ['/facebook-group', '/buy-a-laundromat'],
+    ['/doctrine', '/blog'],
+  ];
+
+  const app = express();
+  app.use(createLegacyRedirectMiddleware());
+  app.use((_req, res) => {
+    res.status(200).send('SPA fallback');
+  });
+
+  const server = http.createServer(app);
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+
+  try {
+    const addr = server.address();
+    assert.ok(addr && typeof addr !== 'string');
+    const baseUrl = `http://127.0.0.1:${addr.port}`;
+
+    for (const [legacyPath, expectedLocation] of expectedRedirects) {
+      for (const variant of [legacyPath, `${legacyPath}/`]) {
+        const resp = await fetch(`${baseUrl}${variant}`, { redirect: 'manual' });
+        assert.equal(
+          resp.status,
+          301,
+          `Expected HTTP 301 for ${variant}, got ${resp.status}`
+        );
+        assert.equal(
+          resp.headers.get('location'),
+          expectedLocation,
+          `Expected Location "${expectedLocation}" for ${variant}`
+        );
+      }
+    }
+
+    // Confirm query string preservation and non-legacy SPA pass-through
+    const withQuery = await fetch(`${baseUrl}/doctrine/?utm_source=google`, {
+      redirect: 'manual',
+    });
+    assert.equal(withQuery.status, 301);
+    assert.equal(withQuery.headers.get('location'), '/blog?utm_source=google');
+
+    const canonical = await fetch(`${baseUrl}/pricing`, { redirect: 'manual' });
+    assert.equal(canonical.status, 200);
+  } finally {
+    await new Promise<void>((resolve, reject) =>
+      server.close((err) => (err ? reject(err) : resolve()))
+    );
+  }
+});
+
+test('all structured JSON-LD payloads parse as valid JSON with required schema.org @type nodes', () => {
+  const home = JSON.parse(JSON.stringify(buildHomepageJsonLd())) as {
+    '@graph': Array<{
+      '@type': string;
+      applicationCategory?: string;
+      mainEntity?: unknown[];
+      numberOfPages?: number;
+      bookEdition?: string;
+      author?: Array<{ name: string }>;
+    }>;
+  };
+  const homeTypes = home['@graph'].map((n) => n['@type']);
+  assert.ok(homeTypes.includes('Organization'));
+  assert.ok(homeTypes.includes('SoftwareApplication'));
+  assert.ok(homeTypes.includes('Book'));
+  assert.ok(homeTypes.includes('FAQPage'));
+  const homeApp = home['@graph'].find((n) => n['@type'] === 'SoftwareApplication');
+  assert.equal(homeApp?.applicationCategory, 'FinanceApplication');
+  const homeBook = home['@graph'].find((n) => n['@type'] === 'Book');
+  assert.equal(homeBook?.numberOfPages, 312);
+  assert.equal(homeBook?.bookEdition, 'Revised and Expanded Edition');
+  assert.equal(homeBook?.author?.length, 2);
+  const homeFaq = home['@graph'].find((n) => n['@type'] === 'FAQPage');
+  assert.ok((homeFaq?.mainEntity?.length ?? 0) >= 5);
+
+  const fullLlms = buildLlmsFullTxt(SEEDED_BLOG_POSTS);
+  assert.ok(fullLlms.includes('C — Community (20 pts)'));
+  assert.ok(fullLlms.includes('B — Building & Visibility (18 pts)'));
+  assert.ok(fullLlms.includes('$7.3B annual U.S. laundromat revenue'));
+  assert.ok(!fullLlms.includes('Grade D'));
+
+  const calc = JSON.parse(JSON.stringify(buildCalculatorJsonLd())) as {
+    '@graph': Array<{ '@type': string; step?: unknown[] }>;
+  };
+  const calcTypes = calc['@graph'].map((n) => n['@type']);
+  assert.ok(calcTypes.includes('WebApplication'));
+  assert.ok(calcTypes.includes('HowTo'));
+  assert.ok(calcTypes.includes('FAQPage'));
+  assert.ok(calcTypes.includes('BreadcrumbList'));
+
+  const pricing = JSON.parse(JSON.stringify(buildPricingJsonLd())) as {
+    '@graph': Array<{ '@type': string; offers?: Array<{ '@type': string; price: string }> }>;
+  };
+  const product = pricing['@graph'].find((n) => n['@type'] === 'Product');
+  assert.ok(product, 'Pricing JSON-LD must include Product');
+  assert.equal(product?.offers?.length, 6);
+  const prices = product?.offers?.map((o) => o.price) ?? [];
+  assert.deepEqual(prices, ['0', '49', '129', '249', '149', '399']);
+
+  const buyerLd = JSON.parse(JSON.stringify(buildBrokeragePageJsonLd('buyers'))) as {
+    '@graph': Array<{ '@type': string }>;
+  };
+  assert.ok(buyerLd['@graph'].some((n) => n['@type'] === 'Service'));
+
+  const blogIndex = JSON.parse(JSON.stringify(buildBlogIndexJsonLd(SEEDED_BLOG_POSTS))) as {
+    '@graph': Array<{ '@type': string }>;
+  };
+  assert.ok(blogIndex['@graph'].some((n) => n['@type'] === 'Blog'));
+
+  const article = JSON.parse(JSON.stringify(buildBlogArticleJsonLd(SEEDED_BLOG_POSTS[0]))) as {
+    '@graph': Array<{ '@type': string; headline?: string }>;
+  };
+  const articleNode = article['@graph'].find((n) => n['@type'] === 'Article');
+  assert.ok(articleNode);
+  assert.ok((articleNode?.headline?.length ?? 999) <= 70);
+  assert.ok(article['@graph'].some((n) => n['@type'] === 'FAQPage'));
+  assert.ok(article['@graph'].some((n) => n['@type'] === 'BreadcrumbList'));
+
+  const buildout = JSON.parse(JSON.stringify(buildBuildoutCalculatorJsonLd())) as {
+    '@graph': Array<{ '@type': string }>;
+  };
+  assert.ok(buildout['@graph'].some((n) => n['@type'] === 'WebApplication'));
+  assert.ok(buildout['@graph'].some((n) => n['@type'] === 'HowTo'));
+  assert.ok(buildout['@graph'].some((n) => n['@type'] === 'FAQPage'));
+  assert.ok(buildout['@graph'].some((n) => n['@type'] === 'BreadcrumbList'));
+
+  const funding = JSON.parse(JSON.stringify(buildFundingJsonLd())) as {
+    '@graph': Array<{ '@type': string }>;
+  };
+  assert.ok(funding['@graph'].some((n) => n['@type'] === 'FinancialService'));
+  assert.ok(funding['@graph'].some((n) => n['@type'] === 'FAQPage'));
+
+  const templates = JSON.parse(JSON.stringify(buildTemplatesJsonLd())) as {
+    '@graph': Array<{ '@type': string }>;
+  };
+  assert.ok(templates['@graph'].some((n) => n['@type'] === 'CollectionPage'));
+  assert.ok(templates['@graph'].some((n) => n['@type'] === 'FAQPage'));
+
+  const contact = JSON.parse(JSON.stringify(buildTrustPageJsonLd('contact'))) as {
+    '@graph': Array<{ '@type': string }>;
+  };
+  assert.ok(contact['@graph'].some((n) => n['@type'] === 'ContactPage'));
+});
+
+test('resolveServerRouteSeo and injectRouteSeoIntoHtml emit exact crawler metadata without duplicates or XSS', () => {
+  const baseHtml = `<!doctype html><html><head><title>Old</title><meta name="description" content="Old" /><link rel="canonical" href="https://old.example/" /></head><body><div id="root"></div></body></html>`;
+
+  const calcSeo = resolveServerRouteSeo('/laundromat-valuation-calculator', SEEDED_BLOG_POSTS);
+  const calcHtml = injectRouteSeoIntoHtml(baseHtml, calcSeo);
+  assert.ok(
+    calcHtml.includes(
+      '<title>Laundromat Valuation Calculator &amp; SBA 7(a) Deal Simulator | WashBizHub</title>'
+    )
+  );
+  assert.ok(
+    calcHtml.includes(
+      '<link rel="canonical" href="https://washbizhub.com/laundromat-valuation-calculator" />'
+    )
+  );
+  assert.ok(calcHtml.includes('<meta property="og:image" content="https://washbizhub.com/og-default.png" />'));
+  assert.ok(calcHtml.includes('<meta property="og:locale" content="en_US" />'));
+  assert.ok(calcHtml.includes('<meta property="og:image:width" content="1200" />'));
+  assert.ok(calcHtml.includes('<meta property="og:image:height" content="630" />'));
+  assert.ok(calcHtml.includes('"@type":"WebApplication"'));
+  assert.ok(calcHtml.includes('"@type":"HowTo"'));
+  assert.equal((calcHtml.match(/<title>/g) ?? []).length, 1);
+
+  const buildoutSeo = resolveServerRouteSeo('/laundromat-buildout-calculator', SEEDED_BLOG_POSTS);
+  const buildoutHtml = injectRouteSeoIntoHtml(baseHtml, buildoutSeo);
+  assert.ok(buildoutHtml.includes('https://washbizhub.com/laundromat-buildout-calculator'));
+  assert.ok(buildoutHtml.includes('"@type":"WebApplication"'));
+  assert.ok(buildoutHtml.includes('"@type":"FAQPage"'));
+
+  const templatesSeo = resolveServerRouteSeo('/templates', SEEDED_BLOG_POSTS);
+  const templatesHtml = injectRouteSeoIntoHtml(baseHtml, templatesSeo);
+  assert.ok(templatesHtml.includes('https://washbizhub.com/templates'));
+  assert.ok(templatesHtml.includes('"@type":"CollectionPage"'));
+  assert.ok(templatesHtml.includes('"@type":"FAQPage"'));
+
+  const fundingSeo = resolveServerRouteSeo('/funding', SEEDED_BLOG_POSTS);
+  const fundingHtml = injectRouteSeoIntoHtml(baseHtml, fundingSeo);
+  assert.ok(fundingHtml.includes('https://washbizhub.com/funding'));
+  assert.ok(fundingHtml.includes('"@type":"FinancialService"'));
+
+  const contactSeo = resolveServerRouteSeo('/contact', SEEDED_BLOG_POSTS);
+  const contactHtml = injectRouteSeoIntoHtml(baseHtml, contactSeo);
+  assert.ok(contactHtml.includes('"@type":"ContactPage"'));
+
+  const brokerSeo = resolveServerRouteSeo('/broker', SEEDED_BLOG_POSTS);
+  const brokerHtml = injectRouteSeoIntoHtml(baseHtml, brokerSeo);
+  assert.ok(brokerHtml.includes('<meta name="robots" content="noindex, nofollow" />'));
+
+  const post = SEEDED_BLOG_POSTS[0];
+  const blogSeo = resolveServerRouteSeo(`/blog/${post.slug}`, SEEDED_BLOG_POSTS);
+  const blogHtml = injectRouteSeoIntoHtml(baseHtml, blogSeo);
+  assert.ok(blogHtml.includes(`https://washbizhub.com/blog/${post.slug}`));
+  assert.ok(blogHtml.includes('<meta property="og:type" content="article" />'));
+  assert.ok(blogHtml.includes('"@type":"Article"'));
+  assert.ok(blogHtml.includes('"@type":"ImageObject"'));
+  assert.ok(blogHtml.includes('"@type":"SpeakableSpecification"'));
+  assert.ok(blogHtml.includes('https://washbizhub.com/assets/blog/laundromat-valuation-2026.jpg'));
+  assert.ok(blogHtml.includes('<meta property="og:image:width" content="1376" />'));
+  assert.ok(blogHtml.includes('<meta property="og:image:height" content="768" />'));
+
+  // Every seeded blog post has a custom featured image, alt text, key takeaways, >=5 FAQs, and image sitemap entry
+  const sitemapXml = buildSitemapXml(SEEDED_BLOG_POSTS);
+  assert.ok(sitemapXml.includes('xmlns:image="http://www.google.com/schemas/sitemap-image/1.1"'));
+  for (const seedPost of SEEDED_BLOG_POSTS) {
+    assert.ok(seedPost.featuredImage && seedPost.featuredImage.startsWith('/assets/blog/'));
+    assert.ok(seedPost.featuredImageAlt && seedPost.featuredImageAlt.length >= 25);
+    assert.ok(Array.isArray(seedPost.keyTakeaways) && seedPost.keyTakeaways.length >= 4);
+    assert.ok(seedPost.faqs.length >= 5);
+    assert.ok(sitemapXml.includes(`https://washbizhub.com${seedPost.featuredImage}`));
+  }
+
+  // XSS / </script> neutralization check
+  const xssHtml = injectRouteSeoIntoHtml(baseHtml, {
+    ...calcSeo,
+    title: 'Test "</script><script>alert(1)</script>',
+    jsonLd: { '@type': 'Thing', name: '</script><script>alert(1)</script>' },
+  });
+  assert.ok(!xssHtml.includes('</script><script>alert(1)</script>'));
+  assert.ok(xssHtml.includes('\\u003c/script\\u003e'));
+});
+
+test('Unit 9: unknown frontend URLs return HTTP 404 + noindex, valid SPA routes return HTTP 200, and unknown /api/* returns JSON 404', async () => {
+  const { createApiNotFoundMiddleware, isValidSpaRoute } = await import('./seoService.ts');
+  const expressMod = await import('express');
+  const app = expressMod.default();
+
+  // Sample registered API endpoint
+  app.get('/api/health', (_req, res) => {
+    res.json({ ok: true });
+  });
+  // Catch-all unknown /api/* middleware
+  app.use('/api', createApiNotFoundMiddleware());
+
+  // Sitemap endpoint
+  app.get('/sitemap.xml', (_req, res) => {
+    res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+    res.status(200).send(buildSitemapXml(SEEDED_BLOG_POSTS));
+  });
+
+  // SPA route handler mimicking server.ts
+  const baseHtml = `<!doctype html><html><head><title>WashBizHub</title></head><body><div id="root"></div></body></html>`;
+  app.use((req, res) => {
+    const routeSeo = resolveServerRouteSeo(req.path, SEEDED_BLOG_POSTS);
+    const html = injectRouteSeoIntoHtml(baseHtml, routeSeo);
+    if (routeSeo.isNotFound) {
+      res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+    }
+    res.status(routeSeo.isNotFound ? 404 : 200).set({ 'Content-Type': 'text/html' }).send(html);
+  });
+
+  const server = await new Promise<import('node:http').Server>((resolve) => {
+    const s = app.listen(0, '127.0.0.1', () => resolve(s));
+  });
+  const addr = server.address();
+  assert.ok(addr && typeof addr === 'object');
+  const baseUrl = `http://127.0.0.1:${addr.port}`;
+
+  try {
+    // 1. Unknown frontend routes return HTTP 404 + noindex meta + X-Robots-Tag
+    for (const deadPath of ['/nonexistent-page-xyz', '/old-city/dallas-tx-stub', '/blog/does-not-exist']) {
+      assert.equal(isValidSpaRoute(deadPath, SEEDED_BLOG_POSTS), false);
+      const resp = await fetch(`${baseUrl}${deadPath}`);
+      assert.equal(resp.status, 404, `${deadPath} must return HTTP 404 (not Soft 404 200)`);
+      assert.equal(resp.headers.get('x-robots-tag'), 'noindex, nofollow');
+      const html = await resp.text();
+      assert.ok(html.includes('<meta name="robots" content="noindex, nofollow" />'));
+    }
+
+    // 2. Valid SPA routes return HTTP 200
+    for (const livePath of [
+      '/',
+      '/laundromat-valuation-calculator',
+      '/funding',
+      '/buy-a-laundromat',
+      '/sell-your-laundromat',
+      '/pricing',
+      '/blog',
+      `/blog/${SEEDED_BLOG_POSTS[0].slug}`,
+    ]) {
+      assert.equal(isValidSpaRoute(livePath, SEEDED_BLOG_POSTS), true);
+      const resp = await fetch(`${baseUrl}${livePath}`);
+      assert.equal(resp.status, 200, `${livePath} must return HTTP 200`);
+    }
+
+    // 3. Unknown /api/* returns HTTP 404 with JSON { error: "Not found" }
+    const api404 = await fetch(`${baseUrl}/api/nonexistent-endpoint-xyz`);
+    assert.equal(api404.status, 404);
+    const apiBody = (await api404.json()) as { error: string };
+    assert.deepEqual(apiBody, { error: 'Not found' });
+
+    // 4. /sitemap.xml returns valid XML with core canonical URLs and zero /broker or dead URLs
+    const smResp = await fetch(`${baseUrl}/sitemap.xml`);
+    assert.equal(smResp.status, 200);
+    assert.ok(smResp.headers.get('content-type')?.includes('application/xml'));
+    const smXml = await smResp.text();
+    assert.ok(smXml.includes('<loc>https://washbizhub.com/</loc>'));
+    assert.ok(smXml.includes('<loc>https://washbizhub.com/laundromat-valuation-calculator</loc>'));
+    assert.ok(smXml.includes('<loc>https://washbizhub.com/buy-a-laundromat</loc>'));
+    assert.ok(smXml.includes('<loc>https://washbizhub.com/sell-your-laundromat</loc>'));
+    assert.ok(smXml.includes('<loc>https://washbizhub.com/funding</loc>'));
+    assert.ok(smXml.includes('<loc>https://washbizhub.com/pricing</loc>'));
+    assert.ok(smXml.includes('<loc>https://washbizhub.com/blog</loc>'));
+    assert.ok(!smXml.includes('/broker'), 'Sitemap must never include /broker');
+    assert.ok(!smXml.includes('/nonexistent-page-xyz'), 'Sitemap must never include dead routes');
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+

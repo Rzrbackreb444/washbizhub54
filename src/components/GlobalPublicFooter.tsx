@@ -1,0 +1,146 @@
+import type { MouseEvent } from 'react';
+import {
+  BRAND_NAME,
+  LEGAL_COPY,
+  LOGO_ASSETS,
+  OPERATOR_NAME,
+  SITE_DOMAIN,
+  SUPPORT_EMAIL,
+  VERIFIED_METRICS,
+} from '../config/brand-constants';
+
+interface GlobalPublicFooterProps {
+  onNavigate: (path: string) => void;
+  /** Adds bottom clearance on pages that render a fixed mobile CTA bar (e.g. Homepage). */
+  extraBottomPaddingMobile?: boolean;
+}
+
+const PLATFORM_LINKS = [
+  { label: 'CLEANBI™ Grade', href: '/' },
+  { label: 'Valuation Calculator', href: '/laundromat-valuation-calculator' },
+  { label: 'Buildout Calculator', href: '/laundromat-buildout-calculator' },
+  { label: 'Templates & Workbooks', href: '/templates' },
+  { label: 'Funding & Equipment', href: '/funding' },
+  { label: 'Pricing', href: '/pricing' },
+  { label: 'Buy a Laundromat', href: '/buy-a-laundromat' },
+  { label: 'Sell Your Laundromat', href: '/sell-your-laundromat' },
+  { label: 'Insights', href: '/blog' },
+  { label: 'Broker Desk', href: '/broker' },
+] as const;
+
+const COMPLIANCE_LINKS = [
+  { label: 'Privacy Policy', href: '/privacy' },
+  { label: 'Terms of Service', href: '/tos' },
+  { label: '30-Day Refund Policy', href: '/refund-policy' },
+  { label: 'Contact & Support', href: '/contact' },
+] as const;
+
+export default function GlobalPublicFooter({
+  onNavigate,
+  extraBottomPaddingMobile = false,
+}: GlobalPublicFooterProps) {
+  function handleSpaLinkClick(e: MouseEvent<HTMLAnchorElement>, href: string) {
+    if (
+      e.defaultPrevented ||
+      e.button !== 0 ||
+      e.metaKey ||
+      e.ctrlKey ||
+      e.shiftKey ||
+      e.altKey
+    ) {
+      return;
+    }
+    e.preventDefault();
+    onNavigate(href);
+  }
+
+  return (
+    <footer
+      aria-label="Site footer"
+      className={`bg-[#0A1628] text-slate-300 border-t border-[#1E3354] ${
+        extraBottomPaddingMobile ? 'pb-20 md:pb-0' : ''
+      }`}
+    >
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 py-10 space-y-8">
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-8 items-start">
+          {/* Operator & Brand Identity */}
+          <div className="md:col-span-5 space-y-3.5">
+            <a
+              href="/"
+              onClick={(e) => handleSpaLinkClick(e, '/')}
+              aria-label={`${BRAND_NAME} Home`}
+              className="inline-flex items-center bg-white rounded-lg px-3.5 py-2 shadow-sm hover:ring-2 hover:ring-[#C8A661] transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C8A661]"
+            >
+              <img
+                src={LOGO_ASSETS.horizontal}
+                alt="WashBizHub — Strategy, Funding, Growth"
+                className="h-12 sm:h-16 w-auto object-contain"
+              />
+            </a>
+            <p className="text-xs text-slate-400 leading-relaxed max-w-sm">
+              Independent laundromat underwriting, CLEANBI™ location intelligence, and SBA deal modeling. Operated by {OPERATOR_NAME} ({SITE_DOMAIN}).
+            </p>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-400">
+              <a
+                href={`mailto:${SUPPORT_EMAIL}`}
+                className="font-mono text-[#2BB5B2] hover:text-white underline underline-offset-4 transition-colors"
+              >
+                {SUPPORT_EMAIL}
+              </a>
+              <span aria-hidden="true" className="text-slate-600">
+                ·
+              </span>
+              <span>{VERIFIED_METRICS.laundromatsMapped} laundromats mapped</span>
+            </div>
+          </div>
+
+          {/* Platform Navigation */}
+          <nav aria-label="Platform links" className="md:col-span-4 space-y-2.5">
+            <div className="text-xs font-semibold text-white">Platform</div>
+            <ul className="grid grid-cols-2 gap-x-4 gap-y-1 text-xs">
+              {PLATFORM_LINKS.map((item) => (
+                <li key={item.href}>
+                  <a
+                    href={item.href}
+                    onClick={(e) => handleSpaLinkClick(e, item.href)}
+                    className="min-h-[36px] md:min-h-[28px] inline-flex items-center text-slate-300 hover:text-white transition-colors whitespace-nowrap"
+                  >
+                    {item.label}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </nav>
+
+          {/* Compliance & Trust Links */}
+          <nav aria-label="Compliance and legal links" className="md:col-span-3 space-y-2.5">
+            <div className="text-xs font-semibold text-white">Compliance &amp; Trust</div>
+            <ul className="space-y-1 text-xs">
+              {COMPLIANCE_LINKS.map((item) => (
+                <li key={item.href}>
+                  <a
+                    href={item.href}
+                    onClick={(e) => handleSpaLinkClick(e, item.href)}
+                    className="min-h-[36px] md:min-h-[28px] inline-flex items-center text-slate-300 hover:text-[#C8A661] transition-colors whitespace-nowrap"
+                  >
+                    {item.label}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </nav>
+        </div>
+
+        <div className="pt-6 border-t border-[#1E3354] space-y-1.5 text-xs text-slate-400">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <p className="font-medium text-slate-300">{LEGAL_COPY.trademarkFooter}</p>
+            <p className="text-slate-400">
+              30-day money-back guarantee · Payments secured by Stripe
+            </p>
+          </div>
+          <p className="leading-relaxed text-slate-400">{LEGAL_COPY.notFinancialAdvice}</p>
+        </div>
+      </div>
+    </footer>
+  );
+}

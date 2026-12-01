@@ -1,0 +1,75 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  extractBlogSlug,
+  getCanonicalComplianceRedirect,
+  isUnauthenticatedPublicRoute,
+  resolvePublicRoute,
+} from './public-routes';
+
+test('resolves all compliance and trust routes publicly without auth wall', () => {
+  assert.equal(resolvePublicRoute('/privacy'), 'privacy');
+  assert.equal(resolvePublicRoute('/privacy/'), 'privacy');
+  assert.equal(resolvePublicRoute('/tos'), 'tos');
+  assert.equal(resolvePublicRoute('/terms'), 'tos');
+  assert.equal(resolvePublicRoute('/TERMS/'), 'tos');
+  assert.equal(resolvePublicRoute('/refund-policy'), 'refund-policy');
+  assert.equal(resolvePublicRoute('/contact'), 'contact');
+
+  for (const route of ['privacy', 'tos', 'refund-policy', 'contact'] as const) {
+    assert.equal(isUnauthenticatedPublicRoute(route), true);
+  }
+});
+
+test('maps legacy aliases canonically while leaving canonical paths untouched', () => {
+  assert.equal(getCanonicalComplianceRedirect('/terms'), '/tos');
+  assert.equal(getCanonicalComplianceRedirect('/terms/'), '/tos');
+  assert.equal(getCanonicalComplianceRedirect('/calculators'), '/laundromat-valuation-calculator');
+  assert.equal(getCanonicalComplianceRedirect('/simulator'), '/laundromat-valuation-calculator');
+  assert.equal(getCanonicalComplianceRedirect('/buyers'), '/buy-a-laundromat');
+  assert.equal(getCanonicalComplianceRedirect('/sellers'), '/sell-your-laundromat');
+  assert.equal(getCanonicalComplianceRedirect('/tos'), null);
+  assert.equal(getCanonicalComplianceRedirect('/privacy'), null);
+  assert.equal(getCanonicalComplianceRedirect('/laundromat-valuation-calculator'), null);
+  assert.equal(getCanonicalComplianceRedirect('/buy-a-laundromat'), null);
+  assert.equal(getCanonicalComplianceRedirect('/sell-your-laundromat'), null);
+});
+
+test('resolves /blog/:slug publicly and extracts normalized slugs', () => {
+  assert.equal(resolvePublicRoute('/blog'), 'blog');
+  assert.equal(resolvePublicRoute('/blog/'), 'blog');
+  assert.equal(
+    resolvePublicRoute('/blog/how-to-value-a-laundromat-2026-sde-dscr-asset-floor'),
+    'blog-post'
+  );
+  assert.equal(
+    resolvePublicRoute('/blog/how-to-value-a-laundromat-2026-sde-dscr-asset-floor/'),
+    'blog-post'
+  );
+  assert.equal(isUnauthenticatedPublicRoute('blog-post'), true);
+  assert.equal(
+    extractBlogSlug('/blog/how-to-value-a-laundromat-2026-sde-dscr-asset-floor?ref=test#faq'),
+    'how-to-value-a-laundromat-2026-sde-dscr-asset-floor'
+  );
+  assert.equal(extractBlogSlug('/blog'), null);
+  assert.equal(extractBlogSlug('/blog/nested/invalid'), null);
+});
+
+test('preserves all existing platform, canonical slug, and broker routes', () => {
+  assert.equal(resolvePublicRoute('/'), 'home');
+  assert.equal(resolvePublicRoute('/buyers'), 'buyers');
+  assert.equal(resolvePublicRoute('/buy-a-laundromat'), 'buyers');
+  assert.equal(resolvePublicRoute('/sellers'), 'sellers');
+  assert.equal(resolvePublicRoute('/sell-your-laundromat'), 'sellers');
+  assert.equal(resolvePublicRoute('/calculators'), 'simulator');
+  assert.equal(resolvePublicRoute('/laundromat-valuation-calculator'), 'simulator');
+  assert.equal(resolvePublicRoute('/simulator'), 'simulator');
+  assert.equal(resolvePublicRoute('/pricing'), 'pricing');
+  assert.equal(resolvePublicRoute('/funding'), 'funding');
+  assert.equal(resolvePublicRoute('/funding/'), 'funding');
+  assert.equal(isUnauthenticatedPublicRoute('funding'), true);
+  assert.equal(resolvePublicRoute('/blog'), 'blog');
+  assert.equal(resolvePublicRoute('/unsubscribe'), 'unsubscribe');
+  assert.equal(resolvePublicRoute('/broker'), 'broker');
+  assert.equal(isUnauthenticatedPublicRoute('broker'), false);
+});

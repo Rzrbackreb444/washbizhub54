@@ -4,6 +4,7 @@ import {
   CheckCircle2,
   Eye,
   Mail,
+  Play,
   Send,
   XCircle,
 } from 'lucide-react';
@@ -27,6 +28,7 @@ import {
 import { persistEmailLog, type EmailLogInput } from '../lib/funnel-and-email';
 import { ADMIN_ALERT_EMAIL } from '../config/brand-constants';
 import SystemHealthCard from './SystemHealthCard';
+import { InstitutionalEmptyState } from './InstitutionalStates';
 
 interface EmailLogRecord {
   id: string;
@@ -54,6 +56,32 @@ interface EmailSequenceRecord {
   createdAt: string;
 }
 
+interface DripQueueSequenceRecord {
+  id: string;
+  recipientEmail: string;
+  address: string;
+  grade: string;
+  score: number;
+  step: number;
+  lastSentStep: number;
+  nextSendAt: string;
+  unsubscribed: boolean;
+  status: 'active' | 'unsubscribed' | 'completed';
+  createdAt: string;
+}
+
+interface DripCheckSummary {
+  ok: boolean;
+  checked: number;
+  due: number;
+  sent: number;
+  failed: number;
+  skippedUnsubscribed: number;
+  skippedNotDue: number;
+  skippedCompleted: number;
+  error?: string;
+}
+
 interface SampleTemplate {
   templateKey: EmailLogInput['templateKey'];
   subject: string;
@@ -62,26 +90,43 @@ interface SampleTemplate {
 }
 
 const TEMPLATE_LABELS: Record<EmailLogInput['templateKey'], string> = {
-  buyer_intake_autoresponder: 'Buyer Intake Auto-Responder',
-  buyer_intake_admin_alert: 'Buyer Intake Admin Alert',
-  seller_intake_autoresponder: 'Seller Intake Auto-Responder',
-  seller_intake_admin_alert: 'Seller Intake Admin Alert',
-  free_grade_day0: 'Free Grade Drip — Day 0 Summary',
-  free_grade_day2: 'Free Grade Drip — Day 2 Checklist',
-  free_grade_day5: 'Free Grade Drip — Day 5 Memo Offer',
-  purchase_receipt: 'Purchase Receipt & Dispute Protection',
+  buyer_intake_autoresponder: 'Buyer Confirmation Auto-Responder (1-Day SLA)',
+  buyer_intake_admin_alert: 'Buyer Lead Admin Alert (to + CC)',
+  seller_intake_autoresponder: 'Seller Confidential Confirmation (1-Day SLA)',
+  seller_intake_admin_alert: 'Seller Lead Admin Alert (to + CC)',
+  free_grade_day0: 'Drip #1 (Day 0): Welcome + CLEANBI™ Summary',
+  free_grade_day2: 'Drip #2 (Day 2): 3 Numbers SBA Lenders Check First',
+  free_grade_day4: 'Drip #3 (Day 4): Spot an Inflated P&L in 60s',
+  free_grade_day5: 'Drip #3 (Legacy Day 5 Alias)',
+  free_grade_day7: 'Drip #4 (Day 7): Looking to Buy or Sell?',
+  purchase_receipt: 'Stripe Post-Purchase Receipt',
+  payment_failed_dunning: 'Stripe Payment Failed Dunning Notice',
 };
+
+const SELECTABLE_TEMPLATE_KEYS: EmailLogInput['templateKey'][] = [
+  'buyer_intake_admin_alert',
+  'buyer_intake_autoresponder',
+  'seller_intake_admin_alert',
+  'seller_intake_autoresponder',
+  'free_grade_day0',
+  'free_grade_day2',
+  'free_grade_day4',
+  'free_grade_day7',
+  'purchase_receipt',
+  'payment_failed_dunning',
+];
 
 export default function EmailAutomationView() {
   const [logs, setLogs] = useState<EmailLogRecord[]>([]);
   const [sequences, setSequences] = useState<EmailSequenceRecord[]>([]);
+  const [dripSequences, setDripSequences] = useState<DripQueueSequenceRecord[]>([]);
   const [statusFilter, setStatusFilter] = useState<'all' | 'sent' | 'failed' | 'queued'>('all');
 
   const [templates, setTemplates] = useState<SampleTemplate[]>([]);
   const [resendConfigured, setResendConfigured] = useState<boolean | null>(null);
   const [fromEmail, setFromEmail] = useState<string>('');
   const [selectedTemplateKey, setSelectedTemplateKey] =
-    useState<EmailLogInput['templateKey']>('buyer_intake_autoresponder');
+    useState<EmailLogInput['templateKey']>('buyer_intake_admin_alert');
   const [templateError, setTemplateError] = useState<string | null>(null);
 
   const [testRecipient, setTestRecipient] = useState<string>(ADMIN_ALERT_EMAIL);
@@ -90,6 +135,9 @@ export default function EmailAutomationView() {
     status: 'sent' | 'failed';
     message: string;
   } | null>(null);
+
+  const [runningDripCheck, setRunningDripCheck] = useState(false);
+  const [dripCheckSummary, setDripCheckSummary] = useState<DripCheckSummary | null>(null);
 
   // Live Firestore subscriptions for email_logs & email_sequences
   useEffect(() => {
@@ -156,9 +204,43 @@ export default function EmailAutomationView() {
       }
     );
 
+    const dripQuery = query(
+      collection(db, 'drip_sequences'),
+      where('workspaceScope', '==', WORKSPACE_SCOPE)
+    );
+
+    const unsubDrip = onSnapshot(
+      dripQuery,
+      (snap) => {
+        const list: DripQueueSequenceRecord[] = snap.docs
+          .map((d) => {
+            const data = d.data() as Record<string, unknown>;
+            return {
+              id: d.id,
+              recipientEmail: String(data.recipientEmail ?? ''),
+              address: String(data.address ?? ''),
+              grade: String(data.grade ?? ''),
+              score: Number(data.score ?? 0),
+              step: Number(data.step ?? 1),
+              lastSentStep: Number(data.lastSentStep ?? 0),
+              nextSendAt: String(data.nextSendAt ?? ''),
+              unsubscribed: Boolean(data.unsubscribed),
+              status: (data.status as DripQueueSequenceRecord['status']) ?? 'active',
+              createdAt: timestampToIso(data.createdAt),
+            };
+          })
+          .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+        setDripSequences(list);
+      },
+      (err) => {
+        handleFirestoreError(err, OperationType.LIST, 'drip_sequences');
+      }
+    );
+
     return () => {
       unsubLogs();
       unsubSeq();
+      unsubDrip();
     };
   }, []);
 
@@ -292,6 +374,87 @@ export default function EmailAutomationView() {
     }
   }
 
+  async function handleUnsubscribeDripSequence(seq: DripQueueSequenceRecord) {
+    try {
+      await updateDoc(doc(db, 'drip_sequences', seq.id), {
+        unsubscribed: true,
+        status: 'unsubscribed',
+        nextSendAt: '',
+        updatedAt: serverTimestamp(),
+      });
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `drip_sequences/${seq.id}`);
+    }
+  }
+
+  async function handleRunDripCheck() {
+    if (runningDripCheck) return;
+    setRunningDripCheck(true);
+    setDripCheckSummary(null);
+    try {
+      const token = await auth.currentUser?.getIdToken();
+      if (!token) {
+        setDripCheckSummary({
+          ok: false,
+          checked: 0,
+          due: 0,
+          sent: 0,
+          failed: 0,
+          skippedUnsubscribed: 0,
+          skippedNotDue: 0,
+          skippedCompleted: 0,
+          error: 'Admin Firebase session token unavailable.',
+        });
+        return;
+      }
+
+      const resp = await fetch('/api/emails/process-drip', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ dryRun: false }),
+      });
+      const data = (await resp.json().catch(() => ({}))) as Partial<DripCheckSummary> & {
+        error?: string;
+        resendConfigured?: boolean;
+      };
+      if (typeof data.resendConfigured === 'boolean') {
+        setResendConfigured(data.resendConfigured);
+      }
+      setDripCheckSummary({
+        ok: Boolean(resp.ok && data.ok),
+        checked: Number(data.checked ?? 0),
+        due: Number(data.due ?? 0),
+        sent: Number(data.sent ?? 0),
+        failed: Number(data.failed ?? 0),
+        skippedUnsubscribed: Number(data.skippedUnsubscribed ?? 0),
+        skippedNotDue: Number(data.skippedNotDue ?? 0),
+        skippedCompleted: Number(data.skippedCompleted ?? 0),
+        error:
+          data.error ||
+          (!resp.ok && Number(data.failed ?? 0) > 0
+            ? `${data.failed} due drip email(s) failed via Resend — check RESEND_API_KEY and email_logs.`
+            : undefined),
+      });
+    } catch {
+      setDripCheckSummary({
+        ok: false,
+        checked: 0,
+        due: 0,
+        sent: 0,
+        failed: 0,
+        skippedUnsubscribed: 0,
+        skippedNotDue: 0,
+        skippedCompleted: 0,
+        error: 'Could not reach POST /api/emails/process-drip.',
+      });
+    } finally {
+      setRunningDripCheck(false);
+    }
+  }
+
   return (
     <div className="space-y-8">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-slate-200 pb-6">
@@ -386,7 +549,7 @@ export default function EmailAutomationView() {
                 }
                 className="w-full min-h-[40px] px-3 py-2 text-sm border border-slate-200 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-[#C8A661]"
               >
-                {(Object.keys(TEMPLATE_LABELS) as EmailLogInput['templateKey'][]).map((key) => (
+                {SELECTABLE_TEMPLATE_KEYS.map((key) => (
                   <option key={key} value={key}>
                     {TEMPLATE_LABELS[key]}
                   </option>
@@ -492,9 +655,25 @@ export default function EmailAutomationView() {
         </div>
 
         {filteredLogs.length === 0 ? (
-          <div className="border border-slate-200 rounded-lg bg-white p-8 text-center text-sm text-slate-500">
-            No email logs match this filter yet. Trigger a buyer intake, free grade drip, purchase receipt, or click Send Test Email above.
-          </div>
+          <InstitutionalEmptyState
+            schematic="mail"
+            compact
+            eyebrow={statusFilter === 'all' ? 'Delivery Ledger' : `Filter: ${statusFilter}`}
+            title={
+              statusFilter === 'all'
+                ? 'No email delivery logs recorded yet'
+                : `No ${statusFilter} email logs yet`
+            }
+            description="Delivery events log here automatically whenever a buyer submits intake, unlocks Grades #2 & #3, completes a checkout receipt, or you send a test email above."
+            primaryAction={
+              statusFilter !== 'all'
+                ? {
+                    label: 'Show All Logs',
+                    onClick: () => setStatusFilter('all'),
+                  }
+                : undefined
+            }
+          />
         ) : (
           <div className="border border-slate-200 rounded-lg bg-white overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs sm:text-sm">
@@ -553,16 +732,127 @@ export default function EmailAutomationView() {
         )}
       </section>
 
-      {/* Enrolled Free-Grade Drip Sequences */}
+      {/* 4-Step CLEANBI Drip Queue + Manual Admin Run Drip Check */}
       <section className="space-y-3">
-        <h2 className="text-base font-bold text-[#0A1628]">
-          Free Grade Follow-Up Sequences (Firestore <span className="font-mono text-xs">email_sequences</span>)
-        </h2>
-        {sequences.length === 0 ? (
-          <div className="border border-slate-200 rounded-lg bg-white p-6 text-center text-sm text-slate-500">
-            No prospects enrolled in the 3-step Free Grade follow-up drip yet.
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h2 className="text-base font-bold text-[#0A1628]">
+              4-Email CLEANBI&trade; Drip Queue (Firestore{' '}
+              <span className="font-mono text-xs">drip_sequences</span>)
+            </h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Day 0 Welcome &rarr; Day 2 SBA 3 Numbers &rarr; Day 4 Inflated P&amp;L &rarr; Day 7 Buy/Sell &amp; Pro
+            </p>
           </div>
+          <button
+            type="button"
+            onClick={() => void handleRunDripCheck()}
+            disabled={runningDripCheck}
+            className="inline-flex items-center justify-center gap-2 min-h-[38px] px-4 py-2 rounded-md bg-[#0A1628] hover:bg-[#1D3461] disabled:opacity-60 text-white text-xs font-semibold shrink-0"
+          >
+            <Play className="w-3.5 h-3.5 text-[#C8A661]" aria-hidden="true" />
+            <span>{runningDripCheck ? 'Running Drip Check...' : 'Run Drip Check'}</span>
+          </button>
+        </div>
+
+        {dripCheckSummary && (
+          <div
+            role="status"
+            className={`p-3.5 rounded-lg border text-xs ${
+              dripCheckSummary.ok
+                ? 'bg-emerald-50 border-emerald-200 text-emerald-950'
+                : 'bg-red-50 border-red-200 text-red-900'
+            }`}
+          >
+            <div className="font-semibold">
+              {dripCheckSummary.ok
+                ? `Drip Check Complete — Checked ${dripCheckSummary.checked}, Due ${dripCheckSummary.due}, Sent ${dripCheckSummary.sent}`
+                : dripCheckSummary.error ||
+                  `Drip Check Completed with Errors — Sent ${dripCheckSummary.sent}, Failed ${dripCheckSummary.failed}`}
+            </div>
+            <div className="mt-1 font-mono text-[11px] opacity-85">
+              Not Yet Due: {dripCheckSummary.skippedNotDue} &middot; Completed:{' '}
+              {dripCheckSummary.skippedCompleted} &middot; Unsubscribed:{' '}
+              {dripCheckSummary.skippedUnsubscribed}
+            </div>
+          </div>
+        )}
+
+        {dripSequences.length === 0 ? (
+          <InstitutionalEmptyState
+            schematic="mail"
+            layout="horizontal"
+            compact
+            eyebrow="4-Step CLEANBI™ Drip Sequence"
+            title="No prospects enrolled in the follow-up queue yet"
+            description="When a visitor enters their email to unlock Grades #2 and #3 on the homepage, they are enrolled automatically into the Day 0 → Day 2 → Day 4 → Day 7 cadence."
+            hints={[
+              'Day 2 SBA 3-Numbers Checklist',
+              'Day 4 Water-Bill P&L Audit',
+              'One-click HMAC unsubscribe built in',
+            ]}
+          />
         ) : (
+          <div className="border border-slate-200 rounded-lg bg-white overflow-x-auto">
+            <table className="w-full text-left border-collapse text-xs sm:text-sm">
+              <thead>
+                <tr className="border-b border-slate-200 bg-slate-50 text-xs font-medium text-slate-500">
+                  <th className="py-3 px-4">Recipient</th>
+                  <th className="py-3 px-4">Address &amp; Grade</th>
+                  <th className="py-3 px-4">Step</th>
+                  <th className="py-3 px-4">Next Send At</th>
+                  <th className="py-3 px-4">Status</th>
+                  <th className="py-3 px-4 text-right">Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200">
+                {dripSequences.map((seq) => (
+                  <tr key={seq.id} className="hover:bg-slate-50/70">
+                    <td className="py-3 px-4 font-mono text-xs text-[#0A1628]">
+                      {seq.recipientEmail}
+                    </td>
+                    <td className="py-3 px-4 text-slate-700">
+                      <span className="font-medium text-[#0A1628]">{seq.address}</span>{' '}
+                      <span className="font-mono text-xs text-slate-500">
+                        ({seq.grade} &middot; {seq.score})
+                      </span>
+                    </td>
+                    <td className="py-3 px-4 font-mono text-xs text-[#0A1628] whitespace-nowrap">
+                      Step {seq.step} / 4
+                    </td>
+                    <td className="py-3 px-4 font-mono text-xs text-slate-600 whitespace-nowrap">
+                      {seq.nextSendAt && !seq.unsubscribed && seq.status === 'active'
+                        ? new Date(seq.nextSendAt).toLocaleString()
+                        : '—'}
+                    </td>
+                    <td className="py-3 px-4 capitalize text-xs font-semibold text-slate-700">
+                      {seq.unsubscribed ? 'unsubscribed' : seq.status}
+                    </td>
+                    <td className="py-3 px-4 text-right">
+                      {seq.status === 'active' && !seq.unsubscribed && (
+                        <button
+                          type="button"
+                          onClick={() => void handleUnsubscribeDripSequence(seq)}
+                          className="text-xs font-medium text-red-700 hover:underline"
+                        >
+                          Unsubscribe
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      {/* Legacy Enrolled Free-Grade Drip Sequences (if any exist) */}
+      {sequences.length > 0 && (
+        <section className="space-y-3">
+          <h2 className="text-base font-bold text-[#0A1628]">
+            Legacy Free Grade Sequences (Firestore <span className="font-mono text-xs">email_sequences</span>)
+          </h2>
           <div className="border border-slate-200 rounded-lg bg-white overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs sm:text-sm">
               <thead>
@@ -583,7 +873,7 @@ export default function EmailAutomationView() {
                     <td className="py-3 px-4 text-slate-700">
                       <span className="font-medium text-[#0A1628]">{seq.address}</span>{' '}
                       <span className="font-mono text-xs text-slate-500">
-                        ({seq.grade} · {seq.score})
+                        ({seq.grade} &middot; {seq.score})
                       </span>
                     </td>
                     <td className="py-3 px-4 font-mono text-xs text-slate-600 whitespace-nowrap">
@@ -608,8 +898,8 @@ export default function EmailAutomationView() {
               </tbody>
             </table>
           </div>
-        )}
-      </section>
+        </section>
+      )}
     </div>
   );
 }

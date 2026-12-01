@@ -91,6 +91,15 @@
         "emailDeliveryStatus": { "type": "string", "enum": ["sent", "failed", "pending"] },
         "emailDeliveryError": { "type": "string", "maxLength": 600 },
         "notes": { "type": "string", "maxLength": 2000 },
+        "financingType": { "type": "string", "enum": ["SBA 7(a)", "Cash", "Seller Financing", "Conventional", "Undecided"] },
+        "preApproved": { "type": "boolean" },
+        "experienceLevel": { "type": "string", "enum": ["First-Time Buyer", "Existing Operator", "Multi-Store / Investor"] },
+        "crmStage": { "type": "string", "enum": ["New", "Contacted", "NDA Signed", "Pre-Qualified", "Touring", "Under LOI", "Closed", "Archived"] },
+        "crmTimeline": { "type": "string", "enum": ["Immediate (0-30d)", "1-3 Months", "3-6 Months", "6+ Months"] },
+        "crmSource": { "type": "string", "maxLength": 80 },
+        "targetRegions": { "type": "string", "maxLength": 240 },
+        "criteriaNotes": { "type": "string", "maxLength": 2000 },
+        "brokerNotes": { "type": "string", "maxLength": 4000 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -180,8 +189,12 @@
             "seller_intake_admin_alert",
             "free_grade_day0",
             "free_grade_day2",
+            "free_grade_day4",
             "free_grade_day5",
-            "purchase_receipt"
+            "free_grade_day7",
+            "purchase_receipt",
+            "payment_failed_dunning",
+            "funding_inquiry_admin_alert"
           ]
         },
         "to": { "type": "string", "minLength": 3, "maxLength": 160 },
@@ -282,6 +295,156 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["uid", "email", "createdAt"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user profile with non-self-escalatable role field.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "role": { "type": "string", "enum": ["member", "pro", "admin"] },
+        "stripeCustomerId": { "type": "string", "maxLength": 120, "pattern": "^cus_[a-zA-Z0-9]+$" },
+        "plan": { "type": "string", "enum": ["free", "pro", "broker"] },
+        "cleanbiCredits": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "role", "createdAt", "updatedAt"]
+    },
+    "CleanbiAccount": {
+      "title": "CleanbiAccount",
+      "description": "Email-unlocked CLEANBI free account record storing grade count and saved simulator snapshot summary.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "workspaceScope": { "type": "string", "enum": ["broker_admin"] },
+        "email": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "gradesUsed": { "type": "number" },
+        "lastAddress": { "type": "string", "maxLength": 220 },
+        "simulatorSnapshotSummary": { "type": "string", "maxLength": 400 },
+        "source": { "type": "string", "enum": ["cleanbi_email_gate"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "workspaceScope", "email", "gradesUsed", "lastAddress", "simulatorSnapshotSummary", "source", "createdAt", "updatedAt"]
+    },
+    "DripSequence": {
+      "title": "DripSequence",
+      "description": "4-email CLEANBI follow-up drip sequence state (step 1-4, nextSendAt, unsubscribed) triggered on email-gate unlock.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "workspaceScope": { "type": "string", "enum": ["broker_admin"] },
+        "recipientEmail": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "address": { "type": "string", "maxLength": 220 },
+        "grade": { "type": "string", "minLength": 1, "maxLength": 8 },
+        "score": { "type": "number" },
+        "renterDensityPercent": { "type": "number" },
+        "competitorsWithin1_5Miles": { "type": "number" },
+        "step": { "type": "number" },
+        "lastSentStep": { "type": "number" },
+        "nextSendAt": { "type": "string", "maxLength": 64 },
+        "unsubscribed": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["active", "completed", "unsubscribed"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "workspaceScope", "recipientEmail", "address", "grade", "score",
+        "renterDensityPercent", "competitorsWithin1_5Miles", "step", "lastSentStep",
+        "nextSendAt", "unsubscribed", "status", "createdAt", "updatedAt"
+      ]
+    },
+    "EmailUnsubscribe": {
+      "title": "EmailUnsubscribe",
+      "description": "Verified 1-click HMAC unsubscribe audit record preventing future drip dispatches.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "workspaceScope": { "type": "string", "enum": ["broker_admin"] },
+        "email": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "sequenceId": { "type": "string", "maxLength": 120 },
+        "source": { "type": "string", "enum": ["signed_hmac_link", "admin_override"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "workspaceScope", "email", "sequenceId", "source", "createdAt"]
+    },
+    "BlogPost": {
+      "title": "BlogPost",
+      "description": "Published or draft WashBizHub SEO/AEO blog post created via the Admin Content & SEO Engine.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "workspaceScope": { "type": "string", "enum": ["broker_admin"] },
+        "slug": { "type": "string", "minLength": 3, "maxLength": 120, "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$" },
+        "title": { "type": "string", "minLength": 5, "maxLength": 160 },
+        "metaDescription": { "type": "string", "minLength": 10, "maxLength": 220 },
+        "category": {
+          "type": "string",
+          "enum": ["Valuation", "SBA Financing", "Equipment & Retools", "Due Diligence", "Market Guides"]
+        },
+        "cityState": { "type": "string", "maxLength": 100 },
+        "targetKeyword": { "type": "string", "maxLength": 180 },
+        "excerpt": { "type": "string", "minLength": 10, "maxLength": 450 },
+        "markdownBody": { "type": "string", "minLength": 50, "maxLength": 36000 },
+        "faqs": { "type": "array" },
+        "status": { "type": "string", "enum": ["draft", "published"] },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "readTimeMinutes": { "type": "number" },
+        "publishedAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "workspaceScope", "slug", "title", "metaDescription", "category",
+        "cityState", "targetKeyword", "excerpt", "markdownBody", "faqs",
+        "status", "authorName", "readTimeMinutes", "publishedAt", "createdAt", "updatedAt"
+      ]
+    },
+    "FundingInquiry": {
+      "title": "FundingInquiry",
+      "description": "Commercial laundromat financing, SBA 7(a), working capital, or equipment inquiry submitted via /funding.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "workspaceScope": { "type": "string", "enum": ["broker_admin"] },
+        "partnerTag": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "name": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "email": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "phone": { "type": "string", "minLength": 7, "maxLength": 40 },
+        "targetAmount": { "type": "number" },
+        "purpose": { "type": "string", "enum": ["Acquisition", "Retool", "Working Capital", "Equipment"] },
+        "creditTier": { "type": "string", "enum": ["720+ (Excellent)", "680-719 (Good)", "640-679 (Fair)", "Under 640"] },
+        "notes": { "type": "string", "maxLength": 2000 },
+        "propertyLabel": { "type": "string", "maxLength": 220 },
+        "source": { "type": "string", "enum": ["funding_hub"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "workspaceScope", "partnerTag", "name", "email", "phone",
+        "targetAmount", "purpose", "creditTier", "notes", "propertyLabel", "source", "createdAt"
+      ]
+    },
+    "CreditTransaction": {
+      "title": "CreditTransaction",
+      "description": "Idempotent Stripe Checkout transaction ledger for CLEANBI one-time credit pack purchases (pack_5 or pack_15).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 4, "maxLength": 128, "pattern": "^cs_[a-zA-Z0-9_]+$" },
+        "workspaceScope": { "type": "string", "enum": ["broker_admin"] },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "packId": { "type": "string", "enum": ["pack_5", "pack_15"] },
+        "creditsDelta": { "type": "number" },
+        "amountCents": { "type": "number" },
+        "customerEmail": { "type": "string", "maxLength": 160 },
+        "type": { "type": "string", "enum": ["purchase"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "workspaceScope", "uid", "packId", "creditsDelta",
+        "amountCents", "customerEmail", "type", "createdAt"
+      ]
     }
   },
   "firestore": {
@@ -328,6 +491,34 @@
     "/admins/{adminUid}": {
       "schema": { "$ref": "#/entities/AdminUser" },
       "description": "Admin role allowlist managed by bootstrapped broker admin."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Authenticated user profile with immutable non-admin role for member users."
+    },
+    "/cleanbi_accounts/{accountId}": {
+      "schema": { "$ref": "#/entities/CleanbiAccount" },
+      "description": "Email-gated CLEANBI free-tier unlocks and simulator snapshot leads. Strictly validated write-only creates; admin-only reads."
+    },
+    "/drip_sequences/{sequenceId}": {
+      "schema": { "$ref": "#/entities/DripSequence" },
+      "description": "4-email CLEANBI follow-up drip queue state (step 1-4, nextSendAt, unsubscribed). Strictly validated write-only creates; admin-only reads/updates."
+    },
+    "/email_unsubscribes/{unsubId}": {
+      "schema": { "$ref": "#/entities/EmailUnsubscribe" },
+      "description": "Verified 1-click HMAC unsubscribe audit log. Strictly validated write-only creates; admin-only reads."
+    },
+    "/blog_posts/{postId}": {
+      "schema": { "$ref": "#/entities/BlogPost" },
+      "description": "SEO/AEO blog articles. Published posts (status == 'published') are publicly readable for /blog, /blog/:slug, and /sitemap.xml; drafts and all writes/deletes are strictly admin-only."
+    },
+    "/fundingInquiries/{inquiryId}": {
+      "schema": { "$ref": "#/entities/FundingInquiry" },
+      "description": "Commercial funding & equipment partner inquiries submitted via /funding. Strictly validated write-only creates; reads and deletes are admin-only."
+    },
+    "/creditTransactions/{sessionId}": {
+      "schema": { "$ref": "#/entities/CreditTransaction" },
+      "description": "Idempotent Stripe Checkout ledger records for CLEANBI credit pack purchases. Create-only with Stripe sessionId; owner get and admin full read."
     }
   }
 }

@@ -1,0 +1,1007 @@
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from 'react';
+import {
+  DEFAULT_DEAL_SIMULATOR_PRO_INPUT,
+  evaluateDealSimulatorPro,
+  MAX_ASKING_PRICE,
+  MAX_MANAGER_SALARY,
+  MAX_MONTHLY_GROSS_REVENUE,
+  REAL_ESTATE_SBA_TERM_YEARS,
+  type DealSimulatorProInput,
+  type DealSimulatorProOutput,
+} from '../engines/deal-simulator-pro';
+import {
+  DEFAULT_DEAL_LEVERS,
+  deriveRegionalBenchmarks,
+  evaluateActiveDealPricing,
+  gradeToCleanbiBand,
+  type BuyerSellerPricingResult,
+  type DealLeversState,
+  type DealViewPerspective,
+  type SyncedCleanbiLocation,
+  type ValuationBasisMode,
+  type ValueAddChipId,
+} from '../engines/active-deal-pricing';
+import {
+  ageYearsToEquipmentBand,
+  DEFAULT_EQUIPMENT_TIERS,
+  DEFAULT_EQUIPMENT_VALUATION_INPUT,
+  equipmentBandToDefaultAge,
+  type EquipmentCapacityTierId,
+  type EquipmentCapacityTierRow,
+  type EquipmentValuationInput,
+} from '../engines/equipmentValuation';
+import {
+  DEFAULT_WORKING_CAPITAL_DOLLARS,
+  MAX_WORKING_CAPITAL_DOLLARS,
+  MIN_WORKING_CAPITAL_DOLLARS,
+} from '../engines/sba-guardrails';
+import type { FreeGradeResult } from '../engines/cleanbi-free-grade';
+import type { CleanbiLiveLookupResponse } from '../types/cleanbi-live';
+import type { EquipmentRecord, LocationRecord } from '../types/washbiz';
+import {
+  extractUsStateCode,
+  type CensusDemographicsResult,
+  type ConfidenceScoreBreakdown,
+  type UtilityRatesResult,
+  type WaterBillAuditResult,
+} from '../../shared/schemas/underwritingIntel';
+import { calculateDataConfidence } from '../../shared/utils/confidenceMeter';
+
+const STORAGE_KEY = 'wbh_active_deal_v1';
+
+export interface LiveIntelFetchStatus {
+  utilityLoading: boolean;
+  utilityError: string | null;
+  censusLoading: boolean;
+  censusError: string | null;
+  lastRequestedState: string | null;
+  lastRequestedCoords: { lat: number; lng: number } | null;
+}
+
+interface PersistedActiveDealState {
+  syncedLocation: SyncedCleanbiLocation | null;
+  simProInput: DealSimulatorProInput;
+  levers: DealLeversState;
+  viewPerspective: DealViewPerspective;
+  equipmentInput: EquipmentValuationInput;
+  workingCapitalReserve: number;
+  utilityRates: UtilityRatesResult | null;
+  censusDemographics: CensusDemographicsResult | null;
+  waterAudit: WaterBillAuditResult | null;
+  financialsVerified: boolean;
+  machineMixVerified: boolean;
+  leaseAndTaxConfirmed: boolean;
+}
+
+function cloneDefaultEquipmentInput(): EquipmentValuationInput {
+  return {
+    ...DEFAULT_EQUIPMENT_VALUATION_INPUT,
+    tiers: DEFAULT_EQUIPMENT_TIERS.map((t) => ({ ...t })),
+  };
+}
+
+function loadPersistedState(): PersistedActiveDealState {
+  const fallback: PersistedActiveDealState = {
+    syncedLocation: null,
+    simProInput: { ...DEFAULT_DEAL_SIMULATOR_PRO_INPUT },
+    levers: { ...DEFAULT_DEAL_LEVERS, valueAddChips: [...DEFAULT_DEAL_LEVERS.valueAddChips] },
+    viewPerspective: 'buyer',
+    equipmentInput: cloneDefaultEquipmentInput(),
+    workingCapitalReserve: DEFAULT_WORKING_CAPITAL_DOLLARS,
+    utilityRates: null,
+    censusDemographics: null,
+    waterAudit: null,
+    financialsVerified: false,
+    machineMixVerified: false,
+    leaseAndTaxConfirmed: false,
+  };
+  if (typeof window === 'undefined') return fallback;
+
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw) as Partial<PersistedActiveDealState>;
+
+    const mergedSim: DealSimulatorProInput = {
+      ...DEFAULT_DEAL_SIMULATOR_PRO_INPUT,
+      ...(parsed.simProInput && typeof parsed.simProInput === 'object' ? parsed.simProInput : {}),
+    };
+
+    const parsedLevers =
+      parsed.levers && typeof parsed.levers === 'object' ? parsed.levers : DEFAULT_DEAL_LEVERS;
+    const mergedLevers: DealLeversState = {
+      ...DEFAULT_DEAL_LEVERS,
+      ...parsedLevers,
+      valueAddChips: Array.isArray(parsedLevers.valueAddChips)
+        ? (parsedLevers.valueAddChips as ValueAddChipId[])
+        : [...DEFAULT_DEAL_LEVERS.valueAddChips],
+    };
+
+    const syncedLocation =
+      parsed.syncedLocation &&
+      typeof parsed.syncedLocation === 'object' &&
+      typeof parsed.syncedLocation.address === 'string' &&
+      parsed.syncedLocation.address.trim().length > 0
+        ? parsed.syncedLocation
+        : null;
+
+    const validPerspectives: DealViewPerspective[] = ['buyer', 'seller', 'broker_split'];
+    const viewPerspective: DealViewPerspective =
+      typeof parsed.viewPerspective === 'string' &&
+      validPerspectives.includes(parsed.viewPerspective as DealViewPerspective)
+        ? (parsed.viewPerspective as DealViewPerspective)
+        : 'buyer';
+
+    const parsedEquip =
+      parsed.equipmentInput && typeof parsed.equipmentInput === 'object'
+        ? parsed.equipmentInput
+        : null;
+    const mergedEquip: EquipmentValuationInput = parsedEquip
+      ? {
+          ...cloneDefaultEquipmentInput(),
+          ...parsedEquip,
+          tiers:
+            Array.isArray(parsedEquip.tiers) && parsedEquip.tiers.length > 0
+              ? parsedEquip.tiers.map((tier, idx) => ({
+                  ...(DEFAULT_EQUIPMENT_TIERS[idx] ?? DEFAULT_EQUIPMENT_TIERS[0]),
+                  ...tier,
+                }))
+              : DEFAULT_EQUIPMENT_TIERS.map((t) => ({ ...t })),
+        }
+      : {
+          ...cloneDefaultEquipmentInput(),
+          averageAgeYears: equipmentBandToDefaultAge(mergedLevers.equipmentAge),
+        };
+
+    const rawWc =
+      typeof parsed.workingCapitalReserve === 'number' &&
+      Number.isFinite(parsed.workingCapitalReserve)
+        ? parsed.workingCapitalReserve
+        : DEFAULT_WORKING_CAPITAL_DOLLARS;
+    const workingCapitalReserve = Math.min(
+      MAX_WORKING_CAPITAL_DOLLARS,
+      Math.max(MIN_WORKING_CAPITAL_DOLLARS, Math.round(rawWc))
+    );
+
+    const utilityRates =
+      parsed.utilityRates &&
+      typeof parsed.utilityRates === 'object' &&
+      parsed.utilityRates.source === 'eia_live'
+        ? parsed.utilityRates
+        : null;
+
+    const censusDemographics =
+      parsed.censusDemographics &&
+      typeof parsed.censusDemographics === 'object' &&
+      parsed.censusDemographics.source === 'census_acs_live'
+        ? parsed.censusDemographics
+        : null;
+
+    const waterAudit =
+      parsed.waterAudit &&
+      typeof parsed.waterAudit === 'object' &&
+      typeof parsed.waterAudit.impliedMonthlyRevenue === 'number'
+        ? parsed.waterAudit
+        : null;
+
+    return {
+      syncedLocation,
+      simProInput: mergedSim,
+      levers: mergedLevers,
+      viewPerspective,
+      equipmentInput: mergedEquip,
+      workingCapitalReserve,
+      utilityRates,
+      censusDemographics,
+      waterAudit,
+      financialsVerified: Boolean(parsed.financialsVerified),
+      machineMixVerified: Boolean(parsed.machineMixVerified),
+      leaseAndTaxConfirmed: Boolean(parsed.leaseAndTaxConfirmed),
+    };
+  } catch {
+    return fallback;
+  }
+}
+
+export interface ActiveDealContextValue {
+  syncedLocation: SyncedCleanbiLocation | null;
+  simProInput: DealSimulatorProInput;
+  levers: DealLeversState;
+  viewPerspective: DealViewPerspective;
+  equipmentInput: EquipmentValuationInput;
+  workingCapitalReserve: number;
+  utilityRates: UtilityRatesResult | null;
+  censusDemographics: CensusDemographicsResult | null;
+  waterAudit: WaterBillAuditResult | null;
+  financialsVerified: boolean;
+  machineMixVerified: boolean;
+  leaseAndTaxConfirmed: boolean;
+  intelStatus: LiveIntelFetchStatus;
+  confidenceBreakdown: ConfidenceScoreBreakdown;
+  pricing: BuyerSellerPricingResult;
+  simProOutput: DealSimulatorProOutput;
+  portfolioLocations: LocationRecord[];
+  portfolioEquipment: EquipmentRecord[];
+  syncPortfolio: (locations: LocationRecord[], equipment: EquipmentRecord[]) => void;
+  syncCleanbiResult: (
+    gradeResult: FreeGradeResult,
+    liveLookup?: CleanbiLiveLookupResponse | null,
+    coordinates?: { lat: number; lng: number } | null
+  ) => void;
+  fetchLiveLocationIntel: (params: {
+    address?: string | null;
+    state?: string | null;
+    coordinates?: { lat: number; lng: number } | null;
+    skipCensus?: boolean;
+  }) => Promise<void>;
+  setWaterAudit: (audit: WaterBillAuditResult | null) => void;
+  setLeaseAndTaxConfirmed: (confirmed: boolean) => void;
+  setFinancialsVerified: (verified: boolean) => void;
+  setMachineMixVerified: (verified: boolean) => void;
+  clearSyncedLocation: () => void;
+  updateSimProInput: (patch: Partial<DealSimulatorProInput>) => void;
+  updateLevers: (patch: Partial<DealLeversState>) => void;
+  setViewPerspective: (mode: DealViewPerspective) => void;
+  updateEquipmentInput: (patch: Partial<EquipmentValuationInput>) => void;
+  updateEquipmentTier: (
+    tierId: EquipmentCapacityTierId,
+    patch: Partial<EquipmentCapacityTierRow>
+  ) => void;
+  setWorkingCapitalReserve: (amount: number) => void;
+  setValuationMode: (mode: ValuationBasisMode) => void;
+  clearValuationModeOverride: () => void;
+  toggleValueAddChip: (chipId: ValueAddChipId) => void;
+  applyRecommendedPrice: (target: 'recommended_ask' | 'max_sba' | 'target_negotiation') => void;
+  hydrateFromUrlSearch: (search: string) => void;
+  resetActiveDeal: (keepSyncedLocation?: boolean) => void;
+}
+
+const ActiveDealContext = createContext<ActiveDealContextValue | null>(null);
+
+export function ActiveDealProvider({ children }: { children: ReactNode }) {
+  const [state, setState] = useState<PersistedActiveDealState>(loadPersistedState);
+  const [portfolioLocations, setPortfolioLocations] = useState<LocationRecord[]>([]);
+  const [portfolioEquipment, setPortfolioEquipment] = useState<EquipmentRecord[]>([]);
+  const [intelStatus, setIntelStatus] = useState<LiveIntelFetchStatus>({
+    utilityLoading: false,
+    utilityError: null,
+    censusLoading: false,
+    censusError: null,
+    lastRequestedState: null,
+    lastRequestedCoords: null,
+  });
+
+  const syncPortfolio = useCallback(
+    (locations: LocationRecord[], equipment: EquipmentRecord[]) => {
+      setPortfolioLocations(locations);
+      setPortfolioEquipment(equipment);
+    },
+    []
+  );
+
+  // Persist to localStorage on every state mutation
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    } catch {
+      // Ignore storage quota or private-mode restriction
+    }
+  }, [state]);
+
+  // Keep DealSimulatorProOutput aligned with active value-add chips (Dexter Retool / Real Estate)
+  const effectiveSimProInput = useMemo<DealSimulatorProInput>(() => {
+    const chips = new Set(state.levers.valueAddChips);
+    const realEstate = chips.has('real_estate_included');
+    const dexterRetool = chips.has('dexter_retool');
+    const wdfOn = chips.has('wdf');
+    return {
+      ...state.simProInput,
+      propertyLabel:
+        state.simProInput.propertyLabel?.trim() ||
+        state.syncedLocation?.address ||
+        DEFAULT_DEAL_SIMULATOR_PRO_INPUT.propertyLabel,
+      retoolEnabled: dexterRetool || state.simProInput.retoolEnabled,
+      monthlyRent: realEstate ? 0 : state.simProInput.monthlyRent,
+      wdfMonthlyRevenue: wdfOn
+        ? Math.max(2_800, state.simProInput.wdfMonthlyRevenue)
+        : state.simProInput.wdfMonthlyRevenue,
+      sbaTermYears: realEstate
+        ? Math.max(state.simProInput.sbaTermYears, REAL_ESTATE_SBA_TERM_YEARS)
+        : state.simProInput.sbaTermYears,
+    };
+  }, [state.simProInput, state.levers.valueAddChips, state.syncedLocation]);
+
+  const simProOutput = useMemo(
+    () => evaluateDealSimulatorPro(effectiveSimProInput),
+    [effectiveSimProInput]
+  );
+
+  const pricing = useMemo(
+    () =>
+      evaluateActiveDealPricing(
+        state.simProInput,
+        state.levers,
+        state.equipmentInput,
+        state.workingCapitalReserve
+      ),
+    [state.simProInput, state.levers, state.equipmentInput, state.workingCapitalReserve]
+  );
+
+  const confidenceBreakdown = useMemo<ConfidenceScoreBreakdown>(
+    () =>
+      calculateDataConfidence({
+        hasAddressAndCleanbi: Boolean(state.syncedLocation),
+        utilityRates: state.utilityRates,
+        censusDemographics: state.censusDemographics,
+        hasFinancialsAndSbaTerms: state.financialsVerified,
+        hasExactMachineMix: state.machineMixVerified,
+        waterAudit: state.waterAudit,
+        leaseAndTaxConfirmed: state.leaseAndTaxConfirmed,
+      }),
+    [
+      state.syncedLocation,
+      state.utilityRates,
+      state.censusDemographics,
+      state.financialsVerified,
+      state.machineMixVerified,
+      state.waterAudit,
+      state.leaseAndTaxConfirmed,
+    ]
+  );
+
+  const fetchLiveLocationIntel = useCallback(
+    async (params: {
+      address?: string | null;
+      state?: string | null;
+      coordinates?: { lat: number; lng: number } | null;
+      skipCensus?: boolean;
+    }) => {
+      const resolvedState =
+        extractUsStateCode(params.state ?? '') ?? extractUsStateCode(params.address ?? '');
+      const coords =
+        params.coordinates &&
+        Number.isFinite(params.coordinates.lat) &&
+        Number.isFinite(params.coordinates.lng)
+          ? params.coordinates
+          : null;
+
+      setIntelStatus({
+        utilityLoading: Boolean(resolvedState),
+        utilityError: resolvedState
+          ? null
+          : 'Include a 2-letter U.S. state code (e.g., TX, CA) to pull live EIA commercial utility rates.',
+        censusLoading: Boolean(coords) && !params.skipCensus,
+        censusError: params.skipCensus
+          ? null
+          : coords
+            ? null
+            : 'GPS coordinates unavailable — select a geocoded U.S. address to pull live Census ACS tract demographics.',
+        lastRequestedState: resolvedState,
+        lastRequestedCoords: coords,
+      });
+
+      const tasks: Promise<void>[] = [];
+
+      if (resolvedState) {
+        tasks.push(
+          (async () => {
+            try {
+              const resp = await fetch(
+                `/api/intel/utility-rates?state=${encodeURIComponent(resolvedState)}`
+              );
+              const payload = (await resp.json().catch(() => null)) as {
+                ok?: boolean;
+                data?: UtilityRatesResult;
+                error?: string;
+              } | null;
+              if (!resp.ok || !payload?.ok || !payload.data) {
+                const errMsg =
+                  payload?.error || `EIA utility rate lookup failed (HTTP ${resp.status}).`;
+                setState((prev) => ({ ...prev, utilityRates: null }));
+                setIntelStatus((prev) => ({
+                  ...prev,
+                  utilityLoading: false,
+                  utilityError: errMsg,
+                }));
+                return;
+              }
+              setState((prev) => ({ ...prev, utilityRates: payload.data ?? null }));
+              setIntelStatus((prev) => ({
+                ...prev,
+                utilityLoading: false,
+                utilityError: null,
+              }));
+            } catch (err) {
+              setState((prev) => ({ ...prev, utilityRates: null }));
+              setIntelStatus((prev) => ({
+                ...prev,
+                utilityLoading: false,
+                utilityError:
+                  err instanceof Error
+                    ? err.message
+                    : 'Network error fetching live EIA commercial utility rates.',
+              }));
+            }
+          })()
+        );
+      } else {
+        setState((prev) => ({ ...prev, utilityRates: null }));
+      }
+
+      if (coords && !params.skipCensus) {
+        tasks.push(
+          (async () => {
+            try {
+              const resp = await fetch(
+                `/api/intel/demographics?lat=${encodeURIComponent(
+                  String(coords.lat)
+                )}&lng=${encodeURIComponent(String(coords.lng))}`
+              );
+              const payload = (await resp.json().catch(() => null)) as {
+                ok?: boolean;
+                data?: CensusDemographicsResult;
+                error?: string;
+              } | null;
+              if (!resp.ok || !payload?.ok || !payload.data) {
+                const errMsg =
+                  payload?.error || `Census ACS tract lookup failed (HTTP ${resp.status}).`;
+                setState((prev) => ({ ...prev, censusDemographics: null }));
+                setIntelStatus((prev) => ({
+                  ...prev,
+                  censusLoading: false,
+                  censusError: errMsg,
+                }));
+                return;
+              }
+              setState((prev) => ({ ...prev, censusDemographics: payload.data ?? null }));
+              setIntelStatus((prev) => ({
+                ...prev,
+                censusLoading: false,
+                censusError: null,
+              }));
+            } catch (err) {
+              setState((prev) => ({ ...prev, censusDemographics: null }));
+              setIntelStatus((prev) => ({
+                ...prev,
+                censusLoading: false,
+                censusError:
+                  err instanceof Error
+                    ? err.message
+                    : 'Network error fetching live U.S. Census tract demographics.',
+              }));
+            }
+          })()
+        );
+      } else if (!params.skipCensus) {
+        setState((prev) => ({ ...prev, censusDemographics: null }));
+      }
+
+      await Promise.all(tasks);
+    },
+    []
+  );
+
+  const setWaterAudit = useCallback((audit: WaterBillAuditResult | null) => {
+    setState((prev) => ({
+      ...prev,
+      waterAudit: audit,
+    }));
+  }, []);
+
+  const setLeaseAndTaxConfirmed = useCallback((confirmed: boolean) => {
+    setState((prev) => ({
+      ...prev,
+      leaseAndTaxConfirmed: confirmed,
+    }));
+  }, []);
+
+  const setFinancialsVerified = useCallback((verified: boolean) => {
+    setState((prev) => ({
+      ...prev,
+      financialsVerified: verified,
+    }));
+  }, []);
+
+  const setMachineMixVerified = useCallback((verified: boolean) => {
+    setState((prev) => ({
+      ...prev,
+      machineMixVerified: verified,
+    }));
+  }, []);
+
+  const syncCleanbiResult = useCallback(
+    (
+      gradeResult: FreeGradeResult,
+      liveLookup?: CleanbiLiveLookupResponse | null,
+      coordinates?: { lat: number; lng: number } | null
+    ) => {
+      const benchmarks = deriveRegionalBenchmarks(gradeResult);
+      const resolvedCoords = liveLookup?.coordinates ?? coordinates ?? null;
+      const competitors =
+        liveLookup?.enrichmentMode === 'live_google_maps' && liveLookup.gradeResult
+          ? liveLookup.gradeResult.competitorsWithin1_5Miles
+          : gradeResult.competitorsWithin1_5Miles;
+
+      const syncedLocation: SyncedCleanbiLocation = {
+        address: gradeResult.normalizedAddress,
+        grade: gradeResult.grade,
+        score: gradeResult.score,
+        renterDensityPercent: gradeResult.renterDensityPercent,
+        medianHouseholdIncome: gradeResult.medianHouseholdIncome,
+        competitorsWithin1_5Miles: competitors,
+        estimatedPopulation1Mile: gradeResult.estimatedPopulation1Mile,
+        marketSignal: gradeResult.marketSignal,
+        regionalBenchmarkMonthlyGross: benchmarks.regionalBenchmarkMonthlyGross,
+        regionalBenchmarkMonthlyRent: benchmarks.regionalBenchmarkMonthlyRent,
+        regionalWaterCostPerKGal: benchmarks.regionalWaterCostPerKGal,
+        coordinates: resolvedCoords,
+        syncedAt: new Date().toISOString(),
+      };
+
+      const nextBand = gradeToCleanbiBand(gradeResult.grade);
+
+      const inlineCensus = liveLookup?.censusDemographics ?? null;
+
+      setState((prev) => ({
+        ...prev,
+        syncedLocation,
+        censusDemographics: inlineCensus ?? prev.censusDemographics,
+        simProInput: {
+          ...prev.simProInput,
+          propertyLabel: gradeResult.normalizedAddress,
+          waterSewerCostPerKGal: benchmarks.regionalWaterCostPerKGal,
+        },
+        levers: {
+          ...prev.levers,
+          cleanbiBand: nextBand,
+          cleanbiOverridden: false,
+        },
+      }));
+
+      // Auto-pull live EIA commercial utility rates + U.S. Census ACS tract demographics (if not already embedded)
+      void fetchLiveLocationIntel({
+        address: gradeResult.normalizedAddress,
+        coordinates: resolvedCoords,
+        skipCensus: Boolean(inlineCensus),
+      });
+    },
+    [fetchLiveLocationIntel]
+  );
+
+  const clearSyncedLocation = useCallback(() => {
+    setState((prev) => ({
+      ...prev,
+      syncedLocation: null,
+      utilityRates: null,
+      censusDemographics: null,
+      simProInput: {
+        ...prev.simProInput,
+        propertyLabel: DEFAULT_DEAL_SIMULATOR_PRO_INPUT.propertyLabel,
+      },
+    }));
+    setIntelStatus({
+      utilityLoading: false,
+      utilityError: null,
+      censusLoading: false,
+      censusError: null,
+      lastRequestedState: null,
+      lastRequestedCoords: null,
+    });
+  }, []);
+
+  const updateSimProInput = useCallback((patch: Partial<DealSimulatorProInput>) => {
+    setState((prev) => {
+      const nextSim: DealSimulatorProInput = { ...prev.simProInput, ...patch };
+      if (typeof nextSim.askingPrice === 'number') {
+        nextSim.askingPrice = Math.min(MAX_ASKING_PRICE, Math.max(0, nextSim.askingPrice));
+      }
+      if (typeof nextSim.monthlyGrossRevenue === 'number') {
+        nextSim.monthlyGrossRevenue = Math.min(
+          MAX_MONTHLY_GROSS_REVENUE,
+          Math.max(0, nextSim.monthlyGrossRevenue)
+        );
+      }
+      if (typeof nextSim.managerSalaryAnnual === 'number') {
+        nextSim.managerSalaryAnnual = Math.min(
+          MAX_MANAGER_SALARY,
+          Math.max(0, Math.round(nextSim.managerSalaryAnnual))
+        );
+      }
+      let nextChips = prev.levers.valueAddChips;
+      // Keep Dexter Retool chip synchronized when retoolEnabled checkbox is toggled directly
+      if (typeof patch.retoolEnabled === 'boolean') {
+        const hasChip = nextChips.includes('dexter_retool');
+        if (patch.retoolEnabled && !hasChip) {
+          nextChips = [...nextChips, 'dexter_retool'];
+        } else if (!patch.retoolEnabled && hasChip) {
+          nextChips = nextChips.filter((c) => c !== 'dexter_retool');
+        }
+      }
+      const touchedFinancials =
+        'monthlyGrossRevenue' in patch ||
+        'monthlyRent' in patch ||
+        'askingPrice' in patch ||
+        'sbaRatePercent' in patch ||
+        'sbaTermYears' in patch ||
+        'downPaymentPercent' in patch;
+
+      return {
+        ...prev,
+        simProInput: nextSim,
+        levers: { ...prev.levers, valueAddChips: nextChips },
+        financialsVerified: prev.financialsVerified || touchedFinancials,
+      };
+    });
+  }, []);
+
+  const updateLevers = useCallback((patch: Partial<DealLeversState>) => {
+    setState((prev) => {
+      const nextEquipmentInput =
+        patch.equipmentAge && patch.equipmentAge !== prev.levers.equipmentAge
+          ? {
+              ...prev.equipmentInput,
+              averageAgeYears: equipmentBandToDefaultAge(patch.equipmentAge),
+            }
+          : prev.equipmentInput;
+      return {
+        ...prev,
+        levers: { ...prev.levers, ...patch },
+        equipmentInput: nextEquipmentInput,
+      };
+    });
+  }, []);
+
+  const setViewPerspective = useCallback((mode: DealViewPerspective) => {
+    setState((prev) => ({
+      ...prev,
+      viewPerspective: mode,
+    }));
+  }, []);
+
+  const updateEquipmentInput = useCallback((patch: Partial<EquipmentValuationInput>) => {
+    setState((prev) => {
+      const nextEquipment: EquipmentValuationInput = {
+        ...prev.equipmentInput,
+        ...patch,
+      };
+      if (typeof patch.averageAgeYears === 'number' && Number.isFinite(patch.averageAgeYears)) {
+        nextEquipment.averageAgeYears = Math.min(25, Math.max(0, Math.round(patch.averageAgeYears)));
+      }
+      if (
+        typeof patch.infrastructureBuildoutValue === 'number' &&
+        Number.isFinite(patch.infrastructureBuildoutValue)
+      ) {
+        nextEquipment.infrastructureBuildoutValue = Math.min(
+          1_000_000,
+          Math.max(0, Math.round(patch.infrastructureBuildoutValue))
+        );
+      }
+
+      const nextAgeBand =
+        typeof patch.averageAgeYears === 'number'
+          ? ageYearsToEquipmentBand(nextEquipment.averageAgeYears)
+          : prev.levers.equipmentAge;
+
+      return {
+        ...prev,
+        equipmentInput: nextEquipment,
+        machineMixVerified: true,
+        levers:
+          nextAgeBand !== prev.levers.equipmentAge
+            ? { ...prev.levers, equipmentAge: nextAgeBand }
+            : prev.levers,
+      };
+    });
+  }, []);
+
+  const updateEquipmentTier = useCallback(
+    (tierId: EquipmentCapacityTierId, patch: Partial<EquipmentCapacityTierRow>) => {
+      setState((prev) => {
+        const nextTiers = prev.equipmentInput.tiers.map((tier) => {
+          if (tier.id !== tierId) return tier;
+          return {
+            ...tier,
+            ...patch,
+            washerCount: Math.min(
+              120,
+              Math.max(0, Math.round(patch.washerCount ?? tier.washerCount))
+            ),
+            dryerCount: Math.min(
+              150,
+              Math.max(0, Math.round(patch.dryerCount ?? tier.dryerCount))
+            ),
+            washerUnitCost: Math.min(
+              75_000,
+              Math.max(0, Math.round(patch.washerUnitCost ?? tier.washerUnitCost))
+            ),
+            dryerUnitCost: Math.min(
+              40_000,
+              Math.max(0, Math.round(patch.dryerUnitCost ?? tier.dryerUnitCost))
+            ),
+          };
+        });
+
+        const totalWashers = nextTiers.reduce((acc, row) => acc + row.washerCount, 0);
+        return {
+          ...prev,
+          equipmentInput: {
+            ...prev.equipmentInput,
+            tiers: nextTiers,
+          },
+          machineMixVerified: true,
+          simProInput:
+            totalWashers > 0
+              ? { ...prev.simProInput, washerCount: totalWashers }
+              : prev.simProInput,
+        };
+      });
+    },
+    []
+  );
+
+  const setWorkingCapitalReserve = useCallback((amount: number) => {
+    const safe = Number.isFinite(amount) ? amount : DEFAULT_WORKING_CAPITAL_DOLLARS;
+    const clamped = Math.min(
+      MAX_WORKING_CAPITAL_DOLLARS,
+      Math.max(MIN_WORKING_CAPITAL_DOLLARS, Math.round(safe))
+    );
+    setState((prev) => ({
+      ...prev,
+      workingCapitalReserve: clamped,
+    }));
+  }, []);
+
+  const setValuationMode = useCallback((mode: ValuationBasisMode) => {
+    setState((prev) => ({
+      ...prev,
+      levers: {
+        ...prev.levers,
+        valuationMode: mode,
+        valuationModeManualOverride: true,
+      },
+    }));
+  }, []);
+
+  const clearValuationModeOverride = useCallback(() => {
+    setState((prev) => ({
+      ...prev,
+      levers: {
+        ...prev.levers,
+        valuationModeManualOverride: false,
+      },
+    }));
+  }, []);
+
+  const toggleValueAddChip = useCallback((chipId: ValueAddChipId) => {
+    setState((prev) => {
+      const exists = prev.levers.valueAddChips.includes(chipId);
+      const nextChips = exists
+        ? prev.levers.valueAddChips.filter((c) => c !== chipId)
+        : [...prev.levers.valueAddChips, chipId];
+
+      const nextSim = { ...prev.simProInput };
+      if (chipId === 'dexter_retool') {
+        nextSim.retoolEnabled = !exists;
+      }
+      if (chipId === 'wdf' && !exists && nextSim.wdfMonthlyRevenue < 2_800) {
+        nextSim.wdfMonthlyRevenue = 3_500;
+      }
+      if (chipId === 'vend_price_lift' && !exists && nextSim.vendLiftDollars <= 0) {
+        nextSim.vendLiftDollars = 0.5;
+      }
+
+      return {
+        ...prev,
+        simProInput: nextSim,
+        levers: {
+          ...prev.levers,
+          valueAddChips: nextChips,
+        },
+      };
+    });
+  }, []);
+
+  const applyRecommendedPrice = useCallback(
+    (target: 'recommended_ask' | 'max_sba' | 'target_negotiation') => {
+      const nextPrice =
+        target === 'recommended_ask'
+          ? pricing.recommendedAskingPrice
+          : target === 'max_sba'
+            ? pricing.maxSbaBankableOffer
+            : pricing.targetNegotiationPrice;
+      if (nextPrice > 0) {
+        const rounded = Math.min(
+          MAX_ASKING_PRICE,
+          Math.max(25_000, Math.round(nextPrice / 1_000) * 1_000)
+        );
+        setState((prev) => ({
+          ...prev,
+          simProInput: {
+            ...prev.simProInput,
+            askingPrice: rounded,
+          },
+        }));
+      }
+    },
+    [pricing.recommendedAskingPrice, pricing.maxSbaBankableOffer, pricing.targetNegotiationPrice]
+  );
+
+  const hydrateFromUrlSearch = useCallback((search: string) => {
+    if (!search || search.length <= 1) return;
+    const params = new URLSearchParams(search);
+    const price = Number(params.get('price'));
+    const annualGross = Number(params.get('gross'));
+    const rent = Number(params.get('rent'));
+    const down = Number(params.get('down'));
+    const rate = Number(params.get('rate'));
+    const mgr = Number(params.get('mgr'));
+    const label = params.get('label');
+    const mode = params.get('mode');
+
+    const patch: Partial<DealSimulatorProInput> = {};
+    if (Number.isFinite(price) && price >= 25_000) {
+      patch.askingPrice = Math.min(MAX_ASKING_PRICE, Math.round(price));
+    }
+    if (Number.isFinite(annualGross) && annualGross >= 24_000) {
+      patch.monthlyGrossRevenue = Math.min(
+        MAX_MONTHLY_GROSS_REVENUE,
+        Math.round(annualGross / 12)
+      );
+    }
+    if (Number.isFinite(rent) && rent >= 500) patch.monthlyRent = Math.round(rent);
+    if (Number.isFinite(down) && down >= 5 && down <= 100) patch.downPaymentPercent = down;
+    if (Number.isFinite(rate) && rate >= 3 && rate <= 18) patch.sbaRatePercent = rate;
+    if (Number.isFinite(mgr) && mgr >= 0 && mgr <= MAX_MANAGER_SALARY) {
+      patch.managerSalaryAnnual = Math.round(mgr);
+    }
+    if (label && label.trim()) patch.propertyLabel = label.trim().slice(0, 140);
+
+    if (Object.keys(patch).length > 0 || mode === 'sde' || mode === 'ebitda') {
+      setState((prev) => ({
+        ...prev,
+        simProInput: { ...prev.simProInput, ...patch },
+        levers:
+          mode === 'sde' || mode === 'ebitda'
+            ? {
+                ...prev.levers,
+                valuationMode: mode,
+                valuationModeManualOverride: true,
+              }
+            : prev.levers,
+      }));
+    }
+  }, []);
+
+  const resetActiveDeal = useCallback((keepSyncedLocation = true) => {
+    setState((prev) => {
+      const keptLocation = keepSyncedLocation ? prev.syncedLocation : null;
+      return {
+        ...prev,
+        syncedLocation: keptLocation,
+        simProInput: {
+          ...DEFAULT_DEAL_SIMULATOR_PRO_INPUT,
+          propertyLabel:
+            keptLocation?.address || DEFAULT_DEAL_SIMULATOR_PRO_INPUT.propertyLabel,
+          waterSewerCostPerKGal:
+            keptLocation?.regionalWaterCostPerKGal ||
+            DEFAULT_DEAL_SIMULATOR_PRO_INPUT.waterSewerCostPerKGal,
+        },
+        levers: {
+          ...DEFAULT_DEAL_LEVERS,
+          cleanbiBand: keptLocation ? gradeToCleanbiBand(keptLocation.grade) : 'B',
+          cleanbiOverridden: false,
+          valueAddChips: [...DEFAULT_DEAL_LEVERS.valueAddChips],
+        },
+        equipmentInput: cloneDefaultEquipmentInput(),
+        workingCapitalReserve: DEFAULT_WORKING_CAPITAL_DOLLARS,
+        utilityRates: keepSyncedLocation ? prev.utilityRates : null,
+        censusDemographics: keepSyncedLocation ? prev.censusDemographics : null,
+        waterAudit: null,
+        financialsVerified: false,
+        machineMixVerified: false,
+        leaseAndTaxConfirmed: false,
+      };
+    });
+  }, []);
+
+  const value = useMemo<ActiveDealContextValue>(
+    () => ({
+      syncedLocation: state.syncedLocation,
+      simProInput: state.simProInput,
+      levers: state.levers,
+      viewPerspective: state.viewPerspective,
+      equipmentInput: state.equipmentInput,
+      workingCapitalReserve: state.workingCapitalReserve,
+      utilityRates: state.utilityRates,
+      censusDemographics: state.censusDemographics,
+      waterAudit: state.waterAudit,
+      financialsVerified: state.financialsVerified,
+      machineMixVerified: state.machineMixVerified,
+      leaseAndTaxConfirmed: state.leaseAndTaxConfirmed,
+      intelStatus,
+      confidenceBreakdown,
+      pricing,
+      simProOutput,
+      portfolioLocations,
+      portfolioEquipment,
+      syncPortfolio,
+      syncCleanbiResult,
+      fetchLiveLocationIntel,
+      setWaterAudit,
+      setLeaseAndTaxConfirmed,
+      setFinancialsVerified,
+      setMachineMixVerified,
+      clearSyncedLocation,
+      updateSimProInput,
+      updateLevers,
+      setViewPerspective,
+      updateEquipmentInput,
+      updateEquipmentTier,
+      setWorkingCapitalReserve,
+      setValuationMode,
+      clearValuationModeOverride,
+      toggleValueAddChip,
+      applyRecommendedPrice,
+      hydrateFromUrlSearch,
+      resetActiveDeal,
+    }),
+    [
+      state.syncedLocation,
+      state.simProInput,
+      state.levers,
+      state.viewPerspective,
+      state.equipmentInput,
+      state.workingCapitalReserve,
+      state.utilityRates,
+      state.censusDemographics,
+      state.waterAudit,
+      state.financialsVerified,
+      state.machineMixVerified,
+      state.leaseAndTaxConfirmed,
+      intelStatus,
+      confidenceBreakdown,
+      pricing,
+      simProOutput,
+      portfolioLocations,
+      portfolioEquipment,
+      syncPortfolio,
+      syncCleanbiResult,
+      fetchLiveLocationIntel,
+      setWaterAudit,
+      setLeaseAndTaxConfirmed,
+      setFinancialsVerified,
+      setMachineMixVerified,
+      clearSyncedLocation,
+      updateSimProInput,
+      updateLevers,
+      setViewPerspective,
+      updateEquipmentInput,
+      updateEquipmentTier,
+      setWorkingCapitalReserve,
+      setValuationMode,
+      clearValuationModeOverride,
+      toggleValueAddChip,
+      applyRecommendedPrice,
+      hydrateFromUrlSearch,
+      resetActiveDeal,
+    ]
+  );
+
+  return <ActiveDealContext.Provider value={value}>{children}</ActiveDealContext.Provider>;
+}
+
+export function useActiveDeal(): ActiveDealContextValue {
+  const ctx = useContext(ActiveDealContext);
+  if (!ctx) {
+    throw new Error('useActiveDeal must be used within an ActiveDealProvider');
+  }
+  return ctx;
+}
