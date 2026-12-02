@@ -3,6 +3,7 @@ import {
   ArrowDown,
   ArrowUp,
   ArrowUpDown,
+  BarChart3,
   Briefcase,
   Building2,
   Calculator,
@@ -59,6 +60,7 @@ import BuyersCrmTab from './BuyersCrmTab';
 import LiveDealDossierView from '../LiveDealDossierView';
 import UnderwritingBovView, { type UnderwritingTab } from '../UnderwritingBovView';
 import EmailAutomationView from '../EmailAutomationView';
+import AnalyticsCommandView from '../AnalyticsCommandView';
 import ContentSeoEngineView from '../ContentSeoEngineView';
 import PartnerMenuView from '../PartnerMenuView';
 import GoogleWorkspaceSuite from '../GoogleWorkspaceSuite';
@@ -103,7 +105,9 @@ import PortfolioRevenueTrendChart from '../../components/PortfolioRevenueTrendCh
 import { PORTFOLIO_DATE_RANGE_OPTIONS } from '../../components/PortfolioDateRangePicker';
 import PortfolioSummaryCards from '../../components/PortfolioSummaryCards';
 import PerformanceScoreInfoTooltip from '../../components/PerformanceScoreInfoTooltip';
+import CleanbiScoreInfoTooltip from '../../components/CleanbiScoreInfoTooltip';
 import PerformanceScoreSparkline from '../../components/PerformanceScoreSparkline';
+import { computeCleanbiScoreBreakdown } from '../../engines/cleanbi-scoring-breakdown';
 import {
   buildPortfolioSummaryMetrics,
   type LocationPerformanceTier,
@@ -163,6 +167,7 @@ const NAV_ITEMS: {
   icon: typeof Building2;
 }[] = [
   { id: 'broker-desk', label: 'Broker Desk', shortLabel: 'Broker Desk', group: 'brokerage', icon: Briefcase },
+  { id: 'analytics', label: 'Analytics & Carts', shortLabel: 'Analytics', group: 'brokerage', icon: BarChart3 },
   { id: 'buyers-crm', label: 'Buyers CRM', shortLabel: 'Buyers CRM', group: 'brokerage', icon: Users },
   { id: 'deal-dossier', label: 'Live Deal Dossier', shortLabel: 'Deal Dossier', group: 'brokerage', icon: Radar },
   { id: 'underwriting', label: 'Underwriting & BOV', shortLabel: 'Underwriting', group: 'brokerage', icon: ClipboardCheck },
@@ -203,9 +208,11 @@ export default function BrokerWorkspaceApp({
 
   const [locations, setLocations] = useState<LocationRecord[]>([]);
   const [equipment, setEquipment] = useState<EquipmentRecord[]>([]);
+  const [unreadAlertCount, setUnreadAlertCount] = useState<number>(0);
   const [section, setSection] = useState<WorkspaceSection>(() => {
     const params = new URLSearchParams(window.location.search);
     const requestedTab = params.get('tab');
+    if (requestedTab === 'analytics') return 'analytics';
     if (requestedTab === 'buyers-crm') return 'buyers-crm';
     if (requestedTab === 'deal-dossier') return 'deal-dossier';
     if (requestedTab === 'calculators') return 'calculators';
@@ -270,6 +277,7 @@ export default function BrokerWorkspaceApp({
     if (!authReady || !isAdmin) {
       setLocations([]);
       setEquipment([]);
+      setUnreadAlertCount(0);
       return;
     }
 
@@ -279,6 +287,10 @@ export default function BrokerWorkspaceApp({
     );
     const eqQuery = query(
       collection(db, 'equipment'),
+      where('workspaceScope', '==', WORKSPACE_SCOPE)
+    );
+    const alertsQuery = query(
+      collection(db, 'activity_alerts'),
       where('workspaceScope', '==', WORKSPACE_SCOPE)
     );
 
@@ -352,9 +364,24 @@ export default function BrokerWorkspaceApp({
       }
     );
 
+    const unsubAlerts = onSnapshot(
+      alertsQuery,
+      (snapshot) => {
+        const unread = snapshot.docs.reduce((acc, snap) => {
+          const d = snap.data() as Record<string, unknown>;
+          return d.read === false ? acc + 1 : acc;
+        }, 0);
+        setUnreadAlertCount(unread);
+      },
+      (err) => {
+        handleFirestoreError(err, OperationType.LIST, 'activity_alerts');
+      }
+    );
+
     return () => {
       unsubLocations();
       unsubEquipment();
+      unsubAlerts();
     };
   }, [authReady, isAdmin]);
 
@@ -386,6 +413,18 @@ export default function BrokerWorkspaceApp({
     () => new Map<string, PortfolioStoreMetric>(portfolioMetrics.stores.map((s) => [s.locationId, s])),
     [portfolioMetrics.stores]
   );
+
+  const syncedCleanbiBreakdown = useMemo(() => {
+    if (!syncedLocation) return null;
+    return computeCleanbiScoreBreakdown({
+      displayedScore: syncedLocation.score,
+      renterDensityPercent: syncedLocation.renterDensityPercent,
+      medianHouseholdIncome: syncedLocation.medianHouseholdIncome,
+      competitorsWithin1_5Miles: syncedLocation.competitorsWithin1_5Miles,
+      estimatedPopulation1Mile: syncedLocation.estimatedPopulation1Mile,
+      hasLiveLookup: true,
+    });
+  }, [syncedLocation]);
 
   const performanceScoreByLocationId = useMemo(
     () => new Map<string, number>(portfolioMetrics.stores.map((s) => [s.locationId, s.performanceScore])),
@@ -1072,17 +1111,28 @@ export default function BrokerWorkspaceApp({
                     key={item.id}
                     type="button"
                     onClick={() => setSection(item.id)}
-                    className={`w-full min-h-[40px] px-3 py-2 rounded-md text-sm font-medium flex items-center gap-3 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C8A661] ${
+                    className={`w-full min-h-[40px] px-3 py-2 rounded-md text-sm font-medium flex items-center justify-between gap-3 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C8A661] ${
                       isActive
                         ? 'bg-[#0A1628] text-white'
                         : 'text-slate-600 hover:text-[#0A1628] hover:bg-slate-100/80'
                     }`}
                   >
-                    <Icon
-                      className={`w-4 h-4 shrink-0 ${isActive ? 'text-[#C8A661]' : ''}`}
-                      aria-hidden="true"
-                    />
-                    <span>{item.label}</span>
+                    <span className="flex items-center gap-3">
+                      <Icon
+                        className={`w-4 h-4 shrink-0 ${isActive ? 'text-[#C8A661]' : ''}`}
+                        aria-hidden="true"
+                      />
+                      <span>{item.label}</span>
+                    </span>
+                    {item.id === 'analytics' && unreadAlertCount > 0 && (
+                      <span
+                        className={`font-mono text-xs tabular-nums ${
+                          isActive ? 'text-[#C8A661]' : 'text-[#2BB5B2]'
+                        }`}
+                      >
+                        {unreadAlertCount}
+                      </span>
+                    )}
                   </button>
                 );
               })}
@@ -1177,6 +1227,9 @@ export default function BrokerWorkspaceApp({
                 onOpenPublicBuyers={() => navigateTo('/buy-a-laundromat')}
                 onOpenPublicSellers={() => navigateTo('/sell-your-laundromat')}
               />
+            )}
+            {section === 'analytics' && (
+              <AnalyticsCommandView getIdToken={getIdToken} />
             )}
             {section === 'buyers-crm' && (
               <BuyersCrmTab getIdToken={getIdToken} />
@@ -1516,6 +1569,7 @@ export default function BrokerWorkspaceApp({
                   totalLocationsCount={locations.length}
                   isFiltered={dashboardState.isFiltered}
                   dateRange={portfolioDateRange}
+                  onOpenCleanbiProspector={() => setSection('cleanbi')}
                 />
 
                 {/* Locations */}
@@ -1979,8 +2033,39 @@ export default function BrokerWorkspaceApp({
                                             {perfTier}
                                           </span>
                                         </div>
-                                        <div className="text-[11px] font-mono tabular-nums text-slate-500 whitespace-nowrap">
-                                          CLEANBI {storeMetric?.cleanbiScore ?? 0} · {compactRev}
+                                        <div className="inline-flex items-center justify-end gap-1 text-[11px] font-mono tabular-nums text-slate-500 whitespace-nowrap">
+                                          <span>CLEANBI {storeMetric?.cleanbiScore ?? 0}</span>
+                                          <CleanbiScoreInfoTooltip
+                                            variant="store_row"
+                                            score={storeMetric?.cleanbiScore ?? null}
+                                            siteBreakdown={
+                                              syncedLocation &&
+                                              syncedLocation.address.trim().toLowerCase().replace(/\s+/g, ' ') ===
+                                                loc.address.trim().toLowerCase().replace(/\s+/g, ' ')
+                                                ? syncedCleanbiBreakdown
+                                                : null
+                                            }
+                                            storeContext={{
+                                              storeName: loc.name,
+                                              address: loc.address,
+                                              status: loc.status,
+                                              explicitSavedScore: loc.cleanbiScore ?? null,
+                                              isSyncedAddress: Boolean(
+                                                syncedLocation &&
+                                                  syncedLocation.address.trim().toLowerCase().replace(/\s+/g, ' ') ===
+                                                    loc.address.trim().toLowerCase().replace(/\s+/g, ' ')
+                                              ),
+                                              machineCount: storeMetric?.machineCount ?? 0,
+                                              operationalCount: storeMetric?.operationalCount ?? 0,
+                                              monthlyRent: loc.monthlyRent,
+                                              monthlyRevenue: storeMetric?.monthlyRevenue ?? 0,
+                                              rentToRevenuePercent: storeMetric?.rentToRevenuePercent ?? 0,
+                                            }}
+                                            onOpenCleanbiProspector={() => setSection('cleanbi')}
+                                            testId={`store-cleanbi-info-${loc.id}`}
+                                          />
+                                          <span aria-hidden="true">·</span>
+                                          <span>{compactRev}</span>
                                         </div>
                                       </div>
                                       {storeMetric && (

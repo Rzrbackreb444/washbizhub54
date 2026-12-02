@@ -87,12 +87,16 @@ export function createUnderwritingIntelRouter(
       return;
     }
 
+    const forceRefresh = req.query.refresh === '1' || req.query.refresh === 'true';
+
     try {
-      const { data, cached } = await fetchCommercialUtilityRates(
-        parsedState.data,
-        deps.eiaOptions ? deps.eiaOptions() : {}
-      );
+      const baseOptions = deps.eiaOptions ? deps.eiaOptions() : {};
+      const { data, cached } = await fetchCommercialUtilityRates(parsedState.data, {
+        ...baseOptions,
+        forceRefresh,
+      });
       res.setHeader('X-Cache', cached ? 'HIT' : 'MISS');
+      res.setHeader('X-EIA-Source', data.source);
       res.json({ ok: true, cached, data });
     } catch (err) {
       if (err instanceof EiaUtilityError) {

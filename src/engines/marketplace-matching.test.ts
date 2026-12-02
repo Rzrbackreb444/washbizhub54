@@ -212,7 +212,11 @@ test('filterAndRankMarketplaceListings filters by NDA, Real Estate, search query
   assert.equal(reOnly[0].listing.id, 'lst-oh-retool');
 });
 
-test('sanitizeVideoEmbedUrl enforces strict HTTPS allowlist and blocks XSS/arbitrary URLs', () => {
+test('sanitizeVideoEmbedUrl enforces strict HTTPS + safe local /assets allowlist and blocks XSS/traversal', () => {
+  assert.deepEqual(sanitizeVideoEmbedUrl('/assets/video/cleanbi-grading-guide.mp4'), {
+    kind: 'video',
+    src: '/assets/video/cleanbi-grading-guide.mp4',
+  });
   assert.deepEqual(sanitizeVideoEmbedUrl('https://www.youtube.com/watch?v=dQw4w9WgXcQ'), {
     kind: 'iframe',
     src: 'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?rel=0',
@@ -230,7 +234,8 @@ test('sanitizeVideoEmbedUrl enforces strict HTTPS allowlist and blocks XSS/arbit
     src: 'https://cdn.washbizhub.com/tours/store1.mp4',
   });
 
-  // Malicious or non-allowlisted inputs must return null
+  // Malicious, traversal, or non-allowlisted inputs must return null
+  assert.equal(sanitizeVideoEmbedUrl('/assets/../etc/passwd.mp4'), null);
   assert.equal(sanitizeVideoEmbedUrl('javascript:alert(1)'), null);
   assert.equal(sanitizeVideoEmbedUrl('data:text/html,<script>alert(1)</script>'), null);
   assert.equal(sanitizeVideoEmbedUrl('http://www.youtube.com/watch?v=dQw4w9WgXcQ'), null);
@@ -265,3 +270,60 @@ test('buildMarketplaceNdaText and buildSimProPrefillFromListing produce clean un
   assert.equal(prefillRe.downPaymentPercent, 15);
   assert.ok(prefillRe.propertyLabel?.includes('1840 Parsons Ave'));
 });
+
+test('seller-direct listings with undisclosed P&L search by ZIP/model, sanitize tel links, and model sensible baseline prefill', async () => {
+  const { hasDisclosedFinancials, sanitizeTelHref } = await import('./marketplace-matching.ts');
+  assert.equal(hasDisclosedFinancials(SAMPLE_LISTINGS[0]), true);
+
+  const houstonListing: MarketplaceListing = {
+    ...SAMPLE_LISTINGS[0],
+    id: 'wbh-houston-77035-tran',
+    codeName: 'Houston 77035 Owner-Operated Laundromat',
+    headline: '1,700 Sq Ft Dexter & Huebsch Coin Laundromat + Bonus Alteration Room',
+    city: 'Houston',
+    state: 'TX',
+    zipCode: '77035',
+    metroArea: 'Southwest Houston, TX 77035',
+    archetype: 'value_add_retool',
+    ndaRequired: false,
+    askingPrice: 80_000,
+    askingPriceNote: 'OBO',
+    annualGross: 0,
+    annualSde: 0,
+    monthlyRent: 0,
+    leaseYearsRemaining: 0,
+    realEstateIncluded: false,
+    washerCount: 22,
+    dryerCount: 14,
+    sqFt: 1_700,
+    sellerDirectPhone: '713-240-5812',
+    highlights: ['7x Dexter T-600 quadruple load, 8x Dexter Thoroughbred 400, 7x Huebsch double load'],
+  };
+
+  assert.equal(hasDisclosedFinancials(houstonListing), false);
+  assert.equal(sanitizeTelHref('713-240-5812'), 'tel:+17132405812');
+  assert.equal(sanitizeTelHref('javascript:alert(1)'), null);
+
+  const byZip = filterAndRankMarketplaceListings(
+    [houstonListing],
+    { ...DEFAULT_MARKETPLACE_FILTERS, searchQuery: '77035' },
+    null,
+    'featured'
+  );
+  assert.equal(byZip.length, 1);
+
+  const byModel = filterAndRankMarketplaceListings(
+    [houstonListing],
+    { ...DEFAULT_MARKETPLACE_FILTERS, searchQuery: 't-600' },
+    null,
+    'featured'
+  );
+  assert.equal(byModel.length, 1);
+
+  const prefill = buildSimProPrefillFromListing(houstonListing, 'Houston, TX 77035');
+  assert.equal(prefill.askingPrice, 80_000);
+  assert.equal(prefill.washerCount, 22);
+  assert.equal(prefill.monthlyGrossRevenue, 9_350);
+  assert.equal(prefill.monthlyRent, 2_295);
+});
+

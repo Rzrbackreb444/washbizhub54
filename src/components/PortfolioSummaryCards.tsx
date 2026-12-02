@@ -26,6 +26,7 @@ import {
 } from '../engines/portfolio-analytics';
 
 import { buildPortfolioChartSignature } from '../engines/portfolio-dashboard-metrics';
+import CleanbiScoreInfoTooltip from './CleanbiScoreInfoTooltip';
 import type { EquipmentRecord, LocationRecord } from '../types/washbiz';
 
 export interface PortfolioSummaryCardsProps {
@@ -34,6 +35,7 @@ export interface PortfolioSummaryCardsProps {
   totalLocationsCount?: number;
   isFiltered?: boolean;
   dateRange?: PortfolioDateRange;
+  onOpenCleanbiProspector?: () => void;
 }
 
 function formatUsd(value: number): string {
@@ -164,6 +166,7 @@ export default function PortfolioSummaryCards({
   totalLocationsCount,
   isFiltered = false,
   dateRange = 'all',
+  onOpenCleanbiProspector,
 }: PortfolioSummaryCardsProps) {
   const { portfolioLocations, portfolioEquipment, syncedLocation } = useActiveDeal();
   const gradientId = useId().replace(/:/g, '');
@@ -269,7 +272,20 @@ export default function PortfolioSummaryCards({
           data-testid="summary-card-average-cleanbi"
           className="border border-slate-200 rounded-lg bg-white p-5 flex flex-col justify-between"
         >
-          <div className="text-xs font-medium text-slate-500">Average CLEANBI™ Score</div>
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-medium text-slate-500">Average CLEANBI™ Score</span>
+            <CleanbiScoreInfoTooltip
+              variant="portfolio_average"
+              score={summary.averageCleanbiScore}
+              portfolioContext={{
+                locationCount: summary.locationCount,
+                activeLocationCount: summary.activeLocationCount,
+                syncedAddress: syncedLocation?.address ?? null,
+              }}
+              onOpenCleanbiProspector={onOpenCleanbiProspector}
+              testId="average-cleanbi-info-trigger"
+            />
+          </div>
           <div className="mt-2 flex items-baseline gap-2">
             <span className="text-2xl font-semibold font-mono tabular-nums text-[#0A1628]">
               {summary.averageCleanbiScore !== null ? summary.averageCleanbiScore.toFixed(1) : '—'}

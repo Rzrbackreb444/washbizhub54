@@ -101,6 +101,10 @@ const TEMPLATE_LABELS: Record<EmailLogInput['templateKey'], string> = {
   free_grade_day7: 'Drip #4 (Day 7): Looking to Buy or Sell?',
   purchase_receipt: 'Stripe Post-Purchase Receipt',
   payment_failed_dunning: 'Stripe Payment Failed Dunning Notice',
+  funding_inquiry_admin_alert: 'Funding & Equipment Hub Admin Alert',
+  broker_deal_review_alert: 'Pre-LOI Broker Deal Review Alert',
+  abandoned_cart_recovery: 'Abandoned Cart Win-Back Offer',
+  cleanbi_activity_admin_alert: 'Real-Time CLEANBI™ & Checkout Alert',
 };
 
 const SELECTABLE_TEMPLATE_KEYS: EmailLogInput['templateKey'][] = [
@@ -114,6 +118,8 @@ const SELECTABLE_TEMPLATE_KEYS: EmailLogInput['templateKey'][] = [
   'free_grade_day7',
   'purchase_receipt',
   'payment_failed_dunning',
+  'abandoned_cart_recovery',
+  'cleanbi_activity_admin_alert',
 ];
 
 export default function EmailAutomationView() {

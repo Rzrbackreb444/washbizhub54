@@ -195,7 +195,9 @@
             "purchase_receipt",
             "payment_failed_dunning",
             "funding_inquiry_admin_alert",
-            "broker_deal_review_alert"
+            "broker_deal_review_alert",
+            "abandoned_cart_recovery",
+            "cleanbi_activity_admin_alert"
           ]
         },
         "to": { "type": "string", "minLength": 3, "maxLength": 160 },
@@ -282,6 +284,12 @@
         "alertEmail": { "type": "string", "minLength": 3, "maxLength": 160 },
         "webhookUrl": { "type": "string", "maxLength": 500 },
         "webhookEnabled": { "type": "boolean" },
+        "alertOnCleanbiScan": { "type": "boolean" },
+        "alertOnEmailUnlock": { "type": "boolean" },
+        "alertOnCheckoutStarted": { "type": "boolean" },
+        "alertOnPurchase": { "type": "boolean" },
+        "alertOnAbandonedCart": { "type": "boolean" },
+        "autoRecoverAbandonedCarts": { "type": "boolean" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "workspaceScope", "alertEmail", "webhookUrl", "webhookEnabled", "updatedAt"]
@@ -613,6 +621,93 @@
         "primaryGoal", "financingTypes", "liquidCapital", "timeline",
         "preApproved", "customNotes", "createdAt"
       ]
+    },
+    "SiteVisit": {
+      "title": "SiteVisit",
+      "description": "Privacy-safe website pageview and UTM attribution record for public WashBizHub routes.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "workspaceScope": { "type": "string", "enum": ["broker_admin"] },
+        "sessionId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "path": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "referrer": { "type": "string", "maxLength": 300 },
+        "utmSource": { "type": "string", "maxLength": 100 },
+        "utmMedium": { "type": "string", "maxLength": 100 },
+        "utmCampaign": { "type": "string", "maxLength": 120 },
+        "deviceType": { "type": "string", "enum": ["desktop", "mobile", "tablet"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "workspaceScope", "sessionId", "path", "referrer",
+        "utmSource", "utmMedium", "utmCampaign", "deviceType", "createdAt"
+      ]
+    },
+    "CheckoutCart": {
+      "title": "CheckoutCart",
+      "description": "Stripe Checkout session lifecycle & abandoned-cart recovery record across reports, subscriptions, credit packs, and templates.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "workspaceScope": { "type": "string", "enum": ["broker_admin"] },
+        "stripeSessionId": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "customerEmail": { "type": "string", "maxLength": 160 },
+        "customerName": { "type": "string", "maxLength": 120 },
+        "customerUid": { "type": "string", "maxLength": 128 },
+        "productType": { "type": "string", "enum": ["pricing_tier", "credit_pack", "template"] },
+        "itemId": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "itemName": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "amountCents": { "type": "number" },
+        "address": { "type": "string", "maxLength": 220 },
+        "checkoutUrl": { "type": "string", "maxLength": 1000 },
+        "status": { "type": "string", "enum": ["open", "completed", "abandoned", "recovered"] },
+        "recoveryEmailCount": { "type": "number" },
+        "lastRecoveryOffer": { "type": "string", "maxLength": 240 },
+        "lastRecoverySentAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "workspaceScope", "stripeSessionId", "customerEmail", "customerName", "customerUid",
+        "productType", "itemId", "itemName", "amountCents", "address", "checkoutUrl",
+        "status", "recoveryEmailCount", "lastRecoveryOffer", "lastRecoverySentAt", "createdAt", "updatedAt"
+      ]
+    },
+    "ActivityAlert": {
+      "title": "ActivityAlert",
+      "description": "Real-time platform activity & CLEANBI analysis alert record surfaced in Broker Command Center and emailed to admin.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "workspaceScope": { "type": "string", "enum": ["broker_admin"] },
+        "eventType": {
+          "type": "string",
+          "enum": [
+            "cleanbi_scan",
+            "cleanbi_email_unlock",
+            "checkout_started",
+            "purchase_completed",
+            "abandoned_cart",
+            "nda_signed",
+            "lead_captured"
+          ]
+        },
+        "title": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "summary": { "type": "string", "minLength": 1, "maxLength": 400 },
+        "actorEmail": { "type": "string", "maxLength": 160 },
+        "address": { "type": "string", "maxLength": 220 },
+        "cleanbiGrade": { "type": "string", "maxLength": 16 },
+        "cleanbiScore": { "type": "number" },
+        "amountCents": { "type": "number" },
+        "read": { "type": "boolean" },
+        "emailAlertStatus": { "type": "string", "enum": ["sent", "skipped", "failed"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "workspaceScope", "eventType", "title", "summary", "actorEmail", "address",
+        "cleanbiGrade", "cleanbiScore", "amountCents", "read", "emailAlertStatus", "createdAt", "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -707,6 +802,18 @@
     "/buyer_mandates/{mandateId}": {
       "schema": { "$ref": "#/entities/BuyerMandate" },
       "description": "4-Pillar Smart Match Buyer Mandates (What/Where/Why/How) for off-market broker notifications. Strictly validated creates; owner get and admin full read/delete."
+    },
+    "/site_visits/{visitId}": {
+      "schema": { "$ref": "#/entities/SiteVisit" },
+      "description": "Privacy-safe website pageview and UTM attribution telemetry. Write-only validated creates; admin-only reads and deletes."
+    },
+    "/checkout_carts/{cartId}": {
+      "schema": { "$ref": "#/entities/CheckoutCart" },
+      "description": "Stripe Checkout session tracking, completion transitions, and abandoned cart recovery outreach state. Admin-only reads; monotonic state transitions."
+    },
+    "/activity_alerts/{alertId}": {
+      "schema": { "$ref": "#/entities/ActivityAlert" },
+      "description": "Real-time CLEANBI scan, checkout, purchase, and lead activity alerts. Validated creates; admin-only reads, read-flag updates, and deletes."
     }
   }
 }

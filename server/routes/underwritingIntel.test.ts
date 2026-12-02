@@ -14,8 +14,12 @@ import {
 } from '../../shared/utils/confidenceMeter.ts';
 import {
   clearEiaUtilityCache,
+  computeEiaStartMonth,
   fetchCommercialUtilityRates,
+  warmAllStatesEiaCache,
 } from '../services/eiaUtilityService.ts';
+import { US_STATE_CODES } from '../../shared/schemas/underwritingIntel.ts';
+import { getEiaStateBaseline } from '../../shared/data/eiaStateBaselines.ts';
 import {
   clearCensusDemographicsCache,
   fetchTractDemographics,
@@ -404,5 +408,280 @@ describe('Underwriting Intel API routes — Fail-loud 503/400 & live parsing', (
     assert.equal(second.cached, true);
     // Geocoder resolves tract FIPS (1 call), then ACS skips network via 7-day cache
     assert.equal(fetchCalls, 3);
+  });
+
+  it('includes a start=YYYY-MM window on EIA v2 requests to avoid full-history timeouts', async () => {
+    const requestedUrls: string[] = [];
+    const fixedNow = Date.UTC(2026, 11, 1); // 2026-12-01
+    const expectedStart = computeEiaStartMonth(fixedNow, 18); // 2025-06
+    assert.equal(expectedStart, '2025-06');
+
+    const stubFetch: typeof fetch = async (input) => {
+      const url = String(input);
+      requestedUrls.push(url);
+      if (url.includes('electricity/retail-sales')) {
+        return new Response(
+          JSON.stringify({ response: { data: [{ period: '2026-09', price: '11.92' }] } }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      return new Response(
+        JSON.stringify({ response: { data: [{ period: '2026-08', value: '10.85' }] } }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    };
+
+    const res = await fetchCommercialUtilityRates('PA', {
+      apiKey: 'demo-eia-key',
+      fetchImpl: stubFetch,
+      nowMs: fixedNow,
+    });
+    assert.equal(res.data.source, 'eia_live');
+    assert.equal(requestedUrls.length, 2);
+    for (const u of requestedUrls) {
+      assert.match(u, /start=2025-06/, `Expected start=2025-06 in URL: ${u}`);
+    }
+  });
+
+  it('salvages partial live EIA data when gas times out but electric succeeds', async () => {
+    const stubFetch: typeof fetch = async (input) => {
+      const url = String(input);
+      if (url.includes('electricity/retail-sales')) {
+        return new Response(
+          JSON.stringify({ response: { data: [{ period: '2026-09', price: '12.14' }] } }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      const abortErr = new Error('The operation was aborted.');
+      abortErr.name = 'AbortError';
+      throw abortErr;
+    };
+
+    const res = await fetchCommercialUtilityRates('PA', {
+      apiKey: 'demo-eia-key',
+      fetchImpl: stubFetch,
+      retryDelayMs: 0,
+      timeoutMs: 250,
+    });
+
+    const paBaseline = getEiaStateBaseline('PA');
+    assert.equal(res.data.state, 'PA');
+    assert.equal(res.data.source, 'eia_partial_live');
+    assert.equal(res.data.electricSource, 'eia_live');
+    assert.equal(res.data.gasSource, 'eia_published_baseline');
+    assert.equal(res.data.electricCentsPerKwh, 12.14);
+    assert.equal(res.data.gasDollarsPerMcf, paBaseline.gasDollarsPerMcf);
+    assert.ok(res.data.fallbackNote && res.data.fallbackNote.length > 10);
+  });
+
+  it('falls back transparently to published EIA state baseline when both feeds time out (never blank)', async () => {
+    const stubFetch: typeof fetch = async () => {
+      const abortErr = new Error('The operation was aborted.');
+      abortErr.name = 'AbortError';
+      throw abortErr;
+    };
+
+    const srv = await startTestServer(
+      createUnderwritingIntelRouter({
+        eiaOptions: () => ({
+          apiKey: 'demo-eia-key',
+          fetchImpl: stubFetch,
+          retryDelayMs: 0,
+          timeoutMs: 250,
+        }),
+      })
+    );
+    try {
+      const resp = await fetch(`${srv.baseUrl}/api/intel/utility-rates?state=PA`);
+      assert.equal(resp.status, 200);
+      assert.equal(resp.headers.get('x-eia-source'), 'eia_published_baseline');
+      const body = (await resp.json()) as {
+        ok: boolean;
+        data: {
+          state: string;
+          source: string;
+          electricCentsPerKwh: number;
+          gasDollarsPerMcf: number;
+          fallbackNote?: string;
+        };
+      };
+      const paBaseline = getEiaStateBaseline('PA');
+      assert.equal(body.ok, true);
+      assert.equal(body.data.state, 'PA');
+      assert.equal(body.data.source, 'eia_published_baseline');
+      assert.equal(body.data.electricCentsPerKwh, paBaseline.electricCentsPerKwh);
+      assert.equal(body.data.gasDollarsPerMcf, paBaseline.gasDollarsPerMcf);
+      assert.match(body.data.fallbackNote ?? '', /timed out/i);
+    } finally {
+      await srv.close();
+    }
+  });
+
+  it('serves stale-while-revalidate live EIA cache if upstream fails after 24h expiry', async () => {
+    const t0 = Date.UTC(2026, 10, 1);
+    const liveStub: typeof fetch = async (input) => {
+      const url = String(input);
+      if (url.includes('electricity/retail-sales')) {
+        return new Response(
+          JSON.stringify({ response: { data: [{ period: '2026-08', price: '11.44' }] } }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      return new Response(
+        JSON.stringify({ response: { data: [{ period: '2026-08', value: '10.12' }] } }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    };
+
+    const first = await fetchCommercialUtilityRates('PA', {
+      apiKey: 'demo-eia-key',
+      fetchImpl: liveStub,
+      nowMs: t0,
+    });
+    assert.equal(first.data.source, 'eia_live');
+    assert.equal(first.data.electricCentsPerKwh, 11.44);
+
+    // 48 hours later (past 24h fresh TTL, within 30d stale TTL), upstream returns 503
+    const t1 = t0 + 48 * 60 * 60 * 1000;
+    const outageStub: typeof fetch = async () =>
+      new Response(JSON.stringify({ error: 'EIA overloaded' }), {
+        status: 503,
+        headers: { 'Content-Type': 'application/json' },
+      });
+
+    const stale = await fetchCommercialUtilityRates('PA', {
+      apiKey: 'demo-eia-key',
+      fetchImpl: outageStub,
+      nowMs: t1,
+      retryDelayMs: 0,
+    });
+    assert.equal(stale.cached, true);
+    assert.equal(stale.data.source, 'eia_cached_stale');
+    assert.equal(stale.data.electricCentsPerKwh, 11.44);
+    assert.equal(stale.data.gasDollarsPerMcf, 10.12);
+    assert.ok(stale.data.fallbackNote);
+  });
+
+  it('pre-warms multiple states in 2 bulk EIA API v2 calls and serves them from instant cache', async () => {
+    let calls = 0;
+    const bulkStub: typeof fetch = async (input) => {
+      calls += 1;
+      const url = String(input);
+      if (url.includes('electricity/retail-sales')) {
+        return new Response(
+          JSON.stringify({
+            response: {
+              data: [
+                { period: '2026-09', stateid: 'PA', price: '11.88' },
+                { period: '2026-09', stateid: 'TX', price: '9.21' },
+                { period: '2026-08', stateid: 'PA', price: '11.50' },
+              ],
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          response: {
+            data: [
+              { period: '2026-09', duoarea: 'SPA', value: '10.65' },
+              { period: '2026-09', duoarea: 'STX', value: '8.44' },
+            ],
+          },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    };
+
+    const warmRes = await warmAllStatesEiaCache({
+      apiKey: 'demo-eia-key',
+      fetchImpl: bulkStub,
+      retryDelayMs: 0,
+    });
+    assert.equal(warmRes.warmedStates, 2);
+    assert.equal(calls, 2);
+
+    // Subsequent PA lookup hits warm cache with ZERO network calls
+    const pa = await fetchCommercialUtilityRates('PA', {
+      apiKey: 'demo-eia-key',
+      fetchImpl: bulkStub,
+    });
+    assert.equal(pa.cached, true);
+    assert.equal(pa.data.source, 'eia_live');
+    assert.equal(pa.data.electricCentsPerKwh, 11.88);
+    assert.equal(pa.data.gasDollarsPerMcf, 10.65);
+    assert.equal(calls, 2);
+
+    // Verify every US state + DC has a valid positive published baseline
+    for (const code of US_STATE_CODES) {
+      const b = getEiaStateBaseline(code);
+      assert.ok(b.electricCentsPerKwh > 0 && b.gasDollarsPerMcf > 0, `Invalid baseline for ${code}`);
+    }
+  });
+
+  it('opens a short circuit breaker on full EIA outage for instant fallback, and probes live on forceRefresh', async () => {
+    const t0 = Date.UTC(2026, 11, 1, 12, 0, 0);
+    let upstreamCalls = 0;
+    let shouldSucceed = false;
+
+    const flakyStub: typeof fetch = async (input) => {
+      upstreamCalls += 1;
+      if (!shouldSucceed) {
+        const abortErr = new Error('The operation was aborted.');
+        abortErr.name = 'AbortError';
+        throw abortErr;
+      }
+      const url = String(input);
+      if (url.includes('electricity/retail-sales')) {
+        return new Response(
+          JSON.stringify({ response: { data: [{ period: '2026-09', price: '13.74' }] } }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      return new Response(
+        JSON.stringify({ response: { data: [{ period: '2026-09', value: '16.32' }] } }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    };
+
+    // 1. First outage call hits upstream and trips circuit breaker
+    const first = await fetchCommercialUtilityRates('PA', {
+      apiKey: 'demo-eia-key',
+      fetchImpl: flakyStub,
+      nowMs: t0,
+      retryDelayMs: 0,
+      timeoutMs: 100,
+    });
+    assert.equal(first.data.source, 'eia_published_baseline');
+    const callsAfterOutage = upstreamCalls;
+    assert.ok(callsAfterOutage >= 2);
+
+    // 2. Subsequent state lookup 10s later short-circuits instantly with 0 upstream calls
+    const fastFallback = await fetchCommercialUtilityRates('TX', {
+      apiKey: 'demo-eia-key',
+      fetchImpl: flakyStub,
+      nowMs: t0 + 10_000,
+      retryDelayMs: 0,
+      timeoutMs: 100,
+    });
+    assert.equal(fastFallback.data.state, 'TX');
+    assert.equal(fastFallback.data.source, 'eia_published_baseline');
+    assert.equal(upstreamCalls, callsAfterOutage);
+
+    // 3. Explicit forceRefresh bypasses open circuit, recovers live EIA, and closes circuit
+    shouldSucceed = true;
+    const recovered = await fetchCommercialUtilityRates('PA', {
+      apiKey: 'demo-eia-key',
+      fetchImpl: flakyStub,
+      nowMs: t0 + 15_000,
+      forceRefresh: true,
+      retryDelayMs: 0,
+      timeoutMs: 100,
+    });
+    assert.equal(recovered.data.source, 'eia_live');
+    assert.equal(recovered.data.electricCentsPerKwh, 13.74);
+    assert.equal(recovered.data.gasDollarsPerMcf, 16.32);
+    assert.equal(upstreamCalls, callsAfterOutage + 2);
   });
 });

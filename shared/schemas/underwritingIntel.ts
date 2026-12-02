@@ -124,13 +124,37 @@ export function extractUsStateCode(address: string | null | undefined): UsStateC
   return null;
 }
 
+export const utilityRatesSourceSchema = z.enum([
+  'eia_live',
+  'eia_cached_stale',
+  'eia_partial_live',
+  'eia_published_baseline',
+  'user_bill_override',
+]);
+
+export type UtilityRatesSource = z.infer<typeof utilityRatesSourceSchema>;
+
+export const utilityFeedMetricSourceSchema = z.enum([
+  'eia_live',
+  'eia_cached_stale',
+  'eia_published_baseline',
+  'user_bill_override',
+]);
+
+export type UtilityFeedMetricSource = z.infer<typeof utilityFeedMetricSourceSchema>;
+
 export const utilityRatesResultSchema = z.object({
   state: usStateCodeSchema,
   electricCentsPerKwh: z.number().finite().nonnegative(),
   gasDollarsPerMcf: z.number().finite().nonnegative(),
   period: z.string().min(1),
-  source: z.literal('eia_live'),
+  source: utilityRatesSourceSchema,
   fetchedAt: z.string().min(1),
+  electricSource: utilityFeedMetricSourceSchema.optional(),
+  gasSource: utilityFeedMetricSourceSchema.optional(),
+  electricPeriod: z.string().min(1).optional(),
+  gasPeriod: z.string().min(1).optional(),
+  fallbackNote: z.string().min(1).optional(),
 });
 
 export type UtilityRatesResult = z.infer<typeof utilityRatesResultSchema>;

@@ -6,6 +6,7 @@ import {
   isAuthorizedAdminUser,
   trackPageView,
 } from './lib/firebase';
+import { recordSiteVisitBeacon } from './lib/site-analytics';
 import ErrorBoundary from './components/ErrorBoundary';
 import SeoHead from './components/SeoHead';
 import { SEO_METADATA } from './config/seoMetadata';
@@ -47,6 +48,8 @@ const ResourcesBlogView = lazy(() => import('./components/ResourcesBlogView'));
 const BlogArticleView = lazy(() => import('./components/BlogArticleView'));
 const FaultCodesHubPage = lazy(() => import('./pages/FaultCodesHubPage'));
 const MetroMarketsPage = lazy(() => import('./pages/MetroMarketsPage'));
+const MachineScannerPage = lazy(() => import('./pages/MachineScannerPage'));
+const EquipmentComparePage = lazy(() => import('./pages/EquipmentComparePage'));
 const CalculatorsView = lazy(() => import('./components/CalculatorsView'));
 const Header = lazy(() => import('./components/Header'));
 const DirectAnswerBox = lazy(() => import('./components/DirectAnswerBox'));
@@ -103,6 +106,7 @@ export default function App() {
       return;
     }
     trackPageView(pathname);
+    recordSiteVisitBeacon(pathname);
   }, [pathname]);
 
   const navigateTo = useCallback((nextPath: string) => {
@@ -324,6 +328,24 @@ export default function App() {
           />
         );
       }
+
+      case 'machine-scanner':
+        return (
+          <MachineScannerPage
+            onNavigate={navigateTo}
+            isAdmin={isAdmin}
+            userEmail={user?.email ?? null}
+          />
+        );
+
+      case 'equipment-compare':
+        return (
+          <EquipmentComparePage
+            onNavigate={navigateTo}
+            isAdmin={isAdmin}
+            userEmail={user?.email ?? null}
+          />
+        );
 
       case 'buyers':
         return (

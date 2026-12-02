@@ -65,6 +65,12 @@ test('buildSitemapXml emits valid XML covering all canonical routes + published 
   assert.ok(xml.includes('<loc>https://washbizhub.com/blog</loc>'));
   assert.ok(xml.includes('<loc>https://washbizhub.com/markets</loc>'));
   assert.ok(xml.includes('<loc>https://washbizhub.com/error-codes</loc>'));
+  assert.ok(xml.includes('<loc>https://washbizhub.com/machine-scanner</loc>'));
+  assert.ok(
+    xml.includes(
+      '<loc>https://washbizhub.com/equipment/compare/speed-queen-vs-maytag-commercial</loc>'
+    )
+  );
   assert.ok(xml.includes('<loc>https://washbizhub.com/markets/houston-tx</loc>'));
   assert.ok(xml.includes(`<loc>https://washbizhub.com/error-codes/${PUBLIC_ERROR_CODES[0].slug}</loc>`));
   assert.ok(xml.includes('<loc>https://washbizhub.com/privacy</loc>'));
@@ -164,7 +170,7 @@ test('resolveLegacyRedirect maps all legacy short routes and WordPress paths wit
   assert.equal(resolveLegacyRedirect('/buildout-calculator'), '/laundromat-buildout-calculator');
   assert.equal(resolveLegacyRedirect('/laundromat-mechanical-calculator'), '/laundromat-buildout-calculator');
 
-  // Canonical routes (including live /error-codes and /markets) must not redirect
+  // Canonical routes (including live /error-codes, /markets, /machine-scanner, and /equipment/compare/speed-queen-vs-maytag-commercial) must not redirect
   assert.equal(resolveLegacyRedirect('/'), null);
   assert.equal(resolveLegacyRedirect('/laundromat-valuation-calculator'), null);
   assert.equal(resolveLegacyRedirect('/laundromat-buildout-calculator'), null);
@@ -177,6 +183,11 @@ test('resolveLegacyRedirect maps all legacy short routes and WordPress paths wit
   assert.equal(resolveLegacyRedirect('/error-codes/speed-queen-er-dl'), null);
   assert.equal(resolveLegacyRedirect('/markets'), null);
   assert.equal(resolveLegacyRedirect('/markets/houston-tx'), null);
+  assert.equal(resolveLegacyRedirect('/machine-scanner'), null);
+  assert.equal(
+    resolveLegacyRedirect('/equipment/compare/speed-queen-vs-maytag-commercial'),
+    null
+  );
   assert.equal(resolveLegacyRedirect('/broker'), null);
 });
 
@@ -189,6 +200,18 @@ test('HTTP 301 middleware redirects every legacy indexed URL (exact and trailing
     ['/aadvantage-equipment', '/funding'],
     ['/facebook-group', '/buy-a-laundromat'],
     ['/doctrine', '/blog'],
+    // Master Redirect Map (Nov 24–30, 2026 GA4 404 recovery)
+    ['/blog/laundromat-pricing-strategy-guide-2026', '/pricing'],
+    ['/blog/15000-sq-ft-laundromat-startup-guide', '/templates'],
+    [
+      '/blog/maytag-commercial-vs-competitors-the-best-washer-in-texas',
+      '/equipment/compare/speed-queen-vs-maytag-commercial',
+    ],
+    ['/bluewhaleusa', '/funding'],
+    ['/unity-laundry', '/funding'],
+    ['/machinescanner', '/machine-scanner'],
+    ['/blog/laundromat-valuation-calculator', '/laundromat-valuation-calculator'],
+    ['/insights', '/blog'],
   ];
 
   const app = express();
@@ -487,10 +510,11 @@ test('Unit 9: unknown frontend URLs return HTTP 404 + noindex, valid SPA routes 
       assert.ok(html.includes('<meta name="robots" content="noindex, nofollow" />'));
     }
 
-    // 2. Valid SPA routes return HTTP 200
+    // 2. Valid SPA routes (including Master Redirect Map destinations) return HTTP 200 with zero 404 titles
     for (const livePath of [
       '/',
       '/laundromat-valuation-calculator',
+      '/templates',
       '/funding',
       '/buy-a-laundromat',
       '/sell-your-laundromat',
@@ -501,10 +525,15 @@ test('Unit 9: unknown frontend URLs return HTTP 404 + noindex, valid SPA routes 
       `/error-codes/${PUBLIC_ERROR_CODES[0].slug}`,
       '/markets',
       '/markets/houston-tx',
+      '/machine-scanner',
+      '/equipment/compare/speed-queen-vs-maytag-commercial',
     ]) {
       assert.equal(isValidSpaRoute(livePath, SEEDED_BLOG_POSTS), true);
       const resp = await fetch(`${baseUrl}${livePath}`);
       assert.equal(resp.status, 200, `${livePath} must return HTTP 200`);
+      const html = await resp.text();
+      assert.ok(!html.includes('Page Not Found (404)'), `${livePath} must not render 404 title`);
+      assert.ok(!html.includes('Article Not Found'), `${livePath} must not render Article Not Found`);
     }
 
     // 3. Unknown /api/* returns HTTP 404 with JSON { error: "Not found" }

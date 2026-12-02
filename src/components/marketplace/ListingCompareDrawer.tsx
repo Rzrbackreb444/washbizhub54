@@ -4,6 +4,7 @@ import {
   computeImpliedMultiple,
   computeRentToRevenuePct,
   getTotalMachineCount,
+  hasDisclosedFinancials,
   type MarketplaceListing,
 } from '../../engines/marketplace-matching';
 import type { StoredNdaUnlock } from '../../lib/marketplace-firestore';
@@ -137,47 +138,64 @@ export default function ListingCompareDrawer({
                   label: 'Asking Price',
                   render: (l: MarketplaceListing) => (
                     <span className="font-mono font-bold text-[#0A1628] tabular-nums">
-                      {fmtUsd(l.askingPrice)}
+                      {l.askingPriceNote
+                        ? `${fmtUsd(l.askingPrice)} ${l.askingPriceNote}`
+                        : fmtUsd(l.askingPrice)}
                     </span>
                   ),
                 },
                 {
                   label: 'Annual Gross',
-                  render: (l: MarketplaceListing) => (
-                    <span className="font-mono tabular-nums">{fmtUsd(l.annualGross)}</span>
-                  ),
+                  render: (l: MarketplaceListing) =>
+                    hasDisclosedFinancials(l) ? (
+                      <span className="font-mono tabular-nums">{fmtUsd(l.annualGross)}</span>
+                    ) : (
+                      <span className="text-slate-500">Verify w/ Seller</span>
+                    ),
                 },
                 {
                   label: 'Annual SDE',
-                  render: (l: MarketplaceListing) => (
-                    <span className="font-mono font-bold text-emerald-800 tabular-nums">
-                      {fmtUsd(l.annualSde)}
-                    </span>
-                  ),
+                  render: (l: MarketplaceListing) =>
+                    hasDisclosedFinancials(l) ? (
+                      <span className="font-mono font-bold text-emerald-800 tabular-nums">
+                        {fmtUsd(l.annualSde)}
+                      </span>
+                    ) : (
+                      <span className="text-slate-500">Verify w/ Seller</span>
+                    ),
                 },
                 {
                   label: 'Implied Multiple',
-                  render: (l: MarketplaceListing) => (
-                    <span className="font-mono font-semibold tabular-nums">
-                      {computeImpliedMultiple(l.askingPrice, l.annualSde).toFixed(2)}x SDE
-                    </span>
-                  ),
+                  render: (l: MarketplaceListing) =>
+                    hasDisclosedFinancials(l) ? (
+                      <span className="font-mono font-semibold tabular-nums">
+                        {computeImpliedMultiple(l.askingPrice, l.annualSde).toFixed(2)}x SDE
+                      </span>
+                    ) : (
+                      <span className="text-slate-600">{l.tenureLabel || 'Seller Direct'}</span>
+                    ),
                 },
                 {
                   label: 'Rent / Occupancy %',
                   render: (l: MarketplaceListing) =>
                     l.realEstateIncluded ? (
                       <span className="font-semibold text-emerald-700">$0 (Real Estate Included)</span>
-                    ) : (
+                    ) : l.monthlyRent > 0 ? (
                       <span className="font-mono tabular-nums">
                         {fmtUsd(l.monthlyRent)}/mo ({computeRentToRevenuePct(l.monthlyRent, l.annualGross).toFixed(1)}%)
                       </span>
+                    ) : (
+                      <span className="text-slate-500">Verify w/ Seller</span>
                     ),
                 },
                 {
                   label: 'Lease Control',
                   render: (l: MarketplaceListing) =>
-                    l.realEstateIncluded ? 'Fee-Simple Deed' : `${l.leaseYearsRemaining} Years`,
+                    l.realEstateIncluded
+                      ? 'Fee-Simple Deed'
+                      : l.leaseYearsRemaining > 0
+                        ? `${l.leaseYearsRemaining} Years`
+                        : 'Verify w/ Seller',
                 },
                 {
                   label: 'Fleet & Floor Area',

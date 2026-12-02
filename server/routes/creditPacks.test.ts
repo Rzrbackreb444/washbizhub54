@@ -214,6 +214,11 @@ test('POST /api/credits/checkout requires auth, fails loud when Stripe missing, 
 
     assert.ok(capturedParams);
     assert.equal(capturedParams['mode'], 'payment');
+    assert.equal(
+      capturedParams['payment_method_types'],
+      undefined,
+      'Must omit deprecated payment_method_types for Stripe API 2026-09-30+ compatibility'
+    );
     const meta = capturedParams['metadata'] as Record<string, string>;
     assert.equal(meta.kind, 'cleanbi_credit_pack');
     assert.equal(meta.userId, 'uid_buyer_1');
@@ -491,6 +496,7 @@ test('POST /api/credits/checkout auto-syncs Stripe Products/Prices, creates cust
     assert.equal(createdCustomerCalls, 1);
 
     assert.ok(capturedParams);
+    assert.equal(capturedParams['payment_method_types'], undefined);
     assert.equal(capturedParams['customer'], 'cus_auto_1');
     assert.deepEqual(capturedParams['line_items'], [
       { price: 'price_auto_pack_15', quantity: 1 },

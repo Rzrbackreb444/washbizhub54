@@ -101,6 +101,8 @@ import { mergePublishedBlogPosts } from './src/config/blog-seed.ts';
 import { blogSeoGuardrailsSchema } from './src/config/seoMetadata.ts';
 import { createBrokerBuyersRouter } from './server/routes/brokerBuyers.ts';
 import { createUnderwritingIntelRouter } from './server/routes/underwritingIntel.ts';
+import { createSavedDealsRouter } from './server/routes/savedDeals.ts';
+import { warmAllStatesEiaCache } from './server/services/eiaUtilityService.ts';
 import { createStripePortalRouter, type VerifiedFirebaseUser } from './server/routes/stripePortal.ts';
 import { createCreditPacksRouter } from './server/routes/creditPacks.ts';
 import {
@@ -121,6 +123,13 @@ import {
   createPaidPdfGuardMiddleware,
   createTemplatesRouter,
 } from './server/routes/templates.ts';
+import { createAnalyticsRouter } from './server/routes/analytics.ts';
+import {
+  emitPlatformActivityAlert,
+  trackCheckoutCompleted,
+  trackCheckoutExpired,
+  trackCheckoutStarted,
+} from './server/services/analyticsAlertService.ts';
 import { resolveUnlockedWorkbookIdsForTier } from './src/config/operator-workbooks.ts';
 import {
   CLEANBI_VIDEO_PUBLIC_URL,
@@ -458,6 +467,8 @@ const sendTestEmailSchema = z.object({
     'free_grade_day7',
     'purchase_receipt',
     'payment_failed_dunning',
+    'abandoned_cart_recovery',
+    'cleanbi_activity_admin_alert',
   ]),
   to: z.string().email().max(160),
 });
@@ -972,6 +983,18 @@ async function startServer() {
               emailLog,
               includeFunnelEvent: true,
             });
+
+            await trackCheckoutCompleted({
+              stripeSessionId: order.sessionId,
+              customerEmail: order.buyerEmail,
+              customerName: order.buyerName,
+              itemId: order.tierId,
+              itemName: tierMeta.name,
+              productType: order.tierId.startsWith('template_') ? 'template' : 'pricing_tier',
+              amountCents: order.amountTotalCents || Math.round(tierMeta.priceDollars * 100),
+              address: order.address,
+              appBaseUrl,
+            });
           },
           onCreditPackFulfill: async (packOrder) => {
             let grantedOrQueued = false;
@@ -1029,6 +1052,20 @@ async function startServer() {
               });
               await recordEmailLogInFirestore(emailLog);
             }
+
+            await trackCheckoutCompleted({
+              stripeSessionId: packOrder.sessionId,
+              customerEmail: packOrder.buyerEmail,
+              customerName: packOrder.buyerName,
+              itemId: packOrder.packId,
+              itemName:
+                packOrder.packId === 'pack_15'
+                  ? '15-Grade CLEANBI™ Credit Pack'
+                  : '5-Grade CLEANBI™ Credit Pack',
+              productType: 'credit_pack',
+              amountCents: packOrder.amountTotalCents,
+              appBaseUrl,
+            });
           },
           onInvoicePaid: async (invoice) => {
             const amountDisplay = formatCentsUsd(invoice.amountPaidCents);
@@ -1133,6 +1170,19 @@ async function startServer() {
               errorMessage: '',
               metadataSummary: `Stripe charge.refunded ${refund.chargeId} | ${amountDisplay} | Reason: ${refund.reason}`,
               createdAtIso: new Date().toISOString(),
+            });
+          },
+          onSessionExpired: async (expired) => {
+            await trackCheckoutExpired({
+              stripeSessionId: expired.sessionId,
+              customerEmail: expired.customerEmail,
+              customerName: expired.customerName,
+              itemId: expired.itemId,
+              itemName: expired.itemName,
+              productType: expired.productType,
+              address: expired.address,
+              amountCents: expired.amountTotalCents,
+              appBaseUrl,
             });
           },
         });
@@ -1299,6 +1349,21 @@ async function startServer() {
 
     // Persist drip_sequences state + email_log in Firestore
     void createDripSequenceInFirestore(enrolledSequence, welcomeEmailLog);
+
+    // Emit real-time admin alert for CLEANBI™ email gate unlock
+    void emitPlatformActivityAlert({
+      eventType: 'cleanbi_email_unlock',
+      title: `CLEANBI™ Email Unlocked — ${normalizedEmail}`,
+      summary: `${normalizedEmail} unlocked Free Grades #2 & #3 (${savedGrade} · ${savedScore}/100 on ${savedAddress}).`,
+      actorEmail: normalizedEmail,
+      address: savedAddress,
+      cleanbiGrade: savedGrade,
+      cleanbiScore: savedScore,
+      metadataRows: [
+        { label: 'Drip Sequence', value: 'Enrolled (Step 1/4 Sent)' },
+      ],
+      appBaseUrl,
+    }).catch(() => undefined);
 
     const adminSession = await resolveOptionalVerifiedAdmin(req);
     const gateDecision = evaluateCleanbiGate({
@@ -1480,6 +1545,36 @@ async function startServer() {
           competitors: [],
         };
 
+    const resolvedAddress =
+      (result as { formattedAddress?: string }).formattedAddress || parsed.data.address;
+    const resolvedGrade = String((result as { grade?: string }).grade || '');
+    const resolvedScore = Number((result as { score?: number }).score ?? 0);
+    const actorLabel =
+      registeredEmail ||
+      (adminSession.isAdmin ? adminSession.email || 'admin' : 'Anonymous Visitor');
+    const tierNote = adminSession.isAdmin
+      ? 'Broker Admin'
+      : hasActivePro
+        ? 'Pro Subscriber'
+        : creditDeducted
+          ? `Credit Pack (${creditsRemaining ?? 0} left)`
+          : registeredEmail
+            ? `Email-Unlocked Free (${nextEmailUsed}/${TOTAL_FREE_GRADE_LIMIT})`
+            : `Anonymous Free (${nextAnonUsed}/${ANONYMOUS_FREE_GRADE_LIMIT})`;
+
+    void emitPlatformActivityAlert({
+      eventType: 'cleanbi_scan',
+      title: `CLEANBI™ Analysis — ${resolvedGrade || 'Graded'} (${Math.round(resolvedScore)}/100)`,
+      summary: `${actorLabel} ran a CLEANBI™ location analysis on ${resolvedAddress}.`,
+      actorEmail: registeredEmail || adminSession.email || '',
+      address: resolvedAddress,
+      cleanbiGrade: resolvedGrade,
+      cleanbiScore: resolvedScore,
+      metadataRows: [{ label: 'Access Tier', value: tierNote }],
+      dedupKey: `scan:${ipHash}:${resolvedAddress.trim().toLowerCase()}`,
+      appBaseUrl: resolveAppBaseUrl(req),
+    }).catch(() => undefined);
+
     res.json({
       ...payload,
       gated: false,
@@ -1524,6 +1619,7 @@ async function startServer() {
 
     try {
       const stripe = createStripeClient(secretKey);
+      const appBaseUrl = resolveAppBaseUrl(req);
       const outcome = await createProtectedCheckoutOrPortal(stripe, {
         tierId: parsed.data.tierId,
         buyerEmail: parsed.data.buyerEmail,
@@ -1531,8 +1627,27 @@ async function startServer() {
         address: parsed.data.address,
         existingStripeCustomerId: parsed.data.stripeCustomerId,
         clientRequestId: parsed.data.clientRequestId,
-        appBaseUrl: resolveAppBaseUrl(req),
+        appBaseUrl,
       });
+
+      if (outcome.action === 'checkout') {
+        const tierMeta = PRICING_TIERS[parsed.data.tierId as PricingTierId];
+        void trackCheckoutStarted({
+          stripeSessionId: outcome.sessionId,
+          customerEmail: parsed.data.buyerEmail,
+          customerName: parsed.data.buyerName,
+          productType: parsed.data.tierId.startsWith('template_')
+            ? 'template'
+            : 'pricing_tier',
+          itemId: parsed.data.tierId,
+          itemName: tierMeta?.name || parsed.data.tierId,
+          amountCents: outcome.unitAmountCents,
+          address: parsed.data.address,
+          checkoutUrl: outcome.url,
+          appBaseUrl,
+        }).catch(() => undefined);
+      }
+
       res.json({ ok: true, stripeConfigured: true, ...outcome });
     } catch (err) {
       const message =
@@ -2859,6 +2974,9 @@ async function startServer() {
   // Unit 5 Underwriting Intelligence API (EIA Live Commercial Rates, Census ACS Tract Demographics, Water-Bill Audit)
   app.use('/api/intel', createUnderwritingIntelRouter());
 
+  // Cloud SQL PostgreSQL Authenticated Saved Deals API
+  app.use('/api/deals', createSavedDealsRouter());
+
   // Unit 8 Authenticated Stripe Customer Billing Portal (POST /api/stripe/portal)
   app.use(
     '/api/stripe/portal',
@@ -2886,6 +3004,31 @@ async function startServer() {
         } catch {
           return false;
         }
+      },
+      onCheckoutCreated: async (cart) => {
+        await trackCheckoutStarted({
+          stripeSessionId: cart.sessionId,
+          customerEmail: cart.email,
+          customerUid: cart.uid,
+          productType: 'credit_pack',
+          itemId: cart.packId,
+          itemName: cart.itemName,
+          amountCents: cart.amountCents,
+          checkoutUrl: cart.checkoutUrl,
+          appBaseUrl: cart.appBaseUrl,
+        });
+      },
+      onCheckoutCompleted: async (fulfilled) => {
+        if (!fulfilled.granted) return;
+        await trackCheckoutCompleted({
+          stripeSessionId: fulfilled.sessionId,
+          customerEmail: fulfilled.email,
+          itemId: fulfilled.packId,
+          itemName: fulfilled.itemName,
+          productType: 'credit_pack',
+          amountCents: fulfilled.amountCents,
+          appBaseUrl: fulfilled.appBaseUrl,
+        });
       },
     })
   );
@@ -2952,6 +3095,16 @@ async function startServer() {
     '/api/marketplace',
     createMarketplaceRouter({
       resolveAppBaseUrl,
+    })
+  );
+
+  // Analytics, Abandoned Cart Recovery & Real-Time Activity Alerts
+  app.use(
+    '/api/analytics',
+    createAnalyticsRouter({
+      verifyAdmin: verifyAdminBearerToken,
+      resolveAppBaseUrl,
+      checkRateLimit,
     })
   );
 
@@ -3117,6 +3270,25 @@ async function startServer() {
           err instanceof Error ? err.message : String(err)
         );
       });
+    }
+    const bootEiaKey = process.env.EIA_API_KEY?.trim();
+    if (bootEiaKey) {
+      void warmAllStatesEiaCache({ apiKey: bootEiaKey })
+        .then((res) => {
+          if (res.warmedStates > 0) {
+            logStructured('info', 'eia_cache_prewarmed', {
+              warmedStates: res.warmedStates,
+            });
+          } else {
+            logStructured('warn', 'eia_cache_prewarm_deferred', {
+              reason: res.error ?? 'empty_response',
+            });
+            setTimeout(() => {
+              void warmAllStatesEiaCache({ apiKey: bootEiaKey }).catch(() => undefined);
+            }, 60_000).unref();
+          }
+        })
+        .catch(() => undefined);
     }
   });
 }

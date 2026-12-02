@@ -4,6 +4,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
@@ -48,6 +49,7 @@ import type { CleanbiLiveLookupResponse } from '../types/cleanbi-live';
 import type { EquipmentRecord, LocationRecord } from '../types/washbiz';
 import {
   extractUsStateCode,
+  utilityRatesSourceSchema,
   type CensusDemographicsResult,
   type ConfidenceScoreBreakdown,
   type UtilityRatesResult,
@@ -83,6 +85,7 @@ function loadSessionComparedStores(): ComparedStoreRecord[] {
 
 export interface LiveIntelFetchStatus {
   utilityLoading: boolean;
+  utilityAutoRetrying: boolean;
   utilityError: string | null;
   censusLoading: boolean;
   censusError: string | null;
@@ -198,7 +201,7 @@ function loadPersistedState(): PersistedActiveDealState {
     const utilityRates =
       parsed.utilityRates &&
       typeof parsed.utilityRates === 'object' &&
-      parsed.utilityRates.source === 'eia_live'
+      utilityRatesSourceSchema.safeParse(parsed.utilityRates.source).success
         ? parsed.utilityRates
         : null;
 
@@ -271,7 +274,15 @@ export interface ActiveDealContextValue {
     state?: string | null;
     coordinates?: { lat: number; lng: number } | null;
     skipCensus?: boolean;
+    forceRefresh?: boolean;
+    utilityOnly?: boolean;
   }) => Promise<void>;
+  setCustomUtilityRates: (params: {
+    electricCentsPerKwh: number;
+    gasDollarsPerMcf: number;
+    state?: string | null;
+  }) => void;
+  resetUtilityRatesToLive: () => void;
   setWaterAudit: (audit: WaterBillAuditResult | null) => void;
   setLeaseAndTaxConfirmed: (confirmed: boolean) => void;
   setFinancialsVerified: (verified: boolean) => void;
@@ -314,12 +325,23 @@ export function ActiveDealProvider({ children }: { children: ReactNode }) {
   const [portfolioEquipment, setPortfolioEquipment] = useState<EquipmentRecord[]>([]);
   const [intelStatus, setIntelStatus] = useState<LiveIntelFetchStatus>({
     utilityLoading: false,
+    utilityAutoRetrying: false,
     utilityError: null,
     censusLoading: false,
     censusError: null,
     lastRequestedState: null,
     lastRequestedCoords: null,
   });
+  const eiaAutoRetryTimerRef = useRef<number | null>(null);
+  const eiaRequestSeqRef = useRef<number>(0);
+
+  useEffect(() => {
+    return () => {
+      if (eiaAutoRetryTimerRef.current !== null) {
+        window.clearTimeout(eiaAutoRetryTimerRef.current);
+      }
+    };
+  }, []);
 
   const syncPortfolio = useCallback(
     (locations: LocationRecord[], equipment: EquipmentRecord[]) => {
@@ -502,6 +524,8 @@ export function ActiveDealProvider({ children }: { children: ReactNode }) {
       state?: string | null;
       coordinates?: { lat: number; lng: number } | null;
       skipCensus?: boolean;
+      forceRefresh?: boolean;
+      utilityOnly?: boolean;
     }) => {
       const resolvedState =
         extractUsStateCode(params.state ?? '') ?? extractUsStateCode(params.address ?? '');
@@ -511,21 +535,30 @@ export function ActiveDealProvider({ children }: { children: ReactNode }) {
         Number.isFinite(params.coordinates.lng)
           ? params.coordinates
           : null;
+      const shouldFetchCensus = !params.utilityOnly && !params.skipCensus;
+      const forceRefresh = Boolean(params.forceRefresh);
 
-      setIntelStatus({
+      if (eiaAutoRetryTimerRef.current !== null) {
+        window.clearTimeout(eiaAutoRetryTimerRef.current);
+        eiaAutoRetryTimerRef.current = null;
+      }
+      const reqSeq = ++eiaRequestSeqRef.current;
+
+      setIntelStatus((prev) => ({
         utilityLoading: Boolean(resolvedState),
+        utilityAutoRetrying: false,
         utilityError: resolvedState
           ? null
           : 'Include a 2-letter U.S. state code (e.g., TX, CA) to pull live EIA commercial utility rates.',
-        censusLoading: Boolean(coords) && !params.skipCensus,
-        censusError: params.skipCensus
-          ? null
+        censusLoading: shouldFetchCensus ? Boolean(coords) : prev.censusLoading,
+        censusError: !shouldFetchCensus
+          ? prev.censusError
           : coords
             ? null
             : 'GPS coordinates unavailable — select a geocoded U.S. address to pull live Census ACS tract demographics.',
         lastRequestedState: resolvedState,
-        lastRequestedCoords: coords,
-      });
+        lastRequestedCoords: shouldFetchCensus ? coords : prev.lastRequestedCoords,
+      }));
 
       const tasks: Promise<void>[] = [];
 
@@ -533,36 +566,102 @@ export function ActiveDealProvider({ children }: { children: ReactNode }) {
         tasks.push(
           (async () => {
             try {
+              const refreshQuery = forceRefresh ? '&refresh=1' : '';
               const resp = await fetch(
-                `/api/intel/utility-rates?state=${encodeURIComponent(resolvedState)}`
+                `/api/intel/utility-rates?state=${encodeURIComponent(resolvedState)}${refreshQuery}`
               );
               const payload = (await resp.json().catch(() => null)) as {
                 ok?: boolean;
                 data?: UtilityRatesResult;
                 error?: string;
               } | null;
+              if (reqSeq !== eiaRequestSeqRef.current) return;
+
               if (!resp.ok || !payload?.ok || !payload.data) {
                 const errMsg =
                   payload?.error || `EIA utility rate lookup failed (HTTP ${resp.status}).`;
-                setState((prev) => ({ ...prev, utilityRates: null }));
+                setState((prev) => ({
+                  ...prev,
+                  utilityRates:
+                    prev.utilityRates?.state === resolvedState ? prev.utilityRates : null,
+                }));
                 setIntelStatus((prev) => ({
                   ...prev,
                   utilityLoading: false,
+                  utilityAutoRetrying: false,
                   utilityError: errMsg,
                 }));
                 return;
               }
-              setState((prev) => ({ ...prev, utilityRates: payload.data ?? null }));
+
+              const nextRates = payload.data;
+              setState((prev) => ({ ...prev, utilityRates: nextRates }));
+              const shouldAutoRetry =
+                !forceRefresh &&
+                (nextRates.source === 'eia_published_baseline' ||
+                  nextRates.source === 'eia_partial_live');
+
               setIntelStatus((prev) => ({
                 ...prev,
                 utilityLoading: false,
+                utilityAutoRetrying: shouldAutoRetry,
                 utilityError: null,
               }));
+
+              // Self-healing: if live EIA momentarily timed out and returned benchmark/partial,
+              // silently retry once in the background without removing the usable numbers.
+              if (shouldAutoRetry && typeof window !== 'undefined') {
+                eiaAutoRetryTimerRef.current = window.setTimeout(async () => {
+                  eiaAutoRetryTimerRef.current = null;
+                  if (reqSeq !== eiaRequestSeqRef.current) return;
+                  try {
+                    const retryResp = await fetch(
+                      `/api/intel/utility-rates?state=${encodeURIComponent(resolvedState)}&refresh=1`
+                    );
+                    const retryPayload = (await retryResp.json().catch(() => null)) as {
+                      ok?: boolean;
+                      data?: UtilityRatesResult;
+                    } | null;
+                    if (reqSeq !== eiaRequestSeqRef.current) return;
+                    if (retryResp.ok && retryPayload?.ok && retryPayload.data) {
+                      const upgraded = retryPayload.data;
+                      const rank = (s: UtilityRatesResult['source']) =>
+                        s === 'eia_live'
+                          ? 4
+                          : s === 'eia_partial_live'
+                            ? 3
+                            : s === 'eia_cached_stale'
+                              ? 2
+                              : 1;
+                      setState((prev) => {
+                        if (prev.utilityRates?.source === 'user_bill_override') return prev;
+                        if (prev.utilityRates && prev.utilityRates.state !== resolvedState) return prev;
+                        if (prev.utilityRates && rank(upgraded.source) < rank(prev.utilityRates.source)) {
+                          return prev;
+                        }
+                        return { ...prev, utilityRates: upgraded };
+                      });
+                    }
+                  } catch {
+                    // Keep benchmark rates silently on background retry network failure
+                  } finally {
+                    if (reqSeq === eiaRequestSeqRef.current) {
+                      setIntelStatus((prev) => ({ ...prev, utilityAutoRetrying: false }));
+                    }
+                  }
+                }, 4_500);
+              }
             } catch (err) {
-              setState((prev) => ({ ...prev, utilityRates: null }));
+              if (reqSeq !== eiaRequestSeqRef.current) return;
+              setState((prev) => ({
+                ...prev,
+                utilityRates:
+                  prev.utilityRates?.state === resolvedState ? prev.utilityRates : null,
+              }));
               setIntelStatus((prev) => ({
                 ...prev,
                 utilityLoading: false,
+                utilityAutoRetrying: false,
                 utilityError:
                   err instanceof Error
                     ? err.message
@@ -575,7 +674,7 @@ export function ActiveDealProvider({ children }: { children: ReactNode }) {
         setState((prev) => ({ ...prev, utilityRates: null }));
       }
 
-      if (coords && !params.skipCensus) {
+      if (shouldFetchCensus && coords) {
         tasks.push(
           (async () => {
             try {
@@ -619,7 +718,7 @@ export function ActiveDealProvider({ children }: { children: ReactNode }) {
             }
           })()
         );
-      } else if (!params.skipCensus) {
+      } else if (shouldFetchCensus) {
         setState((prev) => ({ ...prev, censusDemographics: null }));
       }
 
@@ -627,6 +726,72 @@ export function ActiveDealProvider({ children }: { children: ReactNode }) {
     },
     []
   );
+
+  const setCustomUtilityRates = useCallback(
+    (params: {
+      electricCentsPerKwh: number;
+      gasDollarsPerMcf: number;
+      state?: string | null;
+    }) => {
+      if (eiaAutoRetryTimerRef.current !== null) {
+        window.clearTimeout(eiaAutoRetryTimerRef.current);
+        eiaAutoRetryTimerRef.current = null;
+      }
+      eiaRequestSeqRef.current += 1;
+
+      const safeElectric = Math.max(0, Math.min(200, Math.round(params.electricCentsPerKwh * 100) / 100));
+      const safeGas = Math.max(0, Math.min(200, Math.round(params.gasDollarsPerMcf * 100) / 100));
+
+      setState((prev) => {
+        const resolvedState =
+          extractUsStateCode(params.state ?? '') ??
+          prev.utilityRates?.state ??
+          extractUsStateCode(prev.syncedLocation?.address ?? '') ??
+          'PA';
+        return {
+          ...prev,
+          utilityRates: {
+            state: resolvedState,
+            electricCentsPerKwh: safeElectric,
+            gasDollarsPerMcf: safeGas,
+            period: 'Seller Utility Bill',
+            source: 'user_bill_override',
+            electricSource: 'user_bill_override',
+            gasSource: 'user_bill_override',
+            electricPeriod: 'Actual Bill',
+            gasPeriod: 'Actual Bill',
+            fetchedAt: new Date().toISOString(),
+          },
+        };
+      });
+
+      setIntelStatus((prev) => ({
+        ...prev,
+        utilityLoading: false,
+        utilityAutoRetrying: false,
+        utilityError: null,
+      }));
+    },
+    []
+  );
+
+  const resetUtilityRatesToLive = useCallback(() => {
+    const targetState =
+      state.utilityRates?.state ??
+      intelStatus.lastRequestedState ??
+      extractUsStateCode(state.syncedLocation?.address ?? '');
+    if (!targetState) return;
+    void fetchLiveLocationIntel({
+      state: targetState,
+      forceRefresh: true,
+      utilityOnly: true,
+    });
+  }, [
+    fetchLiveLocationIntel,
+    intelStatus.lastRequestedState,
+    state.syncedLocation?.address,
+    state.utilityRates?.state,
+  ]);
 
   const setWaterAudit = useCallback((audit: WaterBillAuditResult | null) => {
     setState((prev) => ({
@@ -761,8 +926,14 @@ export function ActiveDealProvider({ children }: { children: ReactNode }) {
         propertyLabel: DEFAULT_DEAL_SIMULATOR_PRO_INPUT.propertyLabel,
       },
     }));
+    if (eiaAutoRetryTimerRef.current !== null) {
+      window.clearTimeout(eiaAutoRetryTimerRef.current);
+      eiaAutoRetryTimerRef.current = null;
+    }
+    eiaRequestSeqRef.current += 1;
     setIntelStatus({
       utilityLoading: false,
+      utilityAutoRetrying: false,
       utilityError: null,
       censusLoading: false,
       censusError: null,
@@ -1109,6 +1280,8 @@ export function ActiveDealProvider({ children }: { children: ReactNode }) {
       syncPortfolio,
       syncCleanbiResult,
       fetchLiveLocationIntel,
+      setCustomUtilityRates,
+      resetUtilityRatesToLive,
       setWaterAudit,
       setLeaseAndTaxConfirmed,
       setFinancialsVerified,
@@ -1156,6 +1329,8 @@ export function ActiveDealProvider({ children }: { children: ReactNode }) {
       syncPortfolio,
       syncCleanbiResult,
       fetchLiveLocationIntel,
+      setCustomUtilityRates,
+      resetUtilityRatesToLive,
       setWaterAudit,
       setLeaseAndTaxConfirmed,
       setFinancialsVerified,

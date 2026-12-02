@@ -23,6 +23,7 @@ import {
   Wrench,
   Zap,
 } from 'lucide-react';
+import CleanbiScoreInfoTooltip from './CleanbiScoreInfoTooltip';
 import {
   collection,
   deleteDoc,
@@ -989,7 +990,28 @@ export default function LiveDealDossierView({
 
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-3 text-xs">
                   <div>
-                    <div className="text-slate-500">{SCORE_NAME}™ Grade</div>
+                    <div className="flex items-center gap-1 text-slate-500">
+                      <span>{SCORE_NAME}™ Grade</span>
+                      <CleanbiScoreInfoTooltip
+                        variant="site_score"
+                        score={recon.cleanbi.gradeResult.score}
+                        siteBreakdownInput={{
+                          displayedScore: recon.cleanbi.gradeResult.score,
+                          renterDensityPercent: recon.cleanbi.gradeResult.renterDensityPercent,
+                          medianHouseholdIncome: recon.cleanbi.gradeResult.medianHouseholdIncome,
+                          radiusCounts: recon.cleanbi.radiusCounts,
+                          competitorsWithin1_5Miles:
+                            recon.cleanbi.gradeResult.competitorsWithin1_5Miles,
+                          estimatedPopulation1Mile:
+                            recon.cleanbi.gradeResult.estimatedPopulation1Mile,
+                          avgHouseholdSize:
+                            recon.cleanbi.censusDemographics?.avgHouseholdSize ?? null,
+                          liveSources: recon.cleanbi.liveSources ?? null,
+                          hasLiveLookup: true,
+                        }}
+                        testId="dossier-cleanbi-info-trigger"
+                      />
+                    </div>
                     <div className="mt-0.5 text-lg font-bold font-mono text-[#0A1628] tabular-nums">
                       {recon.cleanbi.gradeResult.grade}{' '}
                       <span className="text-xs font-medium text-slate-500">

@@ -16,6 +16,7 @@ import {
   Mail,
   MapPin,
   Pause,
+  Phone,
   Play,
   ShieldCheck,
   Unlock,
@@ -26,6 +27,8 @@ import {
   computeImpliedMultiple,
   computeRentToRevenuePct,
   getTotalMachineCount,
+  hasDisclosedFinancials,
+  sanitizeTelHref,
   sanitizeVideoEmbedUrl,
   type MarketplaceConfidentialVault,
   type MarketplaceListing,
@@ -35,6 +38,7 @@ import {
   fetchConfidentialVaultForListing,
   type StoredNdaUnlock,
 } from '../../lib/marketplace-firestore';
+import { isBillboardExampleListing } from '../../config/marketplace-catalog';
 
 export interface ListingDetailDrawerProps {
   listing: MarketplaceListing;
@@ -76,8 +80,12 @@ export default function ListingDetailDrawer({
   const [activeChapterIndex, setActiveChapterIndex] = useState(0);
   const [tourPlaying, setTourPlaying] = useState(false);
   const [liveVault, setLiveVault] = useState<MarketplaceConfidentialVault | null>(null);
+  const [demoVaultUnlocked, setDemoVaultUnlocked] = useState(false);
 
-  const isUnlocked = !listing.ndaRequired || Boolean(ndaUnlock);
+  const isExampleBillboard = isBillboardExampleListing(listing.id);
+  const isUnlocked = isExampleBillboard
+    ? demoVaultUnlocked
+    : !listing.ndaRequired || Boolean(ndaUnlock);
   const sanitizedVideo = useMemo(
     () => sanitizeVideoEmbedUrl(listing.videoUrl),
     [listing.videoUrl]
@@ -117,9 +125,19 @@ export default function ListingDetailDrawer({
   }, [onClose]);
 
   const effectiveVault = liveVault ?? listing.confidentialVault;
-  const unlockedAddress = isUnlocked
-    ? listing.publicAddress || effectiveVault.exactStreetAddress
-    : null;
+  const unlockedAddress =
+    isUnlocked && !isExampleBillboard
+      ? listing.publicAddress || effectiveVault.exactStreetAddress
+      : null;
+  const disclosed = hasDisclosedFinancials(listing);
+  const askingLabel = listing.askingPriceNote
+    ? `${fmtUsd(listing.askingPrice)} ${listing.askingPriceNote}`
+    : fmtUsd(listing.askingPrice);
+  const rawSellerPhone = listing.sellerDirectPhone || effectiveVault.brokerDirectPhone || '';
+  const sellerTelHref = sanitizeTelHref(rawSellerPhone);
+  const hasBrokerEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(
+    (effectiveVault.brokerDirectEmail || '').trim()
+  );
   const impliedMultiple = computeImpliedMultiple(listing.askingPrice, listing.annualSde);
   const rentToRev = computeRentToRevenuePct(listing.monthlyRent, listing.annualGross);
   const totalMachines = getTotalMachineCount(listing);
@@ -144,7 +162,9 @@ export default function ListingDetailDrawer({
         <div className="px-5 sm:px-7 py-4 bg-[#0A1628] text-white border-b border-slate-800 flex items-center justify-between gap-3 shrink-0">
           <div className="min-w-0">
             <div className="text-[11px] font-mono uppercase tracking-[0.15em] text-[#C8A661] truncate">
-              {ARCHETYPE_LABELS[listing.archetype]} · {listing.metroArea}
+              {isExampleBillboard
+                ? `Example Listing Billboard · ${ARCHETYPE_LABELS[listing.archetype]}`
+                : `${ARCHETYPE_LABELS[listing.archetype]} · ${listing.metroArea}`}
             </div>
             <h2
               id="listing-detail-title"
@@ -155,36 +175,40 @@ export default function ListingDetailDrawer({
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => onToggleShortlist(listing.id)}
-              aria-label={isShortlisted ? 'Remove from shortlist' : 'Save to shortlist'}
-              className={`h-9 px-3 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${
-                isShortlisted
-                  ? 'bg-[#C8A661]/20 border-[#C8A661] text-[#E5C989]'
-                  : 'bg-[#0F172A] border-slate-700 text-slate-200 hover:border-[#C8A661]'
-              }`}
-            >
-              {isShortlisted ? (
-                <BookmarkCheck className="w-3.5 h-3.5" aria-hidden="true" />
-              ) : (
-                <Bookmark className="w-3.5 h-3.5" aria-hidden="true" />
-              )}
-              <span className="hidden sm:inline">{isShortlisted ? 'Saved' : 'Save'}</span>
-            </button>
+            {!isExampleBillboard && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => onToggleShortlist(listing.id)}
+                  aria-label={isShortlisted ? 'Remove from shortlist' : 'Save to shortlist'}
+                  className={`h-9 px-3 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${
+                    isShortlisted
+                      ? 'bg-[#C8A661]/20 border-[#C8A661] text-[#E5C989]'
+                      : 'bg-[#0F172A] border-slate-700 text-slate-200 hover:border-[#C8A661]'
+                  }`}
+                >
+                  {isShortlisted ? (
+                    <BookmarkCheck className="w-3.5 h-3.5" aria-hidden="true" />
+                  ) : (
+                    <Bookmark className="w-3.5 h-3.5" aria-hidden="true" />
+                  )}
+                  <span className="hidden sm:inline">{isShortlisted ? 'Saved' : 'Save'}</span>
+                </button>
 
-            <button
-              type="button"
-              onClick={() => onToggleCompare(listing.id)}
-              className={`h-9 px-3 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${
-                isCompared
-                  ? 'bg-emerald-500/20 border-emerald-400/70 text-emerald-200'
-                  : 'bg-[#0F172A] border-slate-700 text-slate-200 hover:border-[#C8A661]'
-              }`}
-            >
-              <Columns3 className="w-3.5 h-3.5" aria-hidden="true" />
-              <span className="hidden sm:inline">{isCompared ? 'Comparing' : 'Compare'}</span>
-            </button>
+                <button
+                  type="button"
+                  onClick={() => onToggleCompare(listing.id)}
+                  className={`h-9 px-3 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${
+                    isCompared
+                      ? 'bg-emerald-500/20 border-emerald-400/70 text-emerald-200'
+                      : 'bg-[#0F172A] border-slate-700 text-slate-200 hover:border-[#C8A661]'
+                  }`}
+                >
+                  <Columns3 className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span className="hidden sm:inline">{isCompared ? 'Comparing' : 'Compare'}</span>
+                </button>
+              </>
+            )}
 
             <button
               type="button"
@@ -202,21 +226,21 @@ export default function ListingDetailDrawer({
         <div className="flex-1 overflow-y-auto px-5 sm:px-7 py-6 space-y-7">
           {/* Media Stage: Photos + Video Walkthrough Toggle */}
           <div className="space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <div className="inline-flex rounded-lg bg-slate-100 p-1 border border-slate-200">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="inline-flex rounded-lg bg-slate-100 p-1 border border-slate-200 shrink-0">
                 <button
                   type="button"
                   onClick={() => {
                     setMediaTab('photos');
                     setTourPlaying(false);
                   }}
-                  className={`h-8 px-3 rounded-md text-xs font-semibold inline-flex items-center gap-1.5 transition-all ${
+                  className={`h-8 px-3 rounded-md text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-all ${
                     mediaTab === 'photos'
                       ? 'bg-white text-[#0A1628] shadow-sm'
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
-                  <Images className="w-3.5 h-3.5" aria-hidden="true" />
+                  <Images className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                   <span>Photos ({listing.images.length})</span>
                 </button>
                 {hasVideoExperience && (
@@ -224,24 +248,26 @@ export default function ListingDetailDrawer({
                     type="button"
                     data-testid="drawer-video-tab"
                     onClick={() => setMediaTab('video')}
-                    className={`h-8 px-3 rounded-md text-xs font-semibold inline-flex items-center gap-1.5 transition-all ${
+                    className={`h-8 px-3 rounded-md text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-all ${
                       mediaTab === 'video'
                         ? 'bg-[#0A1628] text-white shadow-sm'
                         : 'text-slate-600 hover:text-slate-900'
                     }`}
                   >
-                    <Film className="w-3.5 h-3.5 text-[#C8A661]" aria-hidden="true" />
+                    <Film className="w-3.5 h-3.5 text-[#C8A661] shrink-0" aria-hidden="true" />
                     <span>{listing.videoDurationLabel || 'Video Tour'}</span>
                   </button>
                 )}
               </div>
 
-              <span className="text-xs font-medium text-slate-500">
+              <span className="text-xs font-medium text-slate-500 whitespace-nowrap">
                 {listing.ndaRequired
                   ? isUnlocked
                     ? 'NDA Executed · Vault Open'
                     : 'Confidential · NDA Required'
-                  : 'Open-Address Listing'}
+                  : listing.sellerDirectPhone
+                    ? `Seller Direct · ${listing.sellerDirectPhone}`
+                    : 'Open-Address Listing'}
               </span>
             </div>
 
@@ -252,6 +278,7 @@ export default function ListingDetailDrawer({
                     <img
                       src={activePhotoSrc}
                       alt={`${listing.codeName} interior view ${activePhotoIndex + 1}`}
+                      referrerPolicy="no-referrer"
                       className="w-full h-full object-cover"
                     />
                   )}
@@ -371,7 +398,13 @@ export default function ListingDetailDrawer({
                     </div>
 
                     {/* Chapter Strip */}
-                    <div className="grid grid-cols-1 sm:grid-cols-3 border-t border-slate-800 divide-y sm:divide-y-0 sm:divide-x divide-slate-800">
+                    <div
+                      className={`grid grid-cols-1 ${
+                        listing.walkthroughChapters.length === 4
+                          ? 'sm:grid-cols-2 lg:grid-cols-4'
+                          : 'sm:grid-cols-3'
+                      } border-t border-slate-800 divide-y sm:divide-y-0 sm:divide-x divide-slate-800`}
+                    >
                       {listing.walkthroughChapters.map((ch, idx) => (
                         <button
                           key={ch.id}
@@ -429,31 +462,51 @@ export default function ListingDetailDrawer({
                   Asking Price
                 </div>
                 <div className="text-xl font-mono font-bold tabular-nums text-white mt-0.5">
-                  {fmtUsd(listing.askingPrice)}
+                  {askingLabel}
                 </div>
               </div>
               <div>
                 <div className="text-[10px] font-mono uppercase tracking-wider text-slate-400">
-                  Annual SDE
+                  {disclosed ? 'Annual SDE' : 'Cash Flow / P&L'}
                 </div>
-                <div className="text-xl font-mono font-bold tabular-nums text-[#E5C989] mt-0.5">
-                  {fmtUsd(listing.annualSde)}
+                <div
+                  className={`mt-0.5 ${
+                    disclosed
+                      ? 'text-xl font-mono font-bold tabular-nums text-[#E5C989]'
+                      : 'text-sm font-semibold text-[#E5C989] pt-1'
+                  }`}
+                >
+                  {disclosed ? fmtUsd(listing.annualSde) : 'Verify w/ Seller'}
                 </div>
               </div>
               <div>
                 <div className="text-[10px] font-mono uppercase tracking-wider text-slate-400">
                   Annual Gross
                 </div>
-                <div className="text-lg font-mono font-semibold tabular-nums text-slate-100 mt-0.5">
-                  {fmtUsd(listing.annualGross)}
+                <div
+                  className={`mt-0.5 ${
+                    disclosed
+                      ? 'text-lg font-mono font-semibold tabular-nums text-slate-100'
+                      : 'text-sm font-semibold text-slate-200 pt-1'
+                  }`}
+                >
+                  {disclosed ? fmtUsd(listing.annualGross) : 'Verify w/ Seller'}
                 </div>
               </div>
               <div>
                 <div className="text-[10px] font-mono uppercase tracking-wider text-slate-400">
-                  Implied Multiple
+                  {disclosed ? 'Implied Multiple' : 'Owner Tenure'}
                 </div>
-                <div className="text-lg font-mono font-semibold tabular-nums text-slate-100 mt-0.5">
-                  {impliedMultiple.toFixed(2)}x SDE
+                <div
+                  className={`mt-0.5 ${
+                    disclosed
+                      ? 'text-lg font-mono font-semibold tabular-nums text-slate-100'
+                      : 'text-sm font-semibold text-slate-200 pt-1'
+                  }`}
+                >
+                  {disclosed
+                    ? `${impliedMultiple.toFixed(2)}x SDE`
+                    : listing.tenureLabel || `${totalMachines} Machines`}
                 </div>
               </div>
             </div>
@@ -466,10 +519,31 @@ export default function ListingDetailDrawer({
                 className="flex-1 h-11 px-4 rounded-lg bg-gradient-to-b from-[#D5B56E] to-[#B89246] hover:from-[#DEC17D] hover:to-[#C49D51] text-[#0A1628] text-sm font-extrabold inline-flex items-center justify-center gap-2 shadow-[0_1px_2px_rgba(0,0,0,0.35),inset_0_1px_0_rgba(255,255,255,0.45)] active:translate-y-[0.5px] transition-all"
               >
                 <Calculator className="w-4 h-4" aria-hidden="true" />
-                <span>Analyze Financials &amp; Fair Value</span>
+                <span>
+                  {disclosed ? 'Analyze Financials & Fair Value' : 'Model What-If Deal Numbers'}
+                </span>
               </button>
 
-              {!isUnlocked ? (
+              {isExampleBillboard ? (
+                <button
+                  type="button"
+                  data-testid="drawer-unlock-nda"
+                  onClick={() => setDemoVaultUnlocked((prev) => !prev)}
+                  className="flex-1 h-11 px-4 rounded-lg bg-[#162640] hover:bg-[#1E3354] border border-[#C8A661]/60 text-white text-sm font-bold inline-flex items-center justify-center gap-2 shadow-[0_1px_2px_rgba(0,0,0,0.3),inset_0_1px_0_rgba(255,255,255,0.1)] transition-all"
+                >
+                  {isUnlocked ? (
+                    <>
+                      <Lock className="w-4 h-4 text-[#C8A661]" aria-hidden="true" />
+                      <span>Re-Lock Example NDA Vault</span>
+                    </>
+                  ) : (
+                    <>
+                      <Unlock className="w-4 h-4 text-[#C8A661]" aria-hidden="true" />
+                      <span>Preview NDA Vault Unlock</span>
+                    </>
+                  )}
+                </button>
+              ) : !isUnlocked ? (
                 <button
                   type="button"
                   data-testid="drawer-unlock-nda"
@@ -479,6 +553,15 @@ export default function ListingDetailDrawer({
                   <Lock className="w-4 h-4 text-[#C8A661]" aria-hidden="true" />
                   <span>Sign Mutual NDA to Unlock Vault</span>
                 </button>
+              ) : !listing.ndaRequired && sellerTelHref ? (
+                <a
+                  href={sellerTelHref}
+                  data-testid="drawer-call-seller"
+                  className="flex-1 h-11 px-4 rounded-lg bg-white hover:bg-slate-100 text-[#0A1628] text-sm font-bold inline-flex items-center justify-center gap-2 shadow-sm transition-all"
+                >
+                  <Phone className="w-4 h-4 text-[#9A742B]" aria-hidden="true" />
+                  <span>Call Seller: {rawSellerPhone}</span>
+                </a>
               ) : unlockedAddress ? (
                 <button
                   type="button"
@@ -494,10 +577,11 @@ export default function ListingDetailDrawer({
             </div>
 
             <p className="text-[11px] text-slate-400 leading-relaxed">
-              WashBizHub does not pre-bake grades inside the Marketplace — click{' '}
-              <strong className="text-slate-200">Analyze Financials &amp; Fair Value</strong> to
-              run your own independent SBA 7(a) DSCR, equipment floor, and fair market value
-              underwriting.
+              WashBizHub never invents revenue or pre-bakes Marketplace grades — click{' '}
+              <strong className="text-slate-200">
+                {disclosed ? 'Analyze Financials & Fair Value' : 'Model What-If Deal Numbers'}
+              </strong>{' '}
+              to stress-test rent, utility turns, and equipment floor value in Deal Simulator Pro.
             </p>
           </div>
 
@@ -512,13 +596,17 @@ export default function ListingDetailDrawer({
                   label: 'Occupancy Cost',
                   value: listing.realEstateIncluded
                     ? '$0 / mo (RE Included)'
-                    : `${fmtUsd(listing.monthlyRent)} / mo (${rentToRev.toFixed(1)}%)`,
+                    : listing.monthlyRent > 0
+                      ? `${fmtUsd(listing.monthlyRent)} / mo (${rentToRev.toFixed(1)}%)`
+                      : 'Verify Rent w/ Seller',
                 },
                 {
                   label: 'Lease Control',
                   value: listing.realEstateIncluded
                     ? 'Fee-Simple Ownership'
-                    : `${listing.leaseYearsRemaining} Yrs Remaining`,
+                    : listing.leaseYearsRemaining > 0
+                      ? `${listing.leaseYearsRemaining} Yrs Remaining`
+                      : 'Verify Lease w/ Seller',
                 },
                 {
                   label: 'Machine Fleet',
@@ -533,19 +621,25 @@ export default function ListingDetailDrawer({
                   value: listing.paymentSystem,
                 },
                 {
-                  label: 'Avg Equipment Age',
-                  value: `${listing.avgEquipmentAgeYears} yrs · ${listing.equipmentBrands.join(', ')}`,
+                  label: 'Equipment Brands',
+                  value:
+                    listing.avgEquipmentAgeYears > 0
+                      ? `${listing.avgEquipmentAgeYears} yrs · ${listing.equipmentBrands.join(', ')}`
+                      : listing.equipmentBrands.join(' · '),
                 },
                 {
-                  label: 'WDF Revenue',
+                  label: 'WDF / Bonus Space',
                   value:
                     listing.wdfMonthlyRevenue > 0
                       ? `${fmtUsd(listing.wdfMonthlyRevenue)} / mo`
-                      : 'Self-Serve Only (Upside)',
+                      : 'Self-Serve + Flex Upside',
                 },
                 {
                   label: 'Operating Model',
-                  value: `${listing.attendedMode} (~${listing.hoursWeeklyOwner} hrs/wk)`,
+                  value:
+                    listing.hoursWeeklyOwner > 0
+                      ? `${listing.attendedMode} (~${listing.hoursWeeklyOwner} hrs/wk)`
+                      : `${listing.attendedMode}${listing.tenureLabel ? ` · ${listing.tenureLabel}` : ''}`,
                 },
                 {
                   label: 'Financing Pathways',
@@ -555,7 +649,7 @@ export default function ListingDetailDrawer({
                     listing.realEstateIncluded ? '25-Yr RE' : null,
                   ]
                     .filter(Boolean)
-                    .join(' · ') || 'Cash / Conventional',
+                    .join(' · ') || (listing.askingPriceNote ? `Cash / ${listing.askingPriceNote}` : 'Cash / Conventional'),
                 },
               ].map((spec) => (
                 <div key={spec.label} className="bg-white p-3.5">
@@ -682,24 +776,45 @@ export default function ListingDetailDrawer({
                   </div>
                 </div>
 
-                <div className="rounded-lg bg-[#0A1628] text-white p-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                <div className="rounded-lg bg-[#0A1628] text-white p-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                   <div>
                     <div className="text-[11px] font-mono text-[#C8A661] uppercase">
-                      Direct Listing Desk Contact
+                      {sellerTelHref && !hasBrokerEmail
+                        ? 'Direct Seller Contact (Serious Buyers)'
+                        : 'Direct Listing Desk Contact'}
                     </div>
                     <div className="text-xs font-semibold text-white mt-0.5">
-                      {effectiveVault.brokerContactName} · {effectiveVault.brokerDirectEmail}
+                      {[
+                        effectiveVault.brokerContactName,
+                        rawSellerPhone || null,
+                        hasBrokerEmail ? effectiveVault.brokerDirectEmail : null,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
                     </div>
                   </div>
-                  <a
-                    href={`mailto:${effectiveVault.brokerDirectEmail}?subject=${encodeURIComponent(
-                      `Walkthrough & Diligence Request — ${listing.codeName} (${ndaUnlock?.ndaReceiptId || 'Open Listing'})`
-                    )}`}
-                    className="h-9 px-3.5 rounded-md bg-gradient-to-b from-[#D5B56E] to-[#B89246] text-[#0A1628] text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shrink-0 shadow-sm"
-                  >
-                    <Mail className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>Request Private Walkthrough</span>
-                  </a>
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {sellerTelHref && (
+                      <a
+                        href={sellerTelHref}
+                        className="h-9 px-3.5 rounded-md bg-gradient-to-b from-[#D5B56E] to-[#B89246] text-[#0A1628] text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shadow-sm"
+                      >
+                        <Phone className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Call {rawSellerPhone}</span>
+                      </a>
+                    )}
+                    {hasBrokerEmail && (
+                      <a
+                        href={`mailto:${effectiveVault.brokerDirectEmail}?subject=${encodeURIComponent(
+                          `Walkthrough & Diligence Request — ${listing.codeName} (${ndaUnlock?.ndaReceiptId || 'Open Listing'})`
+                        )}`}
+                        className="h-9 px-3.5 rounded-md bg-gradient-to-b from-[#D5B56E] to-[#B89246] text-[#0A1628] text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shadow-sm"
+                      >
+                        <Mail className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Request Private Walkthrough</span>
+                      </a>
+                    )}
+                  </div>
                 </div>
               </div>
             ) : (
@@ -729,14 +844,25 @@ export default function ListingDetailDrawer({
                     </div>
                   ))}
                 </div>
-                <button
-                  type="button"
-                  onClick={onRequestNda}
-                  className="h-10 px-5 rounded-lg bg-[#0A1628] hover:bg-[#13223A] text-white text-xs font-bold inline-flex items-center gap-2 shadow-[0_1px_2px_rgba(10,22,40,0.28),inset_0_1px_0_rgba(255,255,255,0.12)] transition-all"
-                >
-                  <Lock className="w-3.5 h-3.5 text-[#C8A661]" aria-hidden="true" />
-                  <span>Execute Instant Mutual NDA</span>
-                </button>
+                {isExampleBillboard ? (
+                  <button
+                    type="button"
+                    onClick={() => setDemoVaultUnlocked(true)}
+                    className="h-10 px-5 rounded-lg bg-[#0A1628] hover:bg-[#13223A] text-white text-xs font-bold inline-flex items-center gap-2 shadow-[0_1px_2px_rgba(10,22,40,0.28),inset_0_1px_0_rgba(255,255,255,0.12)] transition-all"
+                  >
+                    <Unlock className="w-3.5 h-3.5 text-[#C8A661]" aria-hidden="true" />
+                    <span>Preview Unlocked NDA Vault (Example)</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={onRequestNda}
+                    className="h-10 px-5 rounded-lg bg-[#0A1628] hover:bg-[#13223A] text-white text-xs font-bold inline-flex items-center gap-2 shadow-[0_1px_2px_rgba(10,22,40,0.28),inset_0_1px_0_rgba(255,255,255,0.12)] transition-all"
+                  >
+                    <Lock className="w-3.5 h-3.5 text-[#C8A661]" aria-hidden="true" />
+                    <span>Execute Instant Mutual NDA</span>
+                  </button>
+                )}
               </div>
             )}
           </section>

@@ -69,7 +69,37 @@ test('preserves all existing platform, canonical slug, and broker routes', () =>
   assert.equal(resolvePublicRoute('/funding/'), 'funding');
   assert.equal(isUnauthenticatedPublicRoute('funding'), true);
   assert.equal(resolvePublicRoute('/blog'), 'blog');
+  assert.equal(resolvePublicRoute('/machine-scanner'), 'machine-scanner');
+  assert.equal(resolvePublicRoute('/machinescanner'), 'machine-scanner');
+  assert.equal(
+    resolvePublicRoute('/equipment/compare/speed-queen-vs-maytag-commercial'),
+    'equipment-compare'
+  );
+  assert.equal(isUnauthenticatedPublicRoute('machine-scanner'), true);
+  assert.equal(isUnauthenticatedPublicRoute('equipment-compare'), true);
+  assert.equal(getCanonicalComplianceRedirect('/machinescanner'), '/machine-scanner');
+  assert.equal(getCanonicalComplianceRedirect('/machine-scanner'), null);
+  assert.equal(
+    getCanonicalComplianceRedirect('/blog/laundromat-pricing-strategy-guide-2026'),
+    '/pricing'
+  );
+  assert.equal(
+    getCanonicalComplianceRedirect('/blog/15000-sq-ft-laundromat-startup-guide'),
+    '/templates'
+  );
+  assert.equal(
+    getCanonicalComplianceRedirect(
+      '/blog/maytag-commercial-vs-competitors-the-best-washer-in-texas'
+    ),
+    '/equipment/compare/speed-queen-vs-maytag-commercial'
+  );
+  assert.equal(getCanonicalComplianceRedirect('/bluewhaleusa'), '/funding');
+  assert.equal(
+    getCanonicalComplianceRedirect('/equipment/compare/speed-queen-vs-maytag-commercial'),
+    null
+  );
   assert.equal(resolvePublicRoute('/unsubscribe'), 'unsubscribe');
   assert.equal(resolvePublicRoute('/broker'), 'broker');
   assert.equal(isUnauthenticatedPublicRoute('broker'), false);
 });
+

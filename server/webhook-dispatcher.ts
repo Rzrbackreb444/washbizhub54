@@ -11,6 +11,12 @@ export interface LeadRoutingSettings {
   alertEmail: string;
   webhookUrl: string;
   webhookEnabled: boolean;
+  alertOnCleanbiScan: boolean;
+  alertOnEmailUnlock: boolean;
+  alertOnCheckoutStarted: boolean;
+  alertOnPurchase: boolean;
+  alertOnAbandonedCart: boolean;
+  autoRecoverAbandonedCarts: boolean;
   updatedAt: string;
 }
 
@@ -32,6 +38,12 @@ let activeLeadRoutingSettings: LeadRoutingSettings = {
   alertEmail: process.env.ALERT_EMAIL_TO?.trim() || ADMIN_ALERT_EMAIL,
   webhookUrl: process.env.LEAD_WEBHOOK_URL?.trim() || '',
   webhookEnabled: Boolean(process.env.LEAD_WEBHOOK_URL?.trim()),
+  alertOnCleanbiScan: true,
+  alertOnEmailUnlock: true,
+  alertOnCheckoutStarted: true,
+  alertOnPurchase: true,
+  alertOnAbandonedCart: true,
+  autoRecoverAbandonedCarts: true,
   updatedAt: new Date().toISOString(),
 };
 
@@ -40,14 +52,45 @@ export function getActiveLeadRoutingSettings(): LeadRoutingSettings {
 }
 
 export function setActiveLeadRoutingSettings(input: {
-  alertEmail: string;
-  webhookUrl: string;
-  webhookEnabled: boolean;
+  alertEmail?: string;
+  webhookUrl?: string;
+  webhookEnabled?: boolean;
+  alertOnCleanbiScan?: boolean;
+  alertOnEmailUnlock?: boolean;
+  alertOnCheckoutStarted?: boolean;
+  alertOnPurchase?: boolean;
+  alertOnAbandonedCart?: boolean;
+  autoRecoverAbandonedCarts?: boolean;
 }): LeadRoutingSettings {
+  const nextAlertEmail =
+    input.alertEmail !== undefined
+      ? input.alertEmail.trim() || ADMIN_ALERT_EMAIL
+      : activeLeadRoutingSettings.alertEmail;
+  const nextWebhookUrl =
+    input.webhookUrl !== undefined
+      ? input.webhookUrl.trim()
+      : activeLeadRoutingSettings.webhookUrl;
+  const nextWebhookEnabled =
+    input.webhookEnabled !== undefined
+      ? Boolean(input.webhookEnabled && nextWebhookUrl)
+      : Boolean(activeLeadRoutingSettings.webhookEnabled && nextWebhookUrl);
+
   activeLeadRoutingSettings = {
-    alertEmail: input.alertEmail.trim() || ADMIN_ALERT_EMAIL,
-    webhookUrl: input.webhookUrl.trim(),
-    webhookEnabled: Boolean(input.webhookEnabled && input.webhookUrl.trim()),
+    alertEmail: nextAlertEmail,
+    webhookUrl: nextWebhookUrl,
+    webhookEnabled: nextWebhookEnabled,
+    alertOnCleanbiScan:
+      input.alertOnCleanbiScan ?? activeLeadRoutingSettings.alertOnCleanbiScan,
+    alertOnEmailUnlock:
+      input.alertOnEmailUnlock ?? activeLeadRoutingSettings.alertOnEmailUnlock,
+    alertOnCheckoutStarted:
+      input.alertOnCheckoutStarted ?? activeLeadRoutingSettings.alertOnCheckoutStarted,
+    alertOnPurchase: input.alertOnPurchase ?? activeLeadRoutingSettings.alertOnPurchase,
+    alertOnAbandonedCart:
+      input.alertOnAbandonedCart ?? activeLeadRoutingSettings.alertOnAbandonedCart,
+    autoRecoverAbandonedCarts:
+      input.autoRecoverAbandonedCarts ??
+      activeLeadRoutingSettings.autoRecoverAbandonedCarts,
     updatedAt: new Date().toISOString(),
   };
   return getActiveLeadRoutingSettings();
@@ -190,7 +233,16 @@ export async function validateWebhookUrlWithDns(
 
 export async function dispatchCustomWebhook(params: {
   url: string;
-  eventType: 'buyer_intake' | 'seller_intake' | 'webhook_test';
+  eventType:
+    | 'buyer_intake'
+    | 'seller_intake'
+    | 'webhook_test'
+    | 'cleanbi_scan'
+    | 'cleanbi_email_unlock'
+    | 'checkout_started'
+    | 'purchase_completed'
+    | 'abandoned_cart'
+    | 'nda_signed';
   payload: Record<string, unknown>;
 }): Promise<WebhookDispatchResult> {
   if (!params.url.trim()) {

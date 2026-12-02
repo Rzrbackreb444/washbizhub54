@@ -87,6 +87,9 @@ const ALL_EXPECTED_COLLECTIONS = [
   'match /cleanbi_ip_quotas/{quotaId}',
   'match /cleanbi_email_quotas/{quotaId}',
   'match /stripe_webhook_events/{eventId}',
+  'match /site_visits/{visitId}',
+  'match /checkout_carts/{cartId}',
+  'match /activity_alerts/{alertId}',
 ] as const;
 
 test('firestore.rules covers every expected collection with zero undocumented match blocks', () => {
@@ -121,6 +124,9 @@ test('every admin-only / PII collection denies unauthenticated get and restricts
     'match /email_unsubscribes/{unsubId}',
     'match /fundingInquiries/{inquiryId}',
     'match /brokerLeads/{leadId}',
+    'match /site_visits/{visitId}',
+    'match /checkout_carts/{cartId}',
+    'match /activity_alerts/{alertId}',
   ];
 
   for (const header of adminReadCollections) {
@@ -227,4 +233,20 @@ test('persistent server security collections (rate limits, CLEANBI quotas, Strip
   const webhookBlock = extractMatchBlock(RULES_TEXT, 'match /stripe_webhook_events/{eventId}');
   assert.match(webhookBlock, /allow list:\s*if\s*false;/);
   assert.match(webhookBlock, /allow update, delete:\s*if\s*false;/);
+});
+
+test('analytics, checkout_carts, and activity_alerts enforce append-only visits, terminal cart state locking, and admin-only read/acknowledge', () => {
+  const visitBlock = extractMatchBlock(RULES_TEXT, 'match /site_visits/{visitId}');
+  assert.match(visitBlock, /allow update:\s*if\s*false;/);
+  assert.match(visitBlock, /isValidSiteVisit\(incoming\(\)\)/);
+
+  const cartBlock = extractMatchBlock(RULES_TEXT, 'match /checkout_carts/{cartId}');
+  assert.match(cartBlock, /isValidCheckoutCart\(incoming\(\)\)/);
+  assert.match(cartBlock, /!\(existing\(\)\.status in \['completed', 'recovered'\]\)/);
+  assert.match(cartBlock, /incoming\(\)\.amountCents\s*==\s*existing\(\)\.amountCents/);
+
+  const alertBlock = extractMatchBlock(RULES_TEXT, 'match /activity_alerts/{alertId}');
+  assert.match(alertBlock, /isValidActivityAlert\(incoming\(\)\)/);
+  assert.match(alertBlock, /incoming\(\)\.read\s*==\s*false/);
+  assert.match(alertBlock, /affectedKeys\(\)\.hasOnly\(\['read', 'updatedAt'\]\)/);
 });

@@ -97,11 +97,16 @@ import {
   trackFunnelEvent,
   type EmailLogInput,
 } from '../lib/funnel-and-email';
-import { SHOWCASE_MARKETPLACE_LISTINGS } from '../config/marketplace-catalog';
+import ListingBillboardShowcase from './marketplace/ListingBillboardShowcase';
+import { VERIFIED_COMMUNITY_LISTINGS } from '../config/marketplace-catalog';
+import { fetchPublishedMarketplaceListings } from '../lib/marketplace-firestore';
 import {
   ARCHETYPE_LABELS,
+  buildSimProPrefillFromListing,
   computeImpliedMultiple,
   getTotalMachineCount,
+  hasDisclosedFinancials,
+  type MarketplaceListing,
 } from '../engines/marketplace-matching';
 
 interface PublicHomepageViewProps {
@@ -277,6 +282,8 @@ export default function PublicHomepageView({
     clearComparedStores,
     syncCleanbiResult,
     fetchLiveLocationIntel,
+    setCustomUtilityRates,
+    resetUtilityRatesToLive,
     updateSimProInput,
     updateLevers,
     setViewPerspective,
@@ -291,6 +298,29 @@ export default function PublicHomepageView({
   const [pdfUnlockOpen, setPdfUnlockOpen] = useState(false);
   const [pdfDownloadNotice, setPdfDownloadNotice] = useState<string | null>(null);
   const [lastCreditRunActive, setLastCreditRunActive] = useState(false);
+  const [liveMarketplaceListings, setLiveMarketplaceListings] = useState<MarketplaceListing[]>(
+    () => [...VERIFIED_COMMUNITY_LISTINGS]
+  );
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchPublishedMarketplaceListings().then((fetched) => {
+      if (!cancelled && fetched.length > 0) {
+        const seen = new Set<string>();
+        const merged: MarketplaceListing[] = [];
+        for (const item of [...fetched, ...VERIFIED_COMMUNITY_LISTINGS]) {
+          if (!seen.has(item.id)) {
+            seen.add(item.id);
+            merged.push(item);
+          }
+        }
+        setLiveMarketplaceListings(merged);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const hasPurchasedMemoOrBundle = Boolean(
     stripeReturnBanner?.status === 'success' &&
@@ -1435,7 +1465,7 @@ export default function PublicHomepageView({
           </div>
         )}
 
-        {/* ULTRA-VISIBLE LAUNDROMAT MARKETPLACE SPOTLIGHT (ZERO CLEANBI SCORES DISPLAYED) */}
+        {/* ULTRA-VISIBLE LAUNDROMAT MARKETPLACE SPOTLIGHT (ZERO FAKE FILLER LISTINGS) */}
         {!gradeResult && !gradeLoading && !gradeCompleting && (
           <section
             aria-label="WashBizHub Laundromat Marketplace Spotlight"
@@ -1446,16 +1476,22 @@ export default function PublicHomepageView({
               <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6 mb-10">
                 <div className="max-w-2xl space-y-2.5">
                   <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[#A86B2D]">
-                    WashBizHub Marketplace · Verified Active &amp; Off-Market Inventory
+                    {liveMarketplaceListings.length > 0
+                      ? 'WashBizHub Marketplace · Verified Active Inventory'
+                      : 'WashBizHub Marketplace · Direct Seller Billboard'}
                   </p>
                   <h2
                     className="text-2xl sm:text-3xl font-bold tracking-tight text-[#0A1628]"
                     style={{ textWrap: 'balance' }}
                   >
-                    Inspect verified laundromats, sign instant NDAs, and underwrite fair value in one click
+                    {liveMarketplaceListings.length > 0
+                      ? 'Inspect verified laundromats, sign instant NDAs, and underwrite fair value in one click'
+                      : 'List your laundromat in front of verified SBA & cash buyers — without leaking your address'}
                   </h2>
                   <p className="text-sm sm:text-[15px] text-slate-600 leading-relaxed">
-                    Browse architectural photography and walkthrough video tours without pre-baked scores—then launch any listing straight into Deal Simulator Pro, set up Smart Match alerts, or list your own store confidentially.
+                    {liveMarketplaceListings.length > 0
+                      ? 'Browse verified listings without pre-baked scores—then launch any listing straight into Deal Simulator Pro, set up Smart Match alerts, or list your own store confidentially.'
+                      : 'No fake placeholder deals. Below is our live Listing Billboard showing how your asking price, NDA-locked location, floor photos, and walkthrough video appear to qualified buyers.'}
                   </p>
                 </div>
 
@@ -1466,7 +1502,11 @@ export default function PublicHomepageView({
                     onClick={() => onNavigate('/marketplace')}
                     className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-lg text-sm font-semibold text-white bg-gradient-to-b from-[#C98A42] to-[#A66A26] border border-[#965C1D] shadow-[inset_0_1px_0_rgba(255,255,255,0.28),0_2px_6px_rgba(166,106,38,0.28)] hover:from-[#D4944B] hover:to-[#B2732B] active:translate-y-px transition-all cursor-pointer"
                   >
-                    Explore All {SHOWCASE_MARKETPLACE_LISTINGS.length} Listings
+                    {liveMarketplaceListings.length > 0
+                      ? `Explore ${liveMarketplaceListings.length} Verified Listing${
+                          liveMarketplaceListings.length === 1 ? '' : 's'
+                        }`
+                      : 'Open Marketplace & Smart Match'}
                     <ArrowRight className="w-4 h-4" />
                   </button>
                   <button
@@ -1480,99 +1520,222 @@ export default function PublicHomepageView({
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                {SHOWCASE_MARKETPLACE_LISTINGS.slice(0, 3).map((listing) => {
-                  const multiple = computeImpliedMultiple(listing.askingPrice, listing.annualSde);
-                  const totalMachines = getTotalMachineCount(listing);
-                  return (
-                    <article
-                      key={listing.id}
-                      data-testid={`homepage-spotlight-card-${listing.id}`}
-                      className="group bg-white rounded-xl border border-slate-200/90 shadow-[0_1px_3px_rgba(15,23,42,0.04)] hover:shadow-[0_12px_32px_rgba(10,22,40,0.08)] hover:border-slate-300 transition-all overflow-hidden flex flex-col"
-                    >
-                      <button
-                        type="button"
-                        onClick={() => onNavigate('/marketplace')}
-                        className="relative aspect-[4/3] w-full overflow-hidden bg-slate-100 text-left cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#C98A42]"
-                        aria-label={`Inspect ${listing.headline} in WashBizHub Marketplace`}
-                      >
-                        <img
-                          src={listing.images[0]}
-                          alt={`${listing.headline} — ${listing.city}, ${listing.state}`}
-                          loading="lazy"
-                          className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-500"
-                        />
-                        <div className="absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-[#0A1628]/80 via-[#0A1628]/25 to-transparent pointer-events-none" />
-                        <div className="absolute top-3 left-3 flex items-center gap-1.5">
-                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-semibold bg-[#0A1628]/85 text-white backdrop-blur-sm border border-white/10">
-                            {listing.ndaRequired ? (
-                              <>
-                                <Lock className="w-3 h-3 text-[#E2B47A]" />
-                                NDA Protected Vault
-                              </>
-                            ) : (
-                              <>
-                                <Unlock className="w-3 h-3 text-[#2BB5B2]" />
-                                Open Address
-                              </>
-                            )}
-                          </span>
-                        </div>
-                        <div className="absolute bottom-3 left-3 right-3 flex items-center justify-between text-white text-xs">
-                          <span className="font-medium tracking-tight">
-                            {listing.city}, {listing.state}
-                          </span>
-                          <span className="inline-flex items-center gap-1 text-[11px] font-medium text-white/90">
-                            <Play className="w-3 h-3 fill-current" />
-                            Video Tour
-                          </span>
-                        </div>
-                      </button>
-
-                      <div className="p-5 flex-1 flex flex-col justify-between gap-4">
-                        <div className="space-y-1.5">
-                          <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-slate-500">
-                            {ARCHETYPE_LABELS[listing.archetype]} · {totalMachines} Machines
-                          </p>
-                          <h3 className="text-[16px] font-semibold text-[#0A1628] leading-snug line-clamp-2">
-                            {listing.headline}
-                          </h3>
-                        </div>
-
-                        <div className="grid grid-cols-3 gap-2 pt-3 border-t border-slate-100">
-                          <div>
-                            <div className="text-[11px] text-slate-500">Asking</div>
-                            <div className="font-mono font-semibold text-sm text-[#0A1628] tabular-nums">
-                              {fmtUsd(listing.askingPrice)}
-                            </div>
-                          </div>
-                          <div>
-                            <div className="text-[11px] text-slate-500">Annual SDE</div>
-                            <div className="font-mono font-semibold text-sm text-[#0F766E] tabular-nums">
-                              {fmtUsd(listing.annualSde)}
-                            </div>
-                          </div>
-                          <div>
-                            <div className="text-[11px] text-slate-500">Multiple</div>
-                            <div className="font-mono font-semibold text-sm text-[#0A1628] tabular-nums">
-                              {multiple.toFixed(2)}x
-                            </div>
-                          </div>
-                        </div>
-
-                        <button
-                          type="button"
-                          onClick={() => onNavigate('/marketplace')}
-                          className="w-full inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-lg text-xs font-semibold text-[#0A1628] bg-slate-50 hover:bg-slate-100 border border-slate-200/90 transition-colors cursor-pointer"
+              {liveMarketplaceListings.length === 0 ? (
+                <ListingBillboardShowcase
+                  variant="full"
+                  onListStore={() => onNavigate('/sell-your-laundromat')}
+                  onPreviewDealRoom={() => onNavigate('/marketplace?preview=billboard')}
+                  onAnalyzeExample={(listing) => {
+                    updateSimProInput(buildSimProPrefillFromListing(listing, null));
+                    onNavigate('/laundromat-valuation-calculator');
+                  }}
+                />
+              ) : (
+                <div className="space-y-8">
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                    {liveMarketplaceListings.slice(0, 3).map((listing) => {
+                      const disclosed = hasDisclosedFinancials(listing);
+                      const multiple = computeImpliedMultiple(listing.askingPrice, listing.annualSde);
+                      const totalMachines = getTotalMachineCount(listing);
+                      const askingLabel = listing.askingPriceNote
+                        ? `${fmtUsd(listing.askingPrice)} ${listing.askingPriceNote}`
+                        : fmtUsd(listing.askingPrice);
+                      return (
+                        <article
+                          key={listing.id}
+                          data-testid={`homepage-spotlight-card-${listing.id}`}
+                          className="group bg-white rounded-xl border border-slate-200/90 shadow-[0_1px_3px_rgba(15,23,42,0.04)] hover:shadow-[0_12px_32px_rgba(10,22,40,0.08)] hover:border-slate-300 transition-all overflow-hidden flex flex-col"
                         >
-                          Inspect Listing &amp; Underwrite Fair Value
-                          <ArrowUpRight className="w-3.5 h-3.5 text-[#A86B2D]" />
-                        </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onNavigate(`/marketplace?listing=${encodeURIComponent(listing.id)}`)
+                            }
+                            className="relative aspect-[4/3] w-full overflow-hidden bg-slate-100 text-left cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#C98A42]"
+                            aria-label={`Inspect ${listing.headline} in WashBizHub Marketplace`}
+                          >
+                            <img
+                              src={listing.images[0]}
+                              alt={`${listing.headline} — ${listing.city}, ${listing.state}`}
+                              loading="lazy"
+                              referrerPolicy="no-referrer"
+                              className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-500"
+                            />
+                            <div className="absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-[#0A1628]/80 via-[#0A1628]/25 to-transparent pointer-events-none" />
+                            <div className="absolute top-3 left-3 flex items-center gap-1.5">
+                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-semibold bg-[#0A1628]/85 text-white backdrop-blur-sm border border-white/10">
+                                {listing.ndaRequired ? (
+                                  <>
+                                    <Lock className="w-3 h-3 text-[#E2B47A]" />
+                                    NDA Protected Vault
+                                  </>
+                                ) : (
+                                  <>
+                                    <Unlock className="w-3 h-3 text-[#2BB5B2]" />
+                                    {listing.sellerDirectPhone ? 'Seller Direct' : 'Open Address'}
+                                  </>
+                                )}
+                              </span>
+                            </div>
+                            <div className="absolute bottom-3 left-3 right-3 flex items-center justify-between text-white text-xs">
+                              <span className="font-medium tracking-tight">
+                                {listing.city}, {listing.state}
+                                {listing.zipCode ? ` ${listing.zipCode}` : ''}
+                              </span>
+                              <span className="inline-flex items-center gap-1 text-[11px] font-medium text-white/90">
+                                <Play className="w-3 h-3 fill-current" />
+                                {listing.videoDurationLabel || 'Photo Tour'}
+                              </span>
+                            </div>
+                          </button>
+
+                          <div className="p-5 flex-1 flex flex-col justify-between gap-4">
+                            <div className="space-y-1.5">
+                              <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-slate-500">
+                                {ARCHETYPE_LABELS[listing.archetype]} · {totalMachines} Machines
+                              </p>
+                              <h3 className="text-[16px] font-semibold text-[#0A1628] leading-snug line-clamp-2">
+                                {listing.headline}
+                              </h3>
+                            </div>
+
+                            <div className="grid grid-cols-3 gap-2 pt-3 border-t border-slate-100">
+                              <div>
+                                <div className="text-[11px] text-slate-500">Asking</div>
+                                <div className="font-mono font-semibold text-sm text-[#0A1628] tabular-nums whitespace-nowrap">
+                                  {askingLabel}
+                                </div>
+                              </div>
+                              <div>
+                                <div className="text-[11px] text-slate-500">
+                                  {disclosed ? 'Annual SDE' : 'Financials'}
+                                </div>
+                                <div
+                                  className={
+                                    disclosed
+                                      ? 'font-mono font-semibold text-sm text-[#0F766E] tabular-nums'
+                                      : 'font-semibold text-[13px] text-slate-700'
+                                  }
+                                >
+                                  {disclosed ? fmtUsd(listing.annualSde) : 'Ask Seller'}
+                                </div>
+                              </div>
+                              <div>
+                                <div className="text-[11px] text-slate-500">
+                                  {disclosed ? 'Multiple' : 'Tenure'}
+                                </div>
+                                <div
+                                  className={
+                                    disclosed
+                                      ? 'font-mono font-semibold text-sm text-[#0A1628] tabular-nums'
+                                      : 'font-semibold text-[13px] text-slate-700'
+                                  }
+                                >
+                                  {disclosed
+                                    ? `${multiple.toFixed(2)}x`
+                                    : listing.tenureLabel || `${totalMachines} Units`}
+                                </div>
+                              </div>
+                            </div>
+
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onNavigate(`/marketplace?listing=${encodeURIComponent(listing.id)}`)
+                              }
+                              className="w-full inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-lg text-xs font-semibold text-[#0A1628] bg-slate-50 hover:bg-slate-100 border border-slate-200/90 transition-colors cursor-pointer"
+                            >
+                              Inspect 10 Photos &amp; Seller Details
+                              <ArrowUpRight className="w-3.5 h-3.5 text-[#A86B2D]" />
+                            </button>
+                          </div>
+                        </article>
+                      );
+                    })}
+
+                    {/* Balanced Companion Slot when < 3 listings so 1440px desktop has zero empty columns */}
+                    {liveMarketplaceListings.length < 3 && (
+                      <div
+                        data-testid="homepage-spotlight-billboard-slot"
+                        className={`${
+                          liveMarketplaceListings.length === 1 ? 'md:col-span-2' : 'md:col-span-1'
+                        } rounded-xl bg-[#0A1628] text-white border border-slate-800 p-6 sm:p-8 flex flex-col justify-between gap-6 shadow-md`}
+                      >
+                        <div className="space-y-4">
+                          <div className="text-[11px] font-mono uppercase tracking-[0.16em] text-[#C8A661] font-semibold">
+                            Open Billboard Slot · Feature Your Laundromat Next
+                          </div>
+                          <h3 className="text-xl sm:text-2xl font-bold tracking-tight text-white leading-snug [text-wrap:balance]">
+                            Put Your Asking Price, NDA-Protected Location &amp; Floor Video in Front
+                            of Qualified Buyers.
+                          </h3>
+                          <p className="text-xs sm:text-sm text-slate-300 leading-relaxed max-w-xl">
+                            Zero fake filler deals on WashBizHub. List seller-direct with your phone
+                            number, or protect your exact address, lease, and water bills inside our
+                            24-month Mutual NDA vault while buyers underwrite in Deal Simulator Pro.
+                          </p>
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 text-xs text-slate-200">
+                            <div className="rounded-lg bg-[#112038] border border-slate-800 p-3.5">
+                              <div className="font-mono text-[10px] uppercase tracking-wider text-[#E5C989]">
+                                01. Flexible Privacy
+                              </div>
+                              <div className="font-semibold text-white mt-1">
+                                NDA Vault or Seller-Direct Phone
+                              </div>
+                            </div>
+                            <div className="rounded-lg bg-[#112038] border border-slate-800 p-3.5">
+                              <div className="font-mono text-[10px] uppercase tracking-wider text-[#E5C989]">
+                                02. Full Media Stage
+                              </div>
+                              <div className="font-semibold text-white mt-1">
+                                Floor Photos &amp; Guided Video Tour
+                              </div>
+                            </div>
+                            <div className="rounded-lg bg-[#112038] border border-slate-800 p-3.5">
+                              <div className="font-mono text-[10px] uppercase tracking-wider text-[#E5C989]">
+                                03. Live Underwriting
+                              </div>
+                              <div className="font-semibold text-white mt-1">
+                                1-Click SBA &amp; Cash Modeling
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-3 pt-2 border-t border-slate-800/90">
+                          <button
+                            type="button"
+                            onClick={() => onNavigate('/sell-your-laundromat')}
+                            className="h-11 px-5 rounded-lg bg-gradient-to-b from-[#D8BA74] to-[#B79144] hover:from-[#E1C482] hover:to-[#C39D4E] text-[#0A1628] text-xs sm:text-sm font-extrabold inline-flex items-center gap-2 shadow-[0_2px_6px_rgba(0,0,0,0.35),inset_0_1px_0_rgba(255,255,255,0.48)] transition-all cursor-pointer whitespace-nowrap"
+                          >
+                            <span>List Your Laundromat Confidentially</span>
+                            <ArrowRight className="w-4 h-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onNavigate('/marketplace?preview=billboard')}
+                            className="h-11 px-4 rounded-lg border border-slate-700 bg-[#13223A] hover:border-[#C8A661] text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+                          >
+                            <span>Preview NDA Example Format</span>
+                          </button>
+                        </div>
                       </div>
-                    </article>
-                  );
-                })}
-              </div>
+                    )}
+                  </div>
+
+                  {liveMarketplaceListings.length >= 3 && (
+                    <ListingBillboardShowcase
+                      variant="compact"
+                      onListStore={() => onNavigate('/sell-your-laundromat')}
+                      onPreviewDealRoom={() => onNavigate('/marketplace?preview=billboard')}
+                      onAnalyzeExample={(listing) => {
+                        updateSimProInput(buildSimProPrefillFromListing(listing, null));
+                        onNavigate('/laundromat-valuation-calculator');
+                      }}
+                    />
+                  )}
+                </div>
+              )}
             </div>
           </section>
         )}
@@ -1683,8 +1846,18 @@ export default function PublicHomepageView({
                       address: gradeResult.normalizedAddress,
                       coordinates:
                         liveLookup?.coordinates ?? syncedLocation?.coordinates ?? null,
+                      forceRefresh: true,
+                      utilityOnly: Boolean(censusDemographics && !intelStatus.censusError),
                     });
                   }}
+                  onApplyBillRates={({ electricCentsPerKwh, gasDollarsPerMcf }) => {
+                    setCustomUtilityRates({
+                      electricCentsPerKwh,
+                      gasDollarsPerMcf,
+                      state: gradeResult.normalizedAddress,
+                    });
+                  }}
+                  onResetToEia={resetUtilityRatesToLive}
                 />
 
                 {/* Key Metrics Grid */}

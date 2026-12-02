@@ -14,7 +14,9 @@ export type EmailTemplateKey =
   | 'purchase_receipt'
   | 'payment_failed_dunning'
   | 'funding_inquiry_admin_alert'
-  | 'broker_deal_review_alert';
+  | 'broker_deal_review_alert'
+  | 'abandoned_cart_recovery'
+  | 'cleanbi_activity_admin_alert';
 
 export interface EmailLogRecord {
   id: string;
@@ -1468,6 +1470,42 @@ export function getAllSampleTemplates(appBaseUrl: string): SampleTemplatePreview
         appBaseUrl: base,
       }),
     },
+    {
+      templateKey: 'abandoned_cart_recovery',
+      label: 'Abandoned Cart Win-Back Offer',
+      trigger: '1-click or automated sweep for uncompleted Stripe checkouts',
+      ...renderAbandonedCartRecoveryEmail({
+        buyerName: 'Jordan Mercer',
+        itemName: 'Full CLEANBI™ Property Report ($99)',
+        priceDisplay: '$99.00',
+        address: '2100 Ross Ave, Dallas, TX 75201',
+        offerHeadline: 'Complimentary 2 Bonus CLEANBI™ Credits Included',
+        offerDetails:
+          'Complete your checkout in the next 48 hours and reply to this email — we will add 2 extra CLEANBI™ location credits to your account at no charge.',
+        promoCode: 'COMEBACK15',
+        resumeUrl: `${base}/?checkout=resume`,
+        appBaseUrl: base,
+        unsubscribeUrl: sampleUnsub,
+      }),
+    },
+    {
+      templateKey: 'cleanbi_activity_admin_alert',
+      label: 'Real-Time CLEANBI™ & Checkout Activity Alert',
+      trigger: 'Instant admin alert on CLEANBI™ location scan, email unlock, checkout, or abandoned cart',
+      ...renderActivityAdminAlertEmail({
+        eventType: 'cleanbi_scan',
+        title: 'CLEANBI™ Location Scan — A- (86/100)',
+        summary: '2100 Ross Ave, Dallas, TX 75201 was just graded on WashBizHub.',
+        actorEmail: 'jordan@example.com',
+        address: '2100 Ross Ave, Dallas, TX 75201',
+        cleanbiGrade: 'A-',
+        cleanbiScore: 86,
+        metadataRows: [
+          { label: 'Access Tier', value: 'Email-Unlocked Free Grade (2 of 3)' },
+        ],
+        appBaseUrl: base,
+      }),
+    },
   ];
 }
 
@@ -1644,6 +1682,207 @@ export function renderBrokerDealReviewAdminAlert(
     `CLEANBI Grade: ${gradeLabel}`,
     payload.notes?.trim() ? `Notes: ${payload.notes.trim()}` : '',
     `Broker Desk: ${base}/broker`,
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  return { subject, html, text };
+}
+
+export interface AbandonedCartRecoveryEmailInput {
+  buyerName?: string;
+  itemName: string;
+  priceDisplay: string;
+  address?: string;
+  offerHeadline?: string;
+  offerDetails?: string;
+  promoCode?: string;
+  resumeUrl: string;
+  appBaseUrl: string;
+  unsubscribeUrl: string;
+}
+
+export function renderAbandonedCartRecoveryEmail(
+  params: AbandonedCartRecoveryEmailInput
+): RenderedEmail {
+  const base = normalizeBaseUrl(params.appBaseUrl);
+  const firstName = (params.buyerName || '').trim().split(/\s+/)[0] || 'there';
+  const safeFirstName = escapeHtml(firstName);
+  const safeItem = escapeHtml(params.itemName);
+  const safePrice = escapeHtml(params.priceDisplay);
+  const safeAddress = params.address?.trim() ? escapeHtml(params.address.trim()) : '';
+  const hasOffer = Boolean(params.offerHeadline?.trim() || params.offerDetails?.trim() || params.promoCode?.trim());
+
+  const subject = params.offerHeadline?.trim()
+    ? `Still underwriting ${params.address?.trim() ? params.address.trim() : 'your laundromat deal'}? (${params.offerHeadline.trim()})`
+    : `Your ${params.itemName} checkout is saved — pick up where you left off`;
+
+  const rows: Array<{ label: string; value: string; mono?: boolean }> = [
+    { label: 'Saved Order', value: params.itemName },
+    { label: 'Amount', value: params.priceDisplay, mono: true },
+  ];
+  if (params.address?.trim()) {
+    rows.push({ label: 'Target Property', value: params.address.trim() });
+  }
+  if (params.promoCode?.trim()) {
+    rows.push({ label: 'Checkout Promo Code', value: params.promoCode.trim(), mono: true });
+  }
+
+  const offerBoxHtml = hasOffer
+    ? `<div style="margin:18px 0;padding:14px 16px;background-color:#0A1628;border:1px solid #C8A661;border-radius:8px;">
+         <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.1em;color:#C8A661;margin-bottom:6px;">
+           ${escapeHtml(params.offerHeadline?.trim() || 'Special Broker Courtesy Offer')}
+         </div>
+         ${
+           params.offerDetails?.trim()
+             ? `<div style="font-size:13px;line-height:1.55;color:#F1F5F9;">${escapeHtml(params.offerDetails.trim())}</div>`
+             : ''
+         }
+         ${
+           params.promoCode?.trim()
+             ? `<div style="margin-top:10px;font-size:12px;color:#CBD5E1;">Use code <strong style="font-family:monospace;color:#FDE68A;background:#1E293B;padding:2px 8px;border-radius:4px;">${escapeHtml(params.promoCode.trim())}</strong> at checkout or reply directly to claim.</div>`
+             : ''
+         }
+       </div>`
+    : '';
+
+  const bodyHtml = `
+    <p style="margin:0 0 12px 0;">Hi ${safeFirstName},</p>
+    <p style="margin:0 0 12px 0;">I noticed you started checking out for <strong>${safeItem}</strong> (${safePrice})${
+      safeAddress ? ` while underwriting <strong>${safeAddress}</strong>` : ''
+    }, and didn't finish completing the order.</p>
+    ${renderKeyValueRows(rows)}
+    ${offerBoxHtml}
+    <p style="margin:14px 0 0 0;color:#CBD5E1;">If you hit a snag with checkout or have a quick question on whether this tool fits the store you're looking at, hit reply — it comes straight to my desk at WashBizHub &amp; Grand Stage Exits.</p>
+  `;
+
+  const safeResumeHref =
+    params.resumeUrl.startsWith('https://') || params.resumeUrl.startsWith('http://')
+      ? params.resumeUrl
+      : `${base}/`;
+
+  const html = wrapDarkIndustrialHtml({
+    eyebrow: 'WASHBIZHUBSAVED CHECKOUT · DEAL DESK',
+    headline: `Complete Your ${params.itemName}`,
+    bodyHtml,
+    ctaLabel: 'Resume & Complete Checkout',
+    ctaHref: safeResumeHref,
+    secondaryCtaLabel: 'Explore Live Calculators',
+    secondaryCtaHref: `${base}/calculators`,
+    unsubscribeUrl: params.unsubscribeUrl,
+    footerNote: 'Sent because you initiated checkout on WashBizHub. One-click unsubscribe below.',
+  }).replace('WASHBIZHUBSAVED CHECKOUT', 'WASHBIZHUB · SAVED CHECKOUT');
+
+  const text = [
+    `Hi ${firstName},`,
+    '',
+    `You started checking out for ${params.itemName} (${params.priceDisplay})${
+      params.address?.trim() ? ` for ${params.address.trim()}` : ''
+    } on WashBizHub.`,
+    params.offerHeadline?.trim() ? `\nOFFER: ${params.offerHeadline.trim()}` : '',
+    params.offerDetails?.trim() ? params.offerDetails.trim() : '',
+    params.promoCode?.trim() ? `Promo Code: ${params.promoCode.trim()}` : '',
+    '',
+    `Resume checkout: ${safeResumeHref}`,
+    'Questions before buying? Reply directly to nick@washbizhub.com.',
+    '',
+    `Unsubscribe: ${params.unsubscribeUrl}`,
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  return { subject, html, text };
+}
+
+export interface ActivityAdminAlertEmailInput {
+  eventType: string;
+  title: string;
+  summary: string;
+  actorEmail?: string;
+  address?: string;
+  cleanbiGrade?: string;
+  cleanbiScore?: number;
+  amountDisplay?: string;
+  metadataRows?: Array<{ label: string; value: string; mono?: boolean }>;
+  appBaseUrl: string;
+}
+
+export function renderActivityAdminAlertEmail(
+  params: ActivityAdminAlertEmailInput
+): RenderedEmail {
+  const base = normalizeBaseUrl(params.appBaseUrl);
+  const tagMap: Record<string, string> = {
+    cleanbi_scan: 'CLEANBI™ SCAN',
+    cleanbi_email_unlock: 'CLEANBI™ EMAIL UNLOCK',
+    checkout_started: 'CHECKOUT STARTED',
+    purchase_completed: 'PURCHASE COMPLETED',
+    abandoned_cart: 'ABANDONED CART',
+    nda_signed: 'MARKETPLACE NDA',
+    lead_captured: 'NEW LEAD',
+  };
+  const tag = tagMap[params.eventType] || 'PLATFORM ALERT';
+  const subject = `[${tag}] ${params.title}`.slice(0, 210);
+
+  const rows: Array<{ label: string; value: string; mono?: boolean }> = [
+    { label: 'Event Type', value: tag, mono: true },
+  ];
+  if (params.actorEmail?.trim()) {
+    rows.push({ label: 'Visitor / Buyer', value: params.actorEmail.trim(), mono: true });
+  }
+  if (params.address?.trim()) {
+    rows.push({ label: 'Property Address', value: params.address.trim() });
+  }
+  if (params.cleanbiGrade?.trim()) {
+    const scoreSuffix =
+      typeof params.cleanbiScore === 'number' && params.cleanbiScore > 0
+        ? ` (${Math.round(params.cleanbiScore)}/100)`
+        : '';
+    rows.push({
+      label: 'CLEANBI™ Score',
+      value: `${params.cleanbiGrade.trim()}${scoreSuffix}`,
+      mono: true,
+    });
+  }
+  if (params.amountDisplay?.trim()) {
+    rows.push({ label: 'Order Value', value: params.amountDisplay.trim(), mono: true });
+  }
+  if (params.metadataRows?.length) {
+    for (const extra of params.metadataRows) {
+      rows.push(extra);
+    }
+  }
+
+  const bodyHtml = `
+    <p style="margin:0 0 12px 0;">${escapeHtml(params.summary)}</p>
+    ${renderKeyValueRows(rows)}
+  `;
+
+  const html = wrapDarkIndustrialHtml({
+    eyebrow: `WASHBIZHUB LIVE RADAR · ${tag}`,
+    headline: params.title,
+    bodyHtml,
+    ctaLabel: 'Open Analytics & Cart Recovery',
+    ctaHref: `${base}/broker?tab=analytics`,
+    secondaryCtaLabel: params.actorEmail?.includes('@')
+      ? `Email ${params.actorEmail.trim()}`
+      : undefined,
+    secondaryCtaHref: params.actorEmail?.includes('@')
+      ? `mailto:${params.actorEmail.trim()}`
+      : undefined,
+    footerNote: 'Real-time WashBizHub operator alert · Manage alert toggles in Broker Desk -> Analytics.',
+  });
+
+  const text = [
+    `[${tag}] ${params.title}`,
+    params.summary,
+    params.actorEmail?.trim() ? `Visitor/Buyer: ${params.actorEmail.trim()}` : '',
+    params.address?.trim() ? `Address: ${params.address.trim()}` : '',
+    params.cleanbiGrade?.trim()
+      ? `CLEANBI: ${params.cleanbiGrade.trim()} (${Math.round(params.cleanbiScore ?? 0)}/100)`
+      : '',
+    params.amountDisplay?.trim() ? `Amount: ${params.amountDisplay.trim()}` : '',
+    ...(params.metadataRows ?? []).map((r) => `${r.label}: ${r.value}`),
+    `Open Analytics & Carts: ${base}/broker?tab=analytics`,
   ]
     .filter(Boolean)
     .join('\n');

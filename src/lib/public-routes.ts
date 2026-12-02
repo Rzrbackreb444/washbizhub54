@@ -13,6 +13,8 @@ export type PublicRouteId =
   | 'error-code-detail'
   | 'markets'
   | 'market-detail'
+  | 'machine-scanner'
+  | 'equipment-compare'
   | 'privacy'
   | 'tos'
   | 'refund-policy'
@@ -103,6 +105,8 @@ export function resolvePublicRoute(pathname: string): PublicRouteId {
   if (extractErrorCodeSlug(clean)) return 'error-code-detail';
   if (clean === '/markets') return 'markets';
   if (extractMarketSlug(clean)) return 'market-detail';
+  if (clean === '/machine-scanner' || clean === '/machinescanner') return 'machine-scanner';
+  if (clean === '/equipment/compare/speed-queen-vs-maytag-commercial') return 'equipment-compare';
   if (clean === '/privacy') return 'privacy';
   if (clean === '/tos' || clean === '/terms') return 'tos';
   if (clean === '/refund-policy') return 'refund-policy';
@@ -127,11 +131,31 @@ export function getCanonicalComplianceRedirect(pathname: string): string | null 
   ) {
     return '/laundromat-buildout-calculator';
   }
-  if (clean === '/calculators' || clean === '/simulator') {
+  if (
+    clean === '/calculators' ||
+    clean === '/simulator' ||
+    clean === '/blog/laundromat-valuation-calculator' ||
+    clean === '/laundromat-valuation-calculators'
+  ) {
     return '/laundromat-valuation-calculator';
   }
   if (clean === '/buyers') return '/buy-a-laundromat';
   if (clean === '/sellers') return '/sell-your-laundromat';
+  if (clean === '/machinescanner' || clean === '/machine-value-scanner') return '/machine-scanner';
+  if (clean === '/blog/laundromat-pricing-strategy-guide-2026') return '/pricing';
+  if (clean === '/blog/15000-sq-ft-laundromat-startup-guide') return '/templates';
+  if (clean === '/blog/maytag-commercial-vs-competitors-the-best-washer-in-texas') {
+    return '/equipment/compare/speed-queen-vs-maytag-commercial';
+  }
+  if (
+    clean === '/bluewhaleusa' ||
+    clean === '/blue-whale-usa' ||
+    clean === '/unity-laundry' ||
+    clean === '/unitylaundry'
+  ) {
+    return '/funding';
+  }
+  if (clean === '/blogs' || clean === '/insights') return '/blog';
   return null;
 }
 

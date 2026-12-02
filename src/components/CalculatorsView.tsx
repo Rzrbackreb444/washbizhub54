@@ -260,6 +260,8 @@ export default function CalculatorsView({
     clearComparedStores,
     syncCleanbiResult,
     fetchLiveLocationIntel,
+    setCustomUtilityRates,
+    resetUtilityRatesToLive,
     setWaterAudit,
     setLeaseAndTaxConfirmed,
     toggleValueAddChip,
@@ -793,8 +795,18 @@ export default function CalculatorsView({
                 void fetchLiveLocationIntel({
                   address: syncedLocation?.address || proInput.propertyLabel,
                   coordinates: syncedLocation?.coordinates ?? null,
+                  forceRefresh: true,
+                  utilityOnly: Boolean(censusDemographics && !intelStatus.censusError),
                 });
               }}
+              onApplyBillRates={({ electricCentsPerKwh, gasDollarsPerMcf }) => {
+                setCustomUtilityRates({
+                  electricCentsPerKwh,
+                  gasDollarsPerMcf,
+                  state: syncedLocation?.address || proInput.propertyLabel,
+                });
+              }}
+              onResetToEia={resetUtilityRatesToLive}
             />
 
             {/* UNIT 7: Executive Deal Advisor — Plain-English Verdict & Low/Mid/High Bands BEFORE Raw Charts/Tables */}

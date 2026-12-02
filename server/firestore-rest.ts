@@ -766,6 +766,398 @@ export async function recordBrokerDealReviewLeadInFirestore(params: {
   return { ...result, docId };
 }
 
+export interface SiteVisitRecordInput {
+  id: string;
+  sessionId: string;
+  path: string;
+  referrer: string;
+  utmSource: string;
+  utmMedium: string;
+  utmCampaign: string;
+  deviceType: 'desktop' | 'mobile' | 'tablet';
+}
+
+export async function recordSiteVisitInFirestore(
+  visit: SiteVisitRecordInput
+): Promise<{ ok: boolean; docId: string; error?: string }> {
+  const db = getDbBase();
+  const docId = sanitizeDocId('vis', visit.id.replace(/^vis-/, ''));
+  if (!db) {
+    return { ok: false, docId, error: 'Firebase applet config missing.' };
+  }
+
+  const safeDevice =
+    visit.deviceType === 'mobile' || visit.deviceType === 'tablet'
+      ? visit.deviceType
+      : 'desktop';
+
+  const writes: unknown[] = [
+    {
+      update: {
+        name: `${db.dbPath}/documents/site_visits/${docId}`,
+        fields: {
+          id: { stringValue: docId },
+          workspaceScope: { stringValue: 'broker_admin' },
+          sessionId: { stringValue: (visit.sessionId || 'anon').slice(0, 128) },
+          path: { stringValue: (visit.path || '/').slice(0, 200) },
+          referrer: { stringValue: (visit.referrer || '').slice(0, 300) },
+          utmSource: { stringValue: (visit.utmSource || '').slice(0, 100) },
+          utmMedium: { stringValue: (visit.utmMedium || '').slice(0, 100) },
+          utmCampaign: { stringValue: (visit.utmCampaign || '').slice(0, 120) },
+          deviceType: { stringValue: safeDevice },
+        },
+      },
+      updateTransforms: [{ fieldPath: 'createdAt', setToServerValue: 'REQUEST_TIME' }],
+    },
+  ];
+
+  const result = await commitFirestoreWrites(writes);
+  return { ...result, docId };
+}
+
+export interface CheckoutCartRecord {
+  id: string;
+  stripeSessionId: string;
+  customerEmail: string;
+  customerName: string;
+  customerUid: string;
+  productType: 'pricing_tier' | 'credit_pack' | 'template';
+  itemId: string;
+  itemName: string;
+  amountCents: number;
+  address: string;
+  checkoutUrl: string;
+  status: 'open' | 'completed' | 'abandoned' | 'recovered';
+  recoveryEmailCount: number;
+  lastRecoveryOffer: string;
+  lastRecoverySentAt: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+function cleanCartDocId(rawSessionId: string): string {
+  const trimmed = rawSessionId.trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128);
+  return trimmed.startsWith('cs_') ? trimmed : `cs_${trimmed || Date.now()}`;
+}
+
+export async function createCheckoutCartInFirestore(
+  cart: Omit<CheckoutCartRecord, 'id' | 'createdAt' | 'updatedAt'>
+): Promise<{ ok: boolean; docId: string; error?: string }> {
+  const db = getDbBase();
+  const docId = cleanCartDocId(cart.stripeSessionId);
+  if (!db) {
+    return { ok: false, docId, error: 'Firebase applet config missing.' };
+  }
+
+  const initialStatus = cart.status === 'completed' ? 'completed' : 'open';
+  const writes: unknown[] = [
+    {
+      update: {
+        name: `${db.dbPath}/documents/checkout_carts/${docId}`,
+        fields: {
+          id: { stringValue: docId },
+          workspaceScope: { stringValue: 'broker_admin' },
+          stripeSessionId: { stringValue: docId.slice(0, 140) },
+          customerEmail: { stringValue: (cart.customerEmail || '').trim().toLowerCase().slice(0, 160) },
+          customerName: { stringValue: (cart.customerName || '').trim().slice(0, 120) },
+          customerUid: { stringValue: (cart.customerUid || '').trim().slice(0, 128) },
+          productType: { stringValue: cart.productType },
+          itemId: { stringValue: (cart.itemId || 'unknown').slice(0, 80) },
+          itemName: { stringValue: (cart.itemName || 'WashBizHub Order').slice(0, 160) },
+          amountCents: {
+            integerValue: String(Math.max(0, Math.min(10_000_000, Math.round(cart.amountCents || 0)))),
+          },
+          address: { stringValue: (cart.address || '').slice(0, 220) },
+          checkoutUrl: { stringValue: (cart.checkoutUrl || '').slice(0, 1000) },
+          status: { stringValue: initialStatus },
+          recoveryEmailCount: { integerValue: '0' },
+          lastRecoveryOffer: { stringValue: '' },
+          lastRecoverySentAt: { stringValue: '' },
+        },
+      },
+      currentDocument: { exists: false },
+      updateTransforms: [
+        { fieldPath: 'createdAt', setToServerValue: 'REQUEST_TIME' },
+        { fieldPath: 'updatedAt', setToServerValue: 'REQUEST_TIME' },
+      ],
+    },
+  ];
+
+  const result = await commitFirestoreWrites(writes);
+  return { ...result, docId };
+}
+
+export async function markCheckoutCartFulfilledInFirestore(params: {
+  stripeSessionId: string;
+  customerEmail?: string;
+  customerName?: string;
+  wasRecovered: boolean;
+}): Promise<{ ok: boolean; error?: string }> {
+  const db = getDbBase();
+  const docId = cleanCartDocId(params.stripeSessionId);
+  if (!db) return { ok: false, error: 'Firebase applet config missing.' };
+
+  const fields: Record<string, unknown> = {
+    status: { stringValue: params.wasRecovered ? 'recovered' : 'completed' },
+  };
+  const fieldPaths = ['status', 'updatedAt'];
+
+  if (params.customerEmail !== undefined && params.customerEmail.trim()) {
+    fields.customerEmail = {
+      stringValue: params.customerEmail.trim().toLowerCase().slice(0, 160),
+    };
+    fieldPaths.push('customerEmail');
+  }
+  if (params.customerName !== undefined && params.customerName.trim()) {
+    fields.customerName = { stringValue: params.customerName.trim().slice(0, 120) };
+    fieldPaths.push('customerName');
+  }
+
+  const writes: unknown[] = [
+    {
+      update: {
+        name: `${db.dbPath}/documents/checkout_carts/${docId}`,
+        fields,
+      },
+      updateMask: { fieldPaths },
+      currentDocument: { exists: true },
+      updateTransforms: [{ fieldPath: 'updatedAt', setToServerValue: 'REQUEST_TIME' }],
+    },
+  ];
+
+  return commitFirestoreWrites(writes);
+}
+
+export async function updateCheckoutCartRecoveryInFirestore(
+  params: {
+    stripeSessionId: string;
+    status: 'open' | 'abandoned' | 'completed' | 'recovered';
+    recoveryEmailCount: number;
+    lastRecoveryOffer: string;
+    lastRecoverySentAt: string;
+  },
+  authToken?: string
+): Promise<{ ok: boolean; error?: string }> {
+  const db = getDbBase();
+  const docId = cleanCartDocId(params.stripeSessionId);
+  if (!db) return { ok: false, error: 'Firebase applet config missing.' };
+
+  const writes: unknown[] = [
+    {
+      update: {
+        name: `${db.dbPath}/documents/checkout_carts/${docId}`,
+        fields: {
+          status: { stringValue: params.status },
+          recoveryEmailCount: {
+            integerValue: String(Math.max(0, Math.min(5, Math.floor(params.recoveryEmailCount)))),
+          },
+          lastRecoveryOffer: { stringValue: params.lastRecoveryOffer.slice(0, 240) },
+          lastRecoverySentAt: { stringValue: params.lastRecoverySentAt.slice(0, 64) },
+        },
+      },
+      updateMask: {
+        fieldPaths: [
+          'status',
+          'recoveryEmailCount',
+          'lastRecoveryOffer',
+          'lastRecoverySentAt',
+          'updatedAt',
+        ],
+      },
+      currentDocument: { exists: true },
+      updateTransforms: [{ fieldPath: 'updatedAt', setToServerValue: 'REQUEST_TIME' }],
+    },
+  ];
+
+  return commitFirestoreWrites(writes, authToken);
+}
+
+function parseFirestoreCartDoc(fields: Record<string, Record<string, unknown>>): CheckoutCartRecord | null {
+  const str = (k: string) => (typeof fields[k]?.stringValue === 'string' ? (fields[k].stringValue as string) : '');
+  const intVal = (k: string) => {
+    const raw = fields[k]?.integerValue ?? fields[k]?.doubleValue;
+    const n = Number(raw ?? 0);
+    return Number.isFinite(n) ? Math.round(n) : 0;
+  };
+  const ts = (k: string) =>
+    typeof fields[k]?.timestampValue === 'string'
+      ? (fields[k].timestampValue as string)
+      : new Date().toISOString();
+
+  const id = str('id') || str('stripeSessionId');
+  if (!id) return null;
+  const rawProductType = str('productType');
+  const productType: CheckoutCartRecord['productType'] =
+    rawProductType === 'credit_pack' || rawProductType === 'template'
+      ? rawProductType
+      : 'pricing_tier';
+  const rawStatus = str('status');
+  const status: CheckoutCartRecord['status'] =
+    rawStatus === 'completed' || rawStatus === 'abandoned' || rawStatus === 'recovered'
+      ? rawStatus
+      : 'open';
+
+  return {
+    id,
+    stripeSessionId: str('stripeSessionId') || id,
+    customerEmail: str('customerEmail'),
+    customerName: str('customerName'),
+    customerUid: str('customerUid'),
+    productType,
+    itemId: str('itemId') || 'unknown',
+    itemName: str('itemName') || 'WashBizHub Order',
+    amountCents: intVal('amountCents'),
+    address: str('address'),
+    checkoutUrl: str('checkoutUrl'),
+    status,
+    recoveryEmailCount: intVal('recoveryEmailCount'),
+    lastRecoveryOffer: str('lastRecoveryOffer'),
+    lastRecoverySentAt: str('lastRecoverySentAt'),
+    createdAt: ts('createdAt'),
+    updatedAt: ts('updatedAt'),
+  };
+}
+
+export async function fetchCheckoutCartFromFirestore(
+  stripeSessionId: string,
+  adminAuthToken: string
+): Promise<CheckoutCartRecord | null> {
+  const db = getDbBase();
+  const docId = cleanCartDocId(stripeSessionId);
+  if (!db || !adminAuthToken.trim()) return null;
+
+  const url = `https://firestore.googleapis.com/v1/${db.dbPath}/documents/checkout_carts/${encodeURIComponent(
+    docId
+  )}?key=${encodeURIComponent(db.apiKey)}`;
+  try {
+    const resp = await fetch(url, {
+      method: 'GET',
+      headers: buildRestHeaders(adminAuthToken),
+    });
+    if (!resp.ok) return null;
+    const json = (await resp.json()) as { fields?: Record<string, Record<string, unknown>> };
+    if (!json.fields) return null;
+    return parseFirestoreCartDoc(json.fields);
+  } catch {
+    return null;
+  }
+}
+
+export async function listCheckoutCartsFromFirestore(
+  adminAuthToken: string
+): Promise<CheckoutCartRecord[]> {
+  const db = getDbBase();
+  if (!db || !adminAuthToken.trim()) return [];
+
+  const runQueryUrl = `https://firestore.googleapis.com/v1/${db.dbPath}/documents:runQuery?key=${encodeURIComponent(
+    db.apiKey
+  )}`;
+  try {
+    const resp = await fetch(runQueryUrl, {
+      method: 'POST',
+      headers: buildRestHeaders(adminAuthToken),
+      body: JSON.stringify({
+        structuredQuery: {
+          from: [{ collectionId: 'checkout_carts' }],
+          where: {
+            fieldFilter: {
+              field: { fieldPath: 'workspaceScope' },
+              op: 'EQUAL',
+              value: { stringValue: 'broker_admin' },
+            },
+          },
+          limit: 200,
+        },
+      }),
+    });
+    if (!resp.ok) return [];
+    const rows = (await resp.json()) as Array<{
+      document?: { fields?: Record<string, Record<string, unknown>> };
+    }>;
+    const carts: CheckoutCartRecord[] = [];
+    for (const row of rows) {
+      if (row.document?.fields) {
+        const parsed = parseFirestoreCartDoc(row.document.fields);
+        if (parsed) carts.push(parsed);
+      }
+    }
+    return carts;
+  } catch {
+    return [];
+  }
+}
+
+export interface ActivityAlertRecordInput {
+  id: string;
+  eventType:
+    | 'cleanbi_scan'
+    | 'cleanbi_email_unlock'
+    | 'checkout_started'
+    | 'purchase_completed'
+    | 'abandoned_cart'
+    | 'nda_signed'
+    | 'lead_captured';
+  title: string;
+  summary: string;
+  actorEmail: string;
+  address: string;
+  cleanbiGrade: string;
+  cleanbiScore: number;
+  amountCents: number;
+  emailAlertStatus: 'sent' | 'skipped' | 'failed';
+}
+
+export async function recordActivityAlertInFirestore(
+  alert: ActivityAlertRecordInput,
+  emailLog?: EmailDispatchRecord
+): Promise<{ ok: boolean; docId: string; error?: string }> {
+  const db = getDbBase();
+  const docId = sanitizeDocId('alt', alert.id.replace(/^alt-/, ''));
+  if (!db) {
+    return { ok: false, docId, error: 'Firebase applet config missing.' };
+  }
+
+  const writes: unknown[] = [
+    {
+      update: {
+        name: `${db.dbPath}/documents/activity_alerts/${docId}`,
+        fields: {
+          id: { stringValue: docId },
+          workspaceScope: { stringValue: 'broker_admin' },
+          eventType: { stringValue: alert.eventType },
+          title: { stringValue: (alert.title || 'Platform Activity').slice(0, 180) },
+          summary: { stringValue: (alert.summary || 'New activity recorded.').slice(0, 400) },
+          actorEmail: { stringValue: (alert.actorEmail || '').trim().slice(0, 160) },
+          address: { stringValue: (alert.address || '').trim().slice(0, 220) },
+          cleanbiGrade: { stringValue: (alert.cleanbiGrade || '').trim().slice(0, 16) },
+          cleanbiScore: {
+            integerValue: String(Math.max(0, Math.min(100, Math.round(alert.cleanbiScore || 0)))),
+          },
+          amountCents: {
+            integerValue: String(
+              Math.max(0, Math.min(10_000_000, Math.round(alert.amountCents || 0)))
+            ),
+          },
+          read: { booleanValue: false },
+          emailAlertStatus: { stringValue: alert.emailAlertStatus },
+        },
+      },
+      updateTransforms: [
+        { fieldPath: 'createdAt', setToServerValue: 'REQUEST_TIME' },
+        { fieldPath: 'updatedAt', setToServerValue: 'REQUEST_TIME' },
+      ],
+    },
+  ];
+
+  if (emailLog) {
+    writes.push(buildEmailLogWrite(db.dbPath, emailLog));
+  }
+
+  const result = await commitFirestoreWrites(writes);
+  return { ...result, docId };
+}
+
+
 
 
 

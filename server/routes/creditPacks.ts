@@ -34,6 +34,26 @@ export interface CreditPacksRouterDeps {
   createStripe?: (secretKey: string) => StripeClientLike;
   resolveAppBaseUrl?: (req: Request) => string;
   env?: Record<string, string | undefined>;
+  onCheckoutCreated?: (cart: {
+    sessionId: string;
+    checkoutUrl: string;
+    uid: string;
+    email: string;
+    packId: CreditPackId;
+    itemName: string;
+    amountCents: number;
+    appBaseUrl: string;
+  }) => Promise<void> | void;
+  onCheckoutCompleted?: (fulfilled: {
+    sessionId: string;
+    uid: string;
+    email: string;
+    packId: CreditPackId;
+    itemName: string;
+    amountCents: number;
+    granted: boolean;
+    appBaseUrl: string;
+  }) => Promise<void> | void;
 }
 
 function defaultResolveBaseUrl(req: Request): string {
@@ -211,7 +231,6 @@ export function createCreditPacksRouter(deps: CreditPacksRouterDeps): Router {
       const session = await stripe.checkout.sessions.create(
         {
           mode: 'payment',
-          payment_method_types: ['card'],
           customer: customerRecord?.customer.id || undefined,
           customer_email: customerRecord?.customer.id ? undefined : normalizedEmail || undefined,
           client_reference_id: uid,
@@ -239,6 +258,21 @@ export function createCreditPacksRouter(deps: CreditPacksRouterDeps): Router {
           error: 'Stripe Checkout session was created without a redirect URL.',
         });
         return;
+      }
+
+      if (deps.onCheckoutCreated) {
+        void Promise.resolve(
+          deps.onCheckoutCreated({
+            sessionId: session.id,
+            checkoutUrl: session.url,
+            uid,
+            email,
+            packId: pack.id,
+            itemName: pack.name,
+            amountCents: pack.priceCents,
+            appBaseUrl: baseUrl,
+          })
+        ).catch(() => undefined);
       }
 
       res.json({
@@ -342,6 +376,21 @@ export function createCreditPacksRouter(deps: CreditPacksRouterDeps): Router {
         customerEmail: authResult.user.email,
         authToken: authResult.user.idToken,
       });
+
+      if (deps.onCheckoutCompleted) {
+        void Promise.resolve(
+          deps.onCheckoutCompleted({
+            sessionId: session.id,
+            uid: authResult.user.uid,
+            email: authResult.user.email,
+            packId: pack.id,
+            itemName: pack.name,
+            amountCents: session.amount_total ?? pack.priceCents,
+            granted: result.granted,
+            appBaseUrl: resolveBaseUrl(req),
+          })
+        ).catch(() => undefined);
+      }
 
       res.json({
         ok: true,

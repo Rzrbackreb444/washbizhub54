@@ -1,5 +1,6 @@
 export type WorkspaceSection =
   | 'broker-desk'
+  | 'analytics'
   | 'buyers-crm'
   | 'deal-dossier'
   | 'underwriting'

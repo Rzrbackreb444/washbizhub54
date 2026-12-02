@@ -5,6 +5,7 @@ import {
   BarChart,
   CartesianGrid,
   Cell,
+  LabelList,
   Legend,
   ResponsiveContainer,
   Tooltip,
@@ -44,6 +45,65 @@ function barColorForVerdict(metric: StoreRentEfficiencyMetric): string {
     return '#C8A661';
   }
   return '#2BB5B2';
+}
+
+function fmtCompactRent(value: number): string {
+  if (value >= 1_000) {
+    const k = Math.round((value / 1_000) * 10) / 10;
+    return `$${Number.isInteger(k) ? k.toFixed(0) : k.toFixed(1)}k`;
+  }
+  return `$${Math.round(value)}`;
+}
+
+function wrapStoreLabel(name: string, maxCharsPerLine = 14): string[] {
+  const words = name.trim().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return [''];
+  const lines: string[] = [];
+  let current = '';
+  for (const word of words) {
+    if (!current) {
+      current = word;
+    } else if (current.length + 1 + word.length <= maxCharsPerLine) {
+      current = `${current} ${word}`;
+    } else {
+      lines.push(current);
+      current = word;
+    }
+  }
+  if (current) lines.push(current);
+  if (lines.length > 2) {
+    return [lines[0], lines.slice(1).join(' ')];
+  }
+  return lines;
+}
+
+function WrappedStoreXAxisTick({
+  x = 0,
+  y = 0,
+  payload,
+}: {
+  x?: number;
+  y?: number;
+  payload?: { value?: string };
+}) {
+  const lines = wrapStoreLabel(payload?.value ?? '');
+  return (
+    <g transform={`translate(${x},${y})`}>
+      {lines.map((line, i) => (
+        <text
+          key={`${line}-${i}`}
+          x={0}
+          y={14 + i * 13}
+          textAnchor="middle"
+          fill="#334155"
+          fontSize={11}
+          fontWeight={500}
+        >
+          {line}
+        </text>
+      ))}
+    </g>
+  );
 }
 
 export default function RevenueToRentEfficiencyChart({
@@ -167,134 +227,184 @@ export default function RevenueToRentEfficiencyChart({
         </div>
       ) : (
         <div className="p-5 space-y-5">
-          <div className="h-[290px] w-full min-w-0">
-            <ResponsiveContainer width="100%" height="100%">
-              {viewMode === 'comparison' ? (
-                <BarChart
-                  key={`efficiency-comparison-${chartSignature}`}
-                  data={metrics}
-                  margin={{ top: 12, right: 16, left: 4, bottom: 8 }}
-                >
-                  <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
-                  <XAxis
-                    dataKey="shortName"
-                    tick={{ fontSize: 11, fill: '#475569' }}
-                    axisLine={{ stroke: '#CBD5E1' }}
-                    tickLine={false}
-                  />
-                  <YAxis
-                    yAxisId="rent"
-                    tickFormatter={(v) => `$${Math.round(Number(v) / 1000 * 10) / 10}k`}
-                    tick={{
-                      fontSize: 11,
-                      fill: '#0A1628',
-                      fontFamily: 'IBM Plex Mono, monospace',
-                    }}
-                    axisLine={false}
-                    tickLine={false}
-                    width={54}
-                  />
-                  <YAxis
-                    yAxisId="machines"
-                    orientation="right"
-                    allowDecimals={false}
-                    tick={{
-                      fontSize: 11,
-                      fill: '#2BB5B2',
-                      fontFamily: 'IBM Plex Mono, monospace',
-                    }}
-                    axisLine={false}
-                    tickLine={false}
-                    width={38}
-                  />
-                  <Tooltip
-                    formatter={(value: unknown, name: unknown) => {
-                      const label = String(name ?? '');
-                      if (label.includes('Rent')) {
-                        return [fmtUsd(Number(value ?? 0)), label];
-                      }
-                      return [`${Number(value ?? 0)} machines`, label];
-                    }}
-                    labelFormatter={(_, payload) =>
-                      payload?.[0]?.payload?.storeName ?? ''
-                    }
-                    contentStyle={{
-                      backgroundColor: '#FFFFFF',
-                      borderColor: '#CBD5E1',
-                      borderRadius: '8px',
-                      fontSize: '12px',
-                    }}
-                  />
-                  <Legend wrapperStyle={{ fontSize: '12px' }} />
-                  <Bar
-                    yAxisId="rent"
-                    dataKey="monthlyRent"
-                    name="Monthly Rent ($)"
-                    fill="#0A1628"
-                    radius={[4, 4, 0, 0]}
-                    maxBarSize={44}
-                  />
-                  <Bar
-                    yAxisId="machines"
-                    dataKey="machineCount"
-                    name="Total Machine Count"
-                    fill="#2BB5B2"
-                    radius={[4, 4, 0, 0]}
-                    maxBarSize={44}
-                  />
-                </BarChart>
-              ) : (
-                <BarChart
-                  key={`efficiency-rent-per-machine-${chartSignature}`}
-                  data={metrics}
-                  margin={{ top: 12, right: 16, left: 4, bottom: 8 }}
-                >
-                  <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
-                  <XAxis
-                    dataKey="shortName"
-                    tick={{ fontSize: 11, fill: '#475569' }}
-                    axisLine={{ stroke: '#CBD5E1' }}
-                    tickLine={false}
-                  />
-                  <YAxis
-                    tickFormatter={(v) => `$${Math.round(Number(v))}`}
-                    tick={{
-                      fontSize: 11,
-                      fill: '#0A1628',
-                      fontFamily: 'IBM Plex Mono, monospace',
-                    }}
-                    axisLine={false}
-                    tickLine={false}
-                    width={58}
-                  />
-                  <Tooltip
-                    formatter={(value: unknown) => [
-                      `${fmtUsd(Number(value ?? 0))} / machine`,
-                      'Monthly Rent per Machine',
-                    ]}
-                    labelFormatter={(_, payload) =>
-                      payload?.[0]?.payload?.storeName ?? ''
-                    }
-                    contentStyle={{
-                      backgroundColor: '#FFFFFF',
-                      borderColor: '#CBD5E1',
-                      borderRadius: '8px',
-                      fontSize: '12px',
-                    }}
-                  />
-                  <Bar
-                    dataKey="rentPerMachine"
-                    name="Rent / Machine ($)"
-                    radius={[4, 4, 0, 0]}
-                    maxBarSize={48}
+          <div className="w-full overflow-x-auto pb-1">
+            <div
+              className="h-[320px] min-w-full"
+              style={{
+                minWidth: metrics.length > 5 ? `${metrics.length * 124}px` : '100%',
+              }}
+            >
+              <ResponsiveContainer width="100%" height="100%" minWidth={0}>
+                {viewMode === 'comparison' ? (
+                  <BarChart
+                    key={`efficiency-comparison-${chartSignature}`}
+                    data={metrics}
+                    margin={{ top: 26, right: 20, left: 8, bottom: 12 }}
+                    barCategoryGap="22%"
                   >
-                    {metrics.map((entry) => (
-                      <Cell key={entry.locationId} fill={barColorForVerdict(entry)} />
-                    ))}
-                  </Bar>
-                </BarChart>
-              )}
-            </ResponsiveContainer>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
+                    <XAxis
+                      dataKey="storeName"
+                      interval={0}
+                      height={46}
+                      axisLine={{ stroke: '#CBD5E1' }}
+                      tickLine={false}
+                      tick={<WrappedStoreXAxisTick />}
+                    />
+                    <YAxis
+                      yAxisId="rent"
+                      domain={[0, (dataMax: number) => Math.ceil((dataMax * 1.18) / 500) * 500]}
+                      tickFormatter={(v) => fmtCompactRent(Number(v))}
+                      tick={{
+                        fontSize: 11,
+                        fill: '#0A1628',
+                        fontFamily: 'IBM Plex Mono, monospace',
+                      }}
+                      axisLine={false}
+                      tickLine={false}
+                      width={62}
+                    />
+                    <YAxis
+                      yAxisId="machines"
+                      orientation="right"
+                      allowDecimals={false}
+                      domain={[0, (dataMax: number) => Math.ceil(dataMax * 1.2)]}
+                      tick={{
+                        fontSize: 11,
+                        fill: '#2BB5B2',
+                        fontFamily: 'IBM Plex Mono, monospace',
+                      }}
+                      axisLine={false}
+                      tickLine={false}
+                      width={44}
+                    />
+                    <Tooltip
+                      formatter={(value: unknown, name: unknown) => {
+                        const label = String(name ?? '');
+                        if (label.includes('Rent')) {
+                          return [fmtUsd(Number(value ?? 0)), label];
+                        }
+                        return [`${Number(value ?? 0)} machines`, label];
+                      }}
+                      labelFormatter={(_, payload) =>
+                        payload?.[0]?.payload?.storeName ?? ''
+                      }
+                      contentStyle={{
+                        backgroundColor: '#FFFFFF',
+                        borderColor: '#CBD5E1',
+                        borderRadius: '8px',
+                        fontSize: '12px',
+                      }}
+                    />
+                    <Legend wrapperStyle={{ fontSize: '12px', paddingTop: '6px' }} />
+                    <Bar
+                      yAxisId="rent"
+                      dataKey="monthlyRent"
+                      name="Monthly Rent ($)"
+                      fill="#0A1628"
+                      radius={[4, 4, 0, 0]}
+                      maxBarSize={44}
+                    >
+                      <LabelList
+                        dataKey="monthlyRent"
+                        position="top"
+                        formatter={(v: unknown) => fmtCompactRent(Number(v ?? 0))}
+                        style={{
+                          fill: '#0A1628',
+                          fontSize: 10,
+                          fontWeight: 700,
+                          fontFamily: 'IBM Plex Mono, monospace',
+                        }}
+                      />
+                    </Bar>
+                    <Bar
+                      yAxisId="machines"
+                      dataKey="machineCount"
+                      name="Total Machine Count"
+                      fill="#2BB5B2"
+                      radius={[4, 4, 0, 0]}
+                      maxBarSize={44}
+                    >
+                      <LabelList
+                        dataKey="machineCount"
+                        position="top"
+                        style={{
+                          fill: '#0F766E',
+                          fontSize: 10,
+                          fontWeight: 700,
+                          fontFamily: 'IBM Plex Mono, monospace',
+                        }}
+                      />
+                    </Bar>
+                  </BarChart>
+                ) : (
+                  <BarChart
+                    key={`efficiency-rent-per-machine-${chartSignature}`}
+                    data={metrics}
+                    margin={{ top: 26, right: 20, left: 8, bottom: 12 }}
+                    barCategoryGap="24%"
+                  >
+                    <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
+                    <XAxis
+                      dataKey="storeName"
+                      interval={0}
+                      height={46}
+                      axisLine={{ stroke: '#CBD5E1' }}
+                      tickLine={false}
+                      tick={<WrappedStoreXAxisTick />}
+                    />
+                    <YAxis
+                      domain={[0, (dataMax: number) => Math.ceil((dataMax * 1.18) / 25) * 25]}
+                      tickFormatter={(v) => `$${Math.round(Number(v))}`}
+                      tick={{
+                        fontSize: 11,
+                        fill: '#0A1628',
+                        fontFamily: 'IBM Plex Mono, monospace',
+                      }}
+                      axisLine={false}
+                      tickLine={false}
+                      width={64}
+                    />
+                    <Tooltip
+                      formatter={(value: unknown) => [
+                        `${fmtUsd(Number(value ?? 0))} / machine`,
+                        'Monthly Rent per Machine',
+                      ]}
+                      labelFormatter={(_, payload) =>
+                        payload?.[0]?.payload?.storeName ?? ''
+                      }
+                      contentStyle={{
+                        backgroundColor: '#FFFFFF',
+                        borderColor: '#CBD5E1',
+                        borderRadius: '8px',
+                        fontSize: '12px',
+                      }}
+                    />
+                    <Bar
+                      dataKey="rentPerMachine"
+                      name="Rent / Machine ($)"
+                      radius={[4, 4, 0, 0]}
+                      maxBarSize={52}
+                    >
+                      {metrics.map((entry) => (
+                        <Cell key={entry.locationId} fill={barColorForVerdict(entry)} />
+                      ))}
+                      <LabelList
+                        dataKey="rentPerMachine"
+                        position="top"
+                        formatter={(v: unknown) => `$${Math.round(Number(v ?? 0))}`}
+                        style={{
+                          fill: '#0A1628',
+                          fontSize: 11,
+                          fontWeight: 700,
+                          fontFamily: 'IBM Plex Mono, monospace',
+                        }}
+                      />
+                    </Bar>
+                  </BarChart>
+                )}
+              </ResponsiveContainer>
+            </div>
           </div>
 
           <div className="border border-slate-200 rounded-md overflow-x-auto">

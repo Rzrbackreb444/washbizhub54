@@ -24,10 +24,13 @@ import { InstitutionalEmptyState } from './InstitutionalStates';
 import { useActiveDeal } from '../context/ActiveDealContext';
 import { useCredits } from '../context/CreditsContext';
 import { auth } from '../lib/firebase';
-import { Columns3, FileDown, Lock } from 'lucide-react';
+import { Columns3, FileDown, Info, Lock, SlidersHorizontal } from 'lucide-react';
 import StoreComparisonDrawer from './StoreComparisonDrawer';
 import ContextualDealActionBar from './ContextualDealActionBar';
 import PdfPacketUnlockModal from './PdfPacketUnlockModal';
+import CleanbiScoreInfoTooltip from './CleanbiScoreInfoTooltip';
+import CleanbiMethodologyModal, { CleanbiCalculationBreakdown } from './CleanbiMethodologyModal';
+import { computeCleanbiScoreBreakdown } from '../engines/cleanbi-scoring-breakdown';
 import {
   buildUnderwritingPdfPayload,
   downloadUnderwritingPacketPdf,
@@ -69,6 +72,7 @@ export default function CleanbiView() {
   } | null>(null);
   const [analyzingCompetitorId, setAnalyzingCompetitorId] = useState<string | null>(null);
   const [pdfUnlockModalOpen, setPdfUnlockModalOpen] = useState<boolean>(false);
+  const [methodologyModalOpen, setMethodologyModalOpen] = useState<boolean>(false);
   const [pdfDownloadNotice, setPdfDownloadNotice] = useState<string | null>(null);
   const [lastCreditRunActive, setLastCreditRunActive] = useState<boolean>(false);
 
@@ -99,6 +103,8 @@ export default function CleanbiView() {
     clearComparedStores,
     syncCleanbiResult,
     fetchLiveLocationIntel,
+    setCustomUtilityRates,
+    resetUtilityRatesToLive,
     updateSimProInput,
     setMachineMixVerified,
     setFinancialsVerified,
@@ -311,6 +317,35 @@ export default function CleanbiView() {
     [sqFt, existingMachines]
   );
 
+  const scoreBreakdown = useMemo(
+    () =>
+      computeCleanbiScoreBreakdown({
+        displayedScore: cleanbiScore,
+        renterDensityPercent:
+          siteLookup?.gradeResult?.renterDensityPercent ??
+          (typeof censusDemographics?.renterOccupiedPct === 'number'
+            ? Math.round(censusDemographics.renterOccupiedPct)
+            : null),
+        medianHouseholdIncome:
+          siteLookup?.gradeResult?.medianHouseholdIncome ?? medianIncome,
+        radiusCounts: siteLookup?.radiusCounts ?? null,
+        competitorsWithin1_5Miles:
+          siteLookup?.gradeResult?.competitorsWithin1_5Miles ?? null,
+        estimatedPopulation1Mile:
+          siteLookup?.gradeResult?.estimatedPopulation1Mile ?? null,
+        avgHouseholdSize:
+          siteLookup?.censusDemographics?.avgHouseholdSize ??
+          censusDemographics?.avgHouseholdSize ??
+          null,
+        liveSources: siteLookup?.liveSources ?? {
+          googleMaps: Boolean(siteLookup?.radiusCounts),
+          censusAcs: Boolean(censusDemographics?.source === 'census_acs_live'),
+        },
+        hasLiveLookup: Boolean(siteLookup),
+      }),
+    [cleanbiScore, siteLookup, censusDemographics, medianIncome]
+  );
+
   const projection = useMemo(() => {
     const parsedMachines = existingMachines.trim() ? Number(existingMachines) : undefined;
     const parsedRev = existingRevenue.trim() ? Number(existingRevenue) : undefined;
@@ -345,6 +380,15 @@ export default function CleanbiView() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            data-testid="cleanbi-open-methodology-btn"
+            onClick={() => setMethodologyModalOpen(true)}
+            className="min-h-[40px] px-3.5 py-2 rounded-md border border-slate-300 bg-white hover:bg-slate-50 text-[#0A1628] text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+          >
+            <SlidersHorizontal className="w-3.5 h-3.5 text-[#1D8F8C]" aria-hidden="true" />
+            <span>Score Formula &amp; Weights</span>
+          </button>
           {comparedStores.length >= 2 && (
             <button
               type="button"
@@ -509,8 +553,18 @@ export default function CleanbiView() {
             void fetchLiveLocationIntel({
               address: activeSiteAddress,
               coordinates: activeSiteLocation,
+              forceRefresh: true,
+              utilityOnly: Boolean(censusDemographics && !intelStatus.censusError),
             });
           }}
+          onApplyBillRates={({ electricCentsPerKwh, gasDollarsPerMcf }) => {
+            setCustomUtilityRates({
+              electricCentsPerKwh,
+              gasDollarsPerMcf,
+              state: activeSiteAddress,
+            });
+          }}
+          onResetToEia={resetUtilityRatesToLive}
         />
 
         <LaundromatCompetitorMap
@@ -537,13 +591,21 @@ export default function CleanbiView() {
       {/* Input & Grade Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-6 items-start">
         {/* Mobile-Only Sticky Live CLEANBI Dial Dock right above the Composite Score Slider */}
-        <div className="lg:hidden sticky top-[56px] z-20 border border-[#2BB5B2]/30 rounded-lg bg-[#1B365D]/95 backdrop-blur-sm text-white px-4 py-3 shadow-md">
+        <div className="lg:hidden sticky top-[56px] z-20 border border-[#2BB5B2]/30 rounded-lg bg-[#1B365D]/95 backdrop-blur-sm text-white px-4 py-3 shadow-md flex items-center justify-between gap-2">
           <CleanbiRadialDial
             score={cleanbiScore}
             grade={gradeInfo.grade}
             label={gradeInfo.label}
             color={gradeInfo.color}
             isLiveAdjusting={isAdjustingScore}
+          />
+          <CleanbiScoreInfoTooltip
+            variant="site_score"
+            score={cleanbiScore}
+            siteBreakdown={scoreBreakdown}
+            surfaceTone="dark"
+            onOpenMethodologyModal={() => setMethodologyModalOpen(true)}
+            testId="cleanbi-mobile-score-info-trigger"
           />
         </div>
 
@@ -737,7 +799,7 @@ export default function CleanbiView() {
           {/* Grade Summary Bar with Radial Score Dial (Dial visible here on desktop beside slider; mobile uses sticky dock above) */}
           <div className="border border-slate-200 rounded-lg bg-[#1B365D] text-white p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-5">
             <div className="space-y-2">
-              <div className="hidden lg:block">
+              <div className="hidden lg:flex lg:items-start lg:gap-2">
                 <CleanbiRadialDial
                   score={cleanbiScore}
                   grade={gradeInfo.grade}
@@ -745,6 +807,16 @@ export default function CleanbiView() {
                   color={gradeInfo.color}
                   isLiveAdjusting={isAdjustingScore}
                 />
+                <div className="pt-0.5">
+                  <CleanbiScoreInfoTooltip
+                    variant="site_score"
+                    score={cleanbiScore}
+                    siteBreakdown={scoreBreakdown}
+                    surfaceTone="dark"
+                    onOpenMethodologyModal={() => setMethodologyModalOpen(true)}
+                    testId="cleanbi-view-score-info-trigger"
+                  />
+                </div>
               </div>
               <p className="text-xs text-white/80 max-w-xl">{gradeInfo.description}</p>
             </div>
@@ -768,6 +840,41 @@ export default function CleanbiView() {
               </div>
             </div>
           </div>
+
+          {/* Transparent 0–100 CLEANBI™ Scoring Logic & Factor Weights Breakdown */}
+          <section
+            aria-label="CLEANBI Score Calculation Breakdown"
+            data-testid="cleanbi-view-breakdown-section"
+            className="border border-slate-200 rounded-lg bg-white overflow-hidden"
+          >
+            <div className="px-5 py-3.5 border-b border-slate-200 bg-[#F8FAFC] flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-sm font-semibold text-[#0A1628]">
+                  How This 0–100 CLEANBI™ Score Is Calculated
+                </h2>
+                <p className="text-xs text-slate-600 mt-0.5">
+                  Transparent factor weights across Census demographics, Google Places competitor
+                  saturation, and 1-mile catchment density.
+                </p>
+              </div>
+              <button
+                type="button"
+                data-testid="cleanbi-expand-methodology-modal-btn"
+                onClick={() => setMethodologyModalOpen(true)}
+                className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0A1628] hover:text-[#1D8F8C] underline underline-offset-4 decoration-[#C8A661] whitespace-nowrap shrink-0"
+              >
+                <Info className="w-3.5 h-3.5 text-[#1D8F8C]" aria-hidden="true" />
+                <span>Open Full Formula Modal</span>
+              </button>
+            </div>
+            <div className="p-5">
+              <CleanbiCalculationBreakdown
+                breakdown={scoreBreakdown}
+                addressLabel={activeSiteAddress}
+                onResetToComputedScore={() => setCleanbiScore(scoreBreakdown.computedScore)}
+              />
+            </div>
+          </section>
 
           {/* Executive Deal Advisor Verdict & Low/Mid/High Valuation Bands */}
           <DealAdvisorPanel
@@ -941,6 +1048,15 @@ export default function CleanbiView() {
         }
         onChooseAcquisitionMemo={() => navigateAppPath('/pricing#acquisition-memo')}
         onChooseProPlan={() => navigateAppPath('/pricing#pro')}
+      />
+
+      {/* CLEANBI™ Scoring Formula & Factor Weights Modal */}
+      <CleanbiMethodologyModal
+        open={methodologyModalOpen}
+        onClose={() => setMethodologyModalOpen(false)}
+        breakdown={scoreBreakdown}
+        addressLabel={activeSiteAddress}
+        onResetToComputedScore={() => setCleanbiScore(scoreBreakdown.computedScore)}
       />
     </div>
   );

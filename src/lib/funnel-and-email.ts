@@ -29,7 +29,11 @@ export interface EmailLogInput {
     | 'free_grade_day5'
     | 'free_grade_day7'
     | 'purchase_receipt'
-    | 'payment_failed_dunning';
+    | 'payment_failed_dunning'
+    | 'funding_inquiry_admin_alert'
+    | 'broker_deal_review_alert'
+    | 'abandoned_cart_recovery'
+    | 'cleanbi_activity_admin_alert';
   to: string;
   subject: string;
   status: 'sent' | 'failed' | 'queued';

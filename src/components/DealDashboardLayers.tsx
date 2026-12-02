@@ -16,6 +16,7 @@ import {
   BarChart,
   CartesianGrid,
   Cell,
+  LabelList,
   Pie,
   PieChart,
   ReferenceLine,
@@ -477,6 +478,193 @@ function DonutChartTooltip({ active, payload }: DonutTooltipProps) {
   );
 }
 
+function fmtCompactBarDollar(value: number, forceSign = false): string {
+  const abs = Math.abs(value);
+  const sign = value < 0 ? '-' : forceSign && value > 0 ? '+' : '';
+  if (abs === 0) return '$0';
+  if (abs >= 1_000_000) {
+    const m = abs / 1_000_000;
+    return `${sign}$${m >= 10 ? m.toFixed(0) : m.toFixed(1)}M`;
+  }
+  if (abs >= 1_000) {
+    const k = abs / 1_000;
+    const rounded = Math.round(k * 10) / 10;
+    return `${sign}$${Number.isInteger(rounded) ? rounded.toFixed(0) : rounded.toFixed(1)}k`;
+  }
+  return `${sign}$${Math.round(abs)}`;
+}
+
+function fmtYAxisDollar(value: number): string {
+  const abs = Math.abs(value);
+  const sign = value < 0 ? '-' : '';
+  if (abs === 0) return '$0';
+  if (abs >= 1_000_000) {
+    return `${sign}$${(abs / 1_000_000).toFixed(1)}M`;
+  }
+  if (abs >= 1_000) {
+    const k = abs / 1_000;
+    const rounded = Math.round(k * 10) / 10;
+    return `${sign}$${Number.isInteger(rounded) ? rounded.toFixed(0) : rounded.toFixed(1)}k`;
+  }
+  return `${sign}$${Math.round(abs)}`;
+}
+
+function waterfallBarValueColor(kind: WaterfallStepDatum['kind'], isZero: boolean): string {
+  if (isZero) return '#94A3B8';
+  switch (kind) {
+    case 'revenue':
+      return '#E5C787';
+    case 'expense':
+      return '#CBD5E1';
+    case 'debt':
+      return '#FCD34D';
+    case 'net_positive':
+      return '#34D399';
+    case 'net_negative':
+      return '#F87171';
+  }
+}
+
+function waterfallBarFillId(kind: WaterfallStepDatum['kind']): string {
+  switch (kind) {
+    case 'revenue':
+      return 'url(#wbhWaterfallGross)';
+    case 'expense':
+      return 'url(#wbhWaterfallOpex)';
+    case 'debt':
+      return 'url(#wbhWaterfallDebt)';
+    case 'net_positive':
+      return 'url(#wbhWaterfallNetPos)';
+    case 'net_negative':
+      return 'url(#wbhWaterfallNetNeg)';
+  }
+}
+
+function splitWaterfallTickLines(step: string, realEstateIncluded: boolean): [string, string] {
+  switch (step) {
+    case 'Gross Revenue':
+      return ['Gross', 'Revenue'];
+    case 'Rent':
+      return realEstateIncluded ? ['Rent', '(Owned RE)'] : ['Monthly', 'Rent'];
+    case 'Utilities':
+      return ['Utilities', '(E/G/W)'];
+    case 'Maint/Payroll':
+      return ['Maint &', 'Payroll'];
+    case 'SBA Debt':
+      return ['SBA Debt', 'Service'];
+    case 'Net Cash Flow':
+      return ['Net Cash', 'Flow'];
+    default:
+      return [step, ''];
+  }
+}
+
+interface WaterfallTickProps {
+  x?: number;
+  y?: number;
+  payload?: { value?: string };
+  realEstateIncluded: boolean;
+}
+
+function WaterfallXAxisTick({ x = 0, y = 0, payload, realEstateIncluded }: WaterfallTickProps) {
+  const [line1, line2] = splitWaterfallTickLines(payload?.value ?? '', realEstateIncluded);
+  return (
+    <g transform={`translate(${x},${y})`}>
+      <text
+        x={0}
+        y={13}
+        textAnchor="middle"
+        fill="#E2E8F0"
+        fontSize={11}
+        fontWeight={600}
+      >
+        {line1}
+      </text>
+      {line2 && (
+        <text
+          x={0}
+          y={26}
+          textAnchor="middle"
+          fill="#94A3B8"
+          fontSize={10}
+          fontWeight={500}
+        >
+          {line2}
+        </text>
+      )}
+    </g>
+  );
+}
+
+interface WaterfallBarShapeProps {
+  x?: number;
+  y?: number;
+  width?: number;
+  height?: number;
+  payload?: WaterfallStepDatum;
+}
+
+/**
+ * Renders crisp rounded bars with a guaranteed minimum visible pill height and
+ * a dashed zero-marker bar whenever a waterfall step (e.g. Owned RE Rent) equals $0,
+ * so no column ever disappears into an unexplained blank gap.
+ */
+function WaterfallBarShape({ x = 0, y = 0, width = 0, height = 0, payload }: WaterfallBarShapeProps) {
+  if (!payload || width <= 0) return null;
+  const isZero = Math.abs(payload.delta) < 0.5;
+  const barWidth = Math.max(12, Math.min(width, 54));
+  const barX = x + (width - barWidth) / 2;
+
+  if (isZero) {
+    return (
+      <g>
+        <line
+          x1={barX}
+          y1={y}
+          x2={barX + barWidth}
+          y2={y}
+          stroke="#64748B"
+          strokeWidth={2}
+          strokeDasharray="4 3"
+          strokeLinecap="round"
+        />
+        <circle cx={barX + barWidth / 2} cy={y} r={3} fill="#94A3B8" />
+      </g>
+    );
+  }
+
+  const rawTop = height >= 0 ? y : y + height;
+  const absH = Math.abs(height);
+  const clampedH = Math.max(absH, 6);
+  const drawY = absH < 6 ? rawTop - (6 - absH) / 2 : rawTop;
+  const fill = waterfallBarFillId(payload.kind);
+  const stroke =
+    payload.kind === 'revenue'
+      ? '#E5C787'
+      : payload.kind === 'debt'
+        ? '#FBBF24'
+        : payload.kind === 'net_positive'
+          ? '#34D399'
+          : payload.kind === 'net_negative'
+            ? '#F87171'
+            : '#94A3B8';
+
+  return (
+    <rect
+      x={barX}
+      y={drawY}
+      width={barWidth}
+      height={clampedH}
+      rx={4}
+      ry={4}
+      fill={fill}
+      stroke={stroke}
+      strokeOpacity={0.35}
+      strokeWidth={1}
+    />
+  );
+}
+
 export function DealAnalyticsChartsRow() {
   const inspector = useMetricInspector();
   if (!inspector) return null;
@@ -487,68 +675,108 @@ export function DealAnalyticsChartsRow() {
   const donutRenderData = donutData.filter((d) => d.value > 0);
   const netMarginSlice = donutData.find((d) => d.id === 'net_margin');
 
+  // Compute generous Y-axis bounds (+20% top headroom) so bar value labels never clip at top
+  const allPoints = waterfallData.flatMap((d) => d.range);
+  const rawMax = Math.max(1_000, ...allPoints);
+  const rawMin = Math.min(0, ...allPoints);
+  const paddedMax = Math.ceil((rawMax * 1.2) / 1_000) * 1_000;
+  const paddedMin = rawMin < 0 ? Math.floor((rawMin * 1.2) / 1_000) * 1_000 : 0;
+
   return (
     <section
       aria-label="Layer 2 Financial Analytics Charts"
       data-testid="layer-2-charts"
-      className="grid grid-cols-1 lg:grid-cols-2 gap-4"
+      className="grid grid-cols-1 xl:grid-cols-2 gap-4"
     >
       {/* Chart 1: Monthly Cash-Flow Waterfall */}
       <div className="rounded-xl bg-[#0A1628] border border-slate-800 p-4 sm:p-5 text-white flex flex-col justify-between gap-3 min-w-0">
         <div className="flex flex-wrap items-start justify-between gap-2">
-          <div>
+          <div className="min-w-0">
             <div className="flex items-center gap-1.5 text-xs font-bold text-white">
-              <BarChart3 className="w-4 h-4 text-[#C8A661]" aria-hidden="true" />
+              <BarChart3 className="w-4 h-4 text-[#C8A661] shrink-0" aria-hidden="true" />
               <h3>Monthly Cash-Flow Waterfall</h3>
             </div>
-            <p className="text-[11px] text-slate-400 mt-0.5">
-              Gross Revenue → Rent → Utilities → Maint/Payroll → SBA Debt → Net Cash Flow
+            <p className="text-[11px] text-slate-400 mt-0.5 leading-snug">
+              Gross Revenue → Rent → Utilities → Maint &amp; Payroll → SBA Debt → Net Cash Flow
             </p>
           </div>
           <ClickableMetric
             metricKey="year_1_cash_flow"
             surface="dark"
-            className={`text-xs font-mono font-bold tabular-nums ${
+            className={`text-xs font-mono font-bold tabular-nums shrink-0 ${
               snapshot.effectiveMonthlyNetCashFlow >= 0 ? 'text-emerald-400' : 'text-red-400'
             }`}
             value={`${fmtSignedUsd(snapshot.effectiveMonthlyNetCashFlow)}/mo Net`}
           />
         </div>
 
-        <div className="h-[245px] w-full min-w-0">
-          <ResponsiveContainer width="100%" height="100%" minWidth={0}>
-            <BarChart
-              data={waterfallData}
-              margin={{ top: 10, right: 8, left: 0, bottom: 4 }}
-              barCategoryGap="22%"
-            >
-              <CartesianGrid strokeDasharray="3 3" stroke="#1E293B" vertical={false} />
-              <XAxis
-                dataKey="shortStep"
-                tick={{ fill: '#CBD5E1', fontSize: 11 }}
-                axisLine={{ stroke: '#334155' }}
-                tickLine={false}
-              />
-              <YAxis
-                tick={{ fill: '#94A3B8', fontSize: 11 }}
-                axisLine={false}
-                tickLine={false}
-                width={54}
-                tickFormatter={(v: number) => {
-                  const abs = Math.abs(v);
-                  const sign = v < 0 ? '-' : '';
-                  return abs >= 1000 ? `${sign}$${(abs / 1000).toFixed(0)}k` : `${sign}$${abs}`;
-                }}
-              />
-              <ReferenceLine y={0} stroke="#475569" strokeWidth={1} />
+        <div className="w-full overflow-x-auto pb-1">
+          <div className="h-[290px] min-w-[480px] sm:min-w-full">
+            <ResponsiveContainer width="100%" height="100%" minWidth={0}>
+              <BarChart
+                data={waterfallData}
+                margin={{ top: 28, right: 16, left: 4, bottom: 10 }}
+                barCategoryGap="18%"
+              >
+                <defs>
+                  <linearGradient id="wbhWaterfallGross" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="#DFC07A" />
+                    <stop offset="100%" stopColor="#B89246" />
+                  </linearGradient>
+                  <linearGradient id="wbhWaterfallOpex" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="#94A3B8" />
+                    <stop offset="100%" stopColor="#64748B" />
+                  </linearGradient>
+                  <linearGradient id="wbhWaterfallDebt" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="#FBBF24" />
+                    <stop offset="100%" stopColor="#D97706" />
+                  </linearGradient>
+                  <linearGradient id="wbhWaterfallNetPos" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="#34D399" />
+                    <stop offset="100%" stopColor="#059669" />
+                  </linearGradient>
+                  <linearGradient id="wbhWaterfallNetNeg" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="#F87171" />
+                    <stop offset="100%" stopColor="#DC2626" />
+                  </linearGradient>
+                </defs>
+                <CartesianGrid strokeDasharray="3 3" stroke="#1E293B" vertical={false} />
+                <XAxis
+                  dataKey="step"
+                  interval={0}
+                  height={42}
+                  axisLine={{ stroke: '#334155' }}
+                  tickLine={false}
+                  tick={(props) => (
+                    <WaterfallXAxisTick
+                      x={Number(props.x)}
+                      y={Number(props.y)}
+                      payload={props.payload as { value?: string }}
+                      realEstateIncluded={snapshot.realEstateIncluded}
+                    />
+                  )}
+                />
+                <YAxis
+                  domain={[paddedMin, paddedMax]}
+                  tick={{
+                    fill: '#94A3B8',
+                    fontSize: 11,
+                    fontFamily: 'IBM Plex Mono, monospace',
+                  }}
+                  axisLine={false}
+                  tickLine={false}
+                  width={56}
+                  tickFormatter={fmtYAxisDollar}
+                />
+              <ReferenceLine y={0} stroke="#475569" strokeWidth={1.25} />
               <Tooltip
                 content={<WaterfallChartTooltip />}
                 cursor={{ fill: 'rgba(200, 166, 97, 0.08)' }}
               />
               <Bar
                 dataKey="range"
-                radius={[4, 4, 4, 4]}
                 isAnimationActive={false}
+                shape={<WaterfallBarShape />}
                 onClick={(barData) => {
                   const payload = (barData as { payload?: WaterfallStepDatum })?.payload;
                   if (payload?.metricKey) {
@@ -560,19 +788,56 @@ export function DealAnalyticsChartsRow() {
                 {waterfallData.map((entry) => (
                   <Cell key={entry.step} fill={waterfallBarColor(entry.kind)} />
                 ))}
+                <LabelList
+                  dataKey="delta"
+                  position="top"
+                  content={(labelProps) => {
+                    const idx = typeof labelProps.index === 'number' ? labelProps.index : -1;
+                    const item = waterfallData[idx];
+                    if (!item) return null;
+                    const xNum = Number(labelProps.x ?? 0);
+                    const wNum = Number(labelProps.width ?? 0);
+                    const yNum = Number(labelProps.y ?? 0);
+                    const hNum = Number(labelProps.height ?? 0);
+                    const topY = Math.min(yNum, yNum + hNum);
+                    const isZero = Math.abs(item.delta) < 0.5;
+                    const text =
+                      isZero && item.step === 'Rent' && snapshot.realEstateIncluded
+                        ? '$0 Owned'
+                        : item.kind === 'revenue'
+                          ? fmtCompactBarDollar(item.delta, false)
+                          : item.kind === 'net_positive' || item.kind === 'net_negative'
+                            ? fmtCompactBarDollar(item.delta, true)
+                            : fmtCompactBarDollar(item.delta, false);
+                    return (
+                      <text
+                        x={xNum + wNum / 2}
+                        y={Math.max(13, topY - 9)}
+                        textAnchor="middle"
+                        fill={waterfallBarValueColor(item.kind, isZero)}
+                        fontSize={11}
+                        fontWeight={700}
+                        fontFamily="IBM Plex Mono, monospace"
+                      >
+                        {text}
+                      </text>
+                    );
+                  }}
+                />
               </Bar>
             </BarChart>
           </ResponsiveContainer>
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-800/80 text-[11px] text-slate-400">
-          <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-slate-800/80 text-[11px] text-slate-400">
+          <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1">
             <span className="inline-flex items-center gap-1.5">
               <span className="w-2.5 h-2.5 rounded-xs bg-[#C8A661]" aria-hidden="true" />
               Gross
             </span>
             <span className="inline-flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-xs bg-slate-500" aria-hidden="true" />
+              <span className="w-2.5 h-2.5 rounded-xs bg-slate-400" aria-hidden="true" />
               OpEx
             </span>
             <span className="inline-flex items-center gap-1.5">
@@ -584,7 +849,7 @@ export function DealAnalyticsChartsRow() {
               Net CF
             </span>
           </div>
-          <span className="font-mono tabular-nums text-slate-300">
+          <span className="font-mono tabular-nums text-slate-200 font-medium">
             Gross {fmtUsd(snapshot.monthlyGrossTotal)}/mo
           </span>
         </div>
@@ -593,23 +858,23 @@ export function DealAnalyticsChartsRow() {
       {/* Chart 2: Expense & Margin Donut */}
       <div className="rounded-xl bg-[#0A1628] border border-slate-800 p-4 sm:p-5 text-white flex flex-col justify-between gap-3 min-w-0">
         <div className="flex flex-wrap items-start justify-between gap-2">
-          <div>
+          <div className="min-w-0">
             <div className="flex items-center gap-1.5 text-xs font-bold text-white">
-              <PieChartIcon className="w-4 h-4 text-[#C8A661]" aria-hidden="true" />
+              <PieChartIcon className="w-4 h-4 text-[#C8A661] shrink-0" aria-hidden="true" />
               <h3>Expense &amp; Margin Donut</h3>
             </div>
-            <p className="text-[11px] text-slate-400 mt-0.5">
+            <p className="text-[11px] text-slate-400 mt-0.5 leading-snug">
               Benchmarked against the 20% Rent &amp; 21% Utility SBA guardrails
             </p>
           </div>
-          <span className="text-[11px] font-mono tabular-nums text-slate-300">
+          <span className="text-[11px] font-mono tabular-nums text-slate-300 shrink-0">
             100% of Gross
           </span>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-center">
+        <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 items-center">
           {/* Donut Ring */}
-          <div className="sm:col-span-5 relative h-[215px] w-full min-w-0">
+          <div className="sm:col-span-5 relative h-[225px] w-full min-w-0">
             <ResponsiveContainer width="100%" height="100%" minWidth={0}>
               <PieChart>
                 <Pie
@@ -619,7 +884,7 @@ export function DealAnalyticsChartsRow() {
                   cx="50%"
                   cy="50%"
                   innerRadius={56}
-                  outerRadius={82}
+                  outerRadius={84}
                   paddingAngle={2}
                   stroke="#0A1628"
                   strokeWidth={2}
@@ -654,24 +919,24 @@ export function DealAnalyticsChartsRow() {
             </div>
           </div>
 
-          {/* Interactive Guardrail Breakdown Rows */}
+          {/* Interactive Guardrail Breakdown Rows (zero truncation) */}
           <div className="sm:col-span-7 space-y-2 min-w-0">
             {donutData.map((slice) => (
               <div
                 key={slice.id}
-                className="rounded-lg bg-[#0F172A] border border-slate-800 px-3 py-2 flex items-center justify-between gap-2"
+                className="rounded-lg bg-[#0F172A] border border-slate-800 px-3 py-2 flex items-start justify-between gap-3"
               >
-                <div className="min-w-0 flex items-center gap-2">
+                <div className="min-w-0 flex items-start gap-2">
                   <span
-                    className="w-2.5 h-2.5 rounded-xs shrink-0"
+                    className="w-2.5 h-2.5 rounded-xs shrink-0 mt-1"
                     style={{ backgroundColor: slice.color }}
                     aria-hidden="true"
                   />
                   <div className="min-w-0">
-                    <div className="text-xs font-semibold text-white truncate">
+                    <div className="text-xs font-semibold text-white leading-snug">
                       {slice.label}
                     </div>
-                    <div className="text-[10px] text-slate-400 truncate">
+                    <div className="text-[11px] text-slate-400 leading-snug">
                       {slice.guardrailNote}
                     </div>
                   </div>
@@ -683,7 +948,7 @@ export function DealAnalyticsChartsRow() {
                     className="text-xs font-mono font-bold tabular-nums text-white"
                     value={`${slice.actualPercent.toFixed(1)}%`}
                   />
-                  <div className="text-[10px] font-mono tabular-nums text-slate-400">
+                  <div className="text-[11px] font-mono tabular-nums text-slate-400">
                     {fmtSignedUsd(slice.monthlyDollars)}/mo
                   </div>
                 </div>

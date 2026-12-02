@@ -673,6 +673,17 @@ export interface StripeChargeRefundEvent {
   metadata: Record<string, string>;
 }
 
+export interface ExpiredStripeCheckoutSessionEvent {
+  sessionId: string;
+  customerEmail: string;
+  customerName: string;
+  itemId: string;
+  itemName: string;
+  productType: 'pricing_tier' | 'credit_pack' | 'template';
+  address: string;
+  amountTotalCents: number;
+}
+
 async function resolveBillingPortalLink(
   stripe: StripeClientLike,
   customerId: string,
@@ -748,6 +759,7 @@ export async function verifyAndProcessStripeWebhook(
     onInvoicePaid?: (invoice: PaidStripeInvoiceEvent) => Promise<void>;
     onPaymentFailed?: (failed: FailedStripeInvoiceEvent) => Promise<void>;
     onChargeRefunded?: (refund: StripeChargeRefundEvent) => Promise<void>;
+    onSessionExpired?: (expired: ExpiredStripeCheckoutSessionEvent) => Promise<void>;
   }
 ): Promise<{
   received: boolean;
@@ -756,6 +768,7 @@ export async function verifyAndProcessStripeWebhook(
   skippedReason?: string;
   fulfilledOrderId?: string;
   creditPackFulfilled?: boolean;
+  expiredSessionId?: string;
   invoiceId?: string;
   refundChargeId?: string;
 }> {
@@ -1131,6 +1144,83 @@ export async function verifyAndProcessStripeWebhook(
       received: true,
       eventType: event.type,
       refundChargeId: chargeId,
+    };
+  }
+
+  if (event.type === 'checkout.session.expired') {
+    const session = event.data.object as Stripe.Checkout.Session;
+    const sessionId = session.id || event.id;
+    const dedupKey = `session_expired:${sessionId}`;
+    if (params.fulfilledSessionIds.has(sessionId) || params.fulfilledSessionIds.has(dedupKey)) {
+      return {
+        received: true,
+        eventType: event.type,
+        duplicate: true,
+        expiredSessionId: sessionId,
+      };
+    }
+
+    const claimed = await claimIdempotencyKey(dedupKey);
+    if (!claimed) {
+      return {
+        received: true,
+        eventType: event.type,
+        duplicate: true,
+        expiredSessionId: sessionId,
+      };
+    }
+
+    const meta = session.metadata ?? {};
+    const customerEmail = (
+      meta.buyerEmail ||
+      session.customer_details?.email ||
+      session.customer_email ||
+      ''
+    )
+      .trim()
+      .toLowerCase();
+    const customerName = (
+      meta.buyerName ||
+      session.customer_details?.name ||
+      'WashBizHub Buyer'
+    ).trim();
+    const isCreditPack = meta.kind === 'cleanbi_credit_pack';
+    const rawTierId = (meta.tierId || '').trim();
+    const productType: ExpiredStripeCheckoutSessionEvent['productType'] = isCreditPack
+      ? 'credit_pack'
+      : rawTierId.startsWith('template_')
+        ? 'template'
+        : 'pricing_tier';
+    const itemId = isCreditPack
+      ? meta.packId || 'pack_5'
+      : isPaidTierId(rawTierId)
+        ? rawTierId
+        : 'full_cleanbi';
+    const itemName = isCreditPack
+      ? itemId === 'pack_15'
+        ? '15-Grade CLEANBI™ Credit Pack'
+        : '5-Grade CLEANBI™ Credit Pack'
+      : isPaidTierId(rawTierId)
+        ? PRICING_TIERS[rawTierId].name
+        : 'WashBizHub Order';
+
+    if (params.onSessionExpired) {
+      await params.onSessionExpired({
+        sessionId,
+        customerEmail,
+        customerName,
+        itemId,
+        itemName,
+        productType,
+        address: (meta.address || '').trim(),
+        amountTotalCents: session.amount_total ?? 0,
+      });
+    }
+
+    return {
+      received: true,
+      eventType: event.type,
+      expiredSessionId: sessionId,
     };
   }
 

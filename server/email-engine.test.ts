@@ -293,7 +293,9 @@ test('Purchase receipt and payment-failed dunning emails include tool access & B
   assert.ok(dunning.text.includes('https://billing.stripe.com/session/update_card'));
 
   const samples = getAllSampleTemplates('https://washbizhub.com');
-  assert.equal(samples.length, 10);
+  assert.equal(samples.length, 12);
+  assert.ok(samples.some((s) => s.templateKey === 'abandoned_cart_recovery' && s.html.includes('COMEBACK15')));
+  assert.ok(samples.some((s) => s.templateKey === 'cleanbi_activity_admin_alert' && s.html.includes('CLEANBI')));
 });
 
 test('dispatchViaResend fails loud when RESEND_API_KEY is missing or Resend returns an error, and sends CC + headers on 200', async () => {

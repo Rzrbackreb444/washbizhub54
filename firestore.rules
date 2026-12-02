@@ -270,7 +270,9 @@ service cloud.firestore {
         'purchase_receipt',
         'payment_failed_dunning',
         'funding_inquiry_admin_alert',
-        'broker_deal_review_alert'
+        'broker_deal_review_alert',
+        'abandoned_cart_recovery',
+        'cleanbi_activity_admin_alert'
       ] &&
       data.to is string && data.to.size() >= 3 && data.to.size() <= 160 &&
       data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 220 &&
@@ -349,13 +351,21 @@ service cloud.firestore {
       return data.keys().hasAll([
         'id', 'workspaceScope', 'alertEmail', 'webhookUrl', 'webhookEnabled', 'updatedAt'
       ]) && data.keys().hasOnly([
-        'id', 'workspaceScope', 'alertEmail', 'webhookUrl', 'webhookEnabled', 'updatedAt'
+        'id', 'workspaceScope', 'alertEmail', 'webhookUrl', 'webhookEnabled', 'updatedAt',
+        'alertOnCleanbiScan', 'alertOnEmailUnlock', 'alertOnCheckoutStarted',
+        'alertOnPurchase', 'alertOnAbandonedCart', 'autoRecoverAbandonedCarts'
       ]) &&
       data.id == 'lead_routing' &&
       data.workspaceScope == 'broker_admin' &&
       data.alertEmail is string && data.alertEmail.size() >= 3 && data.alertEmail.size() <= 160 &&
       data.webhookUrl is string && data.webhookUrl.size() <= 500 &&
       data.webhookEnabled is bool &&
+      (!('alertOnCleanbiScan' in data) || data.alertOnCleanbiScan is bool) &&
+      (!('alertOnEmailUnlock' in data) || data.alertOnEmailUnlock is bool) &&
+      (!('alertOnCheckoutStarted' in data) || data.alertOnCheckoutStarted is bool) &&
+      (!('alertOnPurchase' in data) || data.alertOnPurchase is bool) &&
+      (!('alertOnAbandonedCart' in data) || data.alertOnAbandonedCart is bool) &&
+      (!('autoRecoverAbandonedCarts' in data) || data.autoRecoverAbandonedCarts is bool) &&
       data.updatedAt is timestamp;
     }
 
@@ -1306,6 +1316,182 @@ service cloud.firestore {
         incoming().id == eventId &&
         incoming().updatedAt == request.time;
       allow update, delete: if false;
+    }
+
+    // Analytics, Abandoned Cart Recovery & Real-Time Activity Alert Validators
+    function isValidSiteVisit(data) {
+      return data.keys().hasAll([
+        'id', 'workspaceScope', 'sessionId', 'path', 'referrer',
+        'utmSource', 'utmMedium', 'utmCampaign', 'deviceType', 'createdAt'
+      ]) && data.keys().hasOnly([
+        'id', 'workspaceScope', 'sessionId', 'path', 'referrer',
+        'utmSource', 'utmMedium', 'utmCampaign', 'deviceType', 'createdAt'
+      ]) &&
+      isValidId(data.id) &&
+      data.workspaceScope == 'broker_admin' &&
+      data.sessionId is string && data.sessionId.size() >= 1 && data.sessionId.size() <= 128 &&
+      data.path is string && data.path.size() >= 1 && data.path.size() <= 200 &&
+      data.referrer is string && data.referrer.size() <= 300 &&
+      data.utmSource is string && data.utmSource.size() <= 100 &&
+      data.utmMedium is string && data.utmMedium.size() <= 100 &&
+      data.utmCampaign is string && data.utmCampaign.size() <= 120 &&
+      data.deviceType in ['desktop', 'mobile', 'tablet'] &&
+      data.createdAt is timestamp;
+    }
+
+    function isValidCheckoutCart(data) {
+      return data.keys().hasAll([
+        'id', 'workspaceScope', 'stripeSessionId', 'customerEmail', 'customerName', 'customerUid',
+        'productType', 'itemId', 'itemName', 'amountCents', 'address', 'checkoutUrl',
+        'status', 'recoveryEmailCount', 'lastRecoveryOffer', 'lastRecoverySentAt', 'createdAt', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'id', 'workspaceScope', 'stripeSessionId', 'customerEmail', 'customerName', 'customerUid',
+        'productType', 'itemId', 'itemName', 'amountCents', 'address', 'checkoutUrl',
+        'status', 'recoveryEmailCount', 'lastRecoveryOffer', 'lastRecoverySentAt', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.id) &&
+      data.id.matches('^cs_[a-zA-Z0-9_\\-]+$') &&
+      data.workspaceScope == 'broker_admin' &&
+      data.stripeSessionId is string && data.stripeSessionId.size() >= 3 && data.stripeSessionId.size() <= 140 &&
+      data.customerEmail is string && data.customerEmail.size() <= 160 &&
+      data.customerName is string && data.customerName.size() <= 120 &&
+      data.customerUid is string && data.customerUid.size() <= 128 &&
+      data.productType in ['pricing_tier', 'credit_pack', 'template'] &&
+      data.itemId is string && data.itemId.size() >= 1 && data.itemId.size() <= 80 &&
+      data.itemName is string && data.itemName.size() >= 1 && data.itemName.size() <= 160 &&
+      data.amountCents is int && data.amountCents >= 0 && data.amountCents <= 10000000 &&
+      data.address is string && data.address.size() <= 220 &&
+      data.checkoutUrl is string && data.checkoutUrl.size() <= 1000 &&
+      data.status in ['open', 'completed', 'abandoned', 'recovered'] &&
+      data.recoveryEmailCount is int && data.recoveryEmailCount >= 0 && data.recoveryEmailCount <= 5 &&
+      data.lastRecoveryOffer is string && data.lastRecoveryOffer.size() <= 240 &&
+      data.lastRecoverySentAt is string && data.lastRecoverySentAt.size() <= 64 &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidActivityAlert(data) {
+      return data.keys().hasAll([
+        'id', 'workspaceScope', 'eventType', 'title', 'summary', 'actorEmail', 'address',
+        'cleanbiGrade', 'cleanbiScore', 'amountCents', 'read', 'emailAlertStatus', 'createdAt', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'id', 'workspaceScope', 'eventType', 'title', 'summary', 'actorEmail', 'address',
+        'cleanbiGrade', 'cleanbiScore', 'amountCents', 'read', 'emailAlertStatus', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.id) &&
+      data.workspaceScope == 'broker_admin' &&
+      data.eventType in [
+        'cleanbi_scan',
+        'cleanbi_email_unlock',
+        'checkout_started',
+        'purchase_completed',
+        'abandoned_cart',
+        'nda_signed',
+        'lead_captured'
+      ] &&
+      data.title is string && data.title.size() >= 1 && data.title.size() <= 180 &&
+      data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 400 &&
+      data.actorEmail is string && data.actorEmail.size() <= 160 &&
+      data.address is string && data.address.size() <= 220 &&
+      data.cleanbiGrade is string && data.cleanbiGrade.size() <= 16 &&
+      data.cleanbiScore is number && data.cleanbiScore >= 0 && data.cleanbiScore <= 100 &&
+      data.amountCents is int && data.amountCents >= 0 && data.amountCents <= 10000000 &&
+      data.read is bool &&
+      data.emailAlertStatus in ['sent', 'skipped', 'failed'] &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    // 27. Website Visit & Attribution Telemetry (Public Write-Only Create + Admin Full Read/Delete)
+    match /site_visits/{visitId} {
+      allow get: if isVerifiedUser() && isValidId(visitId) && isAdmin();
+      allow list: if isAdmin() && existing().workspaceScope == 'broker_admin';
+      allow create: if isValidId(visitId) &&
+        isValidSiteVisit(incoming()) &&
+        incoming().id == visitId &&
+        incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isVerifiedUser() && isValidId(visitId) && isAdmin();
+    }
+
+    // 28. Stripe Checkout Carts & Abandoned Cart Recovery Queue (Admin Reads + Terminal-Locked State Machine)
+    match /checkout_carts/{cartId} {
+      allow get: if isVerifiedUser() && isValidId(cartId) && isAdmin();
+      allow list: if isAdmin() && existing().workspaceScope == 'broker_admin';
+      allow create: if isValidId(cartId) &&
+        isValidCheckoutCart(incoming()) &&
+        incoming().id == cartId &&
+        incoming().status in ['open', 'completed'] &&
+        incoming().recoveryEmailCount == 0 &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(cartId) &&
+        isValidCheckoutCart(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().workspaceScope == existing().workspaceScope &&
+        incoming().stripeSessionId == existing().stripeSessionId &&
+        incoming().productType == existing().productType &&
+        incoming().itemId == existing().itemId &&
+        incoming().itemName == existing().itemName &&
+        incoming().amountCents == existing().amountCents &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (!(existing().status in ['completed', 'recovered']) || (isVerifiedUser() && isAdmin())) && (
+          // Action 1: Verified Stripe Fulfillment (marks open/abandoned cart completed or recovered)
+          (
+            existing().status in ['open', 'abandoned'] &&
+            (
+              (existing().recoveryEmailCount == 0 && incoming().status == 'completed') ||
+              (existing().recoveryEmailCount > 0 && incoming().status == 'recovered')
+            ) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'customerEmail', 'customerName', 'updatedAt'
+            ])
+          ) ||
+          // Action 2: Stripe Session Expired / Auto-Sweep -> Abandoned
+          (
+            existing().status == 'open' &&
+            incoming().status == 'abandoned' &&
+            incoming().recoveryEmailCount >= existing().recoveryEmailCount &&
+            incoming().recoveryEmailCount <= 1 &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'recoveryEmailCount', 'lastRecoveryOffer', 'lastRecoverySentAt', 'updatedAt'
+            ])
+          ) ||
+          // Action 3: Admin Recovery Outreach / Override
+          (
+            isVerifiedUser() &&
+            isAdmin() &&
+            incoming().recoveryEmailCount >= existing().recoveryEmailCount &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'recoveryEmailCount', 'lastRecoveryOffer', 'lastRecoverySentAt', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isVerifiedUser() && isValidId(cartId) && isAdmin();
+    }
+
+    // 29. Real-Time Platform & CLEANBI™ Activity Alerts (Write-Only Event Create + Admin Read/Acknowledge/Delete)
+    match /activity_alerts/{alertId} {
+      allow get: if isVerifiedUser() && isValidId(alertId) && isAdmin();
+      allow list: if isAdmin() && existing().workspaceScope == 'broker_admin';
+      allow create: if isValidId(alertId) &&
+        isValidActivityAlert(incoming()) &&
+        incoming().id == alertId &&
+        incoming().read == false &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser() &&
+        isValidId(alertId) &&
+        isValidActivityAlert(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().workspaceScope == existing().workspaceScope &&
+        incoming().eventType == existing().eventType &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['read', 'updatedAt']) &&
+        isAdmin();
+      allow delete: if isVerifiedUser() && isValidId(alertId) && isAdmin();
     }
   }
 }

@@ -30,10 +30,12 @@ import {
   buildBrokeragePageJsonLd,
   buildBuildoutCalculatorJsonLd,
   buildCalculatorJsonLd,
+  buildEquipmentComparisonJsonLd,
   buildErrorCodeDetailJsonLd,
   buildErrorCodesHubJsonLd,
   buildFundingJsonLd,
   buildHomepageJsonLd,
+  buildMachineScannerJsonLd,
   buildMarketsHubJsonLd,
   buildMetroMarketJsonLd,
   buildPricingJsonLd,
@@ -72,6 +74,8 @@ export const STATIC_SITEMAP_ROUTES: readonly StaticSitemapRoute[] = [
   { path: '/blog', changefreq: 'daily', priority: '0.9', lastmod: '2026-12-01' },
   { path: '/markets', changefreq: 'weekly', priority: '0.9', lastmod: '2026-12-01' },
   { path: '/error-codes', changefreq: 'weekly', priority: '0.9', lastmod: '2026-12-01' },
+  { path: '/machine-scanner', changefreq: 'weekly', priority: '0.88', lastmod: '2026-12-01' },
+  { path: '/equipment/compare/speed-queen-vs-maytag-commercial', changefreq: 'monthly', priority: '0.85', lastmod: '2026-12-01' },
   { path: '/contact', changefreq: 'monthly', priority: '0.6', lastmod: '2026-10-15' },
   { path: '/privacy', changefreq: 'monthly', priority: '0.4', lastmod: '2026-10-15' },
   { path: '/tos', changefreq: 'monthly', priority: '0.4', lastmod: '2026-10-15' },
@@ -332,6 +336,8 @@ export function buildLlmsTxt(publishedPosts: readonly BlogPostRecord[]): string 
     `- [Underwriting Guides & Playbooks](${CANONICAL_ORIGIN}/blog): Institutional laundromat valuation, SBA 7(a) DSCR, equipment retool, and due diligence guides.`,
     `- [U.S. Metro Laundromat Market Guides (${METRO_MARKET_GUIDES.length} Metros)](${CANONICAL_ORIGIN}/markets): Local renter density, NNN rent bands, electricity/gas tariffs, groundwater temps, and SBA 7(a) deal benchmarks.`,
     `- [Commercial Laundry Error Code Directory (${PUBLIC_ERROR_CODES.length} Fault Codes)](${CANONICAL_ORIGIN}/error-codes): Free troubleshooting steps, OEM part numbers, and service test-mode entry for Speed Queen, Dexter, Huebsch, Continental Girbau, Electrolux, Wascomat, Maytag, LG, ADC, Nayax, and PayRange.`,
+    `- [Commercial Laundry Machine Scanner & Residual Value Lookup](${CANONICAL_ORIGIN}/machine-scanner): Model-level fair-market residual value, G-force extraction specs, and 5-year SBA retool CapEx reserves across 11 commercial brands.`,
+    `- [Speed Queen vs. Maytag Commercial Washer Comparison](${CANONICAL_ORIGIN}/equipment/compare/speed-queen-vs-maytag-commercial): 5- and 10-year depreciation curves, Texas municipal water/sewer TCO simulator, and SBA exit multiple benchmarks.`,
     `- [RSS 2.0 Syndication Feed](${CANONICAL_ORIGIN}/rss.xml): Live feed of published WashBizHub underwriting guides.`,
     '',
     '## Key Underwriting Benchmarks',
@@ -552,6 +558,21 @@ export const LEGACY_INDEXED_301_REDIRECTS: Readonly<Record<string, string>> = {
   '/aadvantage-equipment': '/funding',
   '/facebook-group': '/buy-a-laundromat',
   '/doctrine': '/blog',
+  // Master Redirect Map: Nov 24–30, 2026 legacy blog slugs, equipment partner aliases & typos
+  '/blog/laundromat-pricing-strategy-guide-2026': '/pricing',
+  '/blog/15000-sq-ft-laundromat-startup-guide': '/templates',
+  '/blog/maytag-commercial-vs-competitors-the-best-washer-in-texas':
+    '/equipment/compare/speed-queen-vs-maytag-commercial',
+  '/bluewhaleusa': '/funding',
+  '/blue-whale-usa': '/funding',
+  '/unity-laundry': '/funding',
+  '/unitylaundry': '/funding',
+  '/machinescanner': '/machine-scanner',
+  '/machine-value-scanner': '/machine-scanner',
+  '/blog/laundromat-valuation-calculator': '/laundromat-valuation-calculator',
+  '/laundromat-valuation-calculators': '/laundromat-valuation-calculator',
+  '/blogs': '/blog',
+  '/insights': '/blog',
 };
 
 /**
@@ -641,6 +662,8 @@ export const VALID_SPA_ROUTES: ReadonlySet<string> = new Set([
   '/blog',
   '/error-codes',
   '/markets',
+  '/machine-scanner',
+  '/equipment/compare/speed-queen-vs-maytag-commercial',
   '/broker',
   '/privacy',
   '/tos',
@@ -870,6 +893,38 @@ export function resolveServerRouteSeo(
       robots: 'noindex, nofollow',
       isNotFound: true,
       jsonLd: null,
+    };
+  }
+
+  if (normalizedLower === '/machine-scanner') {
+    return {
+      title: clampSeoTitle('Commercial Laundry Machine Scanner & FMV Lookup | WashBizHub'),
+      description: clampMetaDescription(
+        'Scan commercial washer and dryer models to calculate 2026 fair-market residual value, G-force specs, 5-year retool CapEx reserves, and OEM fault codes.'
+      ),
+      canonicalUrl: `${CANONICAL_ORIGIN}/machine-scanner`,
+      ogType: 'website',
+      ogImage: DEFAULT_OG_IMAGE_URL,
+      robots: 'index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1',
+      isNotFound: false,
+      jsonLd: buildMachineScannerJsonLd(),
+    };
+  }
+
+  if (normalizedLower === '/equipment/compare/speed-queen-vs-maytag-commercial') {
+    return {
+      title: clampSeoTitle('Speed Queen vs. Maytag Commercial Washers (2026 Guide) | WashBizHub'),
+      description: clampMetaDescription(
+        'Compare Speed Queen vs. Maytag Commercial washers on 5- and 10-year resale value, Texas municipal water/sewer costs, bearing life, and SBA exit multiples.'
+      ),
+      canonicalUrl: `${CANONICAL_ORIGIN}/equipment/compare/speed-queen-vs-maytag-commercial`,
+      ogType: 'article',
+      ogImage: DEFAULT_OG_IMAGE_URL,
+      robots: 'index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1',
+      isNotFound: false,
+      publishedTime: '2026-11-15',
+      modifiedTime: '2026-12-01',
+      jsonLd: buildEquipmentComparisonJsonLd(),
     };
   }
 

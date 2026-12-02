@@ -1,0 +1,2606 @@
+import { useState, useCallback, useRef, useEffect } from "react";
+import { useQuery, useMutation } from "@tanstack/react-query";
+import { Link, useLocation } from "wouter";
+import heroBg from "@assets/AdobeStock_561067303_1765330620231.webp";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+import { SEO } from "@/components/SEO";
+import { ContextualUpgradeNudge } from "@/components/ContextualUpgradeNudge";
+import { ToolFeedbackWidget } from "@/components/ToolFeedbackWidget";
+import { useAuth } from "@/hooks/useAuth";
+import { useSubscription } from "@/hooks/useSubscription";
+import { apiRequest, queryClient } from "@/lib/queryClient";
+import { useToast } from "@/hooks/use-toast";
+import type { MachineSpecsCatalog } from "@shared/schema";
+import { Coins } from "lucide-react";
+import {
+  Camera, Upload, Search, Loader2, ScanLine, Wrench, ShoppingCart,
+  ArrowRight, Zap, Droplets, Ruler, Weight, Shield, Clock, DollarSign,
+  AlertTriangle, CheckCircle2, History, Plus, ExternalLink, ChevronRight,
+  Cpu, Settings, WashingMachine, Package, BarChart3, Calendar, Hash,
+  Tag, Scale, X, Video, Layers, Printer, Download, Focus, Crosshair,
+  CircleDot, Building, Stethoscope, Link2, ChevronDown, ChevronUp,
+  TrendingDown, TrendingUp, Gauge, ListChecks, Cog, Info, ShieldCheck,
+  Target, FileText, BookOpen, Lock, Activity, Radar,
+} from "lucide-react";
+import { IndustrialHeader, COPPER, BRONZE, STEEL } from "@/components/industrial/IndustrialHeader";
+import { ProCTA } from "@/components/industrial/ProCTA";
+
+interface DeepAnalysis {
+  decodedSerial: {
+    manufactureDate: string | null;
+    factoryCode: string | null;
+    productionBatch: string | null;
+    modelLine: string | null;
+    decodingNotes: string;
+  };
+  fullSpecs: {
+    capacityLbs: number | null;
+    gForce: number | null;
+    cylinderSize: string | null;
+    motorHp: string | null;
+    electricalRequirements: string | null;
+    waterConnections: string | null;
+    drainSize: string | null;
+    gasRequirements: string | null;
+    dimensions: string | null;
+    weight: string | null;
+    drumMaterial: string | null;
+    controlType: string | null;
+    coinDrop: string | null;
+    features: string[];
+  };
+  lifecycle: {
+    avgLifespanYears: number;
+    avgLifespanCycles: number;
+    estimatedAge: number | null;
+    estimatedRemainingYears: number | null;
+    lifePercentUsed: number | null;
+    warrantyYears: number;
+    warrantyStatus: string;
+    maintenanceSchedule: string[];
+  };
+  marketValue: {
+    estimatedNewPrice: number | null;
+    estimatedCurrentValue: number | null;
+    estimatedUsedRange: { low: number; high: number } | null;
+    depreciationNotes: string;
+    demandLevel: string;
+  };
+  commonIssues: string[];
+  partsInfo: {
+    criticalParts: string[];
+    wearParts: string[];
+    partAvailability: string;
+    discontinuedRisk: string;
+  };
+  diagnosticTips: string[];
+  compatibleAccessories: string[];
+  brandReputation: string;
+  modelSeries: string | null;
+  successorModel: string | null;
+  predecessorModel: string | null;
+}
+
+interface Extraction {
+  brand: string | null;
+  model: string | null;
+  serialNumber: string | null;
+  yearManufactured: number | null;
+  capacity: string | null;
+  machineType: string | null;
+  voltagePhase: string | null;
+  confidence: number;
+}
+
+interface ScanResult {
+  success: boolean;
+  scanId: number;
+  profileId: number;
+  extraction: Extraction;
+  deepAnalysis: DeepAnalysis;
+  deepAnalysisSource?: "ai" | "fallback" | "cached";
+  valuation?: {
+    isVerified: boolean;
+    source: string;
+    methodology: string;
+    newPriceRange: { low: number; high: number };
+    usedMarketRange: { low: number; high: number };
+    usefulLifeYears: number;
+    estimatedAge: number | null;
+    lifePercentUsed: number | null;
+    residualPercent: number | null;
+    valuationEstimate: number | null;
+    valuationLow: number | null;
+    valuationHigh: number | null;
+    conditionAssumption: string;
+    conditionMultiplier: number;
+    marketDemandFactor: number;
+    demandLevel: string;
+    depreciationMethod: string;
+    depreciationCurve: Array<{ year: number; value: number }>;
+    factors: Array<{ name: string; impact: string; detail: string }>;
+    confidenceScore: number;
+    confidenceLabel: string;
+    insuranceReplacementValue: number;
+    taxDepreciatedValue: number;
+    negotiation: {
+      strongOffer: number;
+      fairOffer: number;
+      maxPrice: number;
+      walkAway: number;
+      tip: string;
+    } | null;
+    disclaimer: string;
+  } | null;
+  catalogMatch: {
+    id: number;
+    brand: string;
+    model: string;
+    series: string | null;
+    machineType: string;
+    imageUrl: string | null;
+  } | null;
+  profile: {
+    id: number;
+    brand: string | null;
+    model: string | null;
+    serialNumber: string | null;
+    machineType: string | null;
+  };
+}
+
+function formatCurrency(value: number | null | undefined): string {
+  if (value == null) return "N/A";
+  return `$${value.toLocaleString()}`;
+}
+
+function getMachineTypeLabel(type: string | null): string {
+  if (!type) return "Unknown";
+  const labels: Record<string, string> = {
+    washer: "Washer", dryer: "Dryer", combo: "Washer-Dryer Combo",
+    ironer: "Ironer", folder: "Folder",
+  };
+  return labels[type.toLowerCase()] || type;
+}
+
+function LifecycleGauge({ percent, age, remaining }: { percent: number | null; age: number | null; remaining: number | null }) {
+  const pct = percent ?? 0;
+  const color = pct <= 40 ? "#22C55E" : pct <= 65 ? "#A3E635" : pct <= 80 ? "#FBBF24" : "#EF4444";
+  const radius = 50;
+  const circumference = 2 * Math.PI * radius;
+  const dashOffset = circumference - (pct / 100) * circumference;
+
+  return (
+    <div className="flex flex-col items-center" data-testid="lifecycle-gauge">
+      <svg width="140" height="140" viewBox="0 0 120 120">
+        <circle cx="60" cy="60" r={radius} fill="none" stroke="hsl(var(--muted))" strokeWidth="10" />
+        <circle cx="60" cy="60" r={radius} fill="none" stroke={color} strokeWidth="10"
+          strokeDasharray={circumference} strokeDashoffset={dashOffset}
+          strokeLinecap="round" transform="rotate(-90 60 60)" className="transition-all duration-700" />
+        <text x="60" y="52" textAnchor="middle" fill={color} fontSize="22" fontWeight="bold">{pct}%</text>
+        <text x="60" y="70" textAnchor="middle" fill="hsl(var(--muted-foreground))" fontSize="10">life used</text>
+      </svg>
+      <div className="flex gap-4 mt-2 text-xs text-muted-foreground">
+        {age !== null && <span>Age: <strong className="text-foreground">{age}yr</strong></span>}
+        {remaining !== null && <span>Left: <strong className="text-foreground">{remaining}yr</strong></span>}
+      </div>
+    </div>
+  );
+}
+
+function SpecItem({ icon: Icon, label, value, testId }: { icon: typeof Zap; label: string; value: string | number | null | undefined; testId: string }) {
+  if (value == null || value === "") return null;
+  return (
+    <div className="flex items-start gap-3 p-3 rounded-md bg-muted/50" data-testid={testId}>
+      <div className="w-8 h-8 rounded-md flex items-center justify-center bg-[#C8A661]/10 shrink-0">
+        <Icon className="h-4 w-4 text-[#C8A661]" />
+      </div>
+      <div className="min-w-0">
+        <p className="text-xs text-muted-foreground">{label}</p>
+        <p className="text-sm font-medium" data-testid={`${testId}-value`}>{String(value)}</p>
+      </div>
+    </div>
+  );
+}
+
+function analyzeFrameQuality(video: HTMLVideoElement, canvas: HTMLCanvasElement): { sharpness: number; contrast: number; brightness: number; ready: boolean } {
+  const w = 160, h = 120;
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  if (!ctx) return { sharpness: 0, contrast: 0, brightness: 0, ready: false };
+  ctx.drawImage(video, video.videoWidth * 0.15, video.videoHeight * 0.25, video.videoWidth * 0.7, video.videoHeight * 0.5, 0, 0, w, h);
+  const data = ctx.getImageData(0, 0, w, h).data;
+  let totalBright = 0, minB = 255, maxB = 0, edgeSum = 0, prevGray = 0;
+  const pixels = w * h;
+  for (let i = 0; i < data.length; i += 4) {
+    const gray = (data[i] * 0.299 + data[i + 1] * 0.587 + data[i + 2] * 0.114);
+    totalBright += gray;
+    if (gray < minB) minB = gray;
+    if (gray > maxB) maxB = gray;
+    if (i > 0) edgeSum += Math.abs(gray - prevGray);
+    prevGray = gray;
+  }
+  const brightness = totalBright / pixels;
+  const contrast = maxB - minB;
+  const sharpness = edgeSum / pixels;
+  const ready = sharpness > 8 && contrast > 60 && brightness > 30 && brightness < 230;
+  return { sharpness, contrast, brightness, ready };
+}
+
+function LiveCameraScanner({ onCapture, isAnalyzing, onClose }: { onCapture: (blob: Blob) => void; isAnalyzing: boolean; onClose: () => void }) {
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const analyzeCanvasRef = useRef<HTMLCanvasElement>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const [cameraReady, setCameraReady] = useState(false);
+  const [cameraError, setCameraError] = useState<string | null>(null);
+  const [flash, setFlash] = useState(false);
+  const [torchOn, setTorchOn] = useState(false);
+  const [torchSupported, setTorchSupported] = useState(false);
+  const [facingMode, setFacingMode] = useState<"environment" | "user">("environment");
+  const [zoomLevel, setZoomLevel] = useState(1);
+  const [maxZoom, setMaxZoom] = useState(1);
+  const [previewBlob, setPreviewBlob] = useState<Blob | null>(null);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [resolution, setResolution] = useState<{ w: number; h: number } | null>(null);
+  const [autoMode, setAutoMode] = useState(true);
+  const [detectionStatus, setDetectionStatus] = useState<"searching" | "detected" | "capturing" | "idle">("searching");
+  const [countdown, setCountdown] = useState<number | null>(null);
+  const [focusPoint, setFocusPoint] = useState<{ x: number; y: number } | null>(null);
+  const stableFrames = useRef(0);
+  const autoCaptureDone = useRef(false);
+  const countdownRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const startCamera = useCallback(async (facing: "environment" | "user") => {
+    streamRef.current?.getTracks().forEach((t) => t.stop());
+    setCameraReady(false);
+    setTorchOn(false);
+    setZoomLevel(1);
+    autoCaptureDone.current = false;
+    stableFrames.current = 0;
+    setDetectionStatus("searching");
+    setCountdown(null);
+    try {
+      const constraints: MediaStreamConstraints = {
+        video: {
+          facingMode: { ideal: facing },
+          width: { ideal: 1920 },
+          height: { ideal: 1080 },
+          focusMode: { ideal: "continuous" as any },
+        } as any,
+        audio: false,
+      };
+      const stream = await navigator.mediaDevices.getUserMedia(constraints);
+      streamRef.current = stream;
+      const track = stream.getVideoTracks()[0];
+      const caps = track.getCapabilities?.() as any;
+      setTorchSupported(!!caps?.torch);
+      setMaxZoom(caps?.zoom?.max ?? 1);
+      try { await (track as any).applyConstraints({ advanced: [{ focusMode: "continuous" }] }); } catch {}
+      if (videoRef.current) {
+        videoRef.current.srcObject = stream;
+        videoRef.current.onloadedmetadata = () => {
+          videoRef.current?.play();
+          const vw = videoRef.current?.videoWidth || 0;
+          const vh = videoRef.current?.videoHeight || 0;
+          setResolution(vw > 0 ? { w: vw, h: vh } : null);
+          setCameraReady(true);
+        };
+      }
+    } catch (err: any) {
+      setCameraError(
+        err.name === "NotAllowedError" ? "Camera access denied. Please allow camera permissions."
+          : err.name === "NotFoundError" ? "No camera found on this device."
+            : "Unable to access camera. Try uploading a photo instead."
+      );
+    }
+  }, []);
+
+  useEffect(() => {
+    startCamera(facingMode);
+    return () => {
+      streamRef.current?.getTracks().forEach((t) => t.stop());
+      if (countdownRef.current) clearTimeout(countdownRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!cameraReady || !autoMode || isAnalyzing || autoCaptureDone.current || previewBlob) return;
+    const interval = setInterval(() => {
+      if (!videoRef.current || !analyzeCanvasRef.current || autoCaptureDone.current) return;
+      const q = analyzeFrameQuality(videoRef.current, analyzeCanvasRef.current);
+      if (q.ready) {
+        stableFrames.current++;
+        if (stableFrames.current >= 4) {
+          setDetectionStatus("detected");
+          if (stableFrames.current >= 6 && !autoCaptureDone.current) {
+            autoCaptureDone.current = true;
+            setDetectionStatus("capturing");
+            setCountdown(3);
+            let c = 3;
+            const tick = () => {
+              c--;
+              if (c > 0) {
+                setCountdown(c);
+                countdownRef.current = setTimeout(tick, 600);
+              } else {
+                setCountdown(null);
+                doCapture();
+              }
+            };
+            countdownRef.current = setTimeout(tick, 600);
+          }
+        }
+      } else {
+        stableFrames.current = Math.max(0, stableFrames.current - 1);
+        if (stableFrames.current < 3) setDetectionStatus("searching");
+      }
+    }, 250);
+    return () => clearInterval(interval);
+  }, [cameraReady, autoMode, isAnalyzing, previewBlob]);
+
+  const tapToFocus = useCallback((e: React.MouseEvent | React.TouchEvent) => {
+    const video = videoRef.current;
+    const track = streamRef.current?.getVideoTracks()[0];
+    if (!video || !track) return;
+    const rect = video.getBoundingClientRect();
+    const clientX = "touches" in e ? e.touches[0].clientX : e.clientX;
+    const clientY = "touches" in e ? e.touches[0].clientY : e.clientY;
+    const x = (clientX - rect.left) / rect.width;
+    const y = (clientY - rect.top) / rect.height;
+    setFocusPoint({ x: clientX - rect.left, y: clientY - rect.top });
+    setTimeout(() => setFocusPoint(null), 1200);
+    try {
+      (track as any).applyConstraints({
+        advanced: [{ focusMode: "manual", focusDistance: 0.3, pointsOfInterest: [{ x, y }] }],
+      });
+      setTimeout(() => {
+        try { (track as any).applyConstraints({ advanced: [{ focusMode: "continuous" }] }); } catch {}
+      }, 2000);
+    } catch {}
+  }, []);
+
+  const toggleTorch = useCallback(async () => {
+    const track = streamRef.current?.getVideoTracks()[0];
+    if (!track) return;
+    const next = !torchOn;
+    try {
+      await (track as any).applyConstraints({ advanced: [{ torch: next }] });
+      setTorchOn(next);
+    } catch {}
+  }, [torchOn]);
+
+  const flipCamera = useCallback(() => {
+    const next = facingMode === "environment" ? "user" : "environment";
+    setFacingMode(next);
+    startCamera(next);
+  }, [facingMode, startCamera]);
+
+  const applyZoom = useCallback((level: number) => {
+    const track = streamRef.current?.getVideoTracks()[0];
+    if (!track) return;
+    const clamped = Math.max(1, Math.min(level, maxZoom));
+    setZoomLevel(clamped);
+    try { (track as any).applyConstraints({ advanced: [{ zoom: clamped }] }); } catch {}
+  }, [maxZoom]);
+
+  const doCapture = useCallback(() => {
+    if (!videoRef.current || !canvasRef.current) return;
+    const video = videoRef.current;
+    const canvas = canvasRef.current;
+    const maxDim = 2048;
+    const scale = Math.min(1, maxDim / Math.max(video.videoWidth, video.videoHeight));
+    canvas.width = Math.round(video.videoWidth * scale);
+    canvas.height = Math.round(video.videoHeight * scale);
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+    setFlash(true);
+    setTimeout(() => setFlash(false), 250);
+    if (navigator.vibrate) navigator.vibrate([50, 30, 50]);
+    canvas.toBlob((blob) => {
+      if (!blob) return;
+      setPreviewBlob(blob);
+      setPreviewUrl(URL.createObjectURL(blob));
+      setDetectionStatus("idle");
+    }, "image/jpeg", 0.92);
+  }, []);
+
+  const handleManualCapture = useCallback(() => {
+    if (isAnalyzing) return;
+    if (countdownRef.current) { clearTimeout(countdownRef.current); countdownRef.current = null; }
+    autoCaptureDone.current = true;
+    setCountdown(null);
+    doCapture();
+  }, [isAnalyzing, doCapture]);
+
+  const confirmCapture = useCallback(() => {
+    if (!previewBlob) return;
+    onCapture(previewBlob);
+    if (previewUrl) URL.revokeObjectURL(previewUrl);
+    setPreviewBlob(null);
+    setPreviewUrl(null);
+  }, [previewBlob, previewUrl, onCapture]);
+
+  const retake = useCallback(() => {
+    if (previewUrl) URL.revokeObjectURL(previewUrl);
+    setPreviewBlob(null);
+    setPreviewUrl(null);
+    autoCaptureDone.current = false;
+    stableFrames.current = 0;
+    setDetectionStatus("searching");
+    setCountdown(null);
+  }, [previewUrl]);
+
+  const statusColor = detectionStatus === "detected" || detectionStatus === "capturing" ? "border-green-400" : "border-[#C8A661]";
+  const statusGlow = detectionStatus === "detected" || detectionStatus === "capturing" ? "shadow-green-400/30" : "";
+  const maxDim = resolution ? Math.max(resolution.w, resolution.h) : 0;
+  const resQuality = resolution ? (maxDim >= 1920 ? "HD" : maxDim >= 1280 ? "Good" : "Low") : null;
+
+  if (cameraError) {
+    return (
+      <div className="relative rounded-lg border border-white/10 bg-[#0A1628] p-8 text-center">
+        <Button size="icon" variant="ghost" className="absolute top-3 right-3 text-white/60" onClick={onClose} aria-label="Close camera" data-testid="button-close-camera">
+          <X className="h-4 w-4" />
+        </Button>
+        <Camera className="h-10 w-10 mx-auto text-white/40 mb-3" />
+        <p className="text-sm text-white/70 mb-1">{cameraError}</p>
+        <p className="text-xs text-white/40">Use the "Upload Photo" option instead.</p>
+      </div>
+    );
+  }
+
+  if (previewUrl) {
+    return (
+      <div className="relative rounded-lg overflow-hidden bg-black" data-testid="capture-preview">
+        <img src={previewUrl} alt="Captured" className="w-full aspect-[4/3] object-cover" />
+        <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-black/30 pointer-events-none" />
+        <div className="absolute top-3 right-3 z-20">
+          <Button size="icon" variant="ghost" className="bg-black/40 text-white/80 backdrop-blur-sm" onClick={onClose} aria-label="Close preview" data-testid="button-close-preview">
+            <X className="h-4 w-4" />
+          </Button>
+        </div>
+        <div className="absolute top-4 left-0 right-0 z-20 text-center">
+          <p className="text-sm text-white font-medium bg-black/50 inline-block px-4 py-1.5 rounded-full">
+            {isAnalyzing ? "Analyzing with AI..." : "Is the label clearly visible?"}
+          </p>
+        </div>
+        {isAnalyzing ? (
+          <div className="absolute bottom-5 left-0 right-0 z-20 flex items-center justify-center">
+            <div className="flex items-center gap-3 bg-[#0A1628]/90 px-6 py-3 rounded-full backdrop-blur-md">
+              <Loader2 className="h-5 w-5 animate-spin text-[#C8A661]" />
+              <span className="text-sm text-white font-medium">Two-pass AI analysis...</span>
+            </div>
+          </div>
+        ) : (
+          <div className="absolute bottom-5 left-0 right-0 z-20 flex items-center justify-center gap-4">
+            <Button variant="outline" onClick={retake} className="bg-black/50 border-white/30 text-white backdrop-blur-sm" data-testid="button-retake">
+              <Camera className="h-4 w-4 mr-2" /> Retake
+            </Button>
+            <Button onClick={confirmCapture} className="bg-[#C8A661] text-[#0A1628] font-semibold" data-testid="button-use-photo">
+              <CheckCircle2 className="h-4 w-4 mr-2" /> Analyze This
+            </Button>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <div className="relative overflow-hidden bg-black w-full h-full sm:rounded-lg" data-testid="live-camera-scanner">
+      <canvas ref={canvasRef} className="hidden" />
+      <canvas ref={analyzeCanvasRef} className="hidden" />
+      <video
+        ref={videoRef}
+        autoPlay playsInline muted
+        className="w-full h-full sm:aspect-[4/3] sm:h-auto object-cover"
+        onClick={tapToFocus}
+        data-testid="video-viewfinder"
+      />
+      {flash && <div className="absolute inset-0 bg-white/50 pointer-events-none z-30" aria-hidden="true" />}
+
+      {focusPoint && (
+        <div
+          className="absolute z-30 pointer-events-none"
+          style={{ left: focusPoint.x - 24, top: focusPoint.y - 24 }}
+        >
+          <div className="w-12 h-12 border-2 border-[#C8A661] rounded-lg animate-ping opacity-60" />
+          <div className="absolute inset-0 w-12 h-12 border-2 border-[#C8A661] rounded-lg" />
+        </div>
+      )}
+
+      {!cameraReady && !cameraError && (
+        <div className="absolute inset-0 flex items-center justify-center bg-[#0A1628]">
+          <div className="text-center space-y-3">
+            <Loader2 className="h-10 w-10 mx-auto animate-spin text-[#C8A661]" />
+            <p className="text-sm text-white/60">Initializing camera...</p>
+            <p className="text-xs text-white/30">Auto-focus + auto-capture enabled</p>
+          </div>
+        </div>
+      )}
+      {cameraReady && (
+        <>
+          <div className="absolute inset-0 pointer-events-none z-10" aria-hidden="true">
+            <div className="absolute inset-0 bg-black/45" />
+            <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2" style={{ width: "85%", height: "50%" }}>
+              <div className="absolute inset-0 bg-transparent" style={{ boxShadow: "0 0 0 9999px rgba(0,0,0,0.45)" }} />
+              <div className={`absolute inset-0 rounded-lg border-2 ${statusColor} transition-colors duration-300 ${statusGlow ? `shadow-lg ${statusGlow}` : ""}`} style={{ margin: "-1px" }} />
+              <div className={`absolute -top-px -left-px w-10 h-10 border-t-[3px] border-l-[3px] ${statusColor} rounded-tl-xl transition-colors duration-300`} />
+              <div className={`absolute -top-px -right-px w-10 h-10 border-t-[3px] border-r-[3px] ${statusColor} rounded-tr-xl transition-colors duration-300`} />
+              <div className={`absolute -bottom-px -left-px w-10 h-10 border-b-[3px] border-l-[3px] ${statusColor} rounded-bl-xl transition-colors duration-300`} />
+              <div className={`absolute -bottom-px -right-px w-10 h-10 border-b-[3px] border-r-[3px] ${statusColor} rounded-br-xl transition-colors duration-300`} />
+              {detectionStatus === "searching" && (
+                <div className="absolute inset-x-0 top-0 h-full overflow-hidden rounded-lg">
+                  <div className="absolute inset-x-0 h-0.5 bg-gradient-to-r from-transparent via-[#C8A661] to-transparent animate-[scanline_2s_ease-in-out_infinite]" />
+                </div>
+              )}
+              {countdown !== null && (
+                <div className="absolute inset-0 flex items-center justify-center">
+                  <div className="w-20 h-20 rounded-full bg-black/60 flex items-center justify-center backdrop-blur-sm">
+                    <span className="text-4xl font-bold text-green-400 animate-pulse">{countdown}</span>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div className="absolute top-3 left-3 z-20 flex flex-col gap-1.5">
+            <div className={`px-2.5 py-1 rounded-md flex items-center gap-1.5 backdrop-blur-sm text-xs font-medium ${
+              detectionStatus === "detected" || detectionStatus === "capturing" 
+                ? "bg-green-500/20 text-green-400 border border-green-500/30" 
+                : "bg-black/60 text-white/70"
+            }`} data-testid="indicator-detection">
+              <div className={`w-1.5 h-1.5 rounded-full ${
+                detectionStatus === "detected" || detectionStatus === "capturing" ? "bg-green-400 animate-pulse" : "bg-amber-400 animate-pulse"
+              }`} />
+              {detectionStatus === "searching" && "Searching for label..."}
+              {detectionStatus === "detected" && "Label detected — hold steady"}
+              {detectionStatus === "capturing" && "Auto-capturing..."}
+              {detectionStatus === "idle" && "Ready"}
+            </div>
+            {resQuality && (
+              <div className="bg-black/60 backdrop-blur-sm px-2.5 py-1 rounded-md flex items-center gap-1.5" data-testid="indicator-resolution">
+                <div className={`w-1.5 h-1.5 rounded-full ${resQuality === "HD" ? "bg-green-400" : resQuality === "Good" ? "bg-amber-400" : "bg-red-400"}`} />
+                <span className={`text-xs font-medium ${resQuality === "HD" ? "text-green-400" : resQuality === "Good" ? "text-amber-400" : "text-red-400"}`}>
+                  {resQuality} {resolution?.w}x{resolution?.h}
+                </span>
+              </div>
+            )}
+          </div>
+
+          <div className="absolute top-3 right-3 z-20 flex gap-2">
+            <Button size="icon" variant="ghost"
+              className={`backdrop-blur-sm ${autoMode ? "bg-green-500/20 text-green-400 border border-green-500/30" : "bg-black/40 text-white/80"}`}
+              onClick={() => {
+                setAutoMode(!autoMode);
+                if (!autoMode) { autoCaptureDone.current = false; stableFrames.current = 0; setDetectionStatus("searching"); }
+                else { setDetectionStatus("idle"); setCountdown(null); if (countdownRef.current) clearTimeout(countdownRef.current); }
+              }}
+              aria-label="Toggle auto-detect" data-testid="button-toggle-auto">
+              <Focus className="h-4 w-4" />
+            </Button>
+            {torchSupported && (
+              <Button size="icon" variant="ghost"
+                className={`backdrop-blur-sm ${torchOn ? "bg-[#C8A661]/30 text-[#C8A661]" : "bg-black/40 text-white/80"}`}
+                onClick={toggleTorch} aria-label="Toggle flashlight" data-testid="button-toggle-torch">
+                <Zap className="h-4 w-4" />
+              </Button>
+            )}
+            <Button size="icon" variant="ghost" className="bg-black/40 text-white/80 backdrop-blur-sm" onClick={flipCamera} aria-label="Flip camera" data-testid="button-flip-camera">
+              <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M11 19H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h5" /><path d="m13 5 7 7-7 7" /><path d="M20 12H9" />
+              </svg>
+            </Button>
+            <Button size="icon" variant="ghost" className="bg-black/40 text-white/80 backdrop-blur-sm" onClick={onClose} aria-label="Close camera" data-testid="button-close-camera">
+              <X className="h-4 w-4" />
+            </Button>
+          </div>
+
+          {maxZoom > 1 && (
+            <div className="absolute right-3 top-1/2 -translate-y-1/2 z-20 flex flex-col items-center gap-1.5">
+              <Button size="icon" variant="ghost" className="bg-black/40 text-white/80 backdrop-blur-sm h-8 w-8"
+                onClick={() => applyZoom(zoomLevel + 0.5)} disabled={zoomLevel >= maxZoom} aria-label="Zoom in" data-testid="button-zoom-in">
+                <Plus className="h-3.5 w-3.5" />
+              </Button>
+              <div className="h-20 w-1 rounded-full bg-white/20 relative overflow-hidden" data-testid="slider-zoom">
+                <div className="absolute bottom-0 w-full bg-[#C8A661] rounded-full transition-all" style={{ height: `${((zoomLevel - 1) / Math.max(maxZoom - 1, 1)) * 100}%` }} />
+              </div>
+              <Button size="icon" variant="ghost" className="bg-black/40 text-white/80 backdrop-blur-sm h-8 w-8"
+                onClick={() => applyZoom(zoomLevel - 0.5)} disabled={zoomLevel <= 1} aria-label="Zoom out" data-testid="button-zoom-out">
+                <span className="text-base font-bold leading-none">-</span>
+              </Button>
+            </div>
+          )}
+
+          <div className="absolute bottom-20 left-0 right-0 text-center z-20">
+            <p className="text-xs text-white/80 bg-black/50 inline-flex items-center gap-2 px-4 py-1.5 rounded-full backdrop-blur-sm">
+              {autoMode ? (
+                <><Focus className="h-3 w-3 text-green-400" /> Auto-capture on — point at the serial label</>
+              ) : (
+                <><Crosshair className="h-3 w-3 text-[#C8A661]" /> Tap to focus, press button to capture</>
+              )}
+            </p>
+          </div>
+
+          <div className="absolute bottom-4 left-0 right-0 z-20 flex items-center justify-center gap-4">
+            {isAnalyzing ? (
+              <div className="flex items-center gap-3 bg-[#0A1628]/90 px-6 py-3 rounded-full backdrop-blur-md">
+                <Loader2 className="h-5 w-5 animate-spin text-[#C8A661]" />
+                <span className="text-sm text-white font-medium">AI analyzing...</span>
+              </div>
+            ) : (
+              <button
+                onClick={handleManualCapture}
+                className={`w-[72px] h-[72px] rounded-full flex items-center justify-center active:scale-90 transition-all shadow-xl ${
+                  detectionStatus === "detected" || detectionStatus === "capturing"
+                    ? "bg-green-400/90 border-4 border-green-300 shadow-green-400/30"
+                    : "bg-white/90 border-4 border-[#C8A661]/50 shadow-[#C8A661]/20"
+                }`}
+                data-testid="button-capture"
+                aria-label="Capture photo"
+              >
+                <div className={`w-[56px] h-[56px] rounded-full border-2 flex items-center justify-center ${
+                  detectionStatus === "detected" || detectionStatus === "capturing"
+                    ? "border-green-800/30"
+                    : "border-[#0A1628]/30"
+                }`}>
+                  <ScanLine className={`h-6 w-6 ${detectionStatus === "detected" || detectionStatus === "capturing" ? "text-green-900" : "text-[#0A1628]"}`} />
+                </div>
+              </button>
+            )}
+          </div>
+        </>
+      )}
+
+      <style>{`
+        @keyframes scanline {
+          0%, 100% { top: 5%; opacity: 0.3; }
+          50% { top: 90%; opacity: 1; }
+        }
+      `}</style>
+    </div>
+  );
+}
+
+function SampleResult() {
+  return (
+    <Card className="border-[#C8A661]/20 bg-[#C8A661]/[0.03]" data-testid="card-sample-result">
+      <CardHeader className="pb-3">
+        <CardTitle className="text-sm flex items-center gap-2 text-muted-foreground">
+          <Info className="h-4 w-4" /> Example Scan Result — try 1 scan free, no signup needed
+        </CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        <div className="flex flex-wrap items-start gap-4">
+          <img src="/assets/equipment/t-900-washer.jpg" alt="Dexter T-900" className="w-16 h-16 rounded-lg object-contain bg-white border shrink-0" data-testid="img-sample-equipment" />
+          <div className="flex-1 min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="font-bold text-lg" data-testid="text-sample-brand">Dexter T-900</h3>
+              <Badge variant="secondary" className="text-xs">Front-Load Washer</Badge>
+            </div>
+            <Badge className="bg-[#C8A661]/10 text-[#C8A661] border-[#C8A661]/20 text-xs mt-1">T-900 Series</Badge>
+            <p className="text-sm text-muted-foreground mt-1">60 lbs capacity</p>
+            <div className="flex flex-wrap gap-x-5 gap-y-1 mt-2 text-xs text-muted-foreground">
+              <span className="flex items-center gap-1"><Hash className="h-3 w-3" /> 2019A4832</span>
+              <span className="flex items-center gap-1"><Calendar className="h-3 w-3" /> 2019</span>
+              <span className="flex items-center gap-1"><Scale className="h-3 w-3" /> 60 lbs</span>
+            </div>
+          </div>
+          <div className="text-right shrink-0">
+            <div className="flex items-center gap-1 justify-end mb-0.5">
+              <Badge variant="outline" className="text-xs px-1.5 py-0 border-emerald-500/30 text-emerald-600 bg-emerald-500/10">
+                <ShieldCheck className="h-3 w-3 mr-0.5" /> Verified
+              </Badge>
+            </div>
+            <p className="text-xs text-muted-foreground">Estimated Value</p>
+            <p className="text-lg font-bold text-[#C8A661]">$8,450</p>
+            <p className="text-xs text-muted-foreground">$7,180 – $9,720</p>
+            <p className="text-xs text-muted-foreground">New: <strong>$14,500</strong></p>
+          </div>
+        </div>
+
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div className="p-3 rounded-lg border border-[#2BB5B2]/20 bg-[#2BB5B2]/5">
+            <p className="text-xs font-semibold text-[#2BB5B2] mb-1.5 flex items-center gap-1.5">
+              <Target className="h-3.5 w-3.5" /> Negotiation Guide
+            </p>
+            <div className="space-y-1">
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <span className="text-muted-foreground">Strong Offer</span>
+                <span className="font-semibold text-emerald-600">$6,929</span>
+              </div>
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <span className="text-muted-foreground">Fair Price</span>
+                <span className="font-semibold">$7,605</span>
+              </div>
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <span className="text-muted-foreground">Max (Don't Exceed)</span>
+                <span className="font-semibold text-amber-600">$8,873</span>
+              </div>
+            </div>
+          </div>
+          <div className="p-3 rounded-lg border bg-muted/30">
+            <p className="text-xs font-semibold text-muted-foreground mb-1.5 flex items-center gap-1.5">
+              <FileText className="h-3.5 w-3.5" /> Insurance & Tax
+            </p>
+            <div className="space-y-1">
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <span className="text-muted-foreground">Insurance Replacement</span>
+                <span className="font-semibold">$15,950</span>
+              </div>
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <span className="text-muted-foreground">Tax Book Value</span>
+                <span className="font-semibold">$7,183</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap gap-2">
+          <Badge variant="secondary" className="text-xs">Lifecycle: 47% used</Badge>
+          <Badge variant="secondary" className="text-xs">Warranty: Expired</Badge>
+          <Badge variant="secondary" className="text-xs">Parts: Available</Badge>
+          <Badge variant="secondary" className="text-xs">5 Common Issues</Badge>
+          <Badge variant="secondary" className="text-xs">Confidence: High (85/100)</Badge>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Badge className="bg-[#2BB5B2]/10 text-[#2BB5B2] border-[#2BB5B2]/20 text-xs">Add to Fleet</Badge>
+          <Badge className="bg-[#2BB5B2]/10 text-[#2BB5B2] border-[#2BB5B2]/20 text-xs">Service Guy AI</Badge>
+          <Badge className="bg-[#2BB5B2]/10 text-[#2BB5B2] border-[#2BB5B2]/20 text-xs">List for Sale</Badge>
+          <Badge className="bg-[#2BB5B2]/10 text-[#2BB5B2] border-[#2BB5B2]/20 text-xs">Retool ROI</Badge>
+          <Badge className="bg-[#2BB5B2]/10 text-[#2BB5B2] border-[#2BB5B2]/20 text-xs">Replacement Quote</Badge>
+        </div>
+        <p className="text-[9px] text-muted-foreground/60">Sign in to scan your own equipment. 5 free scans/month included.</p>
+      </CardContent>
+    </Card>
+  );
+}
+
+export default function MachineScanner() {
+  const { user } = useAuth();
+  const { isPro, tier } = useSubscription();
+  const { toast } = useToast();
+  const [, navigate] = useLocation();
+  const dealId = typeof window !== "undefined"
+    ? new URLSearchParams(window.location.search).get("dealId")
+    : null;
+  const [creditUnlocked, setCreditUnlocked] = useState(false);
+  const [isSpendingCredit, setIsSpendingCredit] = useState(false);
+
+  const { data: creditData, refetch: refetchCredits } = useQuery<import("@/lib/credit-balance").CreditBalance>({
+    queryKey: ["/api/credits/balance"],
+    enabled: !!user,
+  });
+  const creditBalance = creditData?.total ?? 0;
+
+  const handleSpendCredit = async () => {
+    if (!user) { navigate("/sign-in?redirect_url=%2Fmachine-scanner"); return; }
+    if (creditBalance < 1) return;
+    setIsSpendingCredit(true);
+    try {
+      await apiRequest("POST", "/api/credit-spend", { toolType: "equipment_vault", context: { tool: "Equipment Vault Appraisal" } });
+      setCreditUnlocked(true);
+      await refetchCredits();
+      queryClient.invalidateQueries({ queryKey: ["/api/credits/balance"] });
+      toast({ title: "Credit applied", description: "Equipment valuation unlocked" });
+    } catch {
+      toast({ title: "Error", description: "Failed to apply credit", variant: "destructive" });
+    } finally {
+      setIsSpendingCredit(false);
+    }
+  };
+
+  const [activeTab, setActiveTab] = useState("photo");
+  const [dragOver, setDragOver] = useState(false);
+  const [scanResult, setScanResult] = useState<ScanResult | null>(null);
+  const [lookupResults, setLookupResults] = useState<MachineSpecsCatalog[] | null>(null);
+  const [selectedCatalogItem, setSelectedCatalogItem] = useState<MachineSpecsCatalog | null>(null);
+  const [capturedImageUrl, setCapturedImageUrl] = useState<string | null>(null);
+  const [showLiveCamera, setShowLiveCamera] = useState(false);
+  const [batchMode, setBatchMode] = useState(false);
+  const [batchScans, setBatchScans] = useState<ScanResult[]>([]);
+  const [expandedSections, setExpandedSections] = useState<Record<string, boolean>>({ specs: true, valuation: true, lifecycle: true, issues: true, parts: false, diagnostics: false, serial: false });
+  const [selectedCondition, setSelectedCondition] = useState<string>("good");
+  const ownedObjectUrls = useRef<Set<string>>(new Set());
+
+  const [lookupBrand, setLookupBrand] = useState("");
+  const [lookupModel, setLookupModel] = useState("");
+  const [serialInput, setSerialInput] = useState("");
+  const [serialBrandHint, setSerialBrandHint] = useState("");
+
+  const brandsQuery = useQuery<{ brands: string[] }>({ queryKey: ["/api/machine-scanner/brands"] });
+
+  const modelsQuery = useQuery<{ models: MachineSpecsCatalog[] }>({
+    queryKey: ["/api/machine-scanner/models", lookupBrand],
+    queryFn: async () => {
+      if (!lookupBrand) return { models: [] };
+      const res = await fetch(`/api/machine-scanner/models/${encodeURIComponent(lookupBrand)}`);
+      if (!res.ok) return { models: [] };
+      return res.json();
+    },
+    enabled: !!lookupBrand,
+  });
+
+  const historyQuery = useQuery<{ scans: Array<{ id: number; brand: string | null; model: string | null; machineType: string | null; serialNumber: string | null; scanMethod: string; createdAt: string }>; quota: { used: number; limit: number | string; tier: string }; total: number }>({
+    queryKey: ["/api/machine-scanner/history"],
+    enabled: !!user,
+  });
+
+  useEffect(() => {
+    const urls = ownedObjectUrls.current;
+    return () => { urls.forEach((u) => URL.revokeObjectURL(u)); urls.clear(); };
+  }, []);
+
+  const toggleSection = (key: string) => setExpandedSections(prev => ({ ...prev, [key]: !prev[key] }));
+
+  const CONDITIONS = [
+    { key: "excellent", label: "Excellent", multiplier: 0.92, desc: "Low hours (<7K cycles/yr), recent bearings/seals/major service, like-new appearance", color: "text-emerald-600" },
+    { key: "good", label: "Good", multiplier: 0.75, desc: "Working reliably, minor cosmetic wear, routine maintenance current, bearings/seals checked within 2-3 yrs", color: "text-blue-600" },
+    { key: "fair", label: "Fair", multiplier: 0.55, desc: "Functional but visible wear, higher recent repair frequency, efficiency dropping", color: "text-amber-600" },
+    { key: "poor", label: "Poor", multiplier: 0.35, desc: "Frequent breakdowns, cosmetic damage, parts hard to source, nearing end-of-life", color: "text-red-600" },
+  ] as const;
+
+  const recalcValuation = useCallback((valuation: NonNullable<ScanResult["valuation"]>, conditionKey: string) => {
+    const cond = CONDITIONS.find(c => c.key === conditionKey) || CONDITIONS[1];
+    const newMidpoint = Math.round((valuation.newPriceRange.low + valuation.newPriceRange.high) / 2);
+    const age = valuation.estimatedAge;
+    const usefulLife = valuation.usefulLifeYears;
+
+    if (age === null || age < 0) {
+      const midUsed = Math.round((valuation.usedMarketRange.low + valuation.usedMarketRange.high) / 2);
+      const adjusted = Math.round(midUsed * (cond.multiplier / 0.75));
+      return {
+        estimate: Math.max(valuation.usedMarketRange.low, Math.min(valuation.usedMarketRange.high, adjusted)),
+        low: valuation.usedMarketRange.low,
+        high: valuation.usedMarketRange.high,
+        residualPercent: Math.round((adjusted / newMidpoint) * 100),
+      };
+    }
+
+    const breakpoint = Math.ceil(usefulLife * 0.55);
+    let depFactor: number;
+    if (age <= breakpoint) {
+      depFactor = 1 - (0.15 * age);
+    } else {
+      const atBreak = 1 - (0.15 * breakpoint);
+      depFactor = atBreak - (0.08 * (age - breakpoint));
+    }
+    depFactor = Math.max(0.12, depFactor);
+
+    const rawValue = newMidpoint * depFactor * cond.multiplier * valuation.marketDemandFactor;
+    let estimate = Math.round(rawValue);
+    const spread = 0.13;
+    let low = Math.round(estimate * (1 - spread));
+    let high = Math.round(estimate * (1 + spread));
+
+    low = Math.max(low, valuation.usedMarketRange.low);
+    high = Math.min(high, valuation.usedMarketRange.high);
+    estimate = Math.max(estimate, valuation.usedMarketRange.low);
+    estimate = Math.min(estimate, valuation.usedMarketRange.high);
+    if (low > estimate) low = Math.round(estimate * 0.85);
+    if (high < estimate) high = Math.round(estimate * 1.15);
+
+    return {
+      estimate,
+      low,
+      high,
+      residualPercent: Math.round((estimate / newMidpoint) * 100),
+    };
+  }, []);
+
+  const [quotaError, setQuotaError] = useState<{ used: number; limit: number; tier: string; upgradeUrl: string } | null>(null);
+  const [loginRequired, setLoginRequired] = useState<{ message: string; benefits: string[] } | null>(null);
+
+  const scanMutation = useMutation({
+    mutationFn: async (file: File | Blob) => {
+      const formData = new FormData();
+      formData.append("image", file);
+      const res = await fetch("/api/machine-scanner/scan", { method: "POST", body: formData, credentials: "include" });
+      if (!res.ok) {
+        const err = await res.json();
+        if (err.code === "QUOTA_EXCEEDED") {
+          setQuotaError({ used: err.used, limit: err.limit, tier: err.currentTier, upgradeUrl: err.upgradeUrl || "/pricing" });
+          throw new Error("QUOTA_EXCEEDED");
+        }
+        if (err.code === "LOGIN_REQUIRED") {
+          setLoginRequired({ message: err.message, benefits: err.signupBenefits || [] });
+          throw new Error("LOGIN_REQUIRED");
+        }
+        throw new Error(err.message || err.error || "Scan failed");
+      }
+      return res.json() as Promise<ScanResult>;
+    },
+    onSuccess: (data) => {
+      setQuotaError(null);
+      setLoginRequired(null);
+      if (batchMode) {
+        setBatchScans((prev) => [...prev, data]);
+        toast({ title: `Machine ${batchScans.length + 1} scanned!`, description: `${data.extraction.brand || "Unknown"} ${data.extraction.model || ""}` });
+        setCapturedImageUrl(null);
+      } else {
+        setScanResult(data);
+        setLookupResults(null);
+        setSelectedCatalogItem(null);
+        setShowLiveCamera(false);
+        toast({ title: "Scan complete!" });
+      }
+      queryClient.invalidateQueries({ queryKey: ["/api/machine-scanner/history"] });
+    },
+    onError: (err: any) => {
+      if (err.message === "QUOTA_EXCEEDED" || err.message === "LOGIN_REQUIRED") return;
+      toast({ title: "Scan failed", description: err.message, variant: "destructive" });
+    },
+  });
+
+  const serialScanMutation = useMutation({
+    mutationFn: async ({ serialNumber, brand }: { serialNumber: string; brand?: string }) => {
+      const res = await fetch("/api/machine-scanner/serial-scan", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ serialNumber, brand }),
+        credentials: "include",
+      });
+      if (!res.ok) {
+        const err = await res.json();
+        if (err.code === "QUOTA_EXCEEDED") {
+          setQuotaError({ used: err.used, limit: err.limit, tier: err.currentTier, upgradeUrl: err.upgradeUrl || "/pricing" });
+          throw new Error("QUOTA_EXCEEDED");
+        }
+        if (err.code === "LOGIN_REQUIRED") {
+          setLoginRequired({ message: err.message, benefits: err.signupBenefits || [] });
+          throw new Error("LOGIN_REQUIRED");
+        }
+        throw new Error(err.message || err.error || "Serial scan failed");
+      }
+      return res.json() as Promise<ScanResult>;
+    },
+    onSuccess: (data) => {
+      setQuotaError(null);
+      setLoginRequired(null);
+      setScanResult(data);
+      setLookupResults(null);
+      setSelectedCatalogItem(null);
+      toast({ title: "Serial decoded!", description: `${data.extraction.brand || "Unknown"} identified` });
+      queryClient.invalidateQueries({ queryKey: ["/api/machine-scanner/history"] });
+    },
+    onError: (err: any) => {
+      if (err.message === "QUOTA_EXCEEDED" || err.message === "LOGIN_REQUIRED") return;
+      toast({ title: "Serial scan failed", description: err.message, variant: "destructive" });
+    },
+  });
+
+  const lookupMutation = useMutation({
+    mutationFn: async ({ brand, model }: { brand: string; model?: string }) => {
+      const params = new URLSearchParams({ brand });
+      if (model) params.set("model", model);
+      const res = await apiRequest("GET", `/api/machine-scanner/lookup?${params}`);
+      return res.json() as Promise<{ results: MachineSpecsCatalog[] }>;
+    },
+    onSuccess: (data) => {
+      setLookupResults(data.results);
+      setScanResult(null);
+      setSelectedCatalogItem(null);
+      if (data.results.length === 0) toast({ title: "No matches found", description: "Try a different brand or model.", variant: "destructive" });
+      else if (data.results.length === 1) setSelectedCatalogItem(data.results[0]);
+    },
+    onError: (err: any) => { toast({ title: "Lookup failed", description: err.message, variant: "destructive" }); },
+  });
+
+  const createTrackedUrl = useCallback((data: Blob | File) => {
+    const url = URL.createObjectURL(data);
+    ownedObjectUrls.current.add(url);
+    return url;
+  }, []);
+
+  const compressAndUpload = useCallback(async (file: File | Blob) => {
+    if (file.size <= 2 * 1024 * 1024) return file;
+    return new Promise<Blob>((resolve) => {
+      const img = new Image();
+      const url = URL.createObjectURL(file);
+      img.onload = () => {
+        const maxDim = 2048;
+        const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.round(img.width * scale);
+        canvas.height = Math.round(img.height * scale);
+        const ctx = canvas.getContext("2d");
+        ctx?.drawImage(img, 0, 0, canvas.width, canvas.height);
+        canvas.toBlob((blob) => { URL.revokeObjectURL(url); resolve(blob || file); }, "image/jpeg", 0.85);
+      };
+      img.onerror = () => { URL.revokeObjectURL(url); resolve(file); };
+      img.src = url;
+    });
+  }, []);
+
+  const handleFileUpload = useCallback(async (file: File) => {
+    setCapturedImageUrl(createTrackedUrl(file));
+    const compressed = await compressAndUpload(file);
+    scanMutation.mutate(compressed);
+  }, [scanMutation, createTrackedUrl, compressAndUpload]);
+
+  const handleCameraCapture = useCallback(async (blob: Blob) => {
+    setCapturedImageUrl(createTrackedUrl(blob));
+    scanMutation.mutate(blob);
+  }, [scanMutation, createTrackedUrl]);
+
+  const handleDrop = useCallback((e: React.DragEvent) => { e.preventDefault(); setDragOver(false); const file = e.dataTransfer.files?.[0]; if (file) handleFileUpload(file); }, [handleFileUpload]);
+  const handleFileInput = useCallback((e: React.ChangeEvent<HTMLInputElement>) => { const file = e.target.files?.[0]; if (file) handleFileUpload(file); }, [handleFileUpload]);
+
+  const handleManualLookup = useCallback(() => {
+    if (!lookupBrand.trim()) { toast({ title: "Brand required", variant: "destructive" }); return; }
+    lookupMutation.mutate({ brand: lookupBrand.trim(), model: lookupModel.trim() || undefined });
+  }, [lookupBrand, lookupModel, lookupMutation, toast]);
+
+  const handleSerialScan = useCallback(() => {
+    if (!serialInput.trim()) { toast({ title: "Serial number required", variant: "destructive" }); return; }
+    const brandVal = serialBrandHint && serialBrandHint !== "unknown" ? serialBrandHint : undefined;
+    serialScanMutation.mutate({ serialNumber: serialInput.trim(), brand: brandVal });
+  }, [serialInput, serialBrandHint, serialScanMutation, toast]);
+
+  const [userIntent, setUserIntent] = useState<"buying" | "owning" | null>(null);
+
+  const resetResults = useCallback(() => {
+    setScanResult(null);
+    setLookupResults(null);
+    setSelectedCatalogItem(null);
+    setUserIntent(null);
+    if (capturedImageUrl) { URL.revokeObjectURL(capturedImageUrl); setCapturedImageUrl(null); }
+    setShowLiveCamera(false);
+  }, [capturedImageUrl]);
+
+  const handleExportCSV = useCallback(() => {
+    const items = batchMode && batchScans.length > 0 ? batchScans : scanResult ? [scanResult] : [];
+    if (items.length === 0) return;
+    const csvCell = (v: string) => v.includes(",") || v.includes('"') || v.includes("\n") ? '"' + v.replace(/"/g, '""') + '"' : v;
+    const rows = items.map((r) => {
+      const e = r.extraction;
+      const d = r.deepAnalysis;
+      const v = r.valuation;
+      const adj = v ? recalcValuation(v, selectedCondition) : null;
+      return [
+        e.brand || "", e.model || "", getMachineTypeLabel(e.machineType), e.serialNumber || "",
+        e.yearManufactured?.toString() || "", e.capacity || "",
+        d.fullSpecs.gForce ? `${d.fullSpecs.gForce}G` : "", d.fullSpecs.motorHp || "",
+        d.fullSpecs.electricalRequirements || "", d.fullSpecs.dimensions || "",
+        v ? `${formatCurrency(v.newPriceRange.low)}-${formatCurrency(v.newPriceRange.high)}` : (d.marketValue.estimatedNewPrice ? formatCurrency(d.marketValue.estimatedNewPrice) : ""),
+        adj ? formatCurrency(adj.estimate) : (d.marketValue.estimatedCurrentValue ? formatCurrency(d.marketValue.estimatedCurrentValue) : ""),
+        adj ? `${formatCurrency(adj.low)}-${formatCurrency(adj.high)}` : "",
+        d.lifecycle.estimatedAge?.toString() || "", d.lifecycle.estimatedRemainingYears?.toString() || "",
+        v ? (CONDITIONS.find(c => c.key === selectedCondition)?.label || "") : "",
+        v?.isVerified ? "Yes" : "No",
+      ].map(csvCell).join(",");
+    });
+    const header = "Brand,Model,Type,Serial,Year,Capacity,G-Force,Motor,Electrical,Dimensions,New Price Range,Est. Value,Value Range,Age,Remaining Life,Condition,Verified";
+    const csv = [header, ...rows].join("\n");
+    const blob = new Blob([csv], { type: "text/csv" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a"); a.href = url;
+    a.download = `machine-scan-${new Date().toISOString().split("T")[0]}.csv`;
+    a.click(); URL.revokeObjectURL(url);
+    toast({ title: "Exported", description: `${items.length} machine(s) exported to CSV.` });
+  }, [batchMode, batchScans, scanResult, toast, selectedCondition, recalcValuation]);
+
+  // Equipment → Deal threading. Sum the appraised machines (current scan + any
+  // batch) and PATCH them onto the deal as an explicit attach — never fuzzy.
+  const getScanValue = (s: ScanResult): number =>
+    s.valuation?.valuationEstimate ?? s.deepAnalysis?.marketValue?.estimatedCurrentValue ?? 0;
+
+  const handleAttachToDeal = useCallback(async () => {
+    if (!dealId || !user) return;
+    const items: ScanResult[] = [
+      ...batchScans,
+      ...(scanResult && !batchScans.some((b) => b.scanId === scanResult.scanId) ? [scanResult] : []),
+    ];
+    if (items.length === 0) return;
+    const total = items.reduce((sum, s) => sum + getScanValue(s), 0);
+    try {
+      await apiRequest("PATCH", `/api/deals/${dealId}`, {
+        equipmentValue: Math.round(total),
+        equipmentData: {
+          items: items.map((s) => ({
+            brand: s.extraction.brand,
+            model: s.extraction.model,
+            machineType: s.extraction.machineType,
+            value: Math.round(getScanValue(s)),
+          })),
+        },
+      });
+      toast({
+        title: "Attached to your Deal Room",
+        description: `${items.length} machine${items.length === 1 ? "" : "s"} · ${formatCurrency(Math.round(total))} added.`,
+      });
+      navigate(`/deals/${dealId}`);
+    } catch {
+      toast({ title: "Couldn't attach to deal", description: "Please try again.", variant: "destructive" });
+    }
+  }, [dealId, user, batchScans, scanResult, toast, navigate]);
+
+  const deep = scanResult?.deepAnalysis;
+  const ext = scanResult?.extraction;
+  const isFallback = scanResult?.deepAnalysisSource === "fallback";
+  const isCached = scanResult?.deepAnalysisSource === "cached";
+  const hasResults = !!scanResult || !!selectedCatalogItem;
+
+  const supportsCamera = typeof navigator !== "undefined" && !!navigator.mediaDevices?.getUserMedia;
+
+  const isAnalyzing = scanMutation.isPending || serialScanMutation.isPending;
+
+  return (
+    <>
+      <SEO
+        title="Equipment Vault — Commercial Laundry Equipment Appraisal & Identification"
+        description="Appraise any commercial washer or dryer free. Verified dealer pricing, 81 models, 15 brands. Valuations, negotiation guides & insurance values."
+        canonicalUrl="/machine-scanner"
+        ogImage="/og-image.png"
+        keywords={["commercial laundry equipment appraisal", "laundromat equipment value calculator", "used commercial washer value", "how much is my laundromat equipment worth", "commercial laundry machine identification", "laundromat equipment depreciation", "Dexter washer value", "Speed Queen dryer appraisal", "used laundromat equipment pricing", "commercial washer dryer fair market value", "laundry equipment negotiation guide", "laundromat machine valuation tool", "CLA equipment depreciation standards", "commercial laundry insurance replacement value"]}
+        author={{ name: "Nick Kremers", expertise: "Third-generation laundromat professional, Founder & CEO of WashBizHub", credentials: "Leader of WashBizHub-member laundromat community" }}
+        datePublished="2025-06-01T00:00:00Z"
+        dateModified={new Date().toISOString()}
+        softwareApplication={{ name: "WashBizHub Equipment Vault", description: "AI-powered commercial laundry equipment identification, appraisal, and validation tool. Snap a photo or enter a serial number to get verified dealer pricing, condition-adjusted valuations, negotiation guides, insurance replacement values, MACRS tax depreciation, and full machine profiles across 15 brands and 81 models.", applicationCategory: "BusinessApplication", operatingSystem: "Web Browser", featureList: ["AI-powered machine identification from photo or serial number", "Verified dealer pricing for 81 models across 15 brands", "Condition-adjusted fair market valuations (CLA standards)", "Negotiation guide with strong offer, fair price, and walk-away thresholds", "Insurance replacement cost and MACRS 7-year tax book value", "Accelerated depreciation curve visualization", "Batch scanning with CSV export", "Ecosystem integration (Service Guy AI, My Laundromat, Marketplace)"], offers: [{ name: "Pro", description: "25 equipment appraisals per month with full valuation suite", price: "79", priceCurrency: "USD" }] }}
+        howTo={{ name: "How to Appraise Commercial Laundry Equipment", description: "Use WashBizHub Equipment Vault to identify, appraise, and validate any commercial laundry machine in under 30 seconds.", totalTime: "PT30S", steps: [{ name: "Identify the Machine", text: "Snap a photo of the serial label, enter a serial number, or browse the verified catalog of 81 models across 15 brands.", image: "" }, { name: "Get Verified Appraisal", text: "Receive a condition-adjusted fair market value based on verified dealer pricing, accelerated depreciation curves, and CLA industry standards.", image: "" }, { name: "Review Negotiation Guide", text: "See strong offer, fair price, maximum, and walk-away thresholds — all adjusted for machine age and condition.", image: "" }, { name: "Export or Connect", text: "Download insurance replacement values and MACRS tax depreciation, send to Service Guy AI for diagnostics, add to your fleet, or list for sale.", image: "" }] }}
+        breadcrumbs={[{ name: "Home", url: "/" }, { name: "Equipment", url: "/equipment" }, { name: "Equipment Vault", url: "/machine-scanner" }]}
+        faqs={[
+          { question: "How much is my commercial laundry equipment worth?", answer: "Equipment Vault calculates fair market value using verified dealer pricing for 81 models across 15 brands, adjusted for age, condition (Excellent/Good/Fair/Poor using CLA terminology), and brand demand tier. Values include price ranges, not just single estimates — so you know the realistic low and high for your specific machine." },
+          { question: "What brands and models does Equipment Vault cover?", answer: "81 verified models across 15 major commercial laundry brands: Dexter, Speed Queen, Continental Girbau, Electrolux Professional, Huebsch, Maytag Commercial, LG Commercial, Whirlpool Commercial, IPSO, UniMac, Wascomat, Milnor, B&C Technologies, ADC, and Chicago Dryer. Each model has verified new and used pricing sourced from authorized dealers and refurbishers." },
+          { question: "How does the equipment appraisal work?", answer: "The valuation engine uses an accelerated-then-linear depreciation model (15% per year for the first 55% of useful life, then 8% per year) with a 12% salvage floor based on Coin Laundry Association standards. Condition multipliers (Excellent 92%, Good 75%, Fair 55%, Poor 35%) are applied on top, giving you a realistic market value with confidence scoring." },
+          { question: "What is the Equipment Vault negotiation guide?", answer: "For every appraisal, Equipment Vault generates four negotiation benchmarks: Strong Offer (82% of estimated value), Fair Price (90%), Maximum Price (105%), and Walk-Away threshold (70%). All are condition-adjusted and include age-specific negotiation tips." },
+          { question: "Can Equipment Vault calculate insurance and tax values?", answer: "Yes. Insurance replacement cost is calculated at 110% of verified new price (covers installation). Tax book value uses MACRS 7-year accelerated depreciation schedule. Both recalculate instantly when you change the condition selector." },
+          { question: "How do I identify a commercial laundry machine I don't recognize?", answer: "Snap a photo of the machine's serial number sticker (usually on the back or side panel). Equipment Vault's AI vision system reads the serial number, model number, and brand, then performs deep analysis to decode manufacture date, specs, lifecycle data, and common failure points." },
+          { question: "How many appraisals do I get?", answer: "1 free appraisal to try it out. Pro members ($149/mo) get 25 per month, Broker / Elite ($399/mo) gets 100, Enterprise gets unlimited. Manual brand/model catalog lookups are always free." },
+        ]}
+      />
+
+      <div className="min-h-screen print:bg-white" style={{ background: "#08090A" }}>
+        <section className="relative py-8 sm:py-10 print:hidden" data-testid="section-industrial-header">
+          <div className="max-w-6xl mx-auto px-4 sm:px-6 space-y-4">
+            <IndustrialHeader
+              eyebrow="Market Value &amp; Spec Intelligence"
+              title={<>Equipment Vault<br /><span style={{ color: BRONZE }}>Sanity-Check Any Claim</span></>}
+              subtitle="Snap the serial label or enter brand + model. Verified dealer pricing, condition-adjusted FMV, and the four negotiation thresholds — across 81 models in 15 brands."
+              badges={[
+                { label: "15 Brands", tone: "copper" },
+                { label: "81+ Models", tone: "steel" },
+                { label: "CLA-Standard FMV", tone: "steel" },
+              ]}
+              rightSlot={
+                user && historyQuery.data?.quota ? (
+                  <div
+                    className="rounded-sm border-2 px-5 py-4 text-center min-w-[140px]"
+                    style={{
+                      borderColor: COPPER,
+                      background: "rgba(0,0,0,0.4)",
+                      boxShadow: `0 0 0 1px ${COPPER}33, 0 0 30px -5px ${COPPER}66`,
+                    }}
+                  >
+                    <div className="text-[9px] font-mono uppercase tracking-[0.2em] text-white/50 mb-1">Scans Available</div>
+                    <div className="text-4xl font-black leading-none" style={{ color: BRONZE }}>
+                      {historyQuery.data.quota.limit === "unlimited" ? "\u221E" : Math.max(0, (Number(historyQuery.data.quota.limit) || 0) - (historyQuery.data.quota.used || 0))}
+                    </div>
+                    <div className="text-[9px] font-mono uppercase tracking-widest mt-2" style={{ color: BRONZE }}>
+                      {historyQuery.data.quota.tier.charAt(0).toUpperCase() + historyQuery.data.quota.tier.slice(1)} Tier
+                    </div>
+                  </div>
+                ) : (
+                  <div
+                    className="rounded-sm border-2 px-5 py-4 text-center min-w-[140px]"
+                    style={{
+                      borderColor: COPPER,
+                      background: "rgba(0,0,0,0.4)",
+                      boxShadow: `0 0 0 1px ${COPPER}33, 0 0 30px -5px ${COPPER}66`,
+                    }}
+                  >
+                    <div className="text-[9px] font-mono uppercase tracking-[0.2em] text-white/50 mb-1">Free Scan</div>
+                    <div className="text-4xl font-black leading-none" style={{ color: BRONZE }}>1</div>
+                    <div className="text-[9px] font-mono uppercase tracking-widest mt-2" style={{ color: BRONZE }}>No Account</div>
+                  </div>
+                )
+              }
+              testId="panel-vault-header"
+            />
+
+            {/* Proprietary Scanning Status Bar */}
+            <div
+              className="rounded-sm border flex items-stretch divide-x overflow-hidden"
+              style={{ borderColor: STEEL, background: "#0B0D10" }}
+              data-testid="panel-scanning-status"
+            >
+              <div className="flex items-center gap-3 px-4 py-3 flex-shrink-0" style={{ background: "rgba(184,115,51,0.08)" }}>
+                <span className="relative flex h-2 w-2">
+                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full opacity-75" style={{ background: COPPER }} />
+                  <span className="relative inline-flex rounded-full h-2 w-2" style={{ background: COPPER }} />
+                </span>
+                <div className="text-[10px] font-mono uppercase tracking-[0.25em]" style={{ color: BRONZE }}>
+                  Proprietary Scanning · Online
+                </div>
+              </div>
+              <div className="flex-1 grid grid-cols-2 sm:grid-cols-4 divide-x" style={{ borderColor: STEEL }}>
+                <div className="px-4 py-3 flex items-center gap-2">
+                  <Radar className="w-3.5 h-3.5 flex-shrink-0" style={{ color: COPPER }} />
+                  <div className="min-w-0">
+                    <div className="text-[9px] font-mono uppercase tracking-widest text-white/40">Vision Engine</div>
+                    <div className="text-[11px] font-bold text-white truncate">Gemini 2.0 Flash</div>
+                  </div>
+                </div>
+                <div className="px-4 py-3 flex items-center gap-2">
+                  <Activity className="w-3.5 h-3.5 flex-shrink-0" style={{ color: COPPER }} />
+                  <div className="min-w-0">
+                    <div className="text-[9px] font-mono uppercase tracking-widest text-white/40">Pricing Source</div>
+                    <div className="text-[11px] font-bold text-white truncate">Verified Dealer</div>
+                  </div>
+                </div>
+                <div className="px-4 py-3 flex items-center gap-2">
+                  <ShieldCheck className="w-3.5 h-3.5 flex-shrink-0" style={{ color: COPPER }} />
+                  <div className="min-w-0">
+                    <div className="text-[9px] font-mono uppercase tracking-widest text-white/40">Standard</div>
+                    <div className="text-[11px] font-bold text-white truncate">CLA / MACRS-7</div>
+                  </div>
+                </div>
+                <div className="px-4 py-3 flex items-center gap-2">
+                  <Clock className="w-3.5 h-3.5 flex-shrink-0" style={{ color: COPPER }} />
+                  <div className="min-w-0">
+                    <div className="text-[9px] font-mono uppercase tracking-widest text-white/40">Median Scan</div>
+                    <div className="text-[11px] font-bold text-white truncate">~30 sec</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <div className="max-w-5xl mx-auto px-4 py-8 print:py-4">
+
+          <Dialog open={!!loginRequired} onOpenChange={(open) => { if (!open) setLoginRequired(null); }}>
+            <DialogContent className="sm:max-w-md" data-testid="dialog-login-required">
+              <DialogHeader>
+                <div className="w-12 h-12 rounded-lg bg-[#C8A661]/15 flex items-center justify-center mb-3">
+                  <Lock className="h-6 w-6 text-[#C8A661]" />
+                </div>
+                <DialogTitle data-testid="text-login-required-title">Sign in to keep scanning</DialogTitle>
+                <DialogDescription data-testid="text-login-required-message">
+                  {loginRequired?.message || "You've used your free anonymous scan."}
+                </DialogDescription>
+              </DialogHeader>
+              {loginRequired?.benefits && loginRequired.benefits.length > 0 && (
+                <ul className="space-y-2 py-2" data-testid="list-signup-benefits">
+                  {loginRequired.benefits.map((b, i) => (
+                    <li key={i} className="flex items-center gap-2 text-sm">
+                      <CheckCircle2 className="h-4 w-4 text-[#C8A661] shrink-0" />
+                      <span>{b}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <div className="flex flex-col gap-2 pt-2">
+                <Button
+                  className="bg-[#C8A661] text-[#0A1628] font-semibold w-full"
+                  onClick={() => navigate("/sign-in?redirect_url=%2Fmachine-scanner")}
+                  data-testid="button-login-required-signin"
+                >
+                  Sign in — it's free
+                </Button>
+                <Button
+                  variant="ghost"
+                  className="w-full"
+                  onClick={() => setLoginRequired(null)}
+                  data-testid="button-login-required-dismiss"
+                >
+                  Maybe later
+                </Button>
+              </div>
+            </DialogContent>
+          </Dialog>
+
+          {quotaError && (
+            <Card className="mb-6 border-amber-500/30 bg-amber-500/5 print:hidden" data-testid="card-quota-exceeded">
+              <CardContent className="pt-6">
+                <div className="flex flex-wrap items-center gap-4">
+                  <div className="w-12 h-12 rounded-lg bg-amber-500/20 flex items-center justify-center shrink-0">
+                    <AlertTriangle className="h-6 w-6 text-amber-500" />
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <h3 className="font-semibold">Scan Limit Reached</h3>
+                    <p className="text-sm text-muted-foreground">
+                      You've used {quotaError.used}/{quotaError.limit} scans this month on the {quotaError.tier} plan. Upgrade for more scans.
+                    </p>
+                  </div>
+                  <Link href={quotaError.upgradeUrl}>
+                    <Button className="bg-[#C8A661] text-[#0A1628]" data-testid="button-upgrade-quota">
+                      Upgrade Plan <ArrowRight className="h-4 w-4 ml-2" />
+                    </Button>
+                  </Link>
+                </div>
+              </CardContent>
+            </Card>
+          )}
+
+          {showLiveCamera && !hasResults ? (
+            <div className="fixed inset-0 z-50 flex flex-col bg-black sm:relative sm:inset-auto sm:z-auto sm:bg-transparent sm:mb-8 print:hidden">
+              <div className="flex items-center justify-between gap-3 px-4 py-3 bg-[#0A1628]/95 backdrop-blur-sm sm:bg-transparent sm:backdrop-blur-none sm:px-0 sm:py-0 sm:mb-4 flex-wrap shrink-0">
+                <div className="flex items-center gap-2">
+                  <Video className="h-4 w-4 text-[#C8A661]" />
+                  <span className="text-sm font-semibold text-white sm:text-foreground">Live Scanner</span>
+                  {batchMode && <Badge className="bg-[#C8A661]/20 text-[#C8A661] border-[#C8A661]/30"><Layers className="h-3 w-3 mr-1" />Batch: {batchScans.length}</Badge>}
+                </div>
+                <label className="flex items-center gap-2 cursor-pointer text-xs text-white/70 sm:text-muted-foreground" data-testid="toggle-batch-mode">
+                  <input type="checkbox" checked={batchMode} onChange={(e) => setBatchMode(e.target.checked)} className="accent-[#C8A661] h-3.5 w-3.5" />
+                  Batch Mode
+                </label>
+              </div>
+              <div className="flex-1 min-h-0 sm:flex-auto">
+                <LiveCameraScanner onCapture={handleCameraCapture} isAnalyzing={scanMutation.isPending} onClose={() => setShowLiveCamera(false)} />
+              </div>
+              {scanMutation.isPending && (
+                <div className="px-4 py-3 bg-[#0A1628]/95 sm:mt-4 sm:rounded-lg sm:border sm:bg-muted/50 shrink-0">
+                  <div className="flex items-center gap-3">
+                    <Loader2 className="h-5 w-5 animate-spin text-[#C8A661]" />
+                    <div>
+                      <p className="text-sm font-medium text-white sm:text-foreground">AI is analyzing your image...</p>
+                      <p className="text-xs text-white/60 sm:text-muted-foreground">Reading label and decoding machine intelligence...</p>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+          ) : !hasResults ? (
+            <>
+              <div className="grid gap-6 sm:grid-cols-3 mb-6 print:hidden">
+                {[
+                  { step: "1", icon: Camera, title: "Capture or Enter", desc: "Snap a photo of the serial label, or enter the serial number" },
+                  { step: "2", icon: Cpu, title: "AI Decodes", desc: "AI reads the label and decodes full specs, value & lifecycle" },
+                  { step: "3", icon: Link2, title: "Connect Everywhere", desc: "Send to Service Guy AI, My Laundromat, Marketplace, or get a quote" },
+                ].map((s) => (
+                  <div key={s.step} className="flex items-start gap-3 p-4 rounded-lg bg-muted/50 border">
+                    <div className="w-8 h-8 rounded-full bg-[#C8A661]/10 flex items-center justify-center shrink-0 text-sm font-bold text-[#C8A661]">{s.step}</div>
+                    <div>
+                      <p className="text-sm font-semibold">{s.title}</p>
+                      <p className="text-xs text-muted-foreground mt-0.5">{s.desc}</p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <Card className="mb-6 print:hidden" data-testid="card-scanner-input">
+                <CardContent className="pt-6">
+                  <Tabs value={activeTab} onValueChange={setActiveTab}>
+                    <TabsList className="grid w-full grid-cols-3 mb-6">
+                      <TabsTrigger value="photo" data-testid="tab-photo"><Camera className="h-4 w-4 mr-2" />Photo Scan</TabsTrigger>
+                      <TabsTrigger value="serial" data-testid="tab-serial"><Hash className="h-4 w-4 mr-2" />Serial Number</TabsTrigger>
+                      <TabsTrigger value="manual" data-testid="tab-manual"><Search className="h-4 w-4 mr-2" />Brand/Model</TabsTrigger>
+                    </TabsList>
+
+                    <TabsContent value="photo">
+                      <div className="space-y-4">
+                        {supportsCamera && (
+                          <div className="text-center">
+                            <div>
+                              <Button size="lg" className="bg-[#C8A661] text-[#0A1628] font-semibold"
+                                onClick={() => setShowLiveCamera(true)}
+                                data-testid="button-open-live-scanner">
+                                <Camera className="h-5 w-5 mr-2" /> Take a Photo
+                              </Button>
+                              <p className="text-xs text-muted-foreground mt-2">Point at the serial label</p>
+                            </div>
+                            <label className="flex items-center gap-2 cursor-pointer text-xs text-muted-foreground mt-3 justify-center" data-testid="toggle-batch-mode-pre">
+                              <input type="checkbox" checked={batchMode} onChange={(e) => setBatchMode(e.target.checked)} className="accent-[#C8A661] h-3.5 w-3.5" />
+                              Enable Batch Mode (scan multiple machines)
+                            </label>
+                          </div>
+                        )}
+                        <div className="relative flex items-center gap-3 my-4">
+                          <div className="flex-1 border-t" /><span className="text-xs text-muted-foreground uppercase">or upload a photo</span><div className="flex-1 border-t" />
+                        </div>
+                        <div className={`border-2 border-dashed rounded-md p-8 text-center transition-colors ${dragOver ? "border-[#C8A661] bg-[#C8A661]/5" : "border-muted-foreground/25"}`}
+                          onDragOver={(e) => { e.preventDefault(); setDragOver(true); }} onDragLeave={() => setDragOver(false)} onDrop={handleDrop} data-testid="dropzone-photo">
+                          {scanMutation.isPending ? (
+                            <div className="space-y-3">
+                              <Loader2 className="h-10 w-10 mx-auto animate-spin text-[#C8A661]" />
+                              <p className="text-sm font-medium">Two-pass AI analysis in progress...</p>
+                              <p className="text-xs text-muted-foreground">Pass 1: OCR extraction | Pass 2: Deep machine intelligence</p>
+                            </div>
+                          ) : (
+                            <div className="space-y-3">
+                              <Upload className="h-8 w-8 mx-auto text-muted-foreground" />
+                              <p className="text-sm font-medium">Drag and drop a photo of the serial label</p>
+                              <p className="text-xs text-muted-foreground">JPEG, PNG, WebP (auto-compressed)</p>
+                              <label>
+                                <input type="file" className="hidden" accept="image/jpeg,image/png,image/webp,image/gif" onChange={handleFileInput} data-testid="input-photo-upload" />
+                                <Button variant="outline" asChild><span data-testid="button-upload-photo"><Upload className="h-4 w-4 mr-2" /> Choose File</span></Button>
+                              </label>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    </TabsContent>
+
+                    <TabsContent value="serial">
+                      <div className="space-y-4 max-w-md mx-auto">
+                        <div className="space-y-2">
+                          <Label htmlFor="serial-input">Serial Number</Label>
+                          <Input id="serial-input" placeholder="Enter serial number from the machine label"
+                            value={serialInput} onChange={(e) => setSerialInput(e.target.value)}
+                            onKeyDown={(e) => { if (e.key === "Enter") handleSerialScan(); }}
+                            data-testid="input-serial" />
+                        </div>
+                        <div className="space-y-2">
+                          <Label htmlFor="serial-brand-hint">Brand (optional — helps accuracy)</Label>
+                          {brandsQuery.data?.brands && brandsQuery.data.brands.length > 0 ? (
+                            <Select value={serialBrandHint} onValueChange={setSerialBrandHint}>
+                              <SelectTrigger data-testid="select-serial-brand-hint"><SelectValue placeholder="Select brand if known" /></SelectTrigger>
+                              <SelectContent>
+                                <SelectItem value="unknown">Not sure</SelectItem>
+                                {brandsQuery.data.brands.map((b) => <SelectItem key={b} value={b}>{b}</SelectItem>)}
+                              </SelectContent>
+                            </Select>
+                          ) : (
+                            <Input id="serial-brand-hint" placeholder="e.g. Dexter, Speed Queen"
+                              value={serialBrandHint} onChange={(e) => setSerialBrandHint(e.target.value)} data-testid="input-serial-brand-hint" />
+                          )}
+                        </div>
+                        <div className="rounded-md bg-muted/50 p-3 text-xs text-muted-foreground space-y-1">
+                          <p className="font-medium text-foreground">Serial Number Format Examples:</p>
+                          <p><strong>Dexter:</strong> 2019AB12345 or D-12345</p>
+                          <p><strong>Speed Queen:</strong> 1234567890 (date-encoded)</p>
+                          <p><strong>Continental Girbau:</strong> CG123456</p>
+                          <p><strong>Huebsch/UniMac:</strong> Alliance format (date-encoded)</p>
+                          <p><strong>Electrolux:</strong> EL-prefix or numeric</p>
+                        </div>
+                        <Button className="w-full" onClick={handleSerialScan} disabled={serialScanMutation.isPending} data-testid="button-serial-scan">
+                          {serialScanMutation.isPending ? (<><Loader2 className="h-4 w-4 mr-2 animate-spin" /> AI Decoding Serial...</>) : (<><ScanLine className="h-4 w-4 mr-2" /> Decode Serial Number</>)}
+                        </Button>
+                      </div>
+                    </TabsContent>
+
+                    <TabsContent value="manual">
+                      <div className="space-y-4 max-w-md mx-auto">
+                        <div className="space-y-2">
+                          <Label htmlFor="lookup-brand">Brand</Label>
+                          {brandsQuery.data?.brands && brandsQuery.data.brands.length > 0 ? (
+                            <Select value={lookupBrand} onValueChange={(v) => { setLookupBrand(v); setLookupModel(""); }}>
+                              <SelectTrigger data-testid="select-brand"><SelectValue placeholder="Select a brand" /></SelectTrigger>
+                              <SelectContent>{brandsQuery.data.brands.map((b) => <SelectItem key={b} value={b}>{b}</SelectItem>)}</SelectContent>
+                            </Select>
+                          ) : (
+                            <Input id="lookup-brand" placeholder="e.g. Dexter, Speed Queen" value={lookupBrand} onChange={(e) => setLookupBrand(e.target.value)} data-testid="input-brand" />
+                          )}
+                        </div>
+                        <div className="space-y-2">
+                          <Label htmlFor="lookup-model">Model</Label>
+                          {modelsQuery.data?.models && modelsQuery.data.models.length > 0 ? (
+                            <Select value={lookupModel} onValueChange={setLookupModel}>
+                              <SelectTrigger data-testid="select-model"><SelectValue placeholder="Select a model" /></SelectTrigger>
+                              <SelectContent>{modelsQuery.data.models.map((m) => <SelectItem key={m.id} value={m.model}>{m.model}{m.series ? ` (${m.series})` : ""}{m.capacityLbs ? ` — ${m.capacityLbs} lbs` : ""}</SelectItem>)}</SelectContent>
+                            </Select>
+                          ) : (
+                            <Input id="lookup-model" placeholder="e.g. T-900, SC40" value={lookupModel} onChange={(e) => setLookupModel(e.target.value)} data-testid="input-model" />
+                          )}
+                        </div>
+                        <Button className="w-full" onClick={handleManualLookup} disabled={lookupMutation.isPending} data-testid="button-lookup">
+                          {lookupMutation.isPending ? (<><Loader2 className="h-4 w-4 mr-2 animate-spin" /> Searching...</>) : (<><Search className="h-4 w-4 mr-2" /> Look Up Machine</>)}
+                        </Button>
+                      </div>
+                    </TabsContent>
+                  </Tabs>
+                </CardContent>
+              </Card>
+
+              {!user && <SampleResult />}
+            </>
+          ) : null}
+
+          {isAnalyzing && !showLiveCamera && (
+            <Card className="mb-6" data-testid="card-analyzing">
+              <CardContent className="pt-6">
+                <div className="flex flex-col items-center py-8 gap-4">
+                  <div className="relative">
+                    <div className="w-20 h-20 rounded-full border-4 border-muted flex items-center justify-center">
+                      <ScanLine className="h-10 w-10 text-[#C8A661] animate-pulse" />
+                    </div>
+                    <div className="absolute -top-1 -right-1 w-6 h-6 rounded-full bg-[#C8A661] flex items-center justify-center">
+                      <Loader2 className="h-3.5 w-3.5 animate-spin text-[#0A1628]" />
+                    </div>
+                  </div>
+                  <div className="text-center">
+                    <p className="text-lg font-semibold mb-1">AI Analysis in Progress</p>
+                    <p className="text-sm text-muted-foreground max-w-sm">Two-pass intelligence engine is working. Pass 1 reads the label, Pass 2 decodes full machine knowledge.</p>
+                  </div>
+                  <div className="w-full max-w-xs space-y-2 mt-2">
+                    <div className="flex items-center gap-3">
+                      <CheckCircle2 className="h-4 w-4 text-[#C8A661]" />
+                      <div className="flex-1 h-2 rounded-full bg-muted overflow-hidden"><div className="h-full bg-[#C8A661] rounded-full w-full transition-all" /></div>
+                      <span className="text-xs text-muted-foreground w-24">OCR Extract</span>
+                    </div>
+                    <div className="flex items-center gap-3">
+                      <Loader2 className="h-4 w-4 animate-spin text-[#C8A661]" />
+                      <div className="flex-1 h-2 rounded-full bg-muted overflow-hidden"><div className="h-full bg-[#C8A661]/50 rounded-full w-2/3 animate-pulse transition-all" /></div>
+                      <span className="text-xs text-muted-foreground w-24">Deep Analysis</span>
+                    </div>
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
+          )}
+
+          {batchScans.length > 0 && !scanResult && (
+            <div className="mb-8 print:mb-4">
+              <div className="flex items-center justify-between gap-3 mb-4 flex-wrap">
+                <h2 className="text-lg font-semibold flex items-center gap-2">
+                  <Layers className="h-5 w-5 text-[#C8A661]" /> Batch Results <Badge variant="secondary">{batchScans.length}</Badge>
+                </h2>
+                <div className="flex items-center gap-2 flex-wrap">
+                  {dealId && user && (
+                    <Button size="sm" className="bg-[#C8A661] text-[#0A1628] font-semibold" onClick={handleAttachToDeal} data-testid="button-attach-batch-to-deal">
+                      Attach to Deal Room <ArrowRight className="h-4 w-4 ml-1" />
+                    </Button>
+                  )}
+                  <Button variant="outline" size="sm" onClick={handleExportCSV} data-testid="button-export-batch"><Download className="h-4 w-4 mr-1" /> Export CSV</Button>
+                </div>
+              </div>
+              <div className="space-y-3">
+                {batchScans.map((scan, idx) => (
+                  <Card key={scan.scanId} className="hover-elevate cursor-pointer" onClick={() => { setScanResult(scan); }} data-testid={`card-batch-${idx}`}>
+                    <CardContent className="py-3 px-4">
+                      <div className="flex items-center gap-3">
+                        <div className="w-10 h-10 rounded-md bg-muted flex items-center justify-center shrink-0">
+                          <WashingMachine className="h-5 w-5 text-muted-foreground" />
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <p className="text-sm font-semibold truncate">{scan.extraction.brand || "Unknown"} {scan.extraction.model || ""}</p>
+                          <p className="text-xs text-muted-foreground">{getMachineTypeLabel(scan.extraction.machineType)}{scan.extraction.serialNumber ? ` \u2022 ${scan.extraction.serialNumber}` : ""}</p>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          {scan.deepAnalysis.marketValue.estimatedCurrentValue && (
+                            <span className="text-sm font-semibold text-[#C8A661]">{formatCurrency(scan.deepAnalysis.marketValue.estimatedCurrentValue)}</span>
+                          )}
+                          <ChevronRight className="h-4 w-4 text-muted-foreground" />
+                        </div>
+                      </div>
+                    </CardContent>
+                  </Card>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {scanResult && deep && ext && (
+            <>
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-2 print:hidden">
+                <Button variant="outline" size="sm" onClick={resetResults} data-testid="button-new-scan"><ScanLine className="h-4 w-4 mr-1" /> New Scan</Button>
+                <div className="flex items-center gap-2 flex-wrap">
+                  {dealId && user && (
+                    <Button size="sm" className="bg-[#C8A661] text-[#0A1628] font-semibold" onClick={handleAttachToDeal} data-testid="button-attach-to-deal">
+                      Attach to Deal Room <ArrowRight className="h-4 w-4 ml-1" />
+                    </Button>
+                  )}
+                  <Badge variant="secondary" data-testid="badge-confidence">{Math.round((ext.confidence || 0) * 100)}% confidence</Badge>
+                  {isCached && <Badge className="bg-green-500/10 text-green-600 border-green-500/20">Instant</Badge>}
+                  <Button variant="outline" size="sm" onClick={handleExportCSV} data-testid="button-export"><Download className="h-4 w-4 mr-1" /> CSV</Button>
+                  <Button variant="outline" size="sm" onClick={() => window.print()} data-testid="button-print"><Printer className="h-4 w-4 mr-1" /> Print</Button>
+                </div>
+              </div>
+
+              <div className="space-y-4">
+                <Card data-testid="card-machine-identity">
+                  <CardContent className="pt-5 pb-5">
+                    <div className="flex items-start gap-4">
+                      {capturedImageUrl ? (
+                        <img src={capturedImageUrl} alt="Scanned machine label" className="w-20 h-20 rounded-lg object-cover border shrink-0" data-testid="img-captured-photo" />
+                      ) : scanResult.catalogMatch?.imageUrl ? (
+                        <img src={scanResult.catalogMatch.imageUrl} alt={`${ext.brand} ${ext.model}`} className="w-20 h-20 rounded-lg object-contain bg-white border shrink-0" data-testid="img-equipment-photo" />
+                      ) : (
+                        <div className="w-16 h-16 rounded-lg bg-[#C8A661]/10 flex items-center justify-center shrink-0">
+                          <WashingMachine className="h-8 w-8 text-[#C8A661]" />
+                        </div>
+                      )}
+                      <div className="flex-1 min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h2 className="text-xl font-bold leading-tight" data-testid="text-machine-brand">{ext.brand || "Unknown Brand"}</h2>
+                          {ext.machineType && <Badge variant="secondary" className="text-xs" data-testid="badge-machine-type">{getMachineTypeLabel(ext.machineType)}</Badge>}
+                        </div>
+                        {deep.modelSeries && <Badge className="bg-[#C8A661]/10 text-[#C8A661] border-[#C8A661]/20 text-xs mt-1">{deep.modelSeries}</Badge>}
+                        <p className="text-sm text-muted-foreground mt-1 break-all leading-snug" data-testid="text-machine-model">{ext.model || deep.decodedSerial.modelLine || "Unknown Model"}</p>
+                        <div className="flex flex-wrap gap-x-4 gap-y-1 mt-2 text-xs text-muted-foreground">
+                          {ext.serialNumber && <span className="flex items-center gap-1" data-testid="text-serial-number"><Hash className="h-3 w-3" /> {ext.serialNumber}</span>}
+                          {(ext.yearManufactured || deep.decodedSerial.manufactureDate) && <span className="flex items-center gap-1" data-testid="text-year"><Calendar className="h-3 w-3" /> {ext.yearManufactured || deep.decodedSerial.manufactureDate}</span>}
+                          {ext.capacity && <span className="flex items-center gap-1" data-testid="text-capacity"><Scale className="h-3 w-3" /> {ext.capacity}</span>}
+                        </div>
+                      </div>
+                    </div>
+                    {(() => {
+                      const v = scanResult.valuation;
+                      const adjusted = v ? recalcValuation(v, selectedCondition) : null;
+                      const displayValue = adjusted?.estimate ?? deep.marketValue.estimatedCurrentValue;
+                      if (!displayValue) return null;
+                      return (
+                        <div className="mt-4 pt-4 border-t space-y-3">
+                          <div className="flex items-start justify-between gap-4 flex-wrap">
+                            <div>
+                              <div className="flex items-center gap-2">
+                                <p className="text-xs text-muted-foreground">Estimated Value</p>
+                                {v?.isVerified && (
+                                  <Badge variant="outline" className="text-xs px-1.5 py-0 border-emerald-500/30 text-emerald-600 bg-emerald-500/10" data-testid="badge-verified-pricing">
+                                    <ShieldCheck className="h-3 w-3 mr-0.5" /> Verified
+                                  </Badge>
+                                )}
+                              </div>
+                              <p className="text-2xl font-bold text-[#C8A661]" data-testid="text-estimated-value">{formatCurrency(displayValue)}</p>
+                              {adjusted && <p className="text-xs text-muted-foreground">{adjusted.low !== adjusted.high ? `${formatCurrency(adjusted.low)} – ${formatCurrency(adjusted.high)}` : ""} {adjusted.residualPercent ? `(${adjusted.residualPercent}% of new)` : ""}</p>}
+                            </div>
+                            <div className="text-right shrink-0">
+                              {v && <p className="text-xs text-muted-foreground">New: <strong>{formatCurrency(Math.round((v.newPriceRange.low + v.newPriceRange.high) / 2))}</strong></p>}
+                              {v && <p className="text-xs text-muted-foreground">Used: {formatCurrency(v.usedMarketRange.low)} – {formatCurrency(v.usedMarketRange.high)}</p>}
+                              {!v && deep.marketValue.estimatedNewPrice && <p className="text-xs text-muted-foreground">New: <strong>{formatCurrency(deep.marketValue.estimatedNewPrice)}</strong></p>}
+                            </div>
+                          </div>
+                          {v?.isVerified && (
+                            <div>
+                              <p className="text-xs text-muted-foreground mb-1.5">Condition — adjusts value in real time:</p>
+                              <div className="flex gap-1.5 flex-wrap" data-testid="condition-selector-quick">
+                                {CONDITIONS.map((c) => (
+                                  <button
+                                    key={c.key}
+                                    onClick={() => setSelectedCondition(c.key)}
+                                    className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${selectedCondition === c.key ? "bg-[#C8A661] text-[#0A1628]" : "bg-muted text-muted-foreground hover:bg-muted/80"}`}
+                                    data-testid={`btn-condition-quick-${c.key}`}
+                                  >{c.label}</button>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()}
+                  </CardContent>
+                </Card>
+
+                {(() => {
+                  const life = deep.lifecycle;
+                  const pctUsed = life.lifePercentUsed;
+                  const remaining = life.estimatedRemainingYears;
+                  const partsRisk = deep.partsInfo?.discontinuedRisk;
+                  const v = scanResult.valuation;
+                  const adjusted = v ? recalcValuation(v, selectedCondition) : null;
+                  const condInfo = CONDITIONS.find(c => c.key === selectedCondition)!;
+
+                  let verdict: { label: string; sub: string; color: string; bg: string; border: string; icon: typeof CheckCircle2 } | null = null;
+
+                  if (pctUsed !== null && adjusted) {
+                    if (pctUsed <= 40 && (partsRisk !== "High") && condInfo.key !== "poor") {
+                      verdict = {
+                        label: "Strong Buy Signal",
+                        sub: `${remaining ?? "several"}+ years of useful life remaining at ${condInfo.label.toLowerCase()} condition. Parts available. Worth pursuing at or below ${formatCurrency(adjusted.high)}.`,
+                        color: "text-emerald-600",
+                        bg: "bg-emerald-500/8",
+                        border: "border-emerald-500/25",
+                        icon: CheckCircle2,
+                      };
+                    } else if (pctUsed <= 65 && condInfo.key !== "poor") {
+                      verdict = {
+                        label: "Acceptable — Negotiate Hard",
+                        sub: `${Math.round(100 - pctUsed)}% of useful life remains. Value depreciates faster from here. Don't pay above ${formatCurrency(adjusted.estimate)}.`,
+                        color: "text-amber-600",
+                        bg: "bg-amber-500/8",
+                        border: "border-amber-500/25",
+                        icon: AlertTriangle,
+                      };
+                    } else {
+                      verdict = {
+                        label: "Review Carefully Before Buying",
+                        sub: `This machine has ${pctUsed}% of its life used${partsRisk === "High" ? " and parts availability is declining" : ""}. Factor in repair costs before committing.`,
+                        color: "text-red-500",
+                        bg: "bg-red-500/8",
+                        border: "border-red-500/25",
+                        icon: AlertTriangle,
+                      };
+                    }
+                  }
+
+                  if (!verdict) return null;
+                  const VerdictIcon = verdict.icon;
+                  return (
+                    <div className={`flex items-start gap-3 px-4 py-3 rounded-lg border ${verdict.bg} ${verdict.border}`} data-testid="banner-verdict">
+                      <VerdictIcon className={`h-5 w-5 shrink-0 mt-0.5 ${verdict.color}`} />
+                      <div className="min-w-0">
+                        <p className={`text-sm font-semibold ${verdict.color}`}>{verdict.label}</p>
+                        <p className="text-xs text-muted-foreground leading-relaxed mt-0.5">{verdict.sub}</p>
+                      </div>
+                    </div>
+                  );
+                })()}
+
+                {isFallback && (
+                  <div className="p-4 rounded-lg border border-amber-500/20 bg-amber-500/5 flex items-start gap-3" data-testid="banner-partial-result">
+                    <Info className="h-5 w-5 text-amber-500 mt-0.5 shrink-0" />
+                    <div>
+                      <p className="text-sm font-medium">Partial Results</p>
+                      <p className="text-xs text-muted-foreground">AI deep analysis wasn't available for this scan. Specs shown are from our verified catalog. Try scanning again for full intelligence.</p>
+                    </div>
+                  </div>
+                )}
+
+                {deep.decodedSerial.decodingNotes && !isFallback && (
+                  <Card data-testid="card-serial-decoded">
+                    <CardHeader className="cursor-pointer pb-3" onClick={() => toggleSection("serial")} data-testid="toggle-serial-section">
+                      <CardTitle className="flex items-center justify-between gap-2 text-lg">
+                        <span className="flex items-center gap-2"><Hash className="h-5 w-5 text-[#C8A661]" /> Serial Number Decoded</span>
+                        {expandedSections.serial ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+                      </CardTitle>
+                    </CardHeader>
+                    {expandedSections.serial && (
+                      <CardContent>
+                        <div className="grid gap-3 sm:grid-cols-2">
+                          {deep.decodedSerial.manufactureDate && <SpecItem icon={Calendar} label="Manufacture Date" value={deep.decodedSerial.manufactureDate} testId="decoded-date" />}
+                          {deep.decodedSerial.factoryCode && <SpecItem icon={Building} label="Factory Code" value={deep.decodedSerial.factoryCode} testId="decoded-factory" />}
+                          {deep.decodedSerial.productionBatch && <SpecItem icon={Layers} label="Production Batch" value={deep.decodedSerial.productionBatch} testId="decoded-batch" />}
+                          {deep.decodedSerial.modelLine && <SpecItem icon={Tag} label="Model Line" value={deep.decodedSerial.modelLine} testId="decoded-model-line" />}
+                        </div>
+                        <p className="mt-3 text-xs text-muted-foreground bg-muted/50 p-3 rounded-md">{deep.decodedSerial.decodingNotes}</p>
+                      </CardContent>
+                    )}
+                  </Card>
+                )}
+
+                <Card data-testid="card-technical-specs">
+                  <CardHeader className="cursor-pointer pb-3" onClick={() => toggleSection("specs")} data-testid="toggle-specs-section">
+                    <CardTitle className="flex items-center justify-between gap-2 text-lg">
+                      <span className="flex items-center gap-2"><Settings className="h-5 w-5 text-[#C8A661]" /> Technical Specifications</span>
+                      {expandedSections.specs ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+                    </CardTitle>
+                  </CardHeader>
+                  {expandedSections.specs && (
+                    <CardContent>
+                      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                        <SpecItem icon={Scale} label="Capacity" value={deep.fullSpecs.capacityLbs ? `${deep.fullSpecs.capacityLbs} lbs` : ext.capacity} testId="spec-capacity" />
+                        <SpecItem icon={Gauge} label="G-Force" value={deep.fullSpecs.gForce ? `${deep.fullSpecs.gForce}G` : null} testId="spec-gforce" />
+                        <SpecItem icon={Cpu} label="Motor" value={deep.fullSpecs.motorHp ? `${deep.fullSpecs.motorHp} HP` : null} testId="spec-motor" />
+                        <SpecItem icon={Zap} label="Electrical" value={deep.fullSpecs.electricalRequirements || ext.voltagePhase} testId="spec-electrical" />
+                        <SpecItem icon={Droplets} label="Water Connections" value={deep.fullSpecs.waterConnections} testId="spec-water" />
+                        <SpecItem icon={Droplets} label="Drain Size" value={deep.fullSpecs.drainSize} testId="spec-drain" />
+                        <SpecItem icon={Ruler} label="Dimensions" value={deep.fullSpecs.dimensions} testId="spec-dimensions" />
+                        <SpecItem icon={Weight} label="Weight" value={deep.fullSpecs.weight} testId="spec-weight" />
+                        <SpecItem icon={Cog} label="Drum Material" value={deep.fullSpecs.drumMaterial} testId="spec-drum" />
+                        <SpecItem icon={Settings} label="Control Type" value={deep.fullSpecs.controlType} testId="spec-control" />
+                        <SpecItem icon={DollarSign} label="Coin Mechanism" value={deep.fullSpecs.coinDrop} testId="spec-coin" />
+                        <SpecItem icon={Settings} label="Cylinder Size" value={deep.fullSpecs.cylinderSize} testId="spec-cylinder" />
+                        {ext.machineType === "dryer" && <SpecItem icon={Zap} label="Gas Requirements" value={deep.fullSpecs.gasRequirements} testId="spec-gas" />}
+                      </div>
+                      {deep.fullSpecs.features && deep.fullSpecs.features.length > 0 && (
+                        <div className="mt-6">
+                          <h4 className="text-sm font-semibold mb-3">Features</h4>
+                          <div className="flex flex-wrap gap-2">
+                            {deep.fullSpecs.features.map((f, i) => <Badge key={i} variant="secondary" data-testid={`badge-feature-${i}`}>{f}</Badge>)}
+                          </div>
+                        </div>
+                      )}
+                    </CardContent>
+                  )}
+                </Card>
+
+                {scanResult.valuation?.isVerified && (() => {
+                  const v = scanResult.valuation;
+                  const adjusted = recalcValuation(v, selectedCondition);
+                  const condInfo = CONDITIONS.find(c => c.key === selectedCondition)!;
+                  return (
+                    <Card data-testid="card-valuation">
+                      <CardHeader className="cursor-pointer pb-3" onClick={() => toggleSection("valuation")} data-testid="toggle-valuation-section">
+                        <CardTitle className="flex items-center justify-between gap-2 text-lg">
+                          <span className="flex items-center gap-2">
+                            <DollarSign className="h-5 w-5 text-[#C8A661]" />
+                            Equipment Valuation
+                            <Badge variant="outline" className="text-xs px-1.5 py-0 border-emerald-500/30 text-emerald-600 bg-emerald-500/10">
+                              <ShieldCheck className="h-3 w-3 mr-0.5" /> Dealer Verified
+                            </Badge>
+                          </span>
+                          {expandedSections.valuation ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+                        </CardTitle>
+                      </CardHeader>
+                      {expandedSections.valuation && (
+                        <CardContent className="space-y-5">
+                          <div className="grid gap-4 sm:grid-cols-2">
+                            <div className="space-y-4">
+                              <div>
+                                <p className="text-xs text-muted-foreground mb-1">Condition Assessment</p>
+                                <div className="grid grid-cols-2 gap-2" data-testid="condition-selector">
+                                  {CONDITIONS.map((c) => (
+                                    <button
+                                      key={c.key}
+                                      onClick={() => setSelectedCondition(c.key)}
+                                      className={`text-left p-2.5 rounded-md border transition-colors ${selectedCondition === c.key ? "border-[#C8A661] bg-[#C8A661]/10" : "border-border hover-elevate"}`}
+                                      data-testid={`btn-condition-${c.key}`}
+                                    >
+                                      <span className={`text-xs font-semibold ${selectedCondition === c.key ? "text-[#C8A661]" : c.color}`}>{c.label}</span>
+                                      <p className="text-xs text-muted-foreground leading-tight mt-0.5">{c.desc}</p>
+                                    </button>
+                                  ))}
+                                </div>
+                              </div>
+
+                              <div className="p-3 rounded-lg bg-muted/50 space-y-2">
+                                <div className="flex items-center justify-between gap-4 text-sm">
+                                  <span className="text-muted-foreground">New Replacement</span>
+                                  <span className="font-medium">{formatCurrency(v.newPriceRange.low)} – {formatCurrency(v.newPriceRange.high)}</span>
+                                </div>
+                                <div className="flex items-center justify-between gap-4 text-sm">
+                                  <span className="text-muted-foreground">Used Market</span>
+                                  <span className="font-medium">{formatCurrency(v.usedMarketRange.low)} – {formatCurrency(v.usedMarketRange.high)}</span>
+                                </div>
+                                <div className="flex items-center justify-between gap-4 text-sm">
+                                  <span className="text-muted-foreground">Expected Life</span>
+                                  <span className="font-medium">{v.usefulLifeYears} years</span>
+                                </div>
+                                <div className="flex items-center justify-between gap-4 text-sm">
+                                  <span className="text-muted-foreground">Market Demand</span>
+                                  <Badge variant="secondary">{v.demandLevel}</Badge>
+                                </div>
+                              </div>
+                            </div>
+
+                            <div className="flex flex-col">
+                              <div className="text-center p-4 rounded-lg border border-[#C8A661]/20 bg-[#C8A661]/5">
+                                <p className="text-xs text-muted-foreground mb-1">Estimated Current Value</p>
+                                <p className="text-3xl font-bold text-[#C8A661]" data-testid="text-valuation-estimate">{formatCurrency(adjusted.estimate)}</p>
+                                <p className="text-xs text-muted-foreground mt-1">
+                                  Range: {formatCurrency(adjusted.low)} – {formatCurrency(adjusted.high)}
+                                </p>
+                                <div className="flex items-center justify-center gap-3 mt-2 text-xs text-muted-foreground">
+                                  <span>{adjusted.residualPercent}% of new</span>
+                                  <span className="w-px h-3 bg-border" />
+                                  <span className={condInfo.color}>{condInfo.label} condition</span>
+                                </div>
+                              </div>
+
+                              {v.depreciationCurve && v.depreciationCurve.length > 0 && (
+                                <div className="mt-3 flex-1">
+                                  <p className="text-xs text-muted-foreground mb-1.5 font-medium">Depreciation Curve ({condInfo.label})</p>
+                                  <div className="h-20 flex items-end gap-px">
+                                    {v.depreciationCurve.map((pt, i) => {
+                                      const maxVal = v.depreciationCurve[0].value;
+                                      const adjustedVal = Math.round(pt.value * (condInfo.multiplier / 0.75));
+                                      const heightPct = maxVal > 0 ? Math.max(4, (adjustedVal / maxVal) * 100) : 4;
+                                      const isCurrentAge = v.estimatedAge !== null && pt.year === Math.round(v.estimatedAge);
+                                      return (
+                                        <div key={i} className="flex-1 flex flex-col items-center gap-0.5 group relative" title={`Year ${pt.year}: ${formatCurrency(adjustedVal)}`}>
+                                          <div
+                                            className={`w-full rounded-t-sm transition-colors ${isCurrentAge ? "bg-[#C8A661]" : "bg-[#C8A661]/30 group-hover:bg-[#C8A661]/60"}`}
+                                            style={{ height: `${heightPct}%` }}
+                                          />
+                                          {(i === 0 || isCurrentAge || i === v.depreciationCurve.length - 1) && (
+                                            <span className={`text-[8px] ${isCurrentAge ? "text-[#C8A661] font-bold" : "text-muted-foreground"}`}>{pt.year}</span>
+                                          )}
+                                        </div>
+                                      );
+                                    })}
+                                  </div>
+                                </div>
+                              )}
+                            </div>
+                          </div>
+
+                          {v.negotiation && adjusted.estimate && (
+                            <div className="grid gap-4 sm:grid-cols-2">
+                              <div className="p-3 rounded-lg border border-[#2BB5B2]/20 bg-[#2BB5B2]/5">
+                                <p className="text-xs font-semibold text-[#2BB5B2] mb-2 flex items-center gap-1.5">
+                                  <Target className="h-3.5 w-3.5" /> Negotiation Guide
+                                </p>
+                                <div className="space-y-1.5">
+                                  <div className="flex items-center justify-between gap-2 text-xs">
+                                    <span className="text-muted-foreground">Strong Offer</span>
+                                    <span className="font-semibold text-emerald-600">{formatCurrency(Math.round(v.negotiation.strongOffer * (condInfo.multiplier / 0.75)))}</span>
+                                  </div>
+                                  <div className="flex items-center justify-between gap-2 text-xs">
+                                    <span className="text-muted-foreground">Fair Price</span>
+                                    <span className="font-semibold">{formatCurrency(Math.round(v.negotiation.fairOffer * (condInfo.multiplier / 0.75)))}</span>
+                                  </div>
+                                  <div className="flex items-center justify-between gap-2 text-xs">
+                                    <span className="text-muted-foreground">Max (Don't Exceed)</span>
+                                    <span className="font-semibold text-amber-600">{formatCurrency(Math.round(v.negotiation.maxPrice * (condInfo.multiplier / 0.75)))}</span>
+                                  </div>
+                                  <div className="flex items-center justify-between gap-2 text-xs">
+                                    <span className="text-muted-foreground">Walk Away Below</span>
+                                    <span className="font-semibold text-red-500">{formatCurrency(Math.round(v.negotiation.walkAway * (condInfo.multiplier / 0.75)))}</span>
+                                  </div>
+                                </div>
+                                <p className="text-xs text-muted-foreground mt-2 leading-relaxed">{v.negotiation.tip}</p>
+                              </div>
+                              <div className="p-3 rounded-lg border bg-muted/30">
+                                <p className="text-xs font-semibold text-muted-foreground mb-2 flex items-center gap-1.5">
+                                  <FileText className="h-3.5 w-3.5" /> Insurance & Tax Values
+                                </p>
+                                <div className="space-y-1.5">
+                                  <div className="flex items-center justify-between gap-2 text-xs">
+                                    <span className="text-muted-foreground">Insurance Replacement</span>
+                                    <span className="font-semibold">{formatCurrency(v.insuranceReplacementValue)}</span>
+                                  </div>
+                                  <div className="flex items-center justify-between gap-2 text-xs">
+                                    <span className="text-muted-foreground">Tax Book Value (MACRS)</span>
+                                    <span className="font-semibold">{formatCurrency(Math.round(v.taxDepreciatedValue * (condInfo.multiplier / 0.75)))}</span>
+                                  </div>
+                                  <div className="flex items-center justify-between gap-2 text-xs">
+                                    <span className="text-muted-foreground">New Replacement</span>
+                                    <span className="font-medium">{formatCurrency(Math.round((v.newPriceRange.low + v.newPriceRange.high) / 2))}</span>
+                                  </div>
+                                </div>
+                                <p className="text-xs text-muted-foreground mt-2 leading-relaxed">Insurance: 110% of new (covers installation). Tax: MACRS 7-year depreciation schedule.</p>
+                              </div>
+                            </div>
+                          )}
+
+                          {v.factors && v.factors.length > 0 && (
+                            <div>
+                              <p className="text-xs font-semibold text-muted-foreground mb-2">Valuation Factors</p>
+                              <div className="space-y-1.5">
+                                {v.factors.map((f, i) => (
+                                  <div key={i} className="flex items-start gap-2 text-xs">
+                                    <span className={`mt-0.5 shrink-0 ${f.impact === "positive" ? "text-emerald-500" : f.impact === "negative" ? "text-red-500" : "text-muted-foreground"}`}>
+                                      {f.impact === "positive" ? <TrendingUp className="h-3 w-3" /> : f.impact === "negative" ? <TrendingDown className="h-3 w-3" /> : <span className="inline-block w-3 h-3 text-center">--</span>}
+                                    </span>
+                                    <div>
+                                      <span className="font-medium">{f.name}:</span>{" "}
+                                      <span className="text-muted-foreground">{f.detail}</span>
+                                    </div>
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+
+                          <div className="flex items-center justify-between gap-4 pt-3 border-t">
+                            <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                              <Gauge className="h-3.5 w-3.5" />
+                              <span>Confidence: <strong>{v.confidenceLabel}</strong> ({v.confidenceScore}/100)</span>
+                            </div>
+                            <p className="text-xs text-muted-foreground">Source: {v.source}</p>
+                          </div>
+                          <p className="text-[9px] text-muted-foreground/60 leading-relaxed">{v.disclaimer}</p>
+                        </CardContent>
+                      )}
+                    </Card>
+                  );
+                })()}
+
+                <Card data-testid="card-lifecycle">
+                  <CardHeader className="cursor-pointer pb-3" onClick={() => toggleSection("lifecycle")} data-testid="toggle-lifecycle-section">
+                    <CardTitle className="flex items-center justify-between gap-2 text-lg">
+                      <span className="flex items-center gap-2"><Clock className="h-5 w-5 text-[#C8A661]" /> Lifecycle & Lineage</span>
+                      {expandedSections.lifecycle ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+                    </CardTitle>
+                  </CardHeader>
+                  {expandedSections.lifecycle && (
+                    <CardContent>
+                      <div className="grid gap-6 sm:grid-cols-2">
+                        <div className="flex flex-col items-center">
+                          <LifecycleGauge percent={deep.lifecycle.lifePercentUsed} age={deep.lifecycle.estimatedAge} remaining={deep.lifecycle.estimatedRemainingYears} />
+                          <div className="mt-4 w-full space-y-2">
+                            <div className="flex items-center justify-between gap-4 text-sm">
+                              <span className="text-muted-foreground">Avg Lifespan</span>
+                              <span className="font-medium">{deep.lifecycle.avgLifespanYears} years / {deep.lifecycle.avgLifespanCycles?.toLocaleString()} cycles</span>
+                            </div>
+                            <div className="flex items-center justify-between gap-4 text-sm">
+                              <span className="text-muted-foreground">Warranty</span>
+                              <span className="font-medium flex items-center gap-1">
+                                {deep.lifecycle.warrantyYears} years
+                                {deep.lifecycle.warrantyStatus === "expired" ? <Badge variant="destructive" className="text-xs ml-1">Expired</Badge>
+                                  : deep.lifecycle.warrantyStatus === "active" ? <Badge variant="secondary" className="text-xs ml-1">Active</Badge>
+                                    : null}
+                              </span>
+                            </div>
+                          </div>
+                          {deep.lifecycle.maintenanceSchedule && deep.lifecycle.maintenanceSchedule.length > 0 && (
+                            <div className="mt-4 w-full">
+                              <h4 className="text-xs font-semibold mb-2 text-muted-foreground">Maintenance Schedule</h4>
+                              <ul className="space-y-1">
+                                {deep.lifecycle.maintenanceSchedule.map((m, i) => (
+                                  <li key={i} className="text-xs flex items-start gap-1.5"><ListChecks className="h-3 w-3 mt-0.5 text-[#C8A661] shrink-0" />{m}</li>
+                                ))}
+                              </ul>
+                            </div>
+                          )}
+                        </div>
+
+                        <div className="space-y-3">
+                          {deep.brandReputation && (
+                            <p className="text-xs text-muted-foreground p-2.5 rounded-md bg-muted/50"><strong>Brand:</strong> {deep.brandReputation}</p>
+                          )}
+                          {(deep.successorModel || deep.predecessorModel) && (
+                            <div className="space-y-1 text-xs text-muted-foreground">
+                              {deep.predecessorModel && <p className="flex items-center gap-1"><TrendingDown className="h-3 w-3" /> Predecessor: <strong>{deep.predecessorModel}</strong></p>}
+                              {deep.successorModel && <p className="flex items-center gap-1"><TrendingUp className="h-3 w-3" /> Successor: <strong>{deep.successorModel}</strong></p>}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    </CardContent>
+                  )}
+                </Card>
+
+                {deep.commonIssues && deep.commonIssues.length > 0 && (
+                  <Card data-testid="card-common-issues">
+                    <CardHeader className="cursor-pointer pb-3" onClick={() => toggleSection("issues")} data-testid="toggle-issues-section">
+                      <CardTitle className="flex items-center justify-between gap-2 text-lg">
+                        <span className="flex items-center gap-2"><AlertTriangle className="h-5 w-5 text-amber-500" /> Common Issues ({deep.commonIssues.length})</span>
+                        {expandedSections.issues ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+                      </CardTitle>
+                    </CardHeader>
+                    {expandedSections.issues && (
+                      <CardContent>
+                        <ul className="space-y-2">
+                          {deep.commonIssues.map((issue, i) => (
+                            <li key={i} className="flex items-start gap-2 text-sm" data-testid={`text-issue-${i}`}>
+                              <AlertTriangle className="h-4 w-4 text-amber-500 mt-0.5 shrink-0" /><span>{issue}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      </CardContent>
+                    )}
+                  </Card>
+                )}
+
+                {deep.partsInfo && (deep.partsInfo.criticalParts?.length > 0 || deep.partsInfo.wearParts?.length > 0) && (
+                  <Card data-testid="card-parts-info">
+                    <CardHeader className="cursor-pointer pb-3" onClick={() => toggleSection("parts")} data-testid="toggle-parts-section">
+                      <CardTitle className="flex items-center justify-between gap-2 text-lg">
+                        <span className="flex items-center gap-2"><Package className="h-5 w-5 text-[#C8A661]" /> Parts & Availability</span>
+                        {expandedSections.parts ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+                      </CardTitle>
+                    </CardHeader>
+                    {expandedSections.parts && (
+                      <CardContent>
+                        <div className="grid gap-4 sm:grid-cols-2">
+                          {deep.partsInfo.criticalParts.length > 0 && (
+                            <div>
+                              <h4 className="text-sm font-semibold mb-2">Critical Parts</h4>
+                              <ul className="space-y-1">{deep.partsInfo.criticalParts.map((p, i) => <li key={i} className="text-sm flex items-start gap-1.5"><Shield className="h-3.5 w-3.5 text-red-500 mt-0.5 shrink-0" />{p}</li>)}</ul>
+                            </div>
+                          )}
+                          {deep.partsInfo.wearParts.length > 0 && (
+                            <div>
+                              <h4 className="text-sm font-semibold mb-2">Wear Parts</h4>
+                              <ul className="space-y-1">{deep.partsInfo.wearParts.map((p, i) => <li key={i} className="text-sm flex items-start gap-1.5"><Cog className="h-3.5 w-3.5 text-muted-foreground mt-0.5 shrink-0" />{p}</li>)}</ul>
+                            </div>
+                          )}
+                        </div>
+                        <div className="mt-4 flex flex-wrap gap-3">
+                          <div className="text-sm"><span className="text-muted-foreground">Availability:</span> <strong>{deep.partsInfo.partAvailability}</strong></div>
+                          <div className="text-sm"><span className="text-muted-foreground">Discontinuation Risk:</span> <Badge variant={deep.partsInfo.discontinuedRisk === "High" ? "destructive" : "secondary"} className="text-xs">{deep.partsInfo.discontinuedRisk}</Badge></div>
+                        </div>
+                      </CardContent>
+                    )}
+                  </Card>
+                )}
+
+                {deep.diagnosticTips && deep.diagnosticTips.length > 0 && (
+                  <Card data-testid="card-diagnostic-tips">
+                    <CardHeader className="cursor-pointer pb-3" onClick={() => toggleSection("diagnostics")} data-testid="toggle-diagnostics-section">
+                      <CardTitle className="flex items-center justify-between gap-2 text-lg">
+                        <span className="flex items-center gap-2"><Stethoscope className="h-5 w-5 text-[#2BB5B2]" /> Quick Diagnostic Checks</span>
+                        {expandedSections.diagnostics ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+                      </CardTitle>
+                    </CardHeader>
+                    {expandedSections.diagnostics && (
+                      <CardContent>
+                        <ol className="space-y-2">
+                          {deep.diagnosticTips.map((tip, i) => (
+                            <li key={i} className="flex items-start gap-2 text-sm" data-testid={`text-tip-${i}`}>
+                              <span className="w-5 h-5 rounded-full bg-[#2BB5B2]/10 flex items-center justify-center shrink-0 text-xs font-bold text-[#2BB5B2]">{i + 1}</span>
+                              <span>{tip}</span>
+                            </li>
+                          ))}
+                        </ol>
+                      </CardContent>
+                    )}
+                  </Card>
+                )}
+
+                <Card className="print:hidden" data-testid="card-ecosystem-actions">
+                  <CardHeader className="pb-3">
+                    <CardTitle className="flex items-center gap-2 text-lg">
+                      <Link2 className="h-5 w-5 text-[#C8A661]" /> What's your situation?
+                    </CardTitle>
+                    <p className="text-sm text-muted-foreground">We'll show the most useful next steps.</p>
+                  </CardHeader>
+                  <CardContent className="space-y-4">
+                    {!userIntent ? (
+                      <div className="grid sm:grid-cols-2 gap-3">
+                        <button
+                          onClick={() => setUserIntent("buying")}
+                          className="flex items-start gap-3 p-4 rounded-lg border border-border hover-elevate text-left transition-colors"
+                          data-testid="button-intent-buying"
+                        >
+                          <div className="w-9 h-9 rounded-lg bg-[#2BB5B2]/10 flex items-center justify-center shrink-0">
+                            <ShoppingCart className="h-5 w-5 text-[#2BB5B2]" />
+                          </div>
+                          <div>
+                            <p className="font-semibold text-sm">I'm evaluating this machine</p>
+                            <p className="text-xs text-muted-foreground mt-0.5">Considering buying it or inherited it with a purchase</p>
+                          </div>
+                        </button>
+                        <button
+                          onClick={() => setUserIntent("owning")}
+                          className="flex items-start gap-3 p-4 rounded-lg border border-border hover-elevate text-left transition-colors"
+                          data-testid="button-intent-owning"
+                        >
+                          <div className="w-9 h-9 rounded-lg bg-[#C8A661]/10 flex items-center justify-center shrink-0">
+                            <Building className="h-5 w-5 text-[#C8A661]" />
+                          </div>
+                          <div>
+                            <p className="font-semibold text-sm">I own this machine</p>
+                            <p className="text-xs text-muted-foreground mt-0.5">It's in my store and I want to manage, track, or sell it</p>
+                          </div>
+                        </button>
+                      </div>
+                    ) : userIntent === "buying" ? (
+                      <div className="space-y-3">
+                        <div className="flex items-center gap-2 mb-1">
+                          <Badge className="bg-[#2BB5B2]/15 text-[#2BB5B2] border-[#2BB5B2]/25 text-xs">Evaluating this machine</Badge>
+                          <button onClick={() => setUserIntent(null)} className="text-xs text-muted-foreground hover:text-foreground transition-colors">Change</button>
+                        </div>
+                        <a href="https://go.laundry.equipment/laundromat-fb-group-aadvantage-laundry" target="_blank" rel="noopener noreferrer" className="block">
+                          <Button className="w-full bg-[#C8A661] text-[#0A1628] font-semibold justify-start" data-testid="button-buying-quote">
+                            <Package className="h-4 w-4 mr-2" /> Compare to New — Get a Quote
+                            <ExternalLink className="h-3.5 w-3.5 ml-auto opacity-70" />
+                          </Button>
+                        </a>
+                        <div className="grid sm:grid-cols-2 gap-2">
+                          <Link href={`/service-guy-ai?brand=${encodeURIComponent(ext.brand || "")}&model=${encodeURIComponent(ext.model || "")}&profileId=${scanResult.profileId}`}>
+                            <Button variant="outline" className="w-full justify-start" data-testid="button-diagnose-buying">
+                              <Wrench className="h-4 w-4 mr-2" /> Check Known Issues
+                            </Button>
+                          </Link>
+                          <Link href={`/retool-calculator?brand=${encodeURIComponent(ext.brand || "")}&model=${encodeURIComponent(ext.model || "")}&age=${deep.lifecycle.estimatedAge || ""}`}>
+                            <Button variant="outline" className="w-full justify-start" data-testid="button-retool-buying">
+                              <BarChart3 className="h-4 w-4 mr-2" /> Retool ROI Calculator
+                            </Button>
+                          </Link>
+                          <Link href={`/equipment?brand=${encodeURIComponent(ext.brand || "")}`}>
+                            <Button variant="outline" className="w-full justify-start" data-testid="button-compare-buying">
+                              <BarChart3 className="h-4 w-4 mr-2" /> Compare Other Models
+                            </Button>
+                          </Link>
+                          <Link href="/analyze-listing">
+                            <Button variant="outline" className="w-full justify-start" data-testid="button-analyze-listing">
+                              <FileText className="h-4 w-4 mr-2" /> Full Acquisition Analysis
+                            </Button>
+                          </Link>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="space-y-3">
+                        <div className="flex items-center gap-2 mb-1">
+                          <Badge className="bg-[#C8A661]/15 text-[#C8A661] border-[#C8A661]/25 text-xs">I own this machine</Badge>
+                          <button onClick={() => setUserIntent(null)} className="text-xs text-muted-foreground hover:text-foreground transition-colors">Change</button>
+                        </div>
+                        <Link href={`/my-laundromat?addEquipment=true${ext.brand ? `&brand=${encodeURIComponent(ext.brand)}` : ""}${ext.model ? `&model=${encodeURIComponent(ext.model)}` : ""}${ext.serialNumber ? `&serial=${encodeURIComponent(ext.serialNumber)}` : ""}${ext.machineType ? `&type=${encodeURIComponent(ext.machineType)}` : ""}`}>
+                          <Button className="w-full bg-[#C8A661] text-[#0A1628] font-semibold justify-start" data-testid="button-add-to-fleet">
+                            <Building className="h-4 w-4 mr-2" /> Add to My Laundromat Fleet
+                            {!isPro && <Badge variant="secondary" className="ml-auto text-xs">Pro</Badge>}
+                          </Button>
+                        </Link>
+                        <div className="grid sm:grid-cols-2 gap-2">
+                          <Link href={`/service-guy-ai?brand=${encodeURIComponent(ext.brand || "")}&model=${encodeURIComponent(ext.model || "")}&profileId=${scanResult.profileId}`}>
+                            <Button variant="outline" className="w-full justify-start" data-testid="button-diagnose-owning">
+                              <Wrench className="h-4 w-4 mr-2" /> Diagnose with Service Guy AI
+                            </Button>
+                          </Link>
+                          <Link href={`/list-equipment?brand=${encodeURIComponent(ext.brand || "")}&model=${encodeURIComponent(ext.model || "")}&condition=${encodeURIComponent(scanResult?.valuation ? "Good" : "")}&type=${encodeURIComponent(ext.machineType || "")}&year=${ext.yearManufactured || ""}&price=${scanResult?.valuation?.valuationEstimate || ""}&vaultVerified=true&appraisalId=${scanResult?.scanId || ""}`}>
+                            <Button variant="outline" className="w-full justify-start" data-testid="button-list-for-sale">
+                              <ShoppingCart className="h-4 w-4 mr-2" /> List for Sale
+                            </Button>
+                          </Link>
+                          <Link href={`/retool-calculator?brand=${encodeURIComponent(ext.brand || "")}&model=${encodeURIComponent(ext.model || "")}&age=${deep.lifecycle.estimatedAge || ""}`}>
+                            <Button variant="outline" className="w-full justify-start" data-testid="button-retool-owning">
+                              <BarChart3 className="h-4 w-4 mr-2" /> Retool ROI Calculator
+                            </Button>
+                          </Link>
+                          <a href="https://go.laundry.equipment/laundromat-fb-group-aadvantage-laundry" target="_blank" rel="noopener noreferrer">
+                            <Button variant="outline" className="w-full justify-start" data-testid="button-upgrade-quote">
+                              <Package className="h-4 w-4 mr-2" /> Get Upgrade Quote
+                              <ExternalLink className="h-3.5 w-3.5 ml-auto opacity-50" />
+                            </Button>
+                          </a>
+                        </div>
+                      </div>
+                    )}
+                  </CardContent>
+                </Card>
+
+                {deep.lifecycle.estimatedAge !== null && deep.lifecycle.estimatedAge >= 8 && (
+                  <Card className="border-[#C8A661]/30 bg-[#C8A661]/5 print:hidden" data-testid="card-aging-upsell">
+                    <CardContent className="pt-6">
+                      <div className="flex flex-wrap items-center gap-4">
+                        <div className="w-12 h-12 rounded-lg bg-[#C8A661]/20 flex items-center justify-center shrink-0">
+                          <AlertTriangle className="h-6 w-6 text-[#C8A661]" />
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <h3 className="font-semibold" data-testid="text-aging-title">This machine is {deep.lifecycle.estimatedAge}+ years old</h3>
+                          <p className="text-sm text-muted-foreground">
+                            With {deep.lifecycle.lifePercentUsed}% of its life used, now is the time to plan.
+                            {deep.partsInfo.discontinuedRisk === "High" ? " Parts availability is declining." : ""} Consider upgrading with AAdvantage's financing.
+                          </p>
+                        </div>
+                        <a href="https://go.laundry.equipment/laundromat-fb-group-aadvantage-laundry" target="_blank" rel="noopener noreferrer">
+                          <Button className="bg-[#C8A661] text-[#0A1628]" data-testid="button-aadvantage-upgrade">
+                            Get Upgrade Quote <ArrowRight className="h-4 w-4 ml-2" />
+                          </Button>
+                        </a>
+                      </div>
+                    </CardContent>
+                  </Card>
+                )}
+              </div>
+            </>
+          )}
+
+          {selectedCatalogItem && !scanResult && (
+            <div className="space-y-6">
+              <div className="mb-6 flex items-center gap-2 print:hidden">
+                <Button variant="outline" onClick={resetResults} data-testid="button-new-scan"><ScanLine className="h-4 w-4 mr-2" /> New Search</Button>
+              </div>
+              <Card data-testid="card-catalog-detail">
+                <CardContent className="pt-6">
+                  <div className="flex flex-wrap items-start gap-6">
+                    {selectedCatalogItem.imageUrl ? (
+                      <img src={selectedCatalogItem.imageUrl} alt={`${selectedCatalogItem.brand} ${selectedCatalogItem.model}`} className="w-20 h-20 rounded-lg object-contain bg-white border shrink-0" data-testid="img-catalog-equipment" />
+                    ) : (
+                      <div className="w-20 h-20 rounded-lg bg-[#C8A661]/10 flex items-center justify-center shrink-0">
+                        <WashingMachine className="h-10 w-10 text-[#C8A661]" />
+                      </div>
+                    )}
+                    <div className="flex-1 min-w-0">
+                      <h2 className="text-2xl font-bold">{selectedCatalogItem.brand} {selectedCatalogItem.model}</h2>
+                      <p className="text-muted-foreground">{getMachineTypeLabel(selectedCatalogItem.machineType)}{selectedCatalogItem.series ? ` \u2022 ${selectedCatalogItem.series} Series` : ""}</p>
+                    </div>
+                    {selectedCatalogItem.verifiedNewPriceLow ? (
+                      <div className="text-right shrink-0">
+                        <div className="flex items-center gap-1 justify-end mb-0.5">
+                          <Badge variant="outline" className="text-xs px-1.5 py-0 border-emerald-500/30 text-emerald-600 bg-emerald-500/10">
+                            <ShieldCheck className="h-3 w-3 mr-0.5" /> Verified
+                          </Badge>
+                        </div>
+                        <p className="text-xs text-muted-foreground">New</p>
+                        <p className="text-lg font-bold text-[#C8A661]">{formatCurrency(Math.round(((selectedCatalogItem.verifiedNewPriceLow || 0) + (selectedCatalogItem.verifiedNewPriceHigh || 0)) / 2))}</p>
+                        <p className="text-xs text-muted-foreground">Used: {formatCurrency(selectedCatalogItem.verifiedUsedPriceLow || 0)} – {formatCurrency(selectedCatalogItem.verifiedUsedPriceHigh || 0)}</p>
+                      </div>
+                    ) : (selectedCatalogItem.avgNewPrice || selectedCatalogItem.avgUsedPrice) ? (
+                      <div className="text-right shrink-0">
+                        {selectedCatalogItem.avgNewPrice && <><p className="text-xs text-muted-foreground">New Price</p><p className="text-lg font-bold text-[#C8A661]">{formatCurrency(selectedCatalogItem.avgNewPrice)}</p></>}
+                        {selectedCatalogItem.avgUsedPrice && <p className="text-xs text-muted-foreground">Used: {formatCurrency(selectedCatalogItem.avgUsedPrice)}</p>}
+                      </div>
+                    ) : null}
+                  </div>
+                </CardContent>
+              </Card>
+              <Card>
+                <CardHeader><CardTitle className="flex items-center gap-2 text-lg"><Settings className="h-5 w-5 text-[#C8A661]" /> Specifications</CardTitle></CardHeader>
+                <CardContent>
+                  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                    <SpecItem icon={Scale} label="Capacity" value={selectedCatalogItem.capacityLbs ? `${selectedCatalogItem.capacityLbs} lbs` : null} testId="cat-capacity" />
+                    <SpecItem icon={Gauge} label="G-Force" value={selectedCatalogItem.gForce ? `${selectedCatalogItem.gForce}G` : null} testId="cat-gforce" />
+                    <SpecItem icon={Cpu} label="Motor" value={selectedCatalogItem.motorHp ? `${selectedCatalogItem.motorHp} HP` : null} testId="cat-motor" />
+                    <SpecItem icon={Zap} label="Electrical" value={selectedCatalogItem.electricalRequirements} testId="cat-electrical" />
+                    <SpecItem icon={Droplets} label="Water" value={selectedCatalogItem.waterConnections} testId="cat-water" />
+                    <SpecItem icon={Ruler} label="Dimensions" value={selectedCatalogItem.dimensions} testId="cat-dimensions" />
+                    <SpecItem icon={Weight} label="Weight" value={selectedCatalogItem.weight} testId="cat-weight" />
+                    <SpecItem icon={Settings} label="Cylinder" value={selectedCatalogItem.cylinderSize} testId="cat-cylinder" />
+                  </div>
+                  {selectedCatalogItem.features && selectedCatalogItem.features.length > 0 && (
+                    <div className="mt-6">
+                      <h4 className="text-sm font-semibold mb-3">Features</h4>
+                      <div className="flex flex-wrap gap-2">{selectedCatalogItem.features.map((f, i) => <Badge key={i} variant="secondary">{f}</Badge>)}</div>
+                    </div>
+                  )}
+                  {selectedCatalogItem.commonIssues && selectedCatalogItem.commonIssues.length > 0 && (
+                    <div className="mt-6">
+                      <h4 className="text-sm font-semibold mb-3">Common Issues</h4>
+                      <ul className="space-y-2">{selectedCatalogItem.commonIssues.map((issue, i) => <li key={i} className="flex items-start gap-2 text-sm"><AlertTriangle className="h-4 w-4 text-amber-500 mt-0.5 shrink-0" />{issue}</li>)}</ul>
+                    </div>
+                  )}
+                </CardContent>
+              </Card>
+
+              {selectedCatalogItem.verifiedNewPriceLow && (isPro || creditUnlocked) && (() => {
+                const catItem = selectedCatalogItem;
+                const newLow = catItem.verifiedNewPriceLow || 0;
+                const newHigh = catItem.verifiedNewPriceHigh || 0;
+                const usedLow = catItem.verifiedUsedPriceLow || 0;
+                const usedHigh = catItem.verifiedUsedPriceHigh || 0;
+                const usefulLife = catItem.usefulLifeYears || 12;
+                const newMid = Math.round((newLow + newHigh) / 2);
+                const condInfo = CONDITIONS.find(c => c.key === selectedCondition)!;
+
+                const CATALOG_BRAND_TIERS: Record<string, { factor: number; label: string }> = {
+                  "Speed Queen": { factor: 1.15, label: "Premium" }, "Dexter": { factor: 1.12, label: "Premium" },
+                  "Continental Girbau": { factor: 1.08, label: "Premium" }, "Electrolux Professional": { factor: 1.10, label: "Premium" },
+                  "Milnor": { factor: 1.05, label: "Premium" }, "Huebsch": { factor: 1.05, label: "Commercial" },
+                  "UniMac": { factor: 1.03, label: "Commercial" }, "IPSO": { factor: 1.00, label: "Commercial" },
+                  "Wascomat": { factor: 1.00, label: "Commercial" }, "ADC": { factor: 1.02, label: "Commercial" },
+                  "B&C Technologies": { factor: 0.98, label: "Commercial" }, "Chicago Dryer": { factor: 1.00, label: "Industrial" },
+                  "Maytag Commercial": { factor: 0.95, label: "Light Commercial" },
+                  "LG Commercial": { factor: 0.90, label: "Light Commercial" },
+                  "Whirlpool Commercial": { factor: 0.88, label: "Light Commercial" },
+                };
+                const brandTier = CATALOG_BRAND_TIERS[catItem.brand] || { factor: 1.0, label: "Standard" };
+
+                const midUsedValue = Math.round((usedLow + usedHigh) / 2);
+                const baseEstimate = Math.round(midUsedValue * condInfo.multiplier / 0.75 * brandTier.factor);
+                const estimate = Math.max(usedLow, Math.min(usedHigh, baseEstimate));
+                const insuranceVal = Math.round(newMid * 1.1);
+
+                return (
+                  <Card data-testid="card-catalog-valuation">
+                    <CardHeader>
+                      <CardTitle className="flex items-center gap-2 text-lg flex-wrap">
+                        <DollarSign className="h-5 w-5 text-[#C8A661]" />
+                        Equipment Valuation
+                        <Badge variant="outline" className="text-xs px-1.5 py-0 border-emerald-500/30 text-emerald-600 bg-emerald-500/10">
+                          <ShieldCheck className="h-3 w-3 mr-0.5" /> Dealer Verified
+                        </Badge>
+                      </CardTitle>
+                      <p className="text-xs text-muted-foreground">Select a condition and enter age for a precise valuation. Without age, values are based on used market range.</p>
+                    </CardHeader>
+                    <CardContent className="space-y-5">
+                      <div className="grid gap-4 sm:grid-cols-2">
+                        <div className="space-y-4">
+                          <div>
+                            <p className="text-xs text-muted-foreground mb-1">Condition Assessment</p>
+                            <div className="grid grid-cols-2 gap-2" data-testid="catalog-condition-selector">
+                              {CONDITIONS.map((c) => (
+                                <button key={c.key} onClick={() => setSelectedCondition(c.key)}
+                                  className={`text-left p-2.5 rounded-md border transition-colors ${selectedCondition === c.key ? "border-[#C8A661] bg-[#C8A661]/10" : "border-border hover-elevate"}`}
+                                  data-testid={`btn-cat-condition-${c.key}`}>
+                                  <span className={`text-xs font-semibold ${selectedCondition === c.key ? "text-[#C8A661]" : c.color}`}>{c.label}</span>
+                                  <p className="text-xs text-muted-foreground leading-tight mt-0.5">{c.desc}</p>
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                          <div className="p-3 rounded-lg bg-muted/50 space-y-2">
+                            <div className="flex items-center justify-between gap-4 text-sm">
+                              <span className="text-muted-foreground">New Replacement</span>
+                              <span className="font-medium">{formatCurrency(newLow)} – {formatCurrency(newHigh)}</span>
+                            </div>
+                            <div className="flex items-center justify-between gap-4 text-sm">
+                              <span className="text-muted-foreground">Used Market</span>
+                              <span className="font-medium">{formatCurrency(usedLow)} – {formatCurrency(usedHigh)}</span>
+                            </div>
+                            <div className="flex items-center justify-between gap-4 text-sm">
+                              <span className="text-muted-foreground">Expected Life</span>
+                              <span className="font-medium">{usefulLife} years</span>
+                            </div>
+                            <div className="flex items-center justify-between gap-4 text-sm">
+                              <span className="text-muted-foreground">Market Demand</span>
+                              <Badge variant="secondary">{brandTier.label}</Badge>
+                            </div>
+                          </div>
+                        </div>
+                        <div>
+                          <div className="text-center p-4 rounded-lg border border-[#C8A661]/20 bg-[#C8A661]/5">
+                            <p className="text-xs text-muted-foreground mb-1">Estimated Value ({condInfo.label})</p>
+                            <p className="text-3xl font-bold text-[#C8A661]" data-testid="text-catalog-valuation">{formatCurrency(estimate)}</p>
+                            <p className="text-xs text-muted-foreground mt-1">Range: {formatCurrency(usedLow)} – {formatCurrency(usedHigh)}</p>
+                            <p className="text-xs text-muted-foreground mt-1">Scan with photo or serial for age-based precision</p>
+                          </div>
+                          <div className="mt-3 p-3 rounded-lg border bg-muted/30 space-y-1.5">
+                            <p className="text-xs font-semibold text-muted-foreground flex items-center gap-1.5"><FileText className="h-3.5 w-3.5" /> Reference Values</p>
+                            <div className="flex items-center justify-between gap-2 text-xs">
+                              <span className="text-muted-foreground">Insurance Replacement</span>
+                              <span className="font-semibold">{formatCurrency(insuranceVal)}</span>
+                            </div>
+                            <div className="flex items-center justify-between gap-2 text-xs">
+                              <span className="text-muted-foreground">Negotiation Start</span>
+                              <span className="font-semibold text-emerald-600">{formatCurrency(Math.round(estimate * 0.82))}</span>
+                            </div>
+                            <div className="flex items-center justify-between gap-2 text-xs">
+                              <span className="text-muted-foreground">Max Price</span>
+                              <span className="font-semibold text-amber-600">{formatCurrency(Math.round(estimate * 1.05))}</span>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                      <p className="text-[9px] text-muted-foreground/60">Valuation based on verified dealer pricing (2026). Without machine age, estimate uses used market midpoint adjusted for condition and brand demand. Scan via photo or serial number for full age-based depreciation analysis.</p>
+                    </CardContent>
+                  </Card>
+                );
+              })()}
+
+              {selectedCatalogItem.verifiedNewPriceLow && !isPro && !creditUnlocked && (
+                <Card className="relative overflow-hidden" data-testid="card-catalog-valuation-locked">
+                  <CardHeader>
+                    <CardTitle className="flex items-center gap-2 text-lg flex-wrap">
+                      <DollarSign className="h-5 w-5 text-[#C8A661]" />
+                      Equipment Valuation
+                      <Badge variant="outline" className="text-xs px-1.5 py-0 border-emerald-500/30 text-emerald-600 bg-emerald-500/10">
+                        <ShieldCheck className="h-3 w-3 mr-0.5" /> Dealer Verified
+                      </Badge>
+                    </CardTitle>
+                  </CardHeader>
+                  <CardContent>
+                    <div className="blur-sm select-none pointer-events-none">
+                      <div className="grid gap-4 sm:grid-cols-2">
+                        <div className="space-y-2">
+                          <div className="h-8 bg-muted rounded w-3/4" />
+                          <div className="h-8 bg-muted rounded w-1/2" />
+                          <div className="h-8 bg-muted rounded w-2/3" />
+                        </div>
+                        <div className="text-center p-4 rounded-lg border border-[#C8A661]/20 bg-[#C8A661]/5">
+                          <p className="text-xs text-muted-foreground">Estimated Value</p>
+                          <p className="text-3xl font-bold text-[#C8A661]">$X,XXX</p>
+                          <p className="text-xs text-muted-foreground mt-1">+ Negotiation Guide & Insurance Values</p>
+                        </div>
+                      </div>
+                    </div>
+                    <div className="absolute inset-0 flex items-center justify-center bg-background/60">
+                      <div className="text-center p-6">
+                        <DollarSign className="h-10 w-10 text-[#C8A661] mx-auto mb-3" />
+                        <h3 className="text-lg font-bold mb-1">Unlock Equipment Valuation</h3>
+                        <p className="text-sm text-muted-foreground mb-4 max-w-xs mx-auto">
+                          Get dealer-verified pricing, negotiation ranges, insurance values, and condition-based estimates for all 81 models.
+                        </p>
+                        <div className="flex flex-col gap-2 items-center">
+                          {creditBalance > 0 ? (
+                            <Button
+                              className="bg-[#C8A661] text-[#0A1628]"
+                              onClick={handleSpendCredit}
+                              disabled={isSpendingCredit}
+                              data-testid="button-use-credit-valuation"
+                            >
+                              <Coins className="h-4 w-4 mr-2" />
+                              {isSpendingCredit ? "Unlocking..." : `Use 1 Credit (${creditBalance} left)`}
+                            </Button>
+                          ) : (
+                            <Link href="/credits">
+                              <Button className="bg-[#C8A661] text-[#0A1628]" data-testid="button-buy-credits-valuation">
+                                Buy Credits <ArrowRight className="h-4 w-4 ml-2" />
+                              </Button>
+                            </Link>
+                          )}
+                          <Link href="/pricing">
+                            <span className="text-xs underline text-muted-foreground cursor-pointer" data-testid="link-go-pro-valuation">or go Pro for unlimited</span>
+                          </Link>
+                        </div>
+                      </div>
+                    </div>
+                  </CardContent>
+                </Card>
+              )}
+            </div>
+          )}
+
+          {lookupResults && lookupResults.length > 1 && !selectedCatalogItem && !scanResult && (
+            <Card className="mb-6" data-testid="card-lookup-results">
+              <CardHeader><CardTitle className="text-lg">Select a Machine ({lookupResults.length} results)</CardTitle></CardHeader>
+              <CardContent>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  {lookupResults.map((item) => (
+                    <div key={item.id} className="p-4 rounded-md border cursor-pointer hover-elevate" onClick={() => setSelectedCatalogItem(item)} data-testid={`card-result-${item.id}`}>
+                      <div className="flex items-center gap-2 mb-1">
+                        {item.imageUrl ? (
+                          <img src={item.imageUrl} alt={`${item.brand} ${item.model}`} className="w-8 h-8 rounded object-contain bg-white border shrink-0" />
+                        ) : (
+                          <WashingMachine className="h-4 w-4 text-[#C8A661]" />
+                        )}
+                        <span className="font-semibold text-sm">{item.brand} {item.model}</span>
+                        {item.verifiedNewPriceLow && <ShieldCheck className="h-3 w-3 text-emerald-500 shrink-0" />}
+                      </div>
+                      <p className="text-xs text-muted-foreground">{getMachineTypeLabel(item.machineType)}{item.capacityLbs ? ` \u2022 ${item.capacityLbs} lbs` : ""}{item.series ? ` \u2022 ${item.series}` : ""}</p>
+                    </div>
+                  ))}
+                </div>
+              </CardContent>
+            </Card>
+          )}
+
+          {user && historyQuery.data?.scans && historyQuery.data.scans.length > 0 && !hasResults && (
+            <Card className="mt-8 print:hidden" data-testid="card-scan-history">
+              <CardHeader>
+                <CardTitle className="flex items-center justify-between gap-3 text-lg flex-wrap">
+                  <span className="flex items-center gap-2"><History className="h-5 w-5 text-[#C8A661]" /> Scan History</span>
+                  <Badge variant="secondary">{historyQuery.data.total || historyQuery.data.scans.length} total</Badge>
+                </CardTitle>
+              </CardHeader>
+              <CardContent>
+                <div className="space-y-3">
+                  {historyQuery.data.scans.map((scan) => (
+                    <div key={scan.id} className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-md border hover-elevate cursor-pointer"
+                      onClick={() => { if (scan.brand) lookupMutation.mutate({ brand: scan.brand, model: scan.model || undefined }); }}
+                      data-testid={`card-history-${scan.id}`}>
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="w-8 h-8 rounded-md bg-muted flex items-center justify-center shrink-0">
+                          <WashingMachine className="h-4 w-4 text-muted-foreground" />
+                        </div>
+                        <div className="min-w-0">
+                          <p className="text-sm font-medium truncate">{scan.brand || "Unknown"} {scan.model || ""}</p>
+                          <p className="text-xs text-muted-foreground">{scan.scanMethod === "photo" ? "Photo scan" : scan.scanMethod === "serial" ? "Serial decode" : "Manual"}{scan.serialNumber ? ` \u2022 ${scan.serialNumber}` : ""}</p>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        {scan.machineType && <Badge variant="secondary" className="text-xs">{getMachineTypeLabel(scan.machineType)}</Badge>}
+                        <span className="text-xs text-muted-foreground">{new Date(scan.createdAt).toLocaleDateString()}</span>
+                        <ChevronRight className="h-4 w-4 text-muted-foreground" />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </CardContent>
+            </Card>
+          )}
+
+          {/* Memo cross-sell — fires after a real appraisal lands. The warmest
+              moment to pitch the $129 memo is right when a buyer is staring at
+              a single machine's value and realizing they need a full deal
+              workup. Different product than Pro (one-time vs subscription) so
+              this sits above, not instead of, the Pro nudge. */}
+          {hasResults && (
+            <Card
+              className="mt-6 print:hidden border-[#C8A661]/30 overflow-hidden"
+              style={{ background: "linear-gradient(135deg, #09152B 0%, #142d5c 100%)" }}
+              data-testid="card-memo-upsell"
+            >
+              <CardContent className="pt-6">
+                <div className="flex flex-wrap items-center gap-5">
+                  <div className="w-12 h-12 rounded-lg bg-[#C8A661]/15 border border-[#C8A661]/30 flex items-center justify-center shrink-0">
+                    <BookOpen className="h-6 w-6 text-[#C8A661]" />
+                  </div>
+                  <div className="flex-1 min-w-[240px]">
+                    <div className="text-xs font-bold uppercase tracking-widest text-[#C8A661] mb-1">
+                      Looking at a real deal?
+                    </div>
+                    <h3 className="text-lg font-bold text-white leading-snug mb-1">
+                      Wrap this appraisal into a full investment memo
+                    </h3>
+                    <p className="text-sm text-white/65 leading-snug">
+                      15-section memo with equipment appraisal baked in — plus financials, market analysis, risk register, and a max-offer recommendation. Investor-grade, ready in 2 minutes.
+                    </p>
+                  </div>
+                  <div className="flex flex-col items-stretch gap-2 shrink-0">
+                    <Link href="/acquisition-memo">
+                      <Button
+                        className="w-full bg-[#C8A661] text-[#09152B] font-bold whitespace-nowrap"
+                        data-testid="button-memo-upsell"
+                      >
+                        Get the memo · $129
+                        <ArrowRight className="h-4 w-4 ml-2" />
+                      </Button>
+                    </Link>
+                    <Link href="/acquisition-memo-demo">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="w-full border-white/20 text-white/80 hover:text-white whitespace-nowrap"
+                        data-testid="button-memo-demo"
+                      >
+                        See a real one first
+                      </Button>
+                    </Link>
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
+          )}
+
+          {!isPro && hasResults && (
+            <div className="mt-6 print:hidden">
+              <ContextualUpgradeNudge context="machine-scanner" />
+            </div>
+          )}
+        </div>
+        <ToolFeedbackWidget toolSlug="machine-scanner" toolName="Equipment Vault" />
+      </div>
+
+      <ProCTA
+        headline="Unlock the Full Equipment Vault"
+        subtext="Pro adds: 25 monthly appraisals, batch CSV scanning, lender-ready insurance + MACRS exports, fleet tracking, and ecosystem links into Service Guy AI + Marketplace."
+        ctaLabel="Get Pro"
+        ctaHref="/pricing"
+        secondaryLabel="See Sample Appraisal"
+        secondaryHref="/equipment-appraiser"
+      />
+    </>
+  );
+}

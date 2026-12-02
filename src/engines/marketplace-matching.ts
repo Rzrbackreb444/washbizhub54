@@ -84,6 +84,7 @@ export interface MarketplaceListing {
   ndaRequired: boolean;
   // Financial & physical facts (ZERO CLEANBI grades or scores)
   askingPrice: number;
+  askingPriceNote?: string;
   annualGross: number;
   annualSde: number;
   monthlyRent: number;
@@ -101,6 +102,9 @@ export interface MarketplaceListing {
   wdfMonthlyRevenue: number;
   attendedMode: 'Unattended / Remote' | 'Semi-Attended' | 'Full-Attended WDF';
   hoursWeeklyOwner: number;
+  zipCode?: string;
+  tenureLabel?: string;
+  sellerDirectPhone?: string;
   highlights: string[];
   summary: string;
   // Media (photos + video walkthrough)
@@ -266,6 +270,27 @@ export function getTotalMachineCount(listing: Pick<MarketplaceListing, 'washerCo
 }
 
 /**
+ * Returns true when the seller has disclosed positive gross revenue and SDE upfront,
+ * false when financials are verified directly with the seller during diligence.
+ */
+export function hasDisclosedFinancials(
+  listing: Pick<MarketplaceListing, 'annualGross' | 'annualSde'>
+): boolean {
+  return Number.isFinite(listing.annualGross) && listing.annualGross > 0 && Number.isFinite(listing.annualSde) && listing.annualSde > 0;
+}
+
+/**
+ * Sanitizes a phone string into a safe `tel:` URI (`+1...` or digits only), returning null if invalid.
+ */
+export function sanitizeTelHref(rawPhone: string | null | undefined): string | null {
+  if (!rawPhone || typeof rawPhone !== 'string') return null;
+  const digits = rawPhone.replace(/\D/g, '');
+  if (digits.length === 10) return `tel:+1${digits}`;
+  if (digits.length >= 11 && digits.length <= 15) return `tel:+${digits}`;
+  return null;
+}
+
+/**
  * Deterministic 4-Pillar Smart Match scoring engine (What / Where / Why / How) -> 0-100%.
  */
 export function scoreListingAgainstMandate(
@@ -335,7 +360,11 @@ export function scoreListingAgainstMandate(
   const meetsSde = listing.annualSde >= Math.max(0, mandate.minAnnualSde);
   if (meetsMachines && meetsSde) {
     score += 6;
-    reasons.push(`Meets scale (${totalMachines} machines, $${Math.round(listing.annualSde / 1000)}k SDE)`);
+    reasons.push(
+      listing.annualSde > 0
+        ? `Meets scale (${totalMachines} machines, $${Math.round(listing.annualSde / 1000)}k SDE)`
+        : `Meets scale (${totalMachines} machines)`
+    );
   } else if (meetsMachines || meetsSde) {
     score += 3;
   } else {
@@ -507,10 +536,14 @@ export function filterAndRankMarketplaceListings(
         item.headline,
         item.city,
         item.state,
+        item.zipCode || '',
         item.metroArea,
         ARCHETYPE_LABELS[item.archetype],
         item.equipmentBrands.join(' '),
+        item.highlights.join(' '),
         item.summary,
+        item.confidentialVault.brokerContactName,
+        item.sellerDirectPhone || '',
       ]
         .join(' ')
         .toLowerCase();
@@ -568,6 +601,11 @@ export function sanitizeVideoEmbedUrl(
   if (!rawUrl || typeof rawUrl !== 'string') return null;
   const trimmed = rawUrl.trim();
   if (!trimmed) return null;
+
+  // Allow strictly sanitized local asset video files (no traversal or query injection)
+  if (/^\/assets\/[a-zA-Z0-9/_-]+\.(mp4|webm)$/.test(trimmed) && !trimmed.includes('..')) {
+    return { kind: 'video', src: trimmed };
+  }
 
   let parsed: URL;
   try {
@@ -650,7 +688,16 @@ export function buildSimProPrefillFromListing(
   listing: MarketplaceListing,
   unlockedAddress?: string | null
 ): Partial<DealSimulatorProInput> {
-  const monthlyGrossRevenue = Math.max(2_000, Math.round(listing.annualGross / 12));
+  const safeWashers = Math.max(4, Math.round(listing.washerCount || 20));
+  const monthlyGrossRevenue =
+    listing.annualGross > 0
+      ? Math.max(2_000, Math.round(listing.annualGross / 12))
+      : Math.max(4_500, Math.round(safeWashers * 425));
+  const monthlyRent = listing.realEstateIncluded
+    ? 0
+    : listing.monthlyRent > 0
+      ? Math.round(listing.monthlyRent)
+      : Math.max(1_500, Math.round((listing.sqFt || 1_700) * 1.35));
   const label = unlockedAddress?.trim()
     ? `${listing.codeName} — ${unlockedAddress.trim()}`
     : `${listing.codeName} (${listing.city}, ${listing.state})`;
@@ -659,8 +706,8 @@ export function buildSimProPrefillFromListing(
     propertyLabel: label.slice(0, 140),
     askingPrice: Math.round(listing.askingPrice),
     monthlyGrossRevenue,
-    monthlyRent: listing.realEstateIncluded ? 0 : Math.round(listing.monthlyRent),
-    washerCount: Math.max(4, Math.round(listing.washerCount)),
+    monthlyRent,
+    washerCount: safeWashers,
     wdfMonthlyRevenue: Math.max(0, Math.round(listing.wdfMonthlyRevenue)),
     retoolEnabled: listing.archetype === 'value_add_retool',
     sbaTermYears: listing.realEstateIncluded ? 25 : 10,

@@ -11,7 +11,12 @@
    - Unauthenticated visitors can NEVER `get`, `list`, `update`, or `delete` any buyer document (zero PII exposure).
 3. **Immutable Creation Fields & Server Timestamps**: `id`, `workspaceScope`, and `createdAt` are immutable after creation; `createdAt` and `updatedAt` must equal `request.time`.
 4. **Relational Location Reference**: When `equipment.locationId != ''` on create, the referenced `/locations/{locationId}` document must exist.
-5. **Query Security**: Every `allow list` rule evaluates `existing().workspaceScope == 'broker_admin'` alongside `isBootstrappedAdmin()` (zero `get()`/`exists()` inside `allow list`).
+5. **Query Security**: Every `allow list` rule evaluates `existing().workspaceScope == 'broker_admin'` alongside `isAdmin()` (zero `get()`/`exists()` inside `allow list`).
+6. **Analytics, Checkout Carts & Activity Alerts Hardening**:
+   - `site_visits`, `checkout_carts`, and `activity_alerts` restrict all `get`, `list`, and `delete` operations strictly to verified admins (`isAdmin()`).
+   - `site_visits` is append-only (`allow update: if false;`) with strict path/UTM length bounds and `createdAt == request.time`.
+   - `checkout_carts` enforces Stripe `cs_*` ID format, immutable pricing/product metadata, terminal state locking once `completed` or `recovered`, and restricts recovery-email state updates strictly to `isAdmin()`.
+   - `activity_alerts` enforces `read == false` on creation and restricts `read` state toggles strictly to `isAdmin()`.
 
 ## 2. The "Dirty Dozen" Adversarial Payloads (Must All Return PERMISSION_DENIED)
 

@@ -14,6 +14,7 @@ import {
   getAdminAlertRecipients,
   type EmailDispatchRecord,
 } from '../services/emailService.ts';
+import { recordActivityAlertInFirestore } from '../firestore-rest.ts';
 import { ADMIN_ALERT_EMAIL } from '../../src/config/brand-constants.ts';
 import {
   ARCHETYPE_LABELS,
@@ -254,6 +255,19 @@ export function createMarketplaceRouter(deps: MarketplaceRouterDeps): Router {
       metadataSummary: `Buyer NDA Copy ${ndaReceiptId} | ${data.listingId}`,
     });
     logs.push(buyerLog);
+
+    void recordActivityAlertInFirestore({
+      id: `alt-nda-${Date.now()}-${signatureHash.slice(0, 6).toLowerCase()}`,
+      eventType: 'nda_signed',
+      title: `Mutual NDA Executed — ${data.listingCodeName}`,
+      summary: `${data.signerName} (${data.buyerType}) signed NDA ${ndaReceiptId} for ${data.listingCodeName} (${data.metroArea}).`,
+      actorEmail: data.signerEmail,
+      address: `${data.listingCodeName} · ${data.metroArea}`,
+      cleanbiGrade: '',
+      cleanbiScore: 0,
+      amountCents: 0,
+      emailAlertStatus: adminLog.status === 'sent' ? 'sent' : 'failed',
+    }).catch(() => undefined);
 
     res.json({
       ok: true,

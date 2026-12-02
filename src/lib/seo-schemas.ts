@@ -1050,3 +1050,124 @@ export function buildMetroMarketJsonLd(metro: MetroMarketGuide): Record<string, 
     ],
   };
 }
+
+export const MACHINE_SCANNER_FAQS: readonly SchemaFaqPair[] = [
+  {
+    question: 'How does the WashBizHub Commercial Machine Scanner value used laundry equipment?',
+    answer:
+      'It applies WashBizHub’s piecewise declining-balance residual curves across 11 commercial manufacturers, adjusting replacement cost by exact fleet age (0-5, 6-10, and 11+ years down to a 12% salvage floor) and physical condition multiplier (0.60x to 1.15x).',
+  },
+  {
+    question: 'Why do Speed Queen and Dexter washers hold higher resale value after year 5?',
+    answer:
+      'Tier-1 commercial brands retain 65%-70% of replacement cost at year 5 and 40%-45% at year 10 due to heavy-duty bearing housings, nationwide distributor parts availability, and lower annual maintenance ratios (3.0%-3.5% vs. 4.0%-5.0% on light commercial lines).',
+  },
+  {
+    question: 'Is depreciated equipment FMV added on top of an SDE multiple when buying a laundromat?',
+    answer:
+      'Never on a profitable store. Cash-flowing laundromats trade on verified SDE or EBITDA multiples (typically 3.5x-4.5x), while equipment age adjusts the multiple and flags 5-year retool CapEx liability. Equipment FMV only sets the Asset Floor on breakeven turnaround deals.',
+  },
+  {
+    question: 'When does an aging washer fleet trigger a 5-year retool CapEx reserve in SBA underwriting?',
+    answer:
+      'Fleets older than 10 years (or within 4 years of manufacturer useful life) accrue an explicit 5-year retool reserve equal to 35%-65% of primary replacement cost so buyers do not overleverage cash flow right before mandatory machine replacement.',
+  },
+];
+
+export const EQUIPMENT_COMPARISON_FAQS: readonly SchemaFaqPair[] = [
+  {
+    question: 'Which commercial washer holds better resale value: Speed Queen or Maytag Commercial?',
+    answer:
+      'Under WashBizHub’s 2026 underwriting curves, Speed Queen retains ~70% of replacement cost at year 5 and ~45% at year 10 over a 15-year useful life, compared to ~60% at year 5 and ~35% at year 10 over a 12-year useful life for Maytag Commercial.',
+  },
+  {
+    question: 'Which commercial washer is better for high-volume Texas laundromats?',
+    answer:
+      'For high-turn Texas self-serve and Wash-Dry-Fold stores facing rising municipal water and sewer tariffs in Houston, Dallas-Fort Worth, Austin, and San Antonio, heavy-duty Speed Queen Quantum Touch or Dexter 200G-350G front-load extractors outperform light-commercial chassis on bearing longevity, moisture extraction, and exit multiple defense.',
+  },
+  {
+    question: 'Where does Maytag Commercial make financial sense for operators?',
+    answer:
+      'Maytag Commercial multi-housing and mid-capacity front-load units offer lower upfront CapEx per pocket for lower-turn apartment laundry rooms (2-3 turns per day) or budget-constrained satellite drop-stores where 15-year heavy industrial duty cycles are unnecessary.',
+  },
+  {
+    question: 'How much does brand selection impact a laundromat’s SBA exit multiple?',
+    answer:
+      'Stores equipped with Tier-1 Dexter, Speed Queen, or Continental Girbau fleets under 8 years old routinely command +0.35x to +0.60x higher verified SDE multiples at exit than stores running aging light-commercial or mixed-brand fleets.',
+  },
+];
+
+export function buildMachineScannerJsonLd(): Record<string, unknown> {
+  const pageUrl = `${CANONICAL_SITE_URL}/machine-scanner`;
+  return {
+    '@context': 'https://schema.org',
+    '@graph': [
+      buildOrganizationNode(),
+      {
+        '@type': 'WebApplication',
+        '@id': `${pageUrl}#app`,
+        url: pageUrl,
+        name: 'WashBizHub Commercial Laundry Machine Scanner & Residual Value Lookup',
+        applicationCategory: 'BusinessApplication',
+        operatingSystem: 'All',
+        description:
+          'Interactive commercial washer and dryer model scanner calculating 2026 fair-market residual value, G-force extraction specs, 5-year retool CapEx reserves, and OEM fault code links across 11 brands.',
+        offers: {
+          '@type': 'Offer',
+          price: '0',
+          priceCurrency: 'USD',
+        },
+        isPartOf: { '@id': `${CANONICAL_SITE_URL}/#website` },
+      },
+      buildFaqPageNode(`${pageUrl}#faq`, MACHINE_SCANNER_FAQS),
+      {
+        '@type': 'BreadcrumbList',
+        itemListElement: [
+          { '@type': 'ListItem', position: 1, name: 'Home', item: `${CANONICAL_SITE_URL}/` },
+          { '@type': 'ListItem', position: 2, name: 'Machine Scanner', item: pageUrl },
+        ],
+      },
+    ],
+  };
+}
+
+export function buildEquipmentComparisonJsonLd(): Record<string, unknown> {
+  const pageUrl = `${CANONICAL_SITE_URL}/equipment/compare/speed-queen-vs-maytag-commercial`;
+  return {
+    '@context': 'https://schema.org',
+    '@graph': [
+      buildOrganizationNode(),
+      {
+        '@type': 'Article',
+        '@id': `${pageUrl}#article`,
+        mainEntityOfPage: pageUrl,
+        headline: 'Speed Queen vs. Maytag Commercial Washers: 2026 Operator & Texas Guide',
+        description:
+          'Head-to-head underwriting comparison of Speed Queen vs. Maytag Commercial washers covering 5- and 10-year residual value, useful life, Texas water/sewer utility math, and SBA exit impact.',
+        datePublished: '2026-11-15',
+        dateModified: '2026-12-01',
+        author: {
+          '@type': 'Person',
+          name: OPERATOR_NAME,
+        },
+        publisher: { '@id': `${CANONICAL_SITE_URL}/#organization` },
+        image: DEFAULT_SOCIAL_IMAGE_URL,
+      },
+      buildFaqPageNode(`${pageUrl}#faq`, EQUIPMENT_COMPARISON_FAQS),
+      {
+        '@type': 'BreadcrumbList',
+        itemListElement: [
+          { '@type': 'ListItem', position: 1, name: 'Home', item: `${CANONICAL_SITE_URL}/` },
+          { '@type': 'ListItem', position: 2, name: 'Equipment & Funding', item: `${CANONICAL_SITE_URL}/funding` },
+          {
+            '@type': 'ListItem',
+            position: 3,
+            name: 'Speed Queen vs. Maytag Commercial',
+            item: pageUrl,
+          },
+        ],
+      },
+    ],
+  };
+}
+
