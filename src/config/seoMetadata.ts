@@ -55,11 +55,16 @@ export const SEO_STOP_WORDS = new Set<string>([
 export type SeoRouteKey =
   | 'home'
   | 'calculator'
+  | 'dealAnalyzer'
+  | 'dueDiligence'
+  | 'storeCommand'
+  | 'utilityBillScanner'
   | 'buildout'
   | 'buyers'
   | 'sellers'
   | 'funding'
   | 'templates'
+  | 'superstore'
   | 'pricing'
   | 'blog'
   | 'errorCodes'
@@ -105,6 +110,48 @@ export const SEO_METADATA: Record<SeoRouteKey, RouteSeoMetadata> = {
     directAnswerHeading: 'Direct Answer: How to Value a Laundromat for SBA 7(a) Financing',
     directAnswer:
       "Use WashBizHub's Laundromat Valuation Calculator to compute your maximum SBA 7(a) bankable offer at a 1.25x DSCR threshold, verify 11-brand equipment residual value, and screen all four SBA underwriting guardrails—rent-to-revenue under 20%, utility ratios, 10-year lease control, and Asset Floor valuation—before signing a letter of intent.",
+  },
+  dealAnalyzer: {
+    key: 'dealAnalyzer',
+    canonicalPath: '/deal-analyzer',
+    title: 'Laundromat Deal Simulator Pro & SBA 7(a) Analyzer | WashBizHub',
+    description:
+      'Run institutional laundromat deal inputs, 4 live SBA underwriting guardrails, 5-tier equipment depreciation & Asset Floor valuation, and 1.25x DSCR math.',
+    ogType: 'website',
+    ogImage: DEFAULT_OG_IMAGE_URL,
+    directAnswerHeading: 'Direct Answer: Institutional Laundromat Deal Analysis & SBA 7(a) Modeling',
+    directAnswer:
+      "Use WashBizHub's Deal Simulator Pro at /deal-analyzer to underwrite laundromat acquisitions with full institutional inputs, four live SBA 7(a) underwriting guardrails, 5-tier 11-brand equipment depreciation and Asset Floor valuation, and 1.25x DSCR coverage before submitting a binding Letter of Intent.",
+  },
+  dueDiligence: {
+    key: 'dueDiligence',
+    canonicalPath: '/due-diligence',
+    title: 'Laundromat Due Diligence & Lease Trap Auditor | WashBizHub',
+    description:
+      'Audit lease traps, building mechanicals, equipment serial age, silent local competition, and water-bill vs. P&L variance. Calculate CapEx deductions live.',
+    ogType: 'website',
+    ogImage: DEFAULT_OG_IMAGE_URL,
+    directAnswerHeading: 'Direct Answer: What to Audit Before Buying a Laundromat',
+    directAnswer:
+      'Before signing a laundromat purchase agreement or waiving contingencies, audit five risk categories: commercial lease traps (10-year term, demolition/relocation, NNN caps), building mechanicals, serial-plate equipment age, 1-mile competitor and permit threats, and metered water/sewer bills against 3-year tax returns to calculate exact CapEx deductions.',
+  },
+  storeCommand: {
+    key: 'storeCommand',
+    canonicalPath: '/store-command',
+    title: 'Store Command Center & Laundromat Operations Suite | WashBizHub',
+    description:
+      'Run your laundromat with AI Utility & Water-Bill verification, CLA $160/sq ft TPD tracking, 10-variable What-If sensitivity, and PUD route optimization.',
+    ogType: 'website',
+    ogImage: DEFAULT_OG_IMAGE_URL,
+  },
+  utilityBillScanner: {
+    key: 'utilityBillScanner',
+    canonicalPath: '/utility-bill-scanner',
+    title: 'Unified Utility & Water-Bill Verifier (OCR + UPG) | WashBizHub',
+    description:
+      'Scan laundromat water, electric, and gas bills with AI OCR to calculate cost per load, UPG ratios, leak alerts, and water-implied gross revenue.',
+    ogType: 'website',
+    ogImage: DEFAULT_OG_IMAGE_URL,
   },
   buildout: {
     key: 'buildout',
@@ -165,6 +212,18 @@ export const SEO_METADATA: Record<SeoRouteKey, RouteSeoMetadata> = {
     directAnswerHeading: 'Direct Answer: Lender-Ready Laundromat Business Plan & Buildout Workbooks',
     directAnswer:
       "Prepare an SBA-ready laundromat acquisition or startup package with WashBizHub's three fillable PDF workbooks—Business Plan and Loan Proposal Master ($49), Startup Budget Calculator ($39), and Equipment Planning Worksheet ($39)—or save $28 with the Complete Operator Template Vault ($99) backed by instant secure download and our 30-day guarantee.",
+  },
+  superstore: {
+    key: 'superstore',
+    canonicalPath: '/superstore',
+    title: 'Laundromat Superstore: Live Parts, Tools & Supplies | WashBizHub',
+    description:
+      'Shop live commercial laundry repair parts, tech tools, vending soap, WDF supplies, coin counters, and turnkey operator kits priced live on WashBizHub.',
+    ogType: 'website',
+    ogImage: DEFAULT_OG_IMAGE_URL,
+    directAnswerHeading: 'Direct Answer: WashBizHub Commercial Laundromat Operator Superstore',
+    directAnswer:
+      'Source commercial laundromat wear parts, Speed Queen and Dexter dryer belts, field diagnostic tools, single-load vending detergents, rolling laundry carts, coin counters, and one-click operator kits with live Amazon catalog pricing—plus direct distributor quotes for commercial equipment retools, SBA financing, and lender-ready workbooks.',
   },
   pricing: {
     key: 'pricing',
@@ -278,11 +337,14 @@ export const SEO_METADATA: Record<SeoRouteKey, RouteSeoMetadata> = {
 export const PUBLIC_INDEXABLE_SEO_ROUTES: readonly RouteSeoMetadata[] = [
   SEO_METADATA.home,
   SEO_METADATA.calculator,
+  SEO_METADATA.dealAnalyzer,
+  SEO_METADATA.dueDiligence,
   SEO_METADATA.buildout,
   SEO_METADATA.buyers,
   SEO_METADATA.sellers,
   SEO_METADATA.funding,
   SEO_METADATA.templates,
+  SEO_METADATA.superstore,
   SEO_METADATA.pricing,
   SEO_METADATA.blog,
   SEO_METADATA.errorCodes,
@@ -464,6 +526,16 @@ export function getRouteSeoMetadataByPath(pathname: string): RouteSeoMetadata {
   switch (clean) {
     case '/':
       return SEO_METADATA.home;
+    case '/deal-analyzer':
+      return SEO_METADATA.dealAnalyzer;
+    case '/due-diligence':
+      return SEO_METADATA.dueDiligence;
+    case '/store-command':
+    case '/operations':
+      return SEO_METADATA.storeCommand;
+    case '/utility-bill-scanner':
+    case '/utility-bill-auditor':
+      return SEO_METADATA.utilityBillScanner;
     case '/laundromat-valuation-calculator':
     case '/calculators':
     case '/simulator':
@@ -485,9 +557,14 @@ export function getRouteSeoMetadataByPath(pathname: string): RouteSeoMetadata {
     case '/templates':
     case '/workbooks':
       return SEO_METADATA.templates;
+    case '/superstore':
+    case '/supplies':
+    case '/parts-store':
+      return SEO_METADATA.superstore;
     case '/pricing':
       return SEO_METADATA.pricing;
     case '/blog':
+    case '/insights':
       return SEO_METADATA.blog;
     case '/error-codes':
       return SEO_METADATA.errorCodes;

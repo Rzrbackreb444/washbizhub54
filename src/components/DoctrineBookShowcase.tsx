@@ -42,6 +42,7 @@ type DoctrineExplorerTab = 'chapters' | 'rubric' | 'lease' | 'commandments' | 'l
 interface DoctrineBookShowcaseProps {
   onScoreFree: () => void;
   onNavigate: (path: string) => void;
+  embedded?: boolean;
 }
 
 const EXPLORER_TABS: readonly {
@@ -59,6 +60,7 @@ const EXPLORER_TABS: readonly {
 export default function DoctrineBookShowcase({
   onScoreFree,
   onNavigate,
+  embedded = false,
 }: DoctrineBookShowcaseProps) {
   const [activeTab, setActiveTab] = useState<DoctrineExplorerTab>('chapters');
   const [activePartIndex, setActivePartIndex] = useState<number>(0);
@@ -99,9 +101,15 @@ export default function DoctrineBookShowcase({
     <section
       id="the-laundromat-doctrine"
       aria-labelledby="doctrine-book-heading"
-      className="bg-white border-b border-slate-200/80"
+      className={embedded ? 'bg-white' : 'bg-white border-b border-slate-200/80'}
     >
-      <div className="max-w-6xl mx-auto px-4 sm:px-6 py-16 sm:py-20 space-y-12">
+      <div
+        className={
+          embedded
+            ? 'p-5 sm:p-7 space-y-8'
+            : 'max-w-6xl mx-auto px-4 sm:px-6 py-16 sm:py-20 space-y-12'
+        }
+      >
         {/* Top Row: Official 2:3 Book Cover + Edition Overview & Endorsement */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-start">
           {/* Left Column: True 2:3 Official Book Cover Presentation */}

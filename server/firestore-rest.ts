@@ -1157,7 +1157,153 @@ export async function recordActivityAlertInFirestore(
   return { ...result, docId };
 }
 
+export interface PersistedBuyerMandateRecord {
+  id: string;
+  buyerName: string;
+  buyerEmail: string;
+  buyerPhone: string;
+  archetypes: string[];
+  minPrice: number;
+  maxPrice: number;
+  minMachines: number;
+  minAnnualSde: number;
+  realEstatePref: string;
+  targetStates: string[];
+  targetMetros: string;
+  corridorType: string;
+  primaryGoal: string;
+  financingTypes: string[];
+  liquidCapital: number;
+  timeline: string;
+  preApproved: boolean;
+  customNotes: string;
+}
 
+function parseFirestoreBuyerMandateDoc(
+  fields: Record<string, Record<string, unknown>>
+): PersistedBuyerMandateRecord | null {
+  const str = (key: string): string => {
+    const raw = fields[key]?.stringValue;
+    return typeof raw === 'string' ? raw : '';
+  };
+  const num = (key: string): number => {
+    const intVal = fields[key]?.integerValue;
+    const dblVal = fields[key]?.doubleValue;
+    const parsed =
+      typeof intVal === 'string' || typeof intVal === 'number'
+        ? Number(intVal)
+        : typeof dblVal === 'number'
+          ? dblVal
+          : 0;
+    return Number.isFinite(parsed) ? parsed : 0;
+  };
+  const boolVal = (key: string): boolean => Boolean(fields[key]?.booleanValue);
+  const strArr = (key: string): string[] => {
+    const arr = fields[key]?.arrayValue as
+      | { values?: Array<{ stringValue?: unknown }> }
+      | undefined;
+    if (!arr?.values || !Array.isArray(arr.values)) return [];
+    return arr.values
+      .map((v) => (typeof v?.stringValue === 'string' ? v.stringValue : ''))
+      .filter((s) => s.length > 0);
+  };
 
+  const id = str('id');
+  const buyerEmail = str('buyerEmail').trim();
+  if (!id || !buyerEmail) return null;
 
+  return {
+    id,
+    buyerName: str('buyerName') || 'Verified Buyer',
+    buyerEmail,
+    buyerPhone: str('buyerPhone'),
+    archetypes: strArr('archetypes'),
+    minPrice: num('minPrice'),
+    maxPrice: num('maxPrice'),
+    minMachines: num('minMachines'),
+    minAnnualSde: num('minAnnualSde'),
+    realEstatePref: str('realEstatePref') || 'either',
+    targetStates: strArr('targetStates'),
+    targetMetros: str('targetMetros'),
+    corridorType: str('corridorType') || 'any',
+    primaryGoal: str('primaryGoal') || 'semi_absentee_cashflow',
+    financingTypes: strArr('financingTypes'),
+    liquidCapital: num('liquidCapital'),
+    timeline: str('timeline') || '1_3_months',
+    preApproved: boolVal('preApproved'),
+    customNotes: str('customNotes'),
+  };
+}
 
+export async function listBuyerMandatesFromFirestore(
+  adminAuthToken: string
+): Promise<PersistedBuyerMandateRecord[]> {
+  const db = getDbBase();
+  if (!db || !adminAuthToken.trim()) return [];
+
+  const runQueryUrl = `https://firestore.googleapis.com/v1/${db.dbPath}/documents:runQuery?key=${encodeURIComponent(
+    db.apiKey
+  )}`;
+  try {
+    const resp = await fetch(runQueryUrl, {
+      method: 'POST',
+      headers: buildRestHeaders(adminAuthToken),
+      body: JSON.stringify({
+        structuredQuery: {
+          from: [{ collectionId: 'buyer_mandates' }],
+          where: {
+            fieldFilter: {
+              field: { fieldPath: 'workspaceScope' },
+              op: 'EQUAL',
+              value: { stringValue: 'broker_admin' },
+            },
+          },
+          limit: 250,
+        },
+      }),
+    });
+    if (!resp.ok) return [];
+    const rows = (await resp.json()) as Array<{
+      document?: { fields?: Record<string, Record<string, unknown>> };
+    }>;
+    const mandates: PersistedBuyerMandateRecord[] = [];
+    for (const row of rows) {
+      if (row.document?.fields) {
+        const parsed = parseFirestoreBuyerMandateDoc(row.document.fields);
+        if (parsed) mandates.push(parsed);
+      }
+    }
+    return mandates;
+  } catch {
+    return [];
+  }
+}
+export async function readPublicMetricCountFromFirestore(
+  metricId: string
+): Promise<number | null> {
+  const db = getDbBase();
+  const cleanId = metricId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64);
+  if (!db || !cleanId) return null;
+
+  const url = `https://firestore.googleapis.com/v1/${db.dbPath}/documents/public_metrics/${encodeURIComponent(
+    cleanId
+  )}?key=${encodeURIComponent(db.apiKey)}`;
+
+  try {
+    const resp = await fetch(url, { method: 'GET', headers: { Accept: 'application/json' } });
+    if (!resp.ok) return null;
+    const doc = (await resp.json()) as { fields?: FirestoreFieldMap };
+    const rawInt = doc.fields?.count?.integerValue;
+    const rawDouble = doc.fields?.count?.doubleValue;
+    if (rawInt !== undefined) {
+      const parsed = Number.parseInt(rawInt, 10);
+      return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
+    }
+    if (rawDouble !== undefined && Number.isFinite(rawDouble) && rawDouble >= 0) {
+      return Math.round(rawDouble);
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}

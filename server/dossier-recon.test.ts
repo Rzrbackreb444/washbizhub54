@@ -255,10 +255,10 @@ test('buildStrategistPrompt embeds live recon + underwriting math and generateDe
   };
 
   const prompt = buildStrategistPrompt(ctx);
-  assert.match(prompt, /AAdvantage Laundry Systems/);
+  assert.match(prompt, /WashBizHub Funding & Equipment Hub/);
   assert.match(prompt, /CLEANBI Grade: A \(93\/100\)/);
   assert.match(prompt, /SBA 7\(a\) DSCR:/);
-  assert.ok(AADVANTAGE_DEXTER_QUOTE_URL.startsWith('https://go.laundry.equipment/'));
+  assert.equal(AADVANTAGE_DEXTER_QUOTE_URL, 'https://washbizhub.com/funding');
 
   await assert.rejects(
     () => generateDealStrategyWithGemini(ctx, ''),

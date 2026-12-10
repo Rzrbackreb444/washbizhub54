@@ -1,9 +1,12 @@
 import { useMemo, useState } from 'react';
-import { ArrowRight, Calculator, Search, Wrench } from 'lucide-react';
+import { ArrowRight, Calculator, Camera, Search, Wrench } from 'lucide-react';
 import Header from '../components/Header';
 import DirectAnswerBox from '../components/DirectAnswerBox';
 import GlobalPublicFooter from '../components/GlobalPublicFooter';
 import SeoHead from '../components/SeoHead';
+import PhotoDiagnosisPanel, {
+  type ScannerAutoFillPayload,
+} from '../components/diagnostics/PhotoDiagnosisPanel';
 import { EQUIPMENT_DATABASE_2025, type EquipmentItem2025 } from '../data/equipment-database-2025';
 import {
   calculateDepreciatedUnitValue,
@@ -14,7 +17,7 @@ import {
   type EquipmentBrandId,
   type EquipmentConditionId,
 } from '../engines/equipmentValuation';
-import { PUBLIC_ERROR_CODES } from '../config/error-code-slugs';
+import { getErrorCodeBrands, PUBLIC_ERROR_CODES } from '../config/error-code-slugs';
 import {
   buildMachineScannerJsonLd,
   MACHINE_SCANNER_FAQS,
@@ -75,6 +78,23 @@ export default function MachineScannerPage({
   const [ageYears, setAgeYears] = useState<number>(6);
   const [condition, setCondition] = useState<EquipmentConditionId>('good');
   const [selectedModelLabel, setSelectedModelLabel] = useState<string>('Speed Queen SC40 (40lb)');
+  const [showPhotoScanner, setShowPhotoScanner] = useState<boolean>(false);
+
+  const diagnosticBrands = useMemo(() => getErrorCodeBrands(), []);
+
+  const handleApplyPhotoToScanner = (payload: ScannerAutoFillPayload) => {
+    setSelectedBrand(payload.brandId);
+    setSelectedModelLabel(payload.modelLabel);
+    if (typeof payload.replacementCostUsd === 'number' && payload.replacementCostUsd >= 500) {
+      setUnitReplacementCost(payload.replacementCostUsd);
+    }
+    if (typeof payload.ageYears === 'number') {
+      setAgeYears(Math.max(0, Math.min(22, payload.ageYears)));
+    }
+    if (payload.condition) {
+      setCondition(payload.condition);
+    }
+  };
 
   const filteredModels = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -198,7 +218,15 @@ export default function MachineScannerPage({
                 5-year SBA retool CapEx reserves before submitting a Letter of Intent.
               </p>
             </div>
-            <div className="flex items-center gap-3 shrink-0">
+          <div className="flex items-center gap-3 shrink-0 flex-wrap">
+              <button
+                type="button"
+                onClick={() => setShowPhotoScanner((prev) => !prev)}
+                className="px-4 py-2.5 rounded-lg bg-[#0A1628] border border-[#C8A661]/60 text-[#E5C989] text-sm font-semibold hover:bg-[#10203B] transition-colors whitespace-nowrap shrink-0 inline-flex items-center gap-2"
+              >
+                <Camera className="w-4 h-4" aria-hidden="true" />
+                <span>{showPhotoScanner ? 'Hide Photo Plate Scanner' : 'Scan Plate / Photo (AI)'}</span>
+              </button>
               <button
                 type="button"
                 onClick={() => onNavigate('/laundromat-valuation-calculator')}
@@ -215,6 +243,17 @@ export default function MachineScannerPage({
             summary={MACHINE_SCANNER_SEO.directAnswer}
           />
         </section>
+
+        {showPhotoScanner && (
+          <PhotoDiagnosisPanel
+            brands={diagnosticBrands}
+            onNavigate={onNavigate}
+            onApplyToScanner={handleApplyPhotoToScanner}
+            title="AI Serial Plate & Equipment Photo Auto-Fill"
+            subtitle="Snap a commercial washer/dryer front or rear serial plate. Gemini Vision extracts brand, model, estimated age, condition, and visible wear — then click Load Into Scanner to populate the residual calculator below."
+            compact
+          />
+        )}
 
         {/* Interactive Fleet Bank Scanner */}
         <section
@@ -414,7 +453,7 @@ export default function MachineScannerPage({
             </div>
 
             <div className="flex flex-wrap items-center gap-3">
-              <div className="relative">
+              <div className="relative w-full sm:w-auto">
                 <Search
                   className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
                   aria-hidden="true"
@@ -425,7 +464,7 @@ export default function MachineScannerPage({
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="Filter model (e.g. SC40, X-600, 60lb)..."
                   aria-label="Filter commercial laundry models"
-                  className="w-64 rounded-lg bg-[#0A1628] border border-slate-700 pl-9 pr-3 py-2 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-[#C8A661]"
+                  className="w-full sm:w-64 rounded-lg bg-[#0A1628] border border-slate-700 pl-9 pr-3 py-2 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-[#C8A661]"
                 />
               </div>
 

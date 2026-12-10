@@ -463,3 +463,204 @@ export function evaluateEquipmentFleetValuation(
     tierBreakdowns,
   };
 }
+
+/**
+ * Institutional Asset-Weighted Fleet Depreciation & 24-Month CapEx Reserve Engine.
+ *
+ * Machine Class Useful Lives (Commercial Coin/Card Laundry Benchmarks):
+ *  - 200G+ Commercial Front-Load Washers: 18-year useful life
+ *  - Commercial Top-Load Washers:         11-year useful life
+ *  - Commercial Stack Dryers (per pocket): 16-year useful life
+ *  - Commercial Water Heaters & Payment Systems: 10-year useful life
+ */
+export type MachineAssetClassId =
+  | 'front_load_200g'
+  | 'top_load_washer'
+  | 'stack_dryer'
+  | 'water_heaters_payment';
+
+export interface MachineAssetClassProfile {
+  id: MachineAssetClassId;
+  label: string;
+  usefulLifeYears: number;
+  unitReplacementCostUsd: number;
+  salvageFloorPct: number;
+}
+
+export const MACHINE_ASSET_CLASS_PROFILES: Record<MachineAssetClassId, MachineAssetClassProfile> = {
+  front_load_200g: {
+    id: 'front_load_200g',
+    label: '200G+ Commercial Front-Load Washers',
+    usefulLifeYears: 18,
+    unitReplacementCostUsd: 11_500,
+    salvageFloorPct: 0.14,
+  },
+  top_load_washer: {
+    id: 'top_load_washer',
+    label: 'Commercial Top-Load Washers',
+    usefulLifeYears: 11,
+    unitReplacementCostUsd: 2_200,
+    salvageFloorPct: 0.1,
+  },
+  stack_dryer: {
+    id: 'stack_dryer',
+    label: 'Commercial Stack Dryers (Pockets)',
+    usefulLifeYears: 16,
+    unitReplacementCostUsd: 6_400,
+    salvageFloorPct: 0.12,
+  },
+  water_heaters_payment: {
+    id: 'water_heaters_payment',
+    label: 'Water Heaters & Payment Systems',
+    usefulLifeYears: 10,
+    unitReplacementCostUsd: 36_000,
+    salvageFloorPct: 0.08,
+  },
+};
+
+export interface AssetClassDepreciationRow {
+  classId: MachineAssetClassId;
+  label: string;
+  unitCount: number;
+  usefulLifeYears: number;
+  averageAgeYears: number;
+  remainingUsefulLifeYears: number;
+  remainingLifePct: number;
+  replacementCostUsd: number;
+  depreciatedFmvUsd: number;
+  capExReserve24MoUsd: number;
+}
+
+export interface AssetWeightedFleetDepreciationInput {
+  totalMachines: number;
+  averageAgeYears: number;
+  /** Share of washers that are 200G+ commercial front-loaders (0–100) */
+  highSpeed200GMixPct: number;
+  /** Optional explicit unit counts overriding derived fleet mix */
+  explicitCounts?: Partial<Record<MachineAssetClassId, number>>;
+  /** Optional explicit per-class ages overriding averageAgeYears */
+  explicitAges?: Partial<Record<MachineAssetClassId, number>>;
+}
+
+export interface AssetWeightedFleetDepreciationResult {
+  totalMachines: number;
+  totalReplacementCostUsd: number;
+  totalDepreciatedFmvUsd: number;
+  assetWeightedRemainingLifePct: number;
+  assetWeightedRemainingLifeYears: number;
+  total24MonthCapExReserveUsd: number;
+  classes: AssetClassDepreciationRow[];
+}
+
+export function evaluateAssetWeightedFleetDepreciation(
+  input: AssetWeightedFleetDepreciationInput
+): AssetWeightedFleetDepreciationResult {
+  const totalMachines = Math.max(10, Math.round(Number.isFinite(input.totalMachines) ? input.totalMachines : 48));
+  const baseAge = Math.max(0, Math.min(25, Number.isFinite(input.averageAgeYears) ? input.averageAgeYears : 8));
+  const highSpeedShare = Math.max(
+    0,
+    Math.min(1, (Number.isFinite(input.highSpeed200GMixPct) ? input.highSpeed200GMixPct : 50) / 100)
+  );
+
+  // Typical commercial store floor split: ~52% washers, ~48% dryer pockets + 1 core mechanical/payment package per ~45 machines
+  const derivedWashers = Math.max(6, Math.round(totalMachines * 0.52));
+  const derivedFrontLoad = Math.round(derivedWashers * highSpeedShare);
+  const derivedTopLoad = Math.max(0, derivedWashers - derivedFrontLoad);
+  const derivedDryers = Math.max(4, totalMachines - derivedWashers);
+  const derivedSystemsPackages = Math.max(1, Math.round(totalMachines / 48));
+
+  const counts: Record<MachineAssetClassId, number> = {
+    front_load_200g: Math.max(0, Math.round(input.explicitCounts?.front_load_200g ?? derivedFrontLoad)),
+    top_load_washer: Math.max(0, Math.round(input.explicitCounts?.top_load_washer ?? derivedTopLoad)),
+    stack_dryer: Math.max(0, Math.round(input.explicitCounts?.stack_dryer ?? derivedDryers)),
+    water_heaters_payment: Math.max(
+      1,
+      Math.round(input.explicitCounts?.water_heaters_payment ?? derivedSystemsPackages)
+    ),
+  };
+
+  const classOrder: MachineAssetClassId[] = [
+    'front_load_200g',
+    'top_load_washer',
+    'stack_dryer',
+    'water_heaters_payment',
+  ];
+
+  let totalReplacementCostUsd = 0;
+  let totalDepreciatedFmvUsd = 0;
+  let weightedRemainingLifeNumerator = 0;
+  let weightedRemainingYearsNumerator = 0;
+  let total24MonthCapExReserveUsd = 0;
+
+  const classes: AssetClassDepreciationRow[] = classOrder.map((classId) => {
+    const profile = MACHINE_ASSET_CLASS_PROFILES[classId];
+    const unitCount = counts[classId];
+    const classAge = Math.max(
+      0,
+      Math.min(25, input.explicitAges?.[classId] ?? baseAge)
+    );
+    const remainingYears = Math.max(0, Number((profile.usefulLifeYears - classAge).toFixed(1)));
+    const remainingRatio = Math.max(0, Math.min(1, remainingYears / profile.usefulLifeYears));
+    const remainingLifePct = Math.round(remainingRatio * 100);
+
+    const replacementCostUsd = unitCount * profile.unitReplacementCostUsd;
+    // Depreciated FMV floors at class salvage percentage once beyond useful life
+    const fmvRatio =
+      profile.salvageFloorPct + (1 - profile.salvageFloorPct) * Math.pow(remainingRatio, 1.12);
+    const depreciatedFmvUsd = Math.round(replacementCostUsd * fmvRatio);
+
+    // Deterministic 24-Month CapEx Reserve by Remaining Useful Life:
+    // - If class is past useful life (remainingYears == 0): 42% near-term staggered replacement reserve
+    // - If remainingYears <= 2: 28% near-term replacement reserve
+    // - If remainingYears <= 4: linear ramp from 6% to 22% (preventative overhaul/staging)
+    // - If remainingYears > 4: $0 immediate 24-mo replacement haircut (covered by ongoing 6% OpEx maint.)
+    let capExReserveRate = 0;
+    if (remainingYears <= 0) {
+      capExReserveRate = 0.42;
+    } else if (remainingYears <= 2) {
+      capExReserveRate = 0.28 + ((2 - remainingYears) / 2) * 0.12;
+    } else if (remainingYears <= 4) {
+      capExReserveRate = 0.06 + ((4 - remainingYears) / 2) * 0.16;
+    }
+    const capExReserve24MoUsd = Math.round(replacementCostUsd * capExReserveRate);
+
+    totalReplacementCostUsd += replacementCostUsd;
+    totalDepreciatedFmvUsd += depreciatedFmvUsd;
+    weightedRemainingLifeNumerator += replacementCostUsd * remainingRatio;
+    weightedRemainingYearsNumerator += replacementCostUsd * remainingYears;
+    total24MonthCapExReserveUsd += capExReserve24MoUsd;
+
+    return {
+      classId,
+      label: profile.label,
+      unitCount,
+      usefulLifeYears: profile.usefulLifeYears,
+      averageAgeYears: classAge,
+      remainingUsefulLifeYears: remainingYears,
+      remainingLifePct,
+      replacementCostUsd,
+      depreciatedFmvUsd,
+      capExReserve24MoUsd,
+    };
+  });
+
+  const assetWeightedRemainingLifePct =
+    totalReplacementCostUsd > 0
+      ? Math.round((weightedRemainingLifeNumerator / totalReplacementCostUsd) * 100)
+      : 0;
+  const assetWeightedRemainingLifeYears =
+    totalReplacementCostUsd > 0
+      ? Number((weightedRemainingYearsNumerator / totalReplacementCostUsd).toFixed(1))
+      : 0;
+
+  return {
+    totalMachines: counts.front_load_200g + counts.top_load_washer + counts.stack_dryer,
+    totalReplacementCostUsd,
+    totalDepreciatedFmvUsd,
+    assetWeightedRemainingLifePct,
+    assetWeightedRemainingLifeYears,
+    total24MonthCapExReserveUsd: Math.round(total24MonthCapExReserveUsd / 500) * 500,
+    classes,
+  };
+}
+

@@ -34,14 +34,24 @@ export interface WasherClassSpec {
   category: 'top_load' | 'front_load';
   totalGalPerCycle: number;
   isHeavyCapacity: boolean;
+  /** Peak simultaneous drain dump flow rate (GPM) during rinse/extract discharge */
+  peakDrainGpm: number;
+  /** Typical 208V 3-phase full-load operating amperage (A) */
+  threePhase208vAmps: number;
 }
 
 export interface DryerClassSpec {
   id: DryerClassId;
   label: string;
   pocketsPerUnit: number;
+  /** Laundry poundage capacity per cabinet (all pockets combined) */
+  totalCapacityLbs: number;
   btuHr: number;
   makeupAirSqIn: number;
+  /** Rated exhaust airflow per dryer cabinet (CFM) */
+  exhaustCfmPerUnit: number;
+  /** Typical 208V 3-phase blower/drive amperage per cabinet (A) */
+  threePhase208vAmps: number;
   exhaustDiameterIn: 8 | 10;
 }
 
@@ -53,6 +63,8 @@ export const WASHER_CLASS_SPECS: readonly WasherClassSpec[] = [
     category: 'top_load',
     totalGalPerCycle: 24,
     isHeavyCapacity: false,
+    peakDrainGpm: 10,
+    threePhase208vAmps: 2.8,
   },
   {
     id: 'top_load_standard',
@@ -61,6 +73,8 @@ export const WASHER_CLASS_SPECS: readonly WasherClassSpec[] = [
     category: 'top_load',
     totalGalPerCycle: 36,
     isHeavyCapacity: false,
+    peakDrainGpm: 12,
+    threePhase208vAmps: 3.2,
   },
   {
     id: 'front_20',
@@ -69,6 +83,8 @@ export const WASHER_CLASS_SPECS: readonly WasherClassSpec[] = [
     category: 'front_load',
     totalGalPerCycle: 34,
     isHeavyCapacity: false,
+    peakDrainGpm: 14,
+    threePhase208vAmps: 3.6,
   },
   {
     id: 'front_30',
@@ -77,6 +93,8 @@ export const WASHER_CLASS_SPECS: readonly WasherClassSpec[] = [
     category: 'front_load',
     totalGalPerCycle: 48,
     isHeavyCapacity: false,
+    peakDrainGpm: 18,
+    threePhase208vAmps: 4.8,
   },
   {
     id: 'front_40',
@@ -85,6 +103,8 @@ export const WASHER_CLASS_SPECS: readonly WasherClassSpec[] = [
     category: 'front_load',
     totalGalPerCycle: 52,
     isHeavyCapacity: true,
+    peakDrainGpm: 22,
+    threePhase208vAmps: 6.2,
   },
   {
     id: 'front_50',
@@ -93,6 +113,8 @@ export const WASHER_CLASS_SPECS: readonly WasherClassSpec[] = [
     category: 'front_load',
     totalGalPerCycle: 58,
     isHeavyCapacity: true,
+    peakDrainGpm: 25,
+    threePhase208vAmps: 7.4,
   },
   {
     id: 'front_60',
@@ -101,6 +123,8 @@ export const WASHER_CLASS_SPECS: readonly WasherClassSpec[] = [
     category: 'front_load',
     totalGalPerCycle: 66,
     isHeavyCapacity: true,
+    peakDrainGpm: 28,
+    threePhase208vAmps: 8.8,
   },
   {
     id: 'front_80',
@@ -109,6 +133,8 @@ export const WASHER_CLASS_SPECS: readonly WasherClassSpec[] = [
     category: 'front_load',
     totalGalPerCycle: 78,
     isHeavyCapacity: true,
+    peakDrainGpm: 34,
+    threePhase208vAmps: 11.5,
   },
   {
     id: 'front_100',
@@ -117,6 +143,8 @@ export const WASHER_CLASS_SPECS: readonly WasherClassSpec[] = [
     category: 'front_load',
     totalGalPerCycle: 92,
     isHeavyCapacity: true,
+    peakDrainGpm: 40,
+    threePhase208vAmps: 14.2,
   },
 ] as const;
 
@@ -125,40 +153,55 @@ export const DRYER_CLASS_SPECS: readonly DryerClassSpec[] = [
     id: 'single_30',
     label: '30 lb Single Pocket Dryer',
     pocketsPerUnit: 1,
+    totalCapacityLbs: 30,
     btuHr: 73_000,
     makeupAirSqIn: 110,
+    exhaustCfmPerUnit: 400,
+    threePhase208vAmps: 2.5,
     exhaustDiameterIn: 8,
   },
   {
     id: 'single_35',
     label: '35 lb Single Pocket Dryer',
     pocketsPerUnit: 1,
+    totalCapacityLbs: 35,
     btuHr: 90_000,
     makeupAirSqIn: 144,
+    exhaustCfmPerUnit: 500,
+    threePhase208vAmps: 3.0,
     exhaustDiameterIn: 8,
   },
   {
     id: 'single_55',
     label: '55 lb Single Pocket Dryer',
     pocketsPerUnit: 1,
+    totalCapacityLbs: 55,
     btuHr: 112_000,
     makeupAirSqIn: 144,
+    exhaustCfmPerUnit: 650,
+    threePhase208vAmps: 3.8,
     exhaustDiameterIn: 8,
   },
   {
     id: 'stack_30',
     label: '30 lb Stack Dryer (2×30)',
     pocketsPerUnit: 2,
+    totalCapacityLbs: 60,
     btuHr: 146_000,
     makeupAirSqIn: 220,
+    exhaustCfmPerUnit: 800,
+    threePhase208vAmps: 4.6,
     exhaustDiameterIn: 8,
   },
   {
     id: 'stack_45',
     label: '45/50 lb Stack Dryer (2×45/50)',
     pocketsPerUnit: 2,
+    totalCapacityLbs: 90,
     btuHr: 190_000,
     makeupAirSqIn: 288,
+    exhaustCfmPerUnit: 1_100,
+    threePhase208vAmps: 5.8,
     exhaustDiameterIn: 10,
   },
 ] as const;
@@ -374,6 +417,8 @@ export interface DryerVentAndGasResult {
   baseMakeupAirSqIn: number;
   adjustedMakeupAirSqIn: number;
   adjustedMakeupAirSqFt: number;
+  /** Exact required make-up air airflow (CFM) combining dryer exhaust + combustion air */
+  totalMakeupAirCfm: number;
   recommendedManifoldCount: number;
   stationsPerManifold: number;
   baseExhaustStartIn: 8 | 10;
@@ -427,6 +472,7 @@ export function calculateDryerVentAndGasSizing(
   let totalDryerPockets = 0;
   let dryerTotalBtuHr = 0;
   let baseMakeupAirSqIn = 0;
+  let dryerExhaustCfm = 0;
   let hasTenInchDryers = false;
 
   for (const spec of DRYER_CLASS_SPECS) {
@@ -435,6 +481,7 @@ export function calculateDryerVentAndGasSizing(
     totalDryerPockets += count * spec.pocketsPerUnit;
     dryerTotalBtuHr += count * spec.btuHr;
     baseMakeupAirSqIn += count * spec.makeupAirSqIn;
+    dryerExhaustCfm += count * spec.exhaustCfmPerUnit;
     if (count > 0 && spec.exhaustDiameterIn === 10) {
       hasTenInchDryers = true;
     }
@@ -450,6 +497,9 @@ export function calculateDryerVentAndGasSizing(
   if (input.hasLouversOrScreens) makeupFactor *= 1.3;
   const adjustedMakeupAirSqIn = Math.ceil(baseMakeupAirSqIn * makeupFactor);
   const adjustedMakeupAirSqFt = Number((adjustedMakeupAirSqIn / 144).toFixed(2));
+  // Combustion air (~10 CFM per 40,000 BTU/hr) + 100% dryer exhaust replacement CFM
+  const combustionAirCfm = Math.round((combinedFacilityBtuHr / 40_000) * 10);
+  const totalMakeupAirCfm = Math.round(dryerExhaustCfm + combustionAirCfm);
 
   const recommendedManifoldCount = totalDryerUnits === 0 ? 0 : Math.ceil(totalDryerUnits / 12);
   const stationsPerManifold =
@@ -511,6 +561,7 @@ export function calculateDryerVentAndGasSizing(
     baseMakeupAirSqIn,
     adjustedMakeupAirSqIn,
     adjustedMakeupAirSqFt,
+    totalMakeupAirCfm,
     recommendedManifoldCount,
     stationsPerManifold,
     baseExhaustStartIn,
@@ -737,3 +788,163 @@ export function mapActiveDealTiersToFleet(
 
   return { washers, dryers };
 }
+
+// ============================================================================
+// 4. FACILITY BALANCE (1.5x–2.0x DRYER:WASHER RATIO), SANITARY DRAIN GPM & 3-PHASE ELECTRICAL
+// ============================================================================
+
+export const MIN_OPTIMAL_DRYER_WASHER_RATIO = 1.5;
+export const MAX_OPTIMAL_DRYER_WASHER_RATIO = 2.0;
+
+export interface FacilityBalanceAndUtilitiesInput {
+  washerFleet: Partial<WasherFleetCounts>;
+  dryerFleet: Partial<DryerFleetCounts>;
+  waterHeaterInputBtuHr?: number;
+  /** Simultaneous washer dump diversity factor (default 0.35 = 35% of washers dumping simultaneously on peak Sunday) */
+  drainSimultaneityFactor?: number;
+  /** Store HVAC + lighting + auxiliary 208V 3-phase amperage allowance (default 65A) */
+  auxiliaryStoreAmps208v?: number;
+}
+
+export interface FacilityBalanceAndUtilitiesResult {
+  totalWasherCapacityLbs: number;
+  totalDryerCapacityLbs: number;
+  dryerToWasherRatio: number;
+  ratioStatus: 'optimal_1_5_to_2_0' | 'undersized_dryers' | 'oversized_dryers';
+  recommendedDryerLbsMin: number;
+  recommendedDryerLbsMax: number;
+  dryerCapacityAdjustmentLbs: number;
+  ratioGuidance: string;
+  // Makeup Air CFM
+  dryerExhaustCfm: number;
+  combustionAirCfm: number;
+  totalMakeupAirCfm: number;
+  // Sanitary Drain GPM
+  connectedPeakDrainGpm: number;
+  peakSanitaryDrainGpm: number;
+  recommendedTroughSpec: string;
+  recommendedSewerMainIn: 4 | 6 | 8;
+  minLintInterceptorGal: number;
+  // 3-Phase Electrical Amperage (208V & 240V)
+  washerConnected208vAmps: number;
+  dryerConnected208vAmps: number;
+  auxiliary208vAmps: number;
+  threePhase208vAmps: number;
+  threePhase240vAmps: number;
+  recommendedMainPanelAmps: 200 | 400 | 600 | 800;
+  electricalSpecSummary: string;
+}
+
+export function calculateFacilityBalanceAndUtilities(
+  input: FacilityBalanceAndUtilitiesInput
+): FacilityBalanceAndUtilitiesResult {
+  const simultaneity = clampRange(input.drainSimultaneityFactor ?? 0.35, 0.2, 0.75);
+  const auxiliary208vAmps = clampRange(input.auxiliaryStoreAmps208v ?? 65, 20, 250);
+
+  let totalWasherCapacityLbs = 0;
+  let connectedPeakDrainGpm = 0;
+  let washerConnected208vAmps = 0;
+
+  for (const spec of WASHER_CLASS_SPECS) {
+    const count = clampNonNegativeInt(input.washerFleet[spec.id]);
+    totalWasherCapacityLbs += count * spec.capacityLbs;
+    connectedPeakDrainGpm += count * spec.peakDrainGpm;
+    washerConnected208vAmps += count * spec.threePhase208vAmps;
+  }
+
+  let totalDryerCapacityLbs = 0;
+  let dryerExhaustCfm = 0;
+  let dryerTotalBtuHr = 0;
+  let dryerConnected208vAmps = 0;
+
+  for (const spec of DRYER_CLASS_SPECS) {
+    const count = clampNonNegativeInt(input.dryerFleet[spec.id]);
+    totalDryerCapacityLbs += count * spec.totalCapacityLbs;
+    dryerExhaustCfm += count * spec.exhaustCfmPerUnit;
+    dryerTotalBtuHr += count * spec.btuHr;
+    dryerConnected208vAmps += count * spec.threePhase208vAmps;
+  }
+
+  // 1.5x – 2.0x Dryer-to-Washer Poundage Capacity Ratio Enforcement
+  const dryerToWasherRatio =
+    totalWasherCapacityLbs > 0
+      ? Number((totalDryerCapacityLbs / totalWasherCapacityLbs).toFixed(2))
+      : 0;
+  const recommendedDryerLbsMin = Math.round(totalWasherCapacityLbs * MIN_OPTIMAL_DRYER_WASHER_RATIO);
+  const recommendedDryerLbsMax = Math.round(totalWasherCapacityLbs * MAX_OPTIMAL_DRYER_WASHER_RATIO);
+
+  let ratioStatus: FacilityBalanceAndUtilitiesResult['ratioStatus'] = 'optimal_1_5_to_2_0';
+  let dryerCapacityAdjustmentLbs = 0;
+  let ratioGuidance = `Balanced at ${dryerToWasherRatio.toFixed(2)}× dryer-to-washer poundage (within institutional 1.5×–2.0× target band).`;
+
+  if (totalWasherCapacityLbs > 0 && dryerToWasherRatio < MIN_OPTIMAL_DRYER_WASHER_RATIO) {
+    ratioStatus = 'undersized_dryers';
+    dryerCapacityAdjustmentLbs = Math.max(0, recommendedDryerLbsMin - totalDryerCapacityLbs);
+    const stacksToAdd = Math.ceil(dryerCapacityAdjustmentLbs / 60);
+    ratioGuidance = `Dryer bottleneck (${dryerToWasherRatio.toFixed(2)}× < 1.50× floor). Add ~${dryerCapacityAdjustmentLbs} lbs of dryer capacity (~${stacksToAdd} × 30 lb stacks) to prevent weekend queue stalls.`;
+  } else if (totalWasherCapacityLbs > 0 && dryerToWasherRatio > MAX_OPTIMAL_DRYER_WASHER_RATIO) {
+    ratioStatus = 'oversized_dryers';
+    dryerCapacityAdjustmentLbs = -Math.max(0, totalDryerCapacityLbs - recommendedDryerLbsMax);
+    ratioGuidance = `Dryer floor overbuilt (${dryerToWasherRatio.toFixed(2)}× > 2.00× ceiling). Reallocating ~${Math.abs(dryerCapacityAdjustmentLbs)} lbs of excess dryer capacity toward 40–60 lb washers increases revenue/sq ft.`;
+  }
+
+  // Exact Makeup Air CFM
+  const combinedBtuHr = dryerTotalBtuHr + Math.max(0, Math.round(input.waterHeaterInputBtuHr ?? 0));
+  const combustionAirCfm = Math.round((combinedBtuHr / 40_000) * 10);
+  const totalMakeupAirCfm = Math.round(dryerExhaustCfm + combustionAirCfm);
+
+  // Exact Sanitary Drain GPM & Sewer Main Sizing
+  const peakSanitaryDrainGpm = Number((connectedPeakDrainGpm * simultaneity).toFixed(1));
+  const recommendedSewerMainIn: 4 | 6 | 8 =
+    peakSanitaryDrainGpm > 320 ? 8 : peakSanitaryDrainGpm > 135 ? 6 : 4;
+  const recommendedTroughSpec =
+    peakSanitaryDrainGpm > 250
+      ? '12" W × 14" D sloped concrete drain trough (dual 4" traps into 6"–8" main)'
+      : peakSanitaryDrainGpm > 110
+        ? '10" W × 12" D sloped concrete drain trough (4" traps into 6" main)'
+        : '8" W × 10" D sloped drain trough (3"–4" traps into 4" main)';
+  const minLintInterceptorGal = Math.max(
+    100,
+    Math.ceil((peakSanitaryDrainGpm * 1.5) / 50) * 50
+  );
+
+  // Exact 3-Phase Electrical Amperage (208V & 240V) with 125% NEC Continuous Load Factor
+  const raw208vAmps = washerConnected208vAmps + dryerConnected208vAmps + auxiliary208vAmps;
+  const threePhase208vAmps = Math.ceil(raw208vAmps * 1.25);
+  const threePhase240vAmps = Math.ceil(threePhase208vAmps * (208 / 240));
+  const recommendedMainPanelAmps: 200 | 400 | 600 | 800 =
+    threePhase208vAmps <= 185
+      ? 200
+      : threePhase208vAmps <= 370
+        ? 400
+        : threePhase208vAmps <= 560
+          ? 600
+          : 800;
+
+  return {
+    totalWasherCapacityLbs,
+    totalDryerCapacityLbs,
+    dryerToWasherRatio,
+    ratioStatus,
+    recommendedDryerLbsMin,
+    recommendedDryerLbsMax,
+    dryerCapacityAdjustmentLbs,
+    ratioGuidance,
+    dryerExhaustCfm,
+    combustionAirCfm,
+    totalMakeupAirCfm,
+    connectedPeakDrainGpm: Math.round(connectedPeakDrainGpm),
+    peakSanitaryDrainGpm,
+    recommendedTroughSpec,
+    recommendedSewerMainIn,
+    minLintInterceptorGal,
+    washerConnected208vAmps: Number(washerConnected208vAmps.toFixed(1)),
+    dryerConnected208vAmps: Number(dryerConnected208vAmps.toFixed(1)),
+    auxiliary208vAmps: Math.round(auxiliary208vAmps),
+    threePhase208vAmps,
+    threePhase240vAmps,
+    recommendedMainPanelAmps,
+    electricalSpecSummary: `${recommendedMainPanelAmps}A 208Y/120V 3-Phase Main (${threePhase208vAmps}A NEC 125% demand · ${threePhase240vAmps}A @ 240V 3Φ)`,
+  };
+}
+

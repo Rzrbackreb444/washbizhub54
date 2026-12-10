@@ -5,6 +5,7 @@ import {
   buyerIntakeEmailSchema,
   createSignedUnsubscribeToken,
   createUnsubscribeToken,
+  DEFAULT_RESEND_FROM_EMAIL,
   dispatchViaResend,
   escapeHtml,
   freeGradeDripRequestSchema,
@@ -13,6 +14,7 @@ import {
   PRIVACY_POLICY_URL,
   purchaseReceiptRequestSchema,
   renderBuyerIntakeAdminAlert,
+  resolveVerifiedFromEmail,
   renderBuyerIntakeAutoResponder,
   renderFreeGradeDay0Email,
   renderFreeGradeDay2Email,
@@ -371,3 +373,151 @@ test('dispatchViaResend fails loud when RESEND_API_KEY is missing or Resend retu
     if (prevKey !== undefined) process.env.RESEND_API_KEY = prevKey;
   }
 });
+
+test('dispatchViaResend rejects unverifiable gmail.com sender domains and falls back cleanly for admin alerts on HTTP 403', async () => {
+  const payloads: Array<Record<string, unknown>> = [];
+  const sandboxFallbackFetch: typeof fetch = async (_url, init) => {
+    const body = JSON.parse(String(init?.body || '{}')) as Record<string, unknown>;
+    payloads.push(body);
+    const from = String(body.from || '');
+    const toList = Array.isArray(body.to) ? body.to : [];
+    if (from.includes('washbizhub.com')) {
+      return new Response(
+        JSON.stringify({
+          message:
+            'The washbizhub.com domain is not verified. Please, add and verify your domain on https://resend.com/domains',
+        }),
+        { status: 403, headers: { 'Content-Type': 'application/json' } }
+      );
+    }
+    if (from.includes('onboarding@resend.dev') && toList[0] === 'thelaundromatfb@gmail.com') {
+      return new Response(
+        JSON.stringify({
+          message:
+            'You can only send testing emails to your own email address (rzrbackreb444@gmail.com).',
+        }),
+        { status: 403, headers: { 'Content-Type': 'application/json' } }
+      );
+    }
+    return new Response(JSON.stringify({ id: 're_sandbox_ok_123' }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  };
+
+  // 1. Even if RESEND_FROM_EMAIL is misconfigured as a gmail.com address, never send gmail.com in `from`
+  const adminResult = await dispatchViaResend({
+    templateKey: 'cleanbi_activity_admin_alert',
+    to: 'thelaundromatfb@gmail.com',
+    cc: ['nick@washbizhub.com'],
+    subject: '[CLEANBI] Grade A Scan',
+    html: '<p>Alert</p>',
+    text: 'Alert',
+    metadataSummary: 'Unit test gmail.com sender fallback',
+    apiKeyOverride: 're_test_key',
+    fromEmailOverride: 'WashBizHub <thelaundromatfb@gmail.com>',
+    fetchImpl: sandboxFallbackFetch,
+  });
+
+  assert.equal(adminResult.status, 'sent');
+  assert.equal(adminResult.providerMessageId, 're_sandbox_ok_123');
+  assert.equal(adminResult.to, 'rzrbackreb444@gmail.com');
+  assert.equal(payloads.length, 3);
+  assert.equal(payloads[0].from, 'WashBizHub <nick@washbizhub.com>');
+  assert.equal(payloads[0].reply_to, 'thelaundromatfb@gmail.com');
+  assert.equal(payloads[1].from, 'WashBizHub <onboarding@resend.dev>');
+  assert.equal(payloads[1].cc, undefined);
+  assert.deepEqual(payloads[2].to, ['rzrbackreb444@gmail.com']);
+
+  // 2. Customer-facing emails never reroute to admin on 403 unverified domain — they fail loud
+  const customerResult = await dispatchViaResend({
+    templateKey: 'purchase_receipt',
+    to: 'customer@buyer.com',
+    subject: 'Receipt',
+    html: '<p>Receipt</p>',
+    text: 'Receipt',
+    metadataSummary: 'Unit test customer 403',
+    apiKeyOverride: 're_test_key',
+    fromEmailOverride: 'WashBizHub <nick@washbizhub.com>',
+    fetchImpl: sandboxFallbackFetch,
+  });
+  assert.equal(customerResult.status, 'failed');
+  assert.equal(customerResult.httpStatus, 403);
+  assert.equal(customerResult.to, 'customer@buyer.com');
+});
+
+test('resolveVerifiedFromEmail normalizes malformed env strings into strict Resend format and retries 422 invalid-from errors', async () => {
+  // Quoted Name <email>
+  assert.equal(
+    resolveVerifiedFromEmail('"WashBizHub <nick@washbizhub.com>"').fromEmail,
+    'WashBizHub <nick@washbizhub.com>'
+  );
+  // Quoted bare email
+  assert.equal(
+    resolveVerifiedFromEmail("'nick@washbizhub.com'").fromEmail,
+    'nick@washbizhub.com'
+  );
+  // Punctuation / dots / commas in display name (Resend rejects unquoted dots/commas with 422)
+  assert.equal(
+    resolveVerifiedFromEmail('WashBizHub, LLC. <nick@washbizhub.com>').fromEmail,
+    'WashBizHub LLC <nick@washbizhub.com>'
+  );
+  // Missing angle brackets
+  assert.equal(
+    resolveVerifiedFromEmail('WashBizHub nick@washbizhub.com').fromEmail,
+    'WashBizHub <nick@washbizhub.com>'
+  );
+  // Angle brackets without display name (Resend rejects bare <email>)
+  assert.equal(
+    resolveVerifiedFromEmail('<nick@washbizhub.com>').fromEmail,
+    'nick@washbizhub.com'
+  );
+  // mailto: prefix + trailing newline
+  assert.equal(
+    resolveVerifiedFromEmail('mailto:nick@washbizhub.com\r\n').fromEmail,
+    'nick@washbizhub.com'
+  );
+  // Unparseable garbage falls back cleanly
+  assert.equal(
+    resolveVerifiedFromEmail('not-an-email-at-all').fromEmail,
+    DEFAULT_RESEND_FROM_EMAIL
+  );
+
+  // Defensive HTTP 422 retry guard when custom from header is rejected by Resend
+  const seenFromHeaders: string[] = [];
+  const retry422Fetch: typeof fetch = async (_url, init) => {
+    const body = JSON.parse(String(init?.body || '{}')) as Record<string, unknown>;
+    seenFromHeaders.push(String(body.from || ''));
+    if (seenFromHeaders.length === 1) {
+      return new Response(
+        JSON.stringify({
+          message:
+            'Invalid `from` field. The email address needs to follow the `email@example.com` or `Name <email@example.com>` format.',
+        }),
+        { status: 422, headers: { 'Content-Type': 'application/json' } }
+      );
+    }
+    return new Response(JSON.stringify({ id: 're_422_recovered' }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  };
+
+  const recovered = await dispatchViaResend({
+    templateKey: 'buyer_intake_autoresponder',
+    to: 'buyer@example.com',
+    subject: 'Deal Scout Active',
+    html: '<p>Active</p>',
+    text: 'Active',
+    metadataSummary: 'Unit test 422 from retry',
+    apiKeyOverride: 're_test_key',
+    fromEmailOverride: 'Alerts <alerts@washbizhub.com>',
+    fetchImpl: retry422Fetch,
+  });
+
+  assert.equal(recovered.status, 'sent');
+  assert.equal(recovered.providerMessageId, 're_422_recovered');
+  assert.deepEqual(seenFromHeaders, ['Alerts <alerts@washbizhub.com>', DEFAULT_RESEND_FROM_EMAIL]);
+});
+
+

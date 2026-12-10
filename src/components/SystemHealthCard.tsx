@@ -11,7 +11,7 @@ import {
   Sparkles,
   Webhook,
 } from 'lucide-react';
-import { auth } from '../lib/firebase';
+import { useOtpAuth } from '../context/OtpAuthContext';
 
 interface IntegrationHealthItem {
   key: string;
@@ -59,6 +59,7 @@ interface StripeStatusResponse {
 }
 
 export default function SystemHealthCard() {
+  const { getUnifiedAuthToken } = useOtpAuth();
   const [health, setHealth] = useState<SystemHealthResponse | null>(null);
   const [stripeStatus, setStripeStatus] = useState<StripeStatusResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -71,7 +72,7 @@ export default function SystemHealthCard() {
     setLoading(true);
     setError(null);
     try {
-      const token = await auth.currentUser?.getIdToken();
+      const token = await getUnifiedAuthToken();
       if (!token) {
         setError('Admin authentication token unavailable.');
         return;
@@ -101,7 +102,7 @@ export default function SystemHealthCard() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [getUnifiedAuthToken]);
 
   useEffect(() => {
     void loadHealth();
@@ -125,7 +126,7 @@ export default function SystemHealthCard() {
     setStripeNotice(null);
     setSyncingStripe(true);
     try {
-      const token = await auth.currentUser?.getIdToken();
+      const token = await getUnifiedAuthToken();
       if (!token) {
         setStripeNotice({ kind: 'err', text: 'Admin session expired. Sign in again.' });
         return;

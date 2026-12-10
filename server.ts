@@ -80,6 +80,10 @@ import {
   validateWebhookUrlWithDns,
 } from './server/webhook-dispatcher.ts';
 import {
+  forwardLeadToGrandStageCrm,
+  isGrandStageCrmWebhookConfigured,
+} from './server/services/grandStageWebhook.ts';
+import {
   buildIndexNowUrlList,
   buildLlmsFullTxt,
   buildLlmsTxt,
@@ -111,19 +115,35 @@ import {
   InMemoryCreditLedgerStore,
 } from './server/services/creditLedgerService.ts';
 import {
+  ensureStripeComebackPromoCode,
   ensureStripeCreditPackCatalog,
   getCachedCreditPackCatalogSnapshot,
   RECOMMENDED_STRIPE_WEBHOOK_EVENTS,
 } from './server/services/stripeCatalogSync.ts';
 import { createFundingInquiryRouter } from './server/routes/fundingInquiry.ts';
 import { createBrokerDealReviewRouter } from './server/routes/brokerDealReview.ts';
+import { createBrokerInquiryRouter } from './server/routes/brokerInquiry.ts';
 import { createMarketplaceRouter } from './server/routes/marketplace.ts';
 import {
   buildSignedDownloadLinks,
   createPaidPdfGuardMiddleware,
   createTemplatesRouter,
 } from './server/routes/templates.ts';
+import { createAmazonPartsRouter } from './server/routes/amazonParts.ts';
+import { createBovEnrichmentRouter } from './server/routes/bovEnrichment.ts';
+import { createDealPacketRouter } from './server/routes/dealPacket.ts';
+import { createOtpAuthRouter } from './server/routes/otpAuth.ts';
+import {
+  createOutboundEmailRouter,
+  type AuthenticatedSenderActor,
+} from './server/routes/outboundEmail.ts';
+import { otpAuthService } from './server/services/otpAuthService.ts';
 import { createAnalyticsRouter } from './server/routes/analytics.ts';
+import {
+  createCronAutomationsRouter,
+  startAutomationScheduler,
+} from './server/routes/cronAutomations.ts';
+import { createDiagnosticsRouter } from './server/routes/diagnostics.ts';
 import {
   emitPlatformActivityAlert,
   trackCheckoutCompleted,
@@ -140,6 +160,7 @@ import {
 } from './server/services/cleanbiVideoService.ts';
 import { createFirebaseJwtVerifier } from './server/auth/firebaseJwt.ts';
 import { FirestoreRateAndQuotaStore } from './server/services/firestoreRateAndQuotaStore.ts';
+import { CostGuardService } from './server/services/costGuardService.ts';
 import {
   createGlobalRateLimitMiddleware,
   createSecurityHeadersMiddleware,
@@ -148,7 +169,26 @@ import {
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const PORT = Number(process.env.PORT || 3000);
+function resolveServerPort(): number {
+  const args = process.argv.slice(2);
+  for (let i = 0; i < args.length; i += 1) {
+    const arg = args[i];
+    if (arg === '--port' || arg === '-p') {
+      const next = Number(args[i + 1]);
+      if (Number.isInteger(next) && next > 0 && next < 65536) return next;
+    } else if (arg.startsWith('--port=')) {
+      const parsed = Number(arg.slice('--port='.length));
+      if (Number.isInteger(parsed) && parsed > 0 && parsed < 65536) return parsed;
+    }
+  }
+  if (process.env.NODE_ENV === 'production') {
+    const envPort = Number(process.env.PORT);
+    if (Number.isInteger(envPort) && envPort > 0 && envPort < 65536) return envPort;
+  }
+  return 3000;
+}
+
+const PORT = resolveServerPort();
 const ALERT_RECIPIENT = process.env.ALERT_EMAIL_TO || ADMIN_ALERT_EMAIL;
 
 function readFirebaseServerConfig(): {
@@ -223,7 +263,8 @@ async function checkFirestoreAdminRecord(uid: string, idToken: string): Promise<
 async function verifyAdminBearerToken(
   req: Request
 ): Promise<
-  { ok: true; email: string; uid: string; idToken: string } | { ok: false; status: number; error: string }
+  | { ok: true; email: string; uid: string; idToken: string; role?: 'master' | 'verified_user' | 'admin' }
+  | { ok: false; status: number; error: string }
 > {
   const authHeader = req.headers.authorization || '';
   const match = authHeader.match(/^Bearer\s+(.+)$/i);
@@ -233,6 +274,21 @@ async function verifyAdminBearerToken(
   const idToken = match[1].trim();
   if (!idToken || idToken.length > 8192) {
     return { ok: false, status: 401, error: 'Invalid Bearer token.' };
+  }
+
+  // Support verified Grand Stage Exits Email OTP sessions
+  if (otpAuthService.isOtpTokenFormat(idToken)) {
+    const otpVerified = otpAuthService.verifySessionToken(idToken);
+    if (!otpVerified.ok) {
+      return { ok: false, status: otpVerified.status, error: otpVerified.error };
+    }
+    return {
+      ok: true,
+      email: otpVerified.account.email,
+      uid: otpVerified.claims.sub,
+      idToken,
+      role: otpVerified.account.role,
+    };
   }
 
   const verified = await firebaseJwtVerifier.verifyIdToken(idToken);
@@ -257,7 +313,69 @@ async function verifyAdminBearerToken(
       error: 'Authenticated account is not an authorized WashBizHub broker admin.',
     };
   }
-  return { ok: true, email, uid, idToken };
+  return { ok: true, email, uid, idToken, role: 'admin' };
+}
+
+async function verifyMasterAccess(
+  req: Request
+): Promise<
+  { ok: true; email: string; isMaster: boolean } | { ok: false; status: number; error: string }
+> {
+  const verified = await verifyAdminBearerToken(req);
+  if (!verified.ok) {
+    return verified;
+  }
+  const isMaster = verified.role === 'master' || verified.role === 'admin';
+  return { ok: true, email: verified.email, isMaster };
+}
+
+async function verifySenderAccess(
+  req: Request
+): Promise<
+  | { ok: true; actor: AuthenticatedSenderActor }
+  | { ok: false; status: number; error: string }
+> {
+  const authHeader = req.headers.authorization || '';
+  const match = authHeader.match(/^Bearer\s+(.+)$/i);
+  if (!match) {
+    return {
+      ok: false,
+      status: 401,
+      error: 'Sign in with your Grand Stage Exits OTP account or Admin Google account to send emails.',
+    };
+  }
+  const token = match[1].trim();
+  if (otpAuthService.isOtpTokenFormat(token)) {
+    const otpVerified = otpAuthService.verifySessionToken(token);
+    if (!otpVerified.ok) {
+      return { ok: false, status: otpVerified.status, error: otpVerified.error };
+    }
+    return {
+      ok: true,
+      actor: {
+        email: otpVerified.account.email,
+        name: otpVerified.account.name,
+        role: otpVerified.account.role,
+      },
+    };
+  }
+
+  const adminVerified = await verifyAdminBearerToken(req);
+  if (!adminVerified.ok) {
+    return adminVerified;
+  }
+  return {
+    ok: true,
+    actor: {
+      email: adminVerified.email,
+      name:
+        adminVerified.email.toLowerCase() === 'n.kremers@grandstageexits.com' ||
+        adminVerified.email.toLowerCase() === 'nick@washbizhub.com'
+          ? 'Nicholas Kremers'
+          : adminVerified.email.split('@')[0],
+      role: 'admin',
+    },
+  };
 }
 
 async function verifyUserBearerToken(
@@ -274,6 +392,22 @@ async function verifyUserBearerToken(
   const idToken = match[1].trim();
   if (!idToken || idToken.length > 8192) {
     return { ok: false, status: 401, error: 'Invalid Authorization Bearer token.' };
+  }
+
+  if (otpAuthService.isOtpTokenFormat(idToken)) {
+    const otpVerified = otpAuthService.verifySessionToken(idToken);
+    if (!otpVerified.ok) {
+      return { ok: false, status: otpVerified.status, error: otpVerified.error };
+    }
+    return {
+      ok: true,
+      user: {
+        uid: otpVerified.claims.sub,
+        email: otpVerified.account.email,
+        emailVerified: true,
+        idToken,
+      },
+    };
   }
 
   const verified = await firebaseJwtVerifier.verifyIdToken(idToken);
@@ -316,6 +450,7 @@ function getClientIpHash(req: Request): string {
 
 // Persistent Firestore-backed store for rate limits, CLEANBI™ free quotas, and Stripe webhook deduplication
 const persistentQuotaStore = new FirestoreRateAndQuotaStore();
+const costGuard = new CostGuardService({ quotaStore: persistentQuotaStore });
 
 function resolveAppBaseUrl(req: Request): string {
   const configured = process.env.APP_URL?.trim();
@@ -390,6 +525,9 @@ const buyerAlertSchema = z.object({
   timeline: z.string().min(1).max(40),
   hotBuyer: z.boolean().optional().default(false),
   serviceInterests: z.array(z.string().max(40)).max(3).optional().default([]),
+  cleanbiGrade: z.string().max(32).optional().default(''),
+  propertyAddress: z.string().max(240).optional().default(''),
+  source: z.string().max(80).optional().default('buyer_intake'),
   notes: z.string().max(2000).optional().default(''),
 });
 
@@ -413,6 +551,8 @@ const sellerAlertSchema = z.object({
   sellingTimeline: z.enum(['immediate_30d', '3_6_months', '6_18_months', 'exploring']),
   motivatedSeller: z.boolean().optional().default(false),
   sellerInterests: z.array(z.string().max(40)).max(3).optional().default([]),
+  cleanbiGrade: z.string().max(32).optional().default(''),
+  source: z.string().max(80).optional().default('seller_intake'),
   notes: z.string().max(2000).optional().default(''),
 });
 
@@ -503,7 +643,11 @@ const stripeCheckoutSchema = z.object({
     'acquisition_memo',
     'buyer_bundle',
     'pro_monthly',
+    'pro_annual',
     'broker_elite',
+    'broker_elite_annual',
+    'service_guy_pro',
+    'service_guy_pro_annual',
     'template_business_plan',
     'template_startup_budget',
     'template_equipment_planner',
@@ -721,6 +865,32 @@ async function handleBuyerIntakeEmail(req: Request, res: Response) {
         })
       : { status: 'skipped' as const, errorMessage: '' };
 
+  // 4. Optional Grand Stage Exits CRM webhook forwarder (falls back cleanly to Firestore + admin email when unset)
+  const grandStageWebhookResult = await forwardLeadToGrandStageCrm({
+    leadType: 'buyer_match',
+    leadId: lead.buyerId,
+    source: lead.source || 'buyer_intake',
+    name: lead.name,
+    email: lead.email,
+    phone: lead.phone,
+    targetState: lead.targetStates.join(', ') || lead.targetLocation,
+    budget: budgetLabel,
+    timeline: timelineDisplay,
+    cleanbiGrade: lead.cleanbiGrade || '',
+    propertyAddress: lead.propertyAddress || lead.targetLocation,
+    metadata: {
+      targetLocation: lead.targetLocation,
+      targetStates: lead.targetStates,
+      minBudget: lead.minBudget,
+      maxBudget: lead.maxBudget,
+      liquidCapital: lead.liquidCapital,
+      liquidCashLabel,
+      hotBuyer: computedHotBuyer,
+      serviceInterests: interestsDisplay,
+      notes: lead.notes,
+    },
+  });
+
   const adminDelivered = adminLog.status === 'sent';
   const statusCode = adminDelivered ? 200 : adminLog.httpStatus || 502;
   if (!adminDelivered) {
@@ -736,6 +906,11 @@ async function handleBuyerIntakeEmail(req: Request, res: Response) {
     adminLog,
     logs,
     webhookResult,
+    grandStageWebhookResult: {
+      status: grandStageWebhookResult.status,
+      forwarded: grandStageWebhookResult.forwarded,
+      fallbackActive: grandStageWebhookResult.fallbackActive,
+    },
   });
 }
 
@@ -864,6 +1039,39 @@ async function handleSellerIntakeEmail(req: Request, res: Response) {
         })
       : { status: 'skipped' as const, errorMessage: '' };
 
+  // 4. Optional Grand Stage Exits CRM webhook forwarder (falls back cleanly to Firestore + admin email when unset)
+  const sellerBudgetDisplay = lead.needValuation
+    ? 'Need Valuation / BOV'
+    : `$${Math.round(lead.askingPrice).toLocaleString('en-US')}`;
+  const grandStageWebhookResult = await forwardLeadToGrandStageCrm({
+    leadType: 'seller_valuation',
+    leadId: lead.dealId,
+    source: lead.source || 'seller_intake',
+    name: lead.sellerName,
+    email: lead.sellerEmail,
+    phone: lead.sellerPhone,
+    targetState: lead.state,
+    budget: sellerBudgetDisplay,
+    timeline: timelineDisplay,
+    cleanbiGrade: lead.cleanbiGrade || '',
+    propertyAddress: lead.storeAddress,
+    metadata: {
+      city: lead.city,
+      askingPrice: lead.askingPrice,
+      needValuation: lead.needValuation,
+      monthlyGross: lead.monthlyGross,
+      monthlyRent: lead.monthlyRent,
+      leaseYearsRemaining: lead.leaseYearsRemaining,
+      realEstateIncluded: lead.realEstateIncluded,
+      washerCount: lead.washerCount,
+      dryerCount: lead.dryerCount,
+      avgEquipmentAgeYears: lead.avgEquipmentAgeYears,
+      motivatedSeller: computedMotivated,
+      sellerInterests: interestsDisplay,
+      notes: lead.notes,
+    },
+  });
+
   const adminDelivered = adminLog.status === 'sent';
   const statusCode = adminDelivered ? 200 : adminLog.httpStatus || 502;
   if (!adminDelivered) {
@@ -879,6 +1087,11 @@ async function handleSellerIntakeEmail(req: Request, res: Response) {
     adminLog,
     logs,
     webhookResult,
+    grandStageWebhookResult: {
+      status: grandStageWebhookResult.status,
+      forwarded: grandStageWebhookResult.forwarded,
+      fallbackActive: grandStageWebhookResult.fallbackActive,
+    },
   });
 }
 
@@ -1197,9 +1410,47 @@ async function startServer() {
     }
   );
 
+  // Field diagnostics AI endpoints (photo route uses scoped 6MB JSON parser before global 64KB cap)
+  app.use(
+    '/api/diagnostics',
+    createDiagnosticsRouter({
+      verifyUser: verifyUserBearerToken,
+      resolveOptionalAdmin: resolveOptionalVerifiedAdmin,
+      costGuard,
+      checkProSubscription: async (email: string) => {
+        const secretKey = process.env.STRIPE_SECRET_KEY?.trim();
+        if (!secretKey || !email) return false;
+        const stripe = createStripeClient(secretKey);
+        const ent = await checkActiveProSubscriptionForEmail(stripe, email);
+        return ent.hasActivePro;
+      },
+    })
+  );
+
+  // Admin-only daily cost-protection & cache telemetry (Maps/Gemini caps vs live usage)
+  app.get('/api/admin/cost-guard', async (req, res) => {
+    const authResult = await verifyAdminBearerToken(req);
+    if (!authResult.ok) {
+      res.status(authResult.status).json({ ok: false, error: authResult.error });
+      return;
+    }
+    const summary = await costGuard.getDailySummary();
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ ok: true, ...summary });
+  });
+
+  // Route-scoped high-limit multimodal Deal Packet parser (mounted before global 64kb JSON limit)
+  app.use('/api/bov', createDealPacketRouter({ checkRateLimit }));
+
   app.use(express.json({ limit: '64kb' }));
   app.use(express.urlencoded({ extended: false, limit: '32kb' }));
   app.use(createGlobalRateLimitMiddleware(persistentQuotaStore));
+
+  // Grand Stage Exits Email OTP Auth & Master Team Account Management
+  app.use('/api/auth', createOtpAuthRouter({ checkRateLimit, verifyMasterAccess }));
+
+  // Authenticated Send-To-Anyone BOV Report & Custom Broker Email Dispatch
+  app.use('/api/email', createOutboundEmailRouter({ verifySenderAccess, checkRateLimit }));
 
   app.get('/api/health', (_req, res) => {
     res.json({
@@ -1462,6 +1713,22 @@ async function startServer() {
       ? await cleanbiCreditStore.getBalance(verifiedUser.uid, verifiedUser.idToken)
       : null;
 
+    // Check persistent 14-day Firestore CLEANBI™ cache BEFORE deducting credits or calling Google Maps ($0 on cache hits)
+    const cachedLookup = await costGuard.addressCache.get(parsed.data.address);
+    let mapsDailyCap: { allowed: boolean; retryAfterSec: number; dailyLimit: number } | null = null;
+    if (!cachedLookup && !adminSession.isAdmin) {
+      mapsDailyCap = await costGuard.consumeDailyMapsLookup();
+      if (!mapsDailyCap.allowed) {
+        res.setHeader('Retry-After', String(mapsDailyCap.retryAfterSec));
+        res.status(429).json({
+          ok: false,
+          capReached: 'maps_daily_cap',
+          error: `Daily live Google Maps lookup budget cap (${mapsDailyCap.dailyLimit}/day) reached to protect operating costs. Cached addresses remain available and live lookups reset at midnight UTC.`,
+        });
+        return;
+      }
+    }
+
     // If free grades are exhausted (or user explicitly wants full competitor breakdown with credit balance),
     // atomically deduct 1 server-side credit for authenticated credit-pack holders.
     if (!gateDecision.allowed && !adminSession.isAdmin && !hasActivePro && verifiedUser) {
@@ -1531,10 +1798,26 @@ async function startServer() {
       }
     }
 
-    const result = await runLiveCleanbiLookup(parsed.data.address, {
-      apiKeys: resolveMapsApiKeyCandidates(),
-      censusApiKey: process.env.CENSUS_API_KEY?.trim(),
-    });
+    let result;
+    let cacheHit = false;
+    let cachedAtIso: string | undefined;
+    if (cachedLookup) {
+      cacheHit = true;
+      cachedAtIso = new Date(cachedLookup.cachedAtMs).toISOString();
+      costGuard.recordCleanbiCacheHit();
+      result = cachedLookup.payload;
+    } else {
+      if (adminSession.isAdmin) {
+        void costGuard.consumeDailyMapsLookup().catch(() => undefined);
+      }
+      result = await runLiveCleanbiLookup(parsed.data.address, {
+        apiKeys: resolveMapsApiKeyCandidates(),
+        censusApiKey: process.env.CENSUS_API_KEY?.trim(),
+      });
+      if (result.enrichmentMode === 'live_google_maps') {
+        void costGuard.addressCache.set(parsed.data.address, result).catch(() => undefined);
+      }
+    }
 
     // Unlock full 1/3/5-mile breakdown for Admin, Pro/Broker, or Credit Pack redemptions
     const payload = gateDecision.fullBreakdownUnlocked
@@ -1577,6 +1860,8 @@ async function startServer() {
 
     res.json({
       ...payload,
+      cacheHit,
+      ...(cachedAtIso ? { cachedAtIso } : {}),
       gated: false,
       creditDeducted,
       creditsRemaining,
@@ -1693,7 +1978,9 @@ async function startServer() {
         ok: true,
         stripeConfigured: Boolean(process.env.STRIPE_SECRET_KEY?.trim()),
         hasActivePro: true,
+        hasServiceGuyPro: true,
         tierId: 'broker_elite',
+        serviceGuyTierId: null,
         status: 'active',
         adminBypass: true,
       });
@@ -1706,7 +1993,9 @@ async function startServer() {
         ok: true,
         stripeConfigured: false,
         hasActivePro: false,
+        hasServiceGuyPro: false,
         tierId: null,
+        serviceGuyTierId: null,
         status: null,
         message:
           'Stripe subscription verification requires STRIPE_SECRET_KEY on the server. Authorized brokers can sign in with Google for immediate access.',
@@ -1873,10 +2162,17 @@ async function startServer() {
       );
       res.json({ ok: true, strategy, underwriting });
     } catch (err) {
-      const message =
+      const raw =
         err instanceof Error ? err.message : 'Gemini Deal Strategist request failed.';
-      console.error('[Broker Dossier Strategist FAIL]', message);
-      res.status(502).json({ error: message });
+      if (/\b402\b|RESOURCE_EXHAUSTED|\b429\b|quota|prepayment credits/i.test(raw)) {
+        const friendly =
+          'Gemini prepayment credits or quota are depleted on the attached API key. Add credits at ai.studio/projects or select an active billing-enabled key in Settings > Secrets.';
+        console.warn('[Broker Dossier Strategist Quota/Billing]', friendly);
+        res.status(429).json({ error: friendly, billingDepleted: true });
+        return;
+      }
+      console.error('[Broker Dossier Strategist FAIL]', raw);
+      res.status(502).json({ error: raw });
     }
   });
 
@@ -2032,6 +2328,16 @@ async function startServer() {
           optional: true,
           purpose:
             'Optional hook: auto-activates commercial building sq ft, tax assessment, and deed sale history.',
+        },
+        {
+          key: 'GRAND_STAGE_EXITS_CRM_WEBHOOK_URL',
+          label: 'Grand Stage Exits CRM Webhook Forwarder',
+          configured: isGrandStageCrmWebhookConfigured(),
+          scope: 'Server',
+          group: 'core',
+          optional: true,
+          purpose:
+            'Optional HTTPS webhook pushing buyer-match, seller valuation, and Broker/Elite inquiries to Grand Stage Exits CRM (falls back to Firestore + admin email when unset).',
         },
       ],
     });
@@ -2901,6 +3207,13 @@ async function startServer() {
     } catch (err) {
       const msg =
         err instanceof Error ? err.message : 'Failed to generate SEO article with Gemini.';
+      if (/\b402\b|RESOURCE_EXHAUSTED|\b429\b|quota|prepayment credits/i.test(msg)) {
+        const friendly =
+          'Gemini prepayment credits or quota are depleted on the attached API key. Add credits at ai.studio/projects or select an active billing-enabled key in Settings > Secrets.';
+        console.warn('[Blog Generator Quota/Billing]', friendly);
+        res.status(429).json({ ok: false, error: friendly, billingDepleted: true });
+        return;
+      }
       console.error('[Blog Generator FAIL]', msg);
       const statusCode = msg.includes('GEMINI_API_KEY') ? 503 : 502;
       res.status(statusCode).json({ ok: false, error: msg });
@@ -2924,12 +3237,32 @@ async function startServer() {
       return;
     }
 
-    if (parsed.data.forceRegenerate) {
-      const authResult = await verifyAdminBearerToken(req);
-      if (!authResult.ok) {
-        res.status(authResult.status).json({ ok: false, error: authResult.error });
-        return;
-      }
+    // If cached MP4 already exists and not forcing regeneration, return $0 cached status directly
+    if (!parsed.data.forceRegenerate && resolveExistingCleanbiVideoFile(__dirname)) {
+      res.json({ ok: true, ...getCleanbiVideoStatus(__dirname) });
+      return;
+    }
+
+    // Generating a brand-new Gemini Omni walkthrough video always requires a verified Broker Admin
+    const authResult = await verifyAdminBearerToken(req);
+    if (!authResult.ok) {
+      res.status(authResult.status).json({
+        ok: false,
+        requiresAdmin: true,
+        error: 'Broker admin sign-in is required to generate the master CLEANBI™ walkthrough video.',
+      });
+      return;
+    }
+
+    const videoCap = await costGuard.consumeDailyGeminiVideo();
+    if (!videoCap.allowed) {
+      res.setHeader('Retry-After', String(videoCap.retryAfterSec));
+      res.status(429).json({
+        ok: false,
+        capReached: 'video_daily_cap',
+        error: `Daily Gemini video generation safety cap (${videoCap.dailyLimit}/day) reached. Resets at midnight UTC.`,
+      });
+      return;
     }
 
     try {
@@ -2946,7 +3279,7 @@ async function startServer() {
       const lower = msg.toLowerCase();
       const statusCode = msg.includes('GEMINI_API_KEY')
         ? 503
-        : lower.includes('429') || lower.includes('resource_exhausted') || lower.includes('quota')
+        : lower.includes('402') || lower.includes('429') || lower.includes('resource_exhausted') || lower.includes('quota')
           ? 429
           : lower.includes('403') || lower.includes('permission_denied')
             ? 403
@@ -3041,13 +3374,13 @@ async function startServer() {
     })
   );
 
-  // Unit 10 Inline Pre-LOI Broker Deal Review Lead Intake (POST /api/broker/deal-review-lead)
-  app.use(
-    '/api/broker/deal-review-lead',
-    createBrokerDealReviewRouter({
-      resolveAppBaseUrl,
-    })
-  );
+  // Unit 10 Inline Pre-LOI Broker Deal Review & Broker / Elite Desk Inquiry Intake
+  const brokerDealReviewRouter = createBrokerDealReviewRouter({
+    resolveAppBaseUrl,
+  });
+  app.use('/api/broker/deal-review-lead', brokerDealReviewRouter);
+  app.use('/api/broker/elite-inquiry', brokerDealReviewRouter);
+  app.use('/api/broker/inquiry', createBrokerInquiryRouter());
 
   // Commercial Operator Templates & Workbooks (Stripe verification, email-only purchase recovery, HMAC-signed PDF downloads)
   app.use(
@@ -3090,11 +3423,12 @@ async function startServer() {
     })
   );
 
-  // WashBizHub Laundromat Marketplace (Mutual NDA Execution + 4-Pillar Smart Match Mandates)
+  // WashBizHub Laundromat Marketplace (Mutual NDA Execution + 4-Pillar Smart Match & Deal Scout Alerts)
   app.use(
     '/api/marketplace',
     createMarketplaceRouter({
       resolveAppBaseUrl,
+      verifyAdmin: verifyAdminBearerToken,
     })
   );
 
@@ -3107,6 +3441,21 @@ async function startServer() {
       checkRateLimit,
     })
   );
+
+  // Scheduled Automations Cron Endpoint (Drip Queue + Abandoned Cart Recovery)
+  app.use(
+    '/api/cron',
+    createCronAutomationsRouter({
+      verifyAdmin: verifyAdminBearerToken,
+      resolveAppBaseUrl,
+    })
+  );
+
+  // Amazon Associates Creators API (PA-API v5 successor) — Live Parts & Tools Lookup
+  app.use('/api/amazon', createAmazonPartsRouter());
+
+  // Silent Multi-API BOV Market Enrichment Pipeline (CLEANBI, Census, Walk Score, Places, Distance Matrix, Solar, EIA, ATTOM)
+  app.use('/api/bov', createBovEnrichmentRouter());
 
   // Explicit JSON HTTP 404 catch-all for any unregistered /api/* route
   app.use('/api', createApiNotFoundMiddleware());
@@ -3186,7 +3535,26 @@ async function startServer() {
     });
   } else {
     const distDir = path.resolve(__dirname, 'dist');
-    app.use(express.static(distDir, { index: false, maxAge: '7d' }));
+    app.use(
+      express.static(distDir, {
+        index: false,
+        maxAge: '7d',
+        setHeaders(res, filePath) {
+          const base = path.basename(filePath);
+          if (
+            base === 'sw.js' ||
+            base === 'registerSW.js' ||
+            base === 'manifest.webmanifest' ||
+            base === 'index.html' ||
+            base.startsWith('workbox-')
+          ) {
+            res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+          } else if (filePath.includes(`${path.sep}assets${path.sep}`)) {
+            res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+          }
+        },
+      })
+    );
     app.use(async (req, res, next) => {
       if (
         (req.method !== 'GET' && req.method !== 'HEAD') ||
@@ -3212,6 +3580,7 @@ async function startServer() {
         res
           .status(routeSeo.isNotFound ? 404 : 200)
           .setHeader('Content-Type', 'text/html; charset=utf-8')
+          .setHeader('Cache-Control', 'no-cache, must-revalidate')
           .send(finalHtml);
       } catch (err) {
         next(err);
@@ -3261,7 +3630,8 @@ async function startServer() {
     });
     const bootStripeKey = process.env.STRIPE_SECRET_KEY?.trim();
     if (bootStripeKey) {
-      void ensureStripeCreditPackCatalog(createStripeClient(bootStripeKey), {
+      const bootStripeClient = createStripeClient(bootStripeKey);
+      void ensureStripeCreditPackCatalog(bootStripeClient, {
         secretKey: bootStripeKey,
         env: process.env,
       }).catch((err) => {
@@ -3270,7 +3640,36 @@ async function startServer() {
           err instanceof Error ? err.message : String(err)
         );
       });
+      void ensureStripeComebackPromoCode(bootStripeClient, {
+        secretKey: bootStripeKey,
+        env: process.env,
+      })
+        .then((promo) => {
+          if (promo.status === 'synced') {
+            logStructured('info', 'stripe_comeback_promo_synced', {
+              code: promo.code,
+              createdCoupon: promo.createdCoupon,
+              createdPromotionCode: promo.createdPromotionCode,
+            });
+          }
+        })
+        .catch((err) => {
+          console.warn(
+            '[Stripe Promo Sync Warning]',
+            err instanceof Error ? err.message : String(err)
+          );
+        });
     }
+
+    const schedulerAppBaseUrl = (process.env.APP_URL || 'https://washbizhub.com')
+      .trim()
+      .replace(/\/+$/, '');
+    startAutomationScheduler({
+      appBaseUrl: schedulerAppBaseUrl,
+      intervalMinutes: 30,
+      onLog: (level, event, meta) => logStructured(level, event, meta),
+    });
+
     const bootEiaKey = process.env.EIA_API_KEY?.trim();
     if (bootEiaKey) {
       void warmAllStatesEiaCache({ apiKey: bootEiaKey })

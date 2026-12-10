@@ -16,7 +16,7 @@ test('evaluateLeaseRedFlags scores 100 and SBA Bankable when Real Estate is incl
   assert.equal(res.score, 100);
   assert.equal(res.verdict, 'SBA Bankable');
   assert.equal(res.redFlagCount, 0);
-  assert.equal(res.checks.length, 5);
+  assert.equal(res.checks.length, 8);
 });
 
 test('evaluateLeaseRedFlags marks clean 12-year lease <=16% rent as SBA Bankable', () => {

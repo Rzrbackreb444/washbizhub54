@@ -129,18 +129,18 @@ const WORKING_CAPITAL_PARTNERS: readonly PartnerCardSpec[] = [
 
 const EQUIPMENT_ANCILLARY_PARTNERS: readonly PartnerCardSpec[] = [
   {
-    id: 'aadvantage-laundry',
-    name: 'AAdvantage Laundry Systems',
-    badge: 'Nationwide · All 50 States',
+    id: 'oem-equipment-financing',
+    name: 'Multi-Brand OEM Equipment & Retool Desk',
+    badge: 'Neutral · All 50 States',
     summary:
-      'Nationwide Dexter & Continental Girbau commercial laundry equipment, replacement parts, store layout design, consultation, and direct equipment financing.',
+      'Compare factory-direct and authorized local distributor quotes across Speed Queen, Dexter, Huebsch, Continental Girbau, and Electrolux alongside commercial equipment financing.',
     highlights: [
-      'Authorized Dexter & Continental Girbau distributor nationwide',
-      'Full retool engineering, CAD store design & OEM parts support',
-      'Manufacturer-backed commercial equipment financing programs',
+      'Brand-neutral multi-quote comparison across 11 commercial manufacturers',
+      'Full retool CapEx modeling, 200G slab verification & OEM parts directories',
+      'Direct SBA 7(a) & commercial equipment lease-to-own financing intake',
     ],
-    ctaLabel: 'Get Equipment Quote (AAdvantage)',
-    outboundUrl: 'https://go.laundry.equipment/laundromat-fb-group-aadvantage-laundry',
+    ctaLabel: 'Compare OEM Retool Options',
+    outboundUrl: 'https://www.coinlaundry.org/connect/distributor-directory/',
     defaultPurpose: 'Equipment',
   },
   {

@@ -204,7 +204,7 @@ export default function DealLeversPanel({
                       'CLEANBI™ Location Multiplier Override'
                     )
                   }
-                  className={`min-h-[44px] md:min-h-[36px] px-2 py-1.5 rounded text-xs font-semibold transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2BB3A3] ${
+                  className={`min-h-[44px] md:min-h-[36px] px-1.5 sm:px-2 py-1.5 rounded text-[11px] sm:text-xs font-semibold leading-tight text-center transition-colors min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2BB3A3] ${
                     active
                       ? 'bg-[#1B365D] text-white'
                       : isProLocked
@@ -257,7 +257,7 @@ export default function DealLeversPanel({
                       'Books & Payment Verification Multiple Lever'
                     )
                   }
-                  className={`min-h-[44px] md:min-h-[36px] px-2 py-1.5 rounded text-xs font-semibold transition-colors truncate focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2BB3A3] ${
+                  className={`min-h-[44px] md:min-h-[36px] px-1.5 sm:px-2 py-1.5 rounded text-[11px] sm:text-xs font-semibold leading-tight text-center transition-colors min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2BB3A3] ${
                     active
                       ? 'bg-[#1B365D] text-white'
                       : isProLocked
@@ -354,7 +354,7 @@ export default function DealLeversPanel({
                       'Remaining Lease Term & SBA Haircut Lever'
                     )
                   }
-                  className={`min-h-[44px] md:min-h-[36px] px-2 py-1.5 rounded text-xs font-semibold transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2BB3A3] disabled:opacity-50 ${
+                  className={`min-h-[44px] md:min-h-[36px] px-1.5 sm:px-2 py-1.5 rounded text-[11px] sm:text-xs font-semibold leading-tight text-center transition-colors min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2BB3A3] disabled:opacity-50 ${
                     active
                       ? band === 'under_5'
                         ? 'bg-red-700 text-white'

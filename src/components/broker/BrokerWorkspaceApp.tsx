@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
@@ -13,6 +13,7 @@ import {
   Download,
   ExternalLink,
   FileSpreadsheet,
+  KeyRound,
   Landmark,
   Lock,
   LogOut,
@@ -53,18 +54,31 @@ import {
   WORKSPACE_SCOPE,
 } from '../../lib/firebase';
 import { SEO_METADATA } from '../../config/seoMetadata';
+import { GSE_CRM_INTAKE_URL } from '../../config/grand-stage-exits';
+import {
+  buildGseCrmIntakeUrl,
+  buildGseCrmParamsFromActiveSession,
+} from '../../lib/gseCrmHandoff';
+import { readBovHandoffSession } from '../BovValuationCalculatorView';
+import { readBovEnrichmentSession } from '../../lib/bovBrokerSnapshot';
 import SeoHead from '../SeoHead';
 import GlobalPublicFooter from '../GlobalPublicFooter';
-import BrokerDeskView from '../BrokerDeskView';
-import BuyersCrmTab from './BuyersCrmTab';
-import LiveDealDossierView from '../LiveDealDossierView';
-import UnderwritingBovView, { type UnderwritingTab } from '../UnderwritingBovView';
-import EmailAutomationView from '../EmailAutomationView';
-import AnalyticsCommandView from '../AnalyticsCommandView';
-import ContentSeoEngineView from '../ContentSeoEngineView';
-import PartnerMenuView from '../PartnerMenuView';
-import GoogleWorkspaceSuite from '../GoogleWorkspaceSuite';
+import PWAInstallButton from '../PWAInstallButton';
+import type { UnderwritingTab } from '../UnderwritingBovView';
 import type { BrokerDeal } from '../../engines/broker-underwriting';
+
+import { lazyWithRetry } from '../../utils/lazyWithRetry';
+
+// Tab-level code splitting keeps the initial /broker chunk lean while loading heavy desks on demand
+const BrokerDeskView = lazyWithRetry(() => import('../BrokerDeskView'));
+const BuyersCrmTab = lazyWithRetry(() => import('./BuyersCrmTab'));
+const LiveDealDossierView = lazyWithRetry(() => import('../LiveDealDossierView'));
+const UnderwritingBovView = lazyWithRetry(() => import('../UnderwritingBovView'));
+const EmailAutomationView = lazyWithRetry(() => import('../EmailAutomationView'));
+const AnalyticsCommandView = lazyWithRetry(() => import('../AnalyticsCommandView'));
+const ContentSeoEngineView = lazyWithRetry(() => import('../ContentSeoEngineView'));
+const PartnerMenuView = lazyWithRetry(() => import('../PartnerMenuView'));
+const GoogleWorkspaceSuite = lazyWithRetry(() => import('../GoogleWorkspaceSuite'));
 import {
   buildPortfolioExportCsv,
   type ParsedLocationImportRow,
@@ -88,20 +102,27 @@ import {
   type LocationSortConfig,
   type LocationStatusFilter,
 } from '../../engines/portfolio-batch';
-import CleanbiView from '../../components/CleanbiView';
-import CalculatorsView from '../../components/CalculatorsView';
-import DiagnosticsView from '../../components/DiagnosticsView';
-import EquipmentCatalogView from '../../components/EquipmentCatalogView';
-import MarketsFundingView from '../../components/MarketsFundingView';
-import MyStoresPortfolioMap from '../../components/MyStoresPortfolioMap';
-import BulkLocationImportModal from '../../components/BulkLocationImportModal';
+const CleanbiView = lazyWithRetry(() => import('../../components/CleanbiView'));
+const CalculatorsView = lazyWithRetry(() => import('../../components/CalculatorsView'));
+const DiagnosticsView = lazyWithRetry(() => import('../../components/DiagnosticsView'));
+const EquipmentCatalogView = lazyWithRetry(() => import('../../components/EquipmentCatalogView'));
+const MarketsFundingView = lazyWithRetry(() => import('../../components/MarketsFundingView'));
+const MyStoresPortfolioMap = lazyWithRetry(() => import('../../components/MyStoresPortfolioMap'));
+const BulkLocationImportModal = lazyWithRetry(() => import('../../components/BulkLocationImportModal'));
 import {
   InstitutionalEmptyState,
   WorkspaceBootScreen,
 } from '../../components/InstitutionalStates';
 import MaintenanceHealthCard from '../../components/MaintenanceHealthCard';
-import RevenueToRentEfficiencyChart from '../../components/RevenueToRentEfficiencyChart';
-import PortfolioRevenueTrendChart from '../../components/PortfolioRevenueTrendChart';
+const RevenueToRentEfficiencyChart = lazyWithRetry(
+  () => import('../../components/RevenueToRentEfficiencyChart')
+);
+const PortfolioRevenueTrendChart = lazyWithRetry(
+  () => import('../../components/PortfolioRevenueTrendChart')
+);
+const PortfolioRevenueForecastChart = lazyWithRetry(
+  () => import('../../components/PortfolioRevenueForecastChart')
+);
 import { PORTFOLIO_DATE_RANGE_OPTIONS } from '../../components/PortfolioDateRangePicker';
 import PortfolioSummaryCards from '../../components/PortfolioSummaryCards';
 import PerformanceScoreInfoTooltip from '../../components/PerformanceScoreInfoTooltip';
@@ -117,6 +138,7 @@ import {
 import { buildFilteredDashboardState } from '../../engines/portfolio-dashboard-metrics';
 import LocationStatusLegend, { LocationStatusBadge } from '../../components/LocationStatusLegend';
 import { useActiveDeal } from '../../context/ActiveDealContext';
+import { useOtpAuth } from '../../context/OtpAuthContext';
 import type {
   EquipmentCategory,
   EquipmentRecord,
@@ -199,10 +221,13 @@ export default function BrokerWorkspaceApp({
   isAdmin,
 }: BrokerWorkspaceAppProps) {
   const { syncPortfolio, syncedLocation } = useActiveDeal();
+  const { otpUser, isOtpAuthenticated, openAuthModal, logoutOtp, getUnifiedAuthToken } =
+    useOtpAuth();
   const getIdToken = useCallback(async () => {
-    if (!user) return '';
-    return user.getIdToken();
-  }, [user]);
+    const token = await getUnifiedAuthToken();
+    return token ?? '';
+  }, [getUnifiedAuthToken]);
+  const effectiveBrokerEmail = otpUser?.email ?? user?.email ?? '';
   const [authError, setAuthError] = useState<string | null>(null);
   const [signingIn, setSigningIn] = useState(false);
 
@@ -215,12 +240,13 @@ export default function BrokerWorkspaceApp({
     if (requestedTab === 'analytics') return 'analytics';
     if (requestedTab === 'buyers-crm') return 'buyers-crm';
     if (requestedTab === 'deal-dossier') return 'deal-dossier';
+    if (requestedTab === 'email-automation') return 'email-automation';
     if (requestedTab === 'calculators') return 'calculators';
     if (requestedTab === 'google-workspace') return 'google-workspace';
     if (requestedTab === 'underwriting') return 'underwriting';
     if (requestedTab === 'content-seo') return 'content-seo';
     if (requestedTab === 'overview') return 'overview';
-    return 'broker-desk';
+    return !user && isOtpAuthenticated ? 'email-automation' : 'broker-desk';
   });
   const [underwritingTab, setUnderwritingTab] = useState<UnderwritingTab>('water');
   const [prefilledDeal, setPrefilledDeal] = useState<BrokerDeal | null>(null);
@@ -274,7 +300,7 @@ export default function BrokerWorkspaceApp({
   }, []);
 
   useEffect(() => {
-    if (!authReady || !isAdmin) {
+    if (!authReady || !isAdmin || !user) {
       setLocations([]);
       setEquipment([]);
       setUnreadAlertCount(0);
@@ -383,7 +409,7 @@ export default function BrokerWorkspaceApp({
       unsubEquipment();
       unsubAlerts();
     };
-  }, [authReady, isAdmin]);
+  }, [authReady, isAdmin, user]);
 
   useEffect(() => {
     syncPortfolio(locations, equipment);
@@ -507,7 +533,7 @@ export default function BrokerWorkspaceApp({
 
   async function handleSignOut() {
     setAuthError(null);
-    await signOutAdmin();
+    await Promise.allSettled([logoutOtp(), signOutAdmin()]);
   }
 
 
@@ -531,7 +557,7 @@ export default function BrokerWorkspaceApp({
   }
 
   // Admin Authentication Gate protecting Broker Desk & Pipeline
-  if (!user || !isAdmin) {
+  if ((!user && !isOtpAuthenticated) || !isAdmin) {
     return (
       <div className="min-h-screen bg-slate-50 flex flex-col">
         <SeoHead
@@ -598,7 +624,7 @@ export default function BrokerWorkspaceApp({
                 WashBizHub Broker Command
               </h1>
               <p className="text-sm text-slate-600">
-                Sign in with your authorized broker Google account to access your private Seller Pipeline, Verified Buyer Roster, and live multi-device Firestore sync.
+                Sign in with your Grand Stage Exits Email OTP account (<span className="font-mono text-xs">n.kremers@grandstageexits.com</span>, <span className="font-mono text-xs">c.kipp@grandstageexits.com</span>, <span className="font-mono text-xs">info@grandstageexits.com</span>) or authorized broker Google account.
               </p>
             </div>
 
@@ -629,14 +655,31 @@ export default function BrokerWorkspaceApp({
               </p>
             )}
 
-            <button
-              type="button"
-              onClick={() => void handleGoogleSignIn()}
-              disabled={signingIn}
-              className="w-full min-h-[44px] px-4 py-2.5 rounded-md bg-[#0A1628] hover:bg-[#132542] disabled:opacity-60 text-white text-sm font-semibold transition-colors"
-            >
-              {signingIn ? 'Opening Google Sign-In...' : 'Sign In with Google'}
-            </button>
+            <div className="space-y-2.5">
+              <button
+                type="button"
+                data-testid="broker-signin-otp-btn"
+                onClick={() =>
+                  openAuthModal({
+                    contextNote:
+                      'Sign in with a 6-digit email OTP code to unlock Grand Stage Exits outbound email, BOV sharing, and team controls.',
+                  })
+                }
+                className="w-full min-h-[44px] px-4 py-2.5 rounded-md bg-[#C8A661] hover:bg-[#d8b873] text-[#0A1628] text-sm font-extrabold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+              >
+                <KeyRound className="w-4 h-4" aria-hidden="true" />
+                <span>Sign In with Grand Stage Exits Email OTP</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => void handleGoogleSignIn()}
+                disabled={signingIn}
+                className="w-full min-h-[44px] px-4 py-2.5 rounded-md bg-[#0A1628] hover:bg-[#132542] disabled:opacity-60 text-white text-sm font-semibold transition-colors cursor-pointer"
+              >
+                {signingIn ? 'Opening Google Sign-In...' : 'Sign In with Google'}
+              </button>
+            </div>
 
             <div className="pt-4 border-t border-slate-200 flex items-center justify-between text-xs text-slate-500">
               <span>Looking to buy a laundromat?</span>
@@ -1073,6 +1116,24 @@ export default function BrokerWorkspaceApp({
             <span>Sellers</span>
             <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
           </button>
+          <a
+            href={
+              buildGseCrmIntakeUrl(
+                buildGseCrmParamsFromActiveSession(
+                  readBovHandoffSession(),
+                  readBovEnrichmentSession(),
+                  { source: 'broker_workspace' }
+                )
+              ) || GSE_CRM_INTAKE_URL
+            }
+            target="_blank"
+            rel="noopener noreferrer"
+            data-testid="broker-gse-crm-intake-cta"
+            className="hidden lg:flex items-center gap-1 text-xs font-semibold text-[#E5C989] hover:text-white whitespace-nowrap"
+          >
+            <span>GSE Seller Intake</span>
+            <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+          </a>
           <button
             type="button"
             onClick={() => {
@@ -1179,9 +1240,15 @@ export default function BrokerWorkspaceApp({
           </nav>
 
           <div className="p-3.5 border-t border-slate-200 space-y-2">
-            <div className="text-[11px] text-slate-500 truncate" title={user.email ?? ''}>
-              {user.email}
+            <div className="text-[11px] text-slate-500 truncate" title={effectiveBrokerEmail}>
+              {effectiveBrokerEmail}
             </div>
+            {otpUser && (
+              <div className="inline-flex items-center px-2 py-0.5 rounded bg-[#0A1628] text-[#E5C989] text-[10px] font-mono font-bold uppercase">
+                {otpUser.role === 'master' ? 'Master OTP Session' : 'Verified OTP Session'}
+              </div>
+            )}
+            <PWAInstallButton variant="sidebar" />
             <button
               type="button"
               onClick={() => void handleSignOut()}
@@ -1213,6 +1280,16 @@ export default function BrokerWorkspaceApp({
           </div>
 
           <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-6xl w-full mx-auto min-w-0">
+            <Suspense
+              fallback={
+                <div className="py-16 flex flex-col items-center justify-center gap-3 text-slate-500">
+                  <div className="w-6 h-6 rounded-full border-2 border-[#0A1628] border-t-[#C8A661] animate-spin" />
+                  <span className="text-xs font-mono tracking-wider uppercase text-slate-500">
+                    Loading workspace module…
+                  </span>
+                </div>
+              }
+            >
             {section === 'broker-desk' && (
               <BrokerDeskView
                 onUnderwriteDeal={(deal) => {
@@ -1260,8 +1337,8 @@ export default function BrokerWorkspaceApp({
               <CalculatorsView
                 onOpenBrokerDossier={() => setSection('deal-dossier')}
                 isBrokerAdmin={isAdmin}
-                userEmail={user?.email ?? null}
-                emailVerified={user?.emailVerified ?? false}
+                userEmail={effectiveBrokerEmail || null}
+                emailVerified={Boolean(otpUser?.verified || user?.emailVerified)}
                 userRole={firestoreRole}
               />
             )}
@@ -1552,6 +1629,14 @@ export default function BrokerWorkspaceApp({
                   onResetFilters={resetPortfolioFilters}
                   dateRange={portfolioDateRange}
                   onDateRangeChange={setPortfolioDateRange}
+                />
+
+                <PortfolioRevenueForecastChart
+                  locations={filteredLocations}
+                  equipment={chartEquipment}
+                  totalLocationsCount={locations.length}
+                  isFiltered={dashboardState.isFiltered}
+                  onResetFilters={resetPortfolioFilters}
                 />
 
                 <RevenueToRentEfficiencyChart
@@ -2227,6 +2312,7 @@ export default function BrokerWorkspaceApp({
                 </section>
               </div>
             )}
+            </Suspense>
           </main>
         </div>
       </div>
@@ -2539,11 +2625,13 @@ export default function BrokerWorkspaceApp({
       )}
       {/* Bulk Import Locations Modal */}
       {activeModal === 'import-locations' && (
-        <BulkLocationImportModal
-          existingLocations={locations}
-          onClose={() => setActiveModal('none')}
-          onImport={handleBulkImportLocations}
-        />
+        <Suspense fallback={null}>
+          <BulkLocationImportModal
+            existingLocations={locations}
+            onClose={() => setActiveModal('none')}
+            onImport={handleBulkImportLocations}
+          />
+        </Suspense>
       )}
     </div>
   );

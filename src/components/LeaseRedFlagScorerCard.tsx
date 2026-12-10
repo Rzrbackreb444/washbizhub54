@@ -1,8 +1,18 @@
-import { AlertTriangle, CheckCircle2, FileWarning, Scale } from 'lucide-react';
-import type {
-  AssignmentClauseRisk,
-  DemolitionClauseRisk,
-  LeaseRedFlagResult,
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Download,
+  FileWarning,
+  Scale,
+} from 'lucide-react';
+import {
+  buildLeaseRedlineDocument,
+  type AssignmentClauseRisk,
+  type CamPassThroughRisk,
+  type DemolitionClauseRisk,
+  type HvacRoofLiabilityRisk,
+  type LeaseRedFlagResult,
+  type PersonalGuaranteeRisk,
 } from '../engines/lease-scorer';
 
 interface LeaseRedFlagScorerCardProps {
@@ -13,6 +23,13 @@ interface LeaseRedFlagScorerCardProps {
   onAssignmentClauseChange: (val: AssignmentClauseRisk) => void;
   demolitionClause: DemolitionClauseRisk;
   onDemolitionClauseChange: (val: DemolitionClauseRisk) => void;
+  camPassThroughRisk?: CamPassThroughRisk;
+  onCamPassThroughChange?: (val: CamPassThroughRisk) => void;
+  hvacRoofLiability?: HvacRoofLiabilityRisk;
+  onHvacRoofLiabilityChange?: (val: HvacRoofLiabilityRisk) => void;
+  personalGuaranteeRisk?: PersonalGuaranteeRisk;
+  onPersonalGuaranteeChange?: (val: PersonalGuaranteeRisk) => void;
+  propertyAddress?: string;
   result: LeaseRedFlagResult;
 }
 
@@ -24,6 +41,13 @@ export default function LeaseRedFlagScorerCard({
   onAssignmentClauseChange,
   demolitionClause,
   onDemolitionClauseChange,
+  camPassThroughRisk,
+  onCamPassThroughChange,
+  hvacRoofLiability,
+  onHvacRoofLiabilityChange,
+  personalGuaranteeRisk,
+  onPersonalGuaranteeChange,
+  propertyAddress = 'Subject Commercial Laundromat',
   result,
 }: LeaseRedFlagScorerCardProps) {
   const verdictTone =
@@ -40,15 +64,28 @@ export default function LeaseRedFlagScorerCard({
         ? 'text-amber-700'
         : 'text-red-700';
 
+  function handleDownloadRedlinePack() {
+    const content = buildLeaseRedlineDocument(result, propertyAddress);
+    const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `washbizhub-lease-redline-pack-${new Date().toISOString().slice(0, 10)}.txt`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    window.setTimeout(() => URL.revokeObjectURL(url), 4000);
+  }
+
   return (
     <section
       aria-label="Lease Red-Flag Scorer"
       className="bg-white border border-slate-200 rounded-lg overflow-hidden"
     >
-      <div className="px-4 py-3 bg-[#1B365D] text-white flex items-center justify-between gap-2">
+      <div className="px-4 py-3 bg-[#1B365D] text-white flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <Scale className="w-4 h-4 text-[#2BB3A3]" aria-hidden="true" />
-          <h3 className="text-sm font-bold">Lease Red-Flag Scorer</h3>
+          <h3 className="text-sm font-bold">Institutional Lease Red-Flag &amp; Haircut Scorer</h3>
         </div>
         <div className="flex items-center gap-2">
           <span className="font-mono text-sm font-bold tabular-nums text-white">
@@ -86,7 +123,7 @@ export default function LeaseRedFlagScorerCard({
 
             <label className="block space-y-1">
               <span className="block text-[11px] font-semibold text-slate-600">
-                Assignment Clause
+                Assignment / Sublet Clause
               </span>
               <select
                 value={assignmentClause}
@@ -103,7 +140,7 @@ export default function LeaseRedFlagScorerCard({
 
             <label className="block space-y-1">
               <span className="block text-[11px] font-semibold text-slate-600">
-                Demolition Clause
+                Demolition / Relocation
               </span>
               <select
                 value={demolitionClause}
@@ -114,21 +151,85 @@ export default function LeaseRedFlagScorerCard({
               >
                 <option value="none">None</option>
                 <option value="long_notice_buyout">Notice + Buyout</option>
-                <option value="active_demo_clause">Active Demo Clause</option>
+                <option value="active_demo_clause">Active Demo / Relocate</option>
               </select>
             </label>
+
+            {onCamPassThroughChange && (
+              <label className="block space-y-1">
+                <span className="block text-[11px] font-semibold text-slate-600">
+                  CAM / NNN Cap
+                </span>
+                <select
+                  value={camPassThroughRisk ?? 'gross_or_capped_5pct'}
+                  onChange={(e) =>
+                    onCamPassThroughChange(e.target.value as CamPassThroughRisk)
+                  }
+                  className="w-full min-h-[40px] lg:min-h-[34px] px-2 py-1 text-xs border border-slate-200 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-[#2BB3A3]"
+                >
+                  <option value="gross_or_capped_5pct">Capped &le;5%/yr or Gross</option>
+                  <option value="uncapped_controllable_cam">Uncapped Controllable CAM</option>
+                  <option value="uncapped_with_capital_passthrough">Uncapped + Capital Pass-Thru</option>
+                </select>
+              </label>
+            )}
+
+            {onHvacRoofLiabilityChange && (
+              <label className="block space-y-1">
+                <span className="block text-[11px] font-semibold text-slate-600">
+                  HVAC / Roof Liability
+                </span>
+                <select
+                  value={hvacRoofLiability ?? 'landlord_structural'}
+                  onChange={(e) =>
+                    onHvacRoofLiabilityChange(e.target.value as HvacRoofLiabilityRisk)
+                  }
+                  className="w-full min-h-[40px] lg:min-h-[34px] px-2 py-1 text-xs border border-slate-200 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-[#2BB3A3]"
+                >
+                  <option value="landlord_structural">Landlord Structural / Roof</option>
+                  <option value="tenant_capped_annual">Tenant Capped Repair</option>
+                  <option value="tenant_full_replacement">Tenant Full Roof &amp; HVAC</option>
+                </select>
+              </label>
+            )}
+
+            {onPersonalGuaranteeChange && (
+              <label className="block space-y-1">
+                <span className="block text-[11px] font-semibold text-slate-600">
+                  Personal Guarantee
+                </span>
+                <select
+                  value={personalGuaranteeRisk ?? 'burn_off_24mo'}
+                  onChange={(e) =>
+                    onPersonalGuaranteeChange(e.target.value as PersonalGuaranteeRisk)
+                  }
+                  className="w-full min-h-[40px] lg:min-h-[34px] px-2 py-1 text-xs border border-slate-200 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-[#2BB3A3]"
+                >
+                  <option value="burn_off_24mo">24-Mo Burn-Off &amp; Release</option>
+                  <option value="good_guy_limited">Rolling / Good-Guy Cap</option>
+                  <option value="uncapped_full_term">Uncapped Full-Term PG</option>
+                </select>
+              </label>
+            )}
           </div>
         )}
 
-        {/* Score Bar & Summary */}
-        <div className="space-y-1.5">
-          <div className="flex items-center justify-between text-xs">
+        {/* Score Bar, Dollar Haircut Summary & Download Redline CTA */}
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
             <span className="font-semibold text-[#1B365D]">
-              SBA Lease Bankability Score
+              SBA Lease Bankability &amp; Valuation Haircut
             </span>
-            <span className={`font-mono font-bold tabular-nums ${scoreColor}`}>
-              {result.score} / 100 · {result.redFlagCount} Red Flag{result.redFlagCount === 1 ? '' : 's'}
-            </span>
+            <div className="flex items-center gap-3 font-mono font-bold tabular-nums">
+              <span className={scoreColor}>
+                {result.score} / 100 · {result.redFlagCount} Red Flag{result.redFlagCount === 1 ? '' : 's'}
+              </span>
+              {result.totalLeaseHaircutUsd > 0 && (
+                <span className="text-red-700 bg-red-50 border border-red-200 px-2 py-0.5 rounded">
+                  -${result.totalLeaseHaircutUsd.toLocaleString('en-US')} Haircut
+                </span>
+              )}
+            </div>
           </div>
           <div className="w-full h-2 rounded-full bg-slate-100 overflow-hidden">
             <div
@@ -144,12 +245,22 @@ export default function LeaseRedFlagScorerCard({
               }}
             />
           </div>
+          <div className="flex justify-end pt-1">
+            <button
+              type="button"
+              onClick={handleDownloadRedlinePack}
+              className="min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-slate-300 bg-slate-50 hover:bg-slate-100 text-[#0A1628] text-[11px] font-bold cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5 text-[#1B7A78]" aria-hidden="true" />
+              <span>Download Lease Redline Negotiation Pack (.txt)</span>
+            </button>
+          </div>
         </div>
 
-        {/* 5 Clause Checks */}
+        {/* All Clause Checks with Dollar Haircuts + Redline Language */}
         <div className="divide-y divide-slate-100 border border-slate-200 rounded-md overflow-hidden">
           {result.checks.map((chk) => (
-            <div key={chk.id} className="p-3 bg-white space-y-1">
+            <div key={chk.id} className="p-3 bg-white space-y-1.5">
               <div className="flex items-start justify-between gap-2 text-xs">
                 <div className="flex items-center gap-1.5 font-semibold text-[#1B365D]">
                   {chk.status === 'pass' ? (
@@ -161,9 +272,16 @@ export default function LeaseRedFlagScorerCard({
                   )}
                   <span>{chk.label}</span>
                 </div>
-                <span className="font-mono text-[11px] font-semibold tabular-nums text-slate-600 shrink-0">
-                  {chk.points}/{chk.maxPoints}
-                </span>
+                <div className="flex items-center gap-2 shrink-0 font-mono text-[11px] tabular-nums">
+                  {chk.dollarHaircutUsd > 0 && (
+                    <span className="font-bold text-red-700">
+                      -${chk.dollarHaircutUsd.toLocaleString('en-US')}
+                    </span>
+                  )}
+                  <span className="font-semibold text-slate-600">
+                    {chk.points}/{chk.maxPoints}
+                  </span>
+                </div>
               </div>
               <div className="flex flex-wrap items-center justify-between gap-1 text-[11px]">
                 <span className="font-medium text-slate-700">{chk.reading}</span>
@@ -182,6 +300,12 @@ export default function LeaseRedFlagScorerCard({
               <p className="text-[11px] text-slate-600 leading-relaxed">
                 {chk.negotiationPrompt}
               </p>
+              {chk.status !== 'pass' && (
+                <div className="rounded bg-slate-50 border border-slate-200 px-2.5 py-1.5 text-[11px] text-slate-700">
+                  <span className="font-bold text-[#0A1628]">Redline Rider: </span>
+                  <span className="italic">“{chk.redlineClause}”</span>
+                </div>
+              )}
             </div>
           ))}
         </div>

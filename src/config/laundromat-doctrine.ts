@@ -309,7 +309,7 @@ export const DOCTRINE_COMMANDMENTS: readonly DoctrineCommandment[] = [
   {
     number: 10,
     title: 'Data Is the Truth',
-    rule: 'Track turns per day, revenue per square foot, and card/app penetration monthly—ignore broker folklore.',
+    rule: 'Track turns per day, revenue per square foot, and card/app penetration monthly—backed by transparent, lender-ready deal documentation.',
   },
   {
     number: 11,

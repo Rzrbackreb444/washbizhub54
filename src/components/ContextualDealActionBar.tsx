@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { brokerDealReviewSchema } from '../../shared/schemas/brokerDealReview';
 import { buildFundingDeepLink } from '../utils/fundingPrefill';
+import { GRAND_STAGE_COMPLIANCE_NOTICE } from '../config/brand-constants';
 
 export interface ContextualDealActionBarProps {
   address: string;
@@ -444,6 +445,10 @@ export default function ContextualDealActionBar({
                       {submitting ? 'Sending to Broker Desk...' : 'Send for Pre-LOI Broker Review'}
                     </span>
                   </button>
+
+                  <p className="rounded-lg border border-slate-700/80 bg-[#0F172A] px-3 py-2.5 text-[11px] leading-relaxed text-slate-300">
+                    {GRAND_STAGE_COMPLIANCE_NOTICE}
+                  </p>
                 </form>
               )}
             </div>

@@ -16,6 +16,8 @@ test('isRateLimitedRequest covers every POST /api/* route and paid external API 
   assert.equal(isRateLimitedRequest('GET', '/api/underwriting/intel').limited, true);
   assert.equal(isRateLimitedRequest('GET', '/api/templates/verify-session').limited, true);
   assert.equal(isRateLimitedRequest('POST', '/api/stripe/webhook').limited, false);
+  assert.equal(isRateLimitedRequest('POST', '/api/cron/run-automations').limited, false);
+  assert.equal(isRateLimitedRequest('GET', '/api/cron/status').limited, false);
   assert.equal(isRateLimitedRequest('GET', '/pricing').limited, false);
 });
 
@@ -56,8 +58,10 @@ test('security headers middleware sets CSP, HSTS, X-Content-Type-Options, X-Fram
   }
 });
 
-test('buildContentSecurityPolicy restricts frame-ancestors strictly to self in production', () => {
+test('buildContentSecurityPolicy restricts frame-ancestors strictly to self in production and allows PWA workers & manifest', () => {
   const prodCsp = buildContentSecurityPolicy({ isProduction: true });
   assert.ok(prodCsp.includes("frame-ancestors 'self'"));
   assert.equal(prodCsp.includes('unsafe-eval'), false);
+  assert.ok(prodCsp.includes("worker-src 'self' blob:"));
+  assert.ok(prodCsp.includes("manifest-src 'self'"));
 });

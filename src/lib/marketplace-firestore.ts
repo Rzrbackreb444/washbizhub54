@@ -24,10 +24,15 @@ import type {
   MarketplaceConfidentialVault,
   MarketplaceListing,
 } from '../engines/marketplace-matching';
+import {
+  DEFAULT_DEAL_SCOUT_PREFS,
+  type DealScoutAlertPreferences,
+} from '../engines/deal-scout';
 
 const LOCAL_NDA_STORAGE_KEY = 'wbh_marketplace_ndas_v1';
 const LOCAL_SHORTLIST_KEY = 'wbh_marketplace_shortlist_v1';
 const LOCAL_MANDATE_KEY = 'wbh_marketplace_mandate_v1';
+const LOCAL_DEAL_SCOUT_PREFS_KEY = 'wbh_deal_scout_prefs_v1';
 
 export interface StoredNdaUnlock {
   listingId: string;
@@ -103,6 +108,43 @@ export function saveLocalMandate(mandate: BuyerSmartMandate | null): void {
     } else {
       window.localStorage.setItem(LOCAL_MANDATE_KEY, JSON.stringify(mandate));
     }
+  } catch {
+    // Ignore storage restriction
+  }
+}
+
+export function loadLocalDealScoutPrefs(): DealScoutAlertPreferences {
+  if (typeof window === 'undefined') return { ...DEFAULT_DEAL_SCOUT_PREFS };
+  try {
+    const raw = window.localStorage.getItem(LOCAL_DEAL_SCOUT_PREFS_KEY);
+    if (!raw) return { ...DEFAULT_DEAL_SCOUT_PREFS };
+    const parsed = JSON.parse(raw) as Partial<DealScoutAlertPreferences>;
+    if (!parsed || typeof parsed !== 'object') return { ...DEFAULT_DEAL_SCOUT_PREFS };
+    return {
+      enabled: Boolean(parsed.enabled),
+      frequency:
+        parsed.frequency === 'daily' || parsed.frequency === 'weekly' ? parsed.frequency : 'instant',
+      triggers:
+        Array.isArray(parsed.triggers) && parsed.triggers.length > 0
+          ? parsed.triggers
+          : [...DEFAULT_DEAL_SCOUT_PREFS.triggers],
+      minMatchScore:
+        typeof parsed.minMatchScore === 'number' && Number.isFinite(parsed.minMatchScore)
+          ? Math.max(30, Math.min(95, Math.round(parsed.minMatchScore)))
+          : DEFAULT_DEAL_SCOUT_PREFS.minMatchScore,
+      buyerName: typeof parsed.buyerName === 'string' ? parsed.buyerName : '',
+      buyerEmail: typeof parsed.buyerEmail === 'string' ? parsed.buyerEmail : '',
+      buyerPhone: typeof parsed.buyerPhone === 'string' ? parsed.buyerPhone : '',
+      lastSyncedAtIso: typeof parsed.lastSyncedAtIso === 'string' ? parsed.lastSyncedAtIso : undefined,
+    };
+  } catch {
+    return { ...DEFAULT_DEAL_SCOUT_PREFS };
+  }
+}
+
+export function saveLocalDealScoutPrefs(prefs: DealScoutAlertPreferences): void {
+  try {
+    window.localStorage.setItem(LOCAL_DEAL_SCOUT_PREFS_KEY, JSON.stringify(prefs));
   } catch {
     // Ignore storage restriction
   }

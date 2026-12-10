@@ -5,6 +5,7 @@ import {
   buildMaintenanceHealthReport,
   buildPortfolioHistoricalTrend,
   buildPortfolioSummaryMetrics,
+  buildPortfolioThreeYearForecast,
   buildRevenueToRentEfficiencyMetrics,
   buildSparklineGeometry,
   calculateLocationPerformanceScore,
@@ -629,6 +630,83 @@ test('buildSparklineGeometry generates valid non-NaN SVG paths for improving, de
   assert.equal(empty.points.length, 0);
   assert.equal(empty.linePath, '');
 });
+
+test('buildPortfolioThreeYearForecast reconciles 36 monthly, 12 quarterly, and 3 annual buckets identically', () => {
+  const forecast = buildPortfolioThreeYearForecast(SAMPLE_LOCATIONS, SAMPLE_EQUIPMENT, {
+    referenceDate: new Date(2026, 10, 15),
+    projectionAssumptions: {
+      cleanbiBand: 'A',
+      valueAddChips: ['wdf', 'vend_price_lift'],
+    },
+  });
+
+  assert.equal(forecast.monthlySeries.length, 36);
+  assert.equal(forecast.quarterlySeries.length, 12);
+  assert.equal(forecast.yearSummaries.length, 3);
+  assert.ok(forecast.currentAnnualRunRate > 0);
+
+  // Sum of monthly buckets must match quarterly and annual totals to the exact dollar
+  const sumMonthlyBase = forecast.monthlySeries.reduce((s, p) => s + p.baseRevenue, 0);
+  const sumQuarterlyBase = forecast.quarterlySeries.reduce((s, p) => s + p.baseRevenue, 0);
+  const sumAnnualBase = forecast.yearSummaries.reduce((s, y) => s + y.baseRevenue, 0);
+  assert.equal(sumMonthlyBase, forecast.threeYearTotalBase);
+  assert.equal(sumQuarterlyBase, forecast.threeYearTotalBase);
+  assert.equal(sumAnnualBase, forecast.threeYearTotalBase);
+
+  const sumMonthlyUpside = forecast.monthlySeries.reduce((s, p) => s + p.upsideRevenue, 0);
+  const sumQuarterlyUpside = forecast.quarterlySeries.reduce((s, p) => s + p.upsideRevenue, 0);
+  assert.equal(sumMonthlyUpside, forecast.threeYearTotalUpside);
+  assert.equal(sumQuarterlyUpside, forecast.threeYearTotalUpside);
+
+  // Monotonic scenario ordering: upside >= base >= conservative at every period
+  for (const pt of forecast.monthlySeries) {
+    assert.ok(pt.upsideRevenue >= pt.baseRevenue);
+    assert.ok(pt.baseRevenue >= pt.conservativeRevenue);
+  }
+  assert.ok(forecast.threeYearTotalUpside > forecast.threeYearTotalBase);
+  assert.ok(forecast.threeYearTotalBase > forecast.threeYearTotalConservative);
+  assert.ok(forecast.year3AnnualBase > forecast.yearSummaries[0].baseRevenue);
+  assert.ok(forecast.cagrUpsidePercent > forecast.cagrBasePercent);
+  assert.ok(forecast.cagrBasePercent > forecast.cagrConservativePercent);
+  assert.ok(forecast.year3ExitValueUpside >= forecast.year3ExitValueBase);
+  assert.ok(forecast.year3ExitValueBase >= forecast.year3ExitValueConservative);
+  assert.ok(forecast.activeDrivers.some((d) => d.includes('Wash-Dry-Fold')));
+});
+
+test('buildPortfolioThreeYearForecast respects growth overrides, owned real estate, and empty portfolios', () => {
+  const ownedReForecast = buildPortfolioThreeYearForecast(SAMPLE_LOCATIONS, SAMPLE_EQUIPMENT, {
+    referenceDate: new Date(2026, 10, 15),
+    annualGrowthOverridePercent: 10,
+    projectionAssumptions: {
+      realEstateIncluded: true,
+    },
+  });
+
+  assert.equal(ownedReForecast.leaseEscalationPercent, 0);
+  assert.equal(ownedReForecast.baseAnnualRatePercent, 10);
+  // Rent stays flat across all 3 years when lease escalation is 0%
+  assert.equal(
+    ownedReForecast.yearSummaries[0].projectedRent,
+    ownedReForecast.yearSummaries[2].projectedRent
+  );
+
+  // Empty portfolio produces finite zeroes with zero NaN/Infinity
+  const emptyForecast = buildPortfolioThreeYearForecast([], [], {
+    referenceDate: new Date(2026, 10, 15),
+  });
+  assert.equal(emptyForecast.currentAnnualRunRate, 0);
+  assert.equal(emptyForecast.threeYearTotalBase, 0);
+  assert.equal(emptyForecast.threeYearTotalUpside, 0);
+  assert.equal(emptyForecast.cagrBasePercent, 0);
+  assert.equal(emptyForecast.monthlySeries.length, 36);
+  assert.equal(emptyForecast.quarterlySeries.length, 12);
+  assert.equal(emptyForecast.yearSummaries.length, 3);
+  for (const pt of emptyForecast.quarterlySeries) {
+    assert.equal(Number.isFinite(pt.baseRevenue), true);
+    assert.equal(Number.isFinite(pt.rentToRevenueBasePercent), true);
+  }
+});
+
 
 
 

@@ -1,7 +1,11 @@
 import crypto from 'node:crypto';
 import express, { type Request, type Response, type Router } from 'express';
 import { z } from 'zod';
-import { recordSiteVisitInFirestore } from '../firestore-rest.ts';
+import {
+  readPublicMetricCountFromFirestore,
+  recordSiteVisitInFirestore,
+} from '../firestore-rest.ts';
+import { getDatasetTelemetry } from '../../src/lib/platform-telemetry.ts';
 import {
   getActiveLeadRoutingSettings,
   setActiveLeadRoutingSettings,
@@ -118,6 +122,60 @@ export function createAnalyticsRouter(deps: AnalyticsRouterDeps): Router {
     bucket.count += 1;
     return true;
   }
+
+  let cachedTelemetry: {
+    expiresAt: number;
+    payload: {
+      ok: true;
+      mappedStoresCount: number;
+      mappedStoresFormatted: string;
+      statesCoveredCount: number;
+      metrosBenchmarkedCount: number;
+      diagnosticCodesCount: number;
+      auditsRunCount: number | null;
+      source: 'firestore' | 'dataset_baseline';
+      cachedAt: string;
+    };
+  } | null = null;
+
+  // 0. Public Live Platform Telemetry (GET /api/analytics/public-telemetry)
+  router.get('/public-telemetry', async (req: Request, res: Response) => {
+    if (!(await allowRate(req, 120, 'analytics_public_telemetry'))) {
+      res.status(429).json({ ok: false, error: 'Too many telemetry requests.' });
+      return;
+    }
+
+    const now = Date.now();
+    if (cachedTelemetry && now < cachedTelemetry.expiresAt) {
+      res.json(cachedTelemetry.payload);
+      return;
+    }
+
+    const dataset = getDatasetTelemetry();
+    const firestoreCount =
+      deps.persistFirestore !== false
+        ? await readPublicMetricCountFromFirestore('cleanbi_reports')
+        : null;
+
+    const payload = {
+      ok: true as const,
+      mappedStoresCount: dataset.mappedStoresCount,
+      mappedStoresFormatted: dataset.mappedStoresFormatted,
+      statesCoveredCount: dataset.statesCoveredCount,
+      metrosBenchmarkedCount: dataset.metrosBenchmarkedCount,
+      diagnosticCodesCount: dataset.diagnosticCodesCount,
+      auditsRunCount: firestoreCount,
+      source: firestoreCount !== null ? ('firestore' as const) : ('dataset_baseline' as const),
+      cachedAt: new Date(now).toISOString(),
+    };
+
+    cachedTelemetry = {
+      expiresAt: now + 60_000,
+      payload,
+    };
+
+    res.json(payload);
+  });
 
   // 1. Public SPA Pageview & Attribution Beacon (POST /api/analytics/visit)
   router.post('/visit', async (req: Request, res: Response) => {

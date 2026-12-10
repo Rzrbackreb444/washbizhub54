@@ -48,13 +48,27 @@ export const brokerDealReviewSchema = z
       .max(100)
       .optional()
       .default(0),
+    targetState: z
+      .string()
+      .trim()
+      .max(80, 'Target state must be 80 characters or fewer.')
+      .optional()
+      .default(''),
+    timeline: z
+      .string()
+      .trim()
+      .max(80, 'Timeline must be 80 characters or fewer.')
+      .optional()
+      .default(''),
     notes: z
       .string()
       .trim()
       .max(2000, 'Notes must be 2,000 characters or fewer.')
       .optional()
       .default(''),
-    source: z.literal('deal_analyzer_review').default('deal_analyzer_review'),
+    source: z
+      .enum(['deal_analyzer_review', 'broker_desk_inquiry', 'broker_elite_inquiry'])
+      .default('deal_analyzer_review'),
   })
   .strict();
 

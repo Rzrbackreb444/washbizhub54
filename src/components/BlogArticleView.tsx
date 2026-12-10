@@ -12,6 +12,7 @@ import {
   ExternalLink,
   Link2,
   List,
+  PhoneCall,
   ShieldCheck,
   Sparkles,
   Wrench,
@@ -34,6 +35,12 @@ import {
   type InlineToken,
   type MarkdownBlock,
 } from '../lib/markdown-renderer';
+import {
+  getArticleCanonicalPath,
+  GSE_CONTACT,
+  GSE_CRM_INTAKE_URL,
+  isExitStrategyGuideSlug,
+} from '../config/grand-stage-exits';
 import { buildBlogArticleJsonLd, resolveBlogSocialImageUrl } from '../lib/seo-schemas';
 import { evaluateAddressFreeGrade } from '../engines/cleanbi-free-grade';
 
@@ -528,7 +535,7 @@ export default function BlogArticleView({
         <SeoHead
           title={clampSeoTitle(post.seoTitle || post.title)}
           description={clampMetaDescription(post.metaDescription || post.excerpt)}
-          canonicalPath={`/blog/${post.slug}`}
+          canonicalPath={getArticleCanonicalPath(post.slug)}
           ogType="article"
           ogImage={socialImageUrl}
           publishedTime={post.publishedAt}
@@ -539,13 +546,13 @@ export default function BlogArticleView({
         <SeoHead
           title="Article Not Found | WashBizHub Insights"
           description="Browse WashBizHub's laundromat underwriting, SBA 7(a) financing, and equipment depreciation guides."
-          canonicalPath={`/blog/${slug}`}
+          canonicalPath={getArticleCanonicalPath(slug)}
           noIndex={notFound}
         />
       )}
 
       <PublicMegaMenuHeader
-        activePath={`/blog/${slug}`}
+        activePath={getArticleCanonicalPath(slug)}
         onNavigate={onNavigate}
         isAdmin={isAdmin}
         userEmail={userEmail}
@@ -590,11 +597,11 @@ export default function BlogArticleView({
               </a>
               <ChevronRight className="w-3.5 h-3.5 text-slate-400 shrink-0" aria-hidden="true" />
               <a
-                href="/blog"
-                onClick={(e) => handleSpaLink(e, '/blog')}
+                href="/insights"
+                onClick={(e) => handleSpaLink(e, '/insights')}
                 className="hover:text-[#0A1628] transition-colors"
               >
-                Insights &amp; Blog
+                Insights &amp; Guides
               </a>
               <ChevronRight className="w-3.5 h-3.5 text-slate-400 shrink-0" aria-hidden="true" />
               <span className="font-semibold text-[#1D3461]">{post.category}</span>
@@ -764,6 +771,61 @@ export default function BlogArticleView({
                     />
                   ))}
                 </div>
+
+                {/* Embedded Grand Stage Exits BOV & Official Seller Intake CTA Card */}
+                <aside
+                  data-testid="article-gse-intake-cta"
+                  aria-label="Confidential Laundromat BOV and Grand Stage Exits Seller Intake"
+                  className="rounded-xl bg-[#0F1E36] text-white border border-[#C59B5F]/50 p-5 sm:p-6 space-y-4"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="text-[11px] font-bold uppercase tracking-[0.16em] text-[#C59B5F]">
+                      {isExitStrategyGuideSlug(post.slug)
+                        ? 'Grand Stage Exits · Confidential Seller Advisory'
+                        : 'Thinking About Selling or Pricing a Laundromat?'}
+                    </div>
+                    <span className="text-[11px] font-mono text-[#E5C989] tabular-nums">
+                      4.12x Avg SDE · 91% of Ask
+                    </span>
+                  </div>
+                  <div className="space-y-1.5">
+                    <h3 className="text-lg font-extrabold text-white leading-snug">
+                      Know Your Exact 2026 Exit Number Before Speaking With Any Buyer
+                    </h3>
+                    <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+                      Run a live 10-API CLEANBI™ Broker Opinion of Value in 2 minutes, or submit your store confidentially to {GSE_CONTACT.brokerName} ({GSE_CONTACT.brokerRoleLine}).
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => onNavigate('/laundromat-valuation-calculator')}
+                      className="min-h-[42px] px-4 py-2 rounded-lg bg-[#C59B5F] hover:bg-[#d5ae72] text-[#0A1628] text-xs font-extrabold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+                    >
+                      <Calculator className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                      <span>Run Free 2-Min BOV Calculator</span>
+                    </button>
+                    <a
+                      href={GSE_CRM_INTAKE_URL}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="min-h-[42px] px-4 py-2 rounded-lg border border-[#C59B5F]/60 hover:border-[#C59B5F] bg-[#0A1628] text-[#E5C989] hover:text-white text-xs font-extrabold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
+                    >
+                      <span>Start Official Grand Stage Exits Seller Intake →</span>
+                      <ExternalLink className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    </a>
+                  </div>
+                  <div className="pt-2.5 border-t border-slate-800 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-mono text-slate-300 tabular-nums">
+                    <span className="inline-flex items-center gap-1 text-[#E5C989] font-bold">
+                      <PhoneCall className="w-3 h-3 text-[#C59B5F]" aria-hidden="true" />
+                      <span>Grand Stage Exits Desk: {GSE_CONTACT.deskPhoneDisplay}</span>
+                    </span>
+                    <span className="text-slate-600">|</span>
+                    <span>Direct Commercial Desk: {GSE_CONTACT.directPhoneDisplay}</span>
+                    <span className="text-slate-600">|</span>
+                    <span className="text-slate-400">{GSE_CONTACT.tagline}</span>
+                  </div>
+                </aside>
 
                 {/* Contextual Recommended Tool Banner */}
                 {post.recommendedTool && (
@@ -961,14 +1023,15 @@ export default function BlogArticleView({
                       <span>Lender Workbooks Vault ($99)</span>
                       <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => onNavigate('/funding')}
-                      className="w-full min-h-[38px] px-3.5 py-2 rounded-md border border-slate-700 hover:border-[#C8A661] text-slate-200 text-xs font-semibold flex items-center justify-between transition-colors"
+                    <a
+                      href={GSE_CRM_INTAKE_URL}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="w-full min-h-[38px] px-3.5 py-2 rounded-md border border-[#C8A661]/55 hover:border-[#C8A661] text-[#E5C989] hover:text-white text-xs font-bold flex items-center justify-between transition-colors"
                     >
-                      <span>SBA 7(a) &amp; Equipment Funding</span>
-                      <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
-                    </button>
+                      <span>Grand Stage Exits Seller Intake</span>
+                      <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+                    </a>
                   </div>
                 </div>
               </aside>
@@ -989,7 +1052,7 @@ export default function BlogArticleView({
                   </h2>
                   <button
                     type="button"
-                    onClick={() => onNavigate('/blog')}
+                    onClick={() => onNavigate('/insights')}
                     className="text-xs font-bold text-[#1D3461] hover:text-[#1D8F8C] inline-flex items-center gap-1 transition-colors"
                   >
                     <span>All Playbooks</span>
@@ -1000,11 +1063,12 @@ export default function BlogArticleView({
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
                   {relatedPosts.map((related) => {
                     const relImg = resolveBlogFeaturedImage(related);
+                    const relHref = getArticleCanonicalPath(related.slug);
                     return (
                       <a
                         key={related.slug}
-                        href={`/blog/${related.slug}`}
-                        onClick={(e) => handleSpaLink(e, `/blog/${related.slug}`)}
+                        href={relHref}
+                        onClick={(e) => handleSpaLink(e, relHref)}
                         className="bg-white border border-slate-200 hover:border-[#1B365D] rounded-xl overflow-hidden flex flex-col justify-between transition-all hover:shadow-md group"
                       >
                         <div>

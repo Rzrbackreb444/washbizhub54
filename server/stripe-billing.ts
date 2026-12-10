@@ -32,7 +32,11 @@ const PAID_TIER_SET = new Set<string>([
   'acquisition_memo',
   'buyer_bundle',
   'pro_monthly',
+  'pro_annual',
   'broker_elite',
+  'broker_elite_annual',
+  'service_guy_pro',
+  'service_guy_pro_annual',
   'template_business_plan',
   'template_startup_budget',
   'template_equipment_planner',
@@ -43,9 +47,13 @@ const PAID_TIER_SET = new Set<string>([
 const STATEMENT_DESCRIPTORS: Record<PaidPricingTierId, string> = {
   full_cleanbi: 'WASHBIZHUB REPORT',
   acquisition_memo: 'WASHBIZHUB MEMO',
-  buyer_bundle: 'WASHBIZHUB BUNDLE',
+  buyer_bundle: 'WASHBIZHUB SBA BUNDLE',
   pro_monthly: 'WASHBIZHUB PRO',
+  pro_annual: 'WASHBIZHUB PRO YR',
   broker_elite: 'WASHBIZHUB ELITE',
+  broker_elite_annual: 'WASHBIZHUB ELITE YR',
+  service_guy_pro: 'WASHBIZHUB TECH PRO',
+  service_guy_pro_annual: 'WASHBIZHUB TECH YR',
   template_business_plan: 'WASHBIZHUB PLAN PDF',
   template_startup_budget: 'WASHBIZHUB BUDGET PDF',
   template_equipment_planner: 'WASHBIZHUB EQUIP PDF',
@@ -307,12 +315,20 @@ export async function findActiveOrTrialingSubscription(
   });
 
   const activeStatuses = new Set(['active', 'trialing']);
+  const allRecurringTiers = new Set<string>([
+    'pro_monthly',
+    'pro_annual',
+    'broker_elite',
+    'broker_elite_annual',
+    'service_guy_pro',
+    'service_guy_pro_annual',
+  ]);
   for (const sub of subs.data) {
     if (!activeStatuses.has(sub.status)) continue;
 
     // Match explicit WashBizHub metadata tierId OR any active WashBizHub recurring tier
     const metaTier = sub.metadata?.tierId;
-    if (metaTier === tierId || metaTier === 'pro_monthly' || metaTier === 'broker_elite') {
+    if (metaTier === tierId || (metaTier && allRecurringTiers.has(metaTier))) {
       return sub;
     }
 
@@ -329,7 +345,9 @@ export async function findActiveOrTrialingSubscription(
 
 export interface ProSubscriptionEntitlement {
   hasActivePro: boolean;
-  tierId: 'pro_monthly' | 'broker_elite' | null;
+  hasServiceGuyPro?: boolean;
+  tierId: 'pro_monthly' | 'pro_annual' | 'broker_elite' | 'broker_elite_annual' | null;
+  serviceGuyTierId?: 'service_guy_pro' | 'service_guy_pro_annual' | null;
   status: string | null;
   customerId: string | null;
 }
@@ -340,12 +358,26 @@ export async function checkActiveProSubscriptionForEmail(
 ): Promise<ProSubscriptionEntitlement> {
   const normalized = email.trim().toLowerCase();
   if (!normalized) {
-    return { hasActivePro: false, tierId: null, status: null, customerId: null };
+    return {
+      hasActivePro: false,
+      hasServiceGuyPro: false,
+      tierId: null,
+      serviceGuyTierId: null,
+      status: null,
+      customerId: null,
+    };
   }
 
   const customer = await findExistingStripeCustomer(stripe, { email: normalized });
   if (!customer) {
-    return { hasActivePro: false, tierId: null, status: null, customerId: null };
+    return {
+      hasActivePro: false,
+      hasServiceGuyPro: false,
+      tierId: null,
+      serviceGuyTierId: null,
+      status: null,
+      customerId: null,
+    };
   }
 
   const subs = await stripe.subscriptions.list({
@@ -356,26 +388,42 @@ export async function checkActiveProSubscriptionForEmail(
 
   const activeStatuses = new Set(['active', 'trialing']);
   const proAmount = Math.round(PRICING_TIERS.pro_monthly.priceDollars * 100);
+  const proAnnualAmount = Math.round(PRICING_TIERS.pro_annual.priceDollars * 100);
   const eliteAmount = Math.round(PRICING_TIERS.broker_elite.priceDollars * 100);
+  const eliteAnnualAmount = Math.round(PRICING_TIERS.broker_elite_annual.priceDollars * 100);
+  const techAmount = Math.round(PRICING_TIERS.service_guy_pro.priceDollars * 100);
+  const techAnnualAmount = Math.round(PRICING_TIERS.service_guy_pro_annual.priceDollars * 100);
+
+  let matchedServiceGuy: {
+    tierId: 'service_guy_pro' | 'service_guy_pro_annual';
+    status: string;
+  } | null = null;
 
   for (const sub of subs.data) {
     if (!activeStatuses.has(sub.status)) continue;
     const metaTier = sub.metadata?.tierId;
-    if (metaTier === 'broker_elite') {
+    if (metaTier === 'broker_elite' || metaTier === 'broker_elite_annual') {
       return {
         hasActivePro: true,
-        tierId: 'broker_elite',
+        hasServiceGuyPro: true,
+        tierId: metaTier,
+        serviceGuyTierId: null,
         status: sub.status,
         customerId: customer.id,
       };
     }
-    if (metaTier === 'pro_monthly') {
+    if (metaTier === 'pro_monthly' || metaTier === 'pro_annual') {
       return {
         hasActivePro: true,
-        tierId: 'pro_monthly',
+        hasServiceGuyPro: true,
+        tierId: metaTier,
+        serviceGuyTierId: null,
         status: sub.status,
         customerId: customer.id,
       };
+    }
+    if (metaTier === 'service_guy_pro' || metaTier === 'service_guy_pro_annual') {
+      matchedServiceGuy = { tierId: metaTier, status: sub.status };
     }
 
     const amounts = (sub.items?.data ?? [])
@@ -384,7 +432,19 @@ export async function checkActiveProSubscriptionForEmail(
     if (amounts.includes(eliteAmount)) {
       return {
         hasActivePro: true,
+        hasServiceGuyPro: true,
         tierId: 'broker_elite',
+        serviceGuyTierId: null,
+        status: sub.status,
+        customerId: customer.id,
+      };
+    }
+    if (amounts.includes(eliteAnnualAmount)) {
+      return {
+        hasActivePro: true,
+        hasServiceGuyPro: true,
+        tierId: 'broker_elite_annual',
+        serviceGuyTierId: null,
         status: sub.status,
         customerId: customer.id,
       };
@@ -392,14 +452,49 @@ export async function checkActiveProSubscriptionForEmail(
     if (amounts.includes(proAmount)) {
       return {
         hasActivePro: true,
+        hasServiceGuyPro: true,
         tierId: 'pro_monthly',
+        serviceGuyTierId: null,
         status: sub.status,
         customerId: customer.id,
       };
     }
+    if (amounts.includes(proAnnualAmount)) {
+      return {
+        hasActivePro: true,
+        hasServiceGuyPro: true,
+        tierId: 'pro_annual',
+        serviceGuyTierId: null,
+        status: sub.status,
+        customerId: customer.id,
+      };
+    }
+    if (amounts.includes(techAnnualAmount)) {
+      matchedServiceGuy = { tierId: 'service_guy_pro_annual', status: sub.status };
+    } else if (amounts.includes(techAmount)) {
+      matchedServiceGuy = { tierId: 'service_guy_pro', status: sub.status };
+    }
   }
 
-  return { hasActivePro: false, tierId: null, status: null, customerId: customer.id };
+  if (matchedServiceGuy) {
+    return {
+      hasActivePro: false,
+      hasServiceGuyPro: true,
+      tierId: null,
+      serviceGuyTierId: matchedServiceGuy.tierId,
+      status: matchedServiceGuy.status,
+      customerId: customer.id,
+    };
+  }
+
+  return {
+    hasActivePro: false,
+    hasServiceGuyPro: false,
+    tierId: null,
+    serviceGuyTierId: null,
+    status: null,
+    customerId: customer.id,
+  };
 }
 
 export type ProtectedCheckoutOutcome =
@@ -528,7 +623,9 @@ export async function createProtectedCheckoutOrPortal(
               ? `${tier.summary} Property: ${safeAddress}`
               : tier.summary,
           },
-          ...(tier.isRecurring ? { recurring: { interval: 'month' } } : {}),
+          ...(tier.isRecurring
+            ? { recurring: { interval: tier.billingInterval ?? 'month' } }
+            : {}),
         },
       },
     ],
@@ -537,6 +634,7 @@ export async function createProtectedCheckoutOrPortal(
         message: submitMessage,
       },
     },
+    allow_promotion_codes: true,
     metadata,
     success_url: successUrl,
     cancel_url: cancelUrl,
@@ -723,11 +821,20 @@ function inferTierFromInvoice(invoice: Stripe.Invoice): PaidPricingTierId {
     invoice.amount_paid ??
     invoice.amount_due ??
     0;
+  if (amountCents === Math.round(PRICING_TIERS.broker_elite_annual.priceDollars * 100)) {
+    return 'broker_elite_annual';
+  }
   if (amountCents === Math.round(PRICING_TIERS.broker_elite.priceDollars * 100)) {
     return 'broker_elite';
   }
+  if (amountCents === Math.round(PRICING_TIERS.pro_annual.priceDollars * 100)) {
+    return 'pro_annual';
+  }
   if (amountCents === Math.round(PRICING_TIERS.pro_monthly.priceDollars * 100)) {
     return 'pro_monthly';
+  }
+  if (amountCents === Math.round(PRICING_TIERS.service_guy_pro_annual.priceDollars * 100)) {
+    return 'service_guy_pro_annual';
   }
   if (amountCents === Math.round(PRICING_TIERS.buyer_bundle.priceDollars * 100)) {
     return 'buyer_bundle';

@@ -85,7 +85,7 @@ export default function RefundPolicyView({
             </div>
             <div className="text-2xl font-bold font-mono tabular-nums text-white">30 Days</div>
             <p className="text-xs text-slate-400">
-              100% money-back guarantee on one-time reports and first-month subscriptions.
+              30-day no-questions-asked 100% money-back guarantee on one-time reports and first-month subscriptions.
             </p>
           </div>
 
@@ -124,7 +124,7 @@ export default function RefundPolicyView({
               Every one-time purchase — including the <strong className="text-white">Full {SCORE_NAME}™ Report ($49)</strong>,{' '}
               <strong className="text-white">Acquisition Memo ($129)</strong>, and{' '}
               <strong className="text-white">Buyer Bundle ($249)</strong> — is backed by an unconditional{' '}
-              <strong className="text-white">30-day money-back guarantee</strong>. If the report is not useful for underwriting your laundromat deal, request a full 100% refund within 30 calendar days of purchase.
+              <strong className="text-white">30-day no-questions-asked money-back guarantee</strong>. If you are not 100% satisfied for any reason, request a full refund within 30 calendar days of purchase.
             </p>
           </section>
 
@@ -135,7 +135,7 @@ export default function RefundPolicyView({
             <p>
               Your initial month on <strong className="text-white">Pro ($149/mo)</strong> or{' '}
               <strong className="text-white">Broker / Elite ($399/mo)</strong> is fully covered by our{' '}
-              <strong className="text-white">30-day money-back guarantee</strong>. Monthly subscriptions renew automatically via Stripe unless cancelled prior to the next billing date. You can cancel anytime to stop future renewals immediately, retaining access through the end of your current paid billing period.
+              <strong className="text-white">30-day no-questions-asked money-back guarantee</strong>. Monthly subscriptions renew automatically via Stripe unless cancelled prior to the next billing date. You can cancel anytime to stop future renewals immediately, retaining access through the end of your current paid billing period.
             </p>
           </section>
 

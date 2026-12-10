@@ -73,6 +73,8 @@ test('Every public indexable route renders semantic HTML with zero undefined str
     '/error-codes/speed-queen-er-dl',
     '/markets',
     '/markets/houston-tx',
+    '/machine-scanner',
+    '/equipment/compare/speed-queen-vs-maytag-commercial',
     '/contact',
     '/privacy',
     '/tos',
@@ -84,5 +86,22 @@ test('Every public indexable route renders semantic HTML with zero undefined str
     assert.ok(!html.includes('undefined'), `Unexpected "undefined" in SSR HTML on ${route}`);
     assert.ok(stripHtmlTags(html).length > 350, `Thin SSR content on ${route}`);
   }
+});
+
+test('Machine Scanner and Equipment Compare SSR snapshots include rich brand depreciation tables and FAQs', () => {
+  const scannerHtml = buildSsrBodyHtml('/machine-scanner', SEEDED_BLOG_POSTS, false);
+  assert.ok(scannerHtml.includes('Speed Queen'));
+  assert.ok(scannerHtml.includes('Dexter'));
+  assert.ok(scannerHtml.includes('Year-5 Residual'));
+  assert.ok(scannerHtml.includes('Commercial Machine Scanner'));
+
+  const compareHtml = buildSsrBodyHtml(
+    '/equipment/compare/speed-queen-vs-maytag-commercial',
+    SEEDED_BLOG_POSTS,
+    false
+  );
+  assert.ok(compareHtml.includes('Speed Queen vs. Maytag Commercial'));
+  assert.ok(compareHtml.includes('Texas Laundromat Utility'));
+  assert.ok(compareHtml.includes('/machine-scanner'));
 });
 

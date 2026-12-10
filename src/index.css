@@ -19,6 +19,17 @@
     -webkit-tap-highlight-color: transparent;
   }
 
+  h1,
+  h2,
+  h3,
+  h4,
+  p,
+  li,
+  td,
+  th {
+    overflow-wrap: break-word;
+  }
+
   button,
   a,
   [role='button'],
@@ -28,6 +39,10 @@
 
   .tabular-nums {
     font-variant-numeric: tabular-nums;
+  }
+
+  .text-balance {
+    text-wrap: balance;
   }
 
   input[type='range'] {
@@ -307,8 +322,41 @@
   }
 
   .dossier-print-overlay,
-  .dossier-print-overlay * {
+  .dossier-print-overlay *,
+  .due-diligence-print-root,
+  .due-diligence-print-root * {
     visibility: visible;
+  }
+
+  header,
+  footer,
+  .no-print {
+    display: none !important;
+    visibility: hidden !important;
+  }
+
+  .due-diligence-print-root {
+    position: relative !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+
+  .due-diligence-print-root section,
+  .due-diligence-print-root article {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .due-diligence-print-root .lg\:sticky {
+    position: static !important;
+  }
+
+  .due-diligence-print-root .no-print,
+  .due-diligence-print-root .no-print * {
+    display: none !important;
+    visibility: hidden !important;
   }
 
   .dossier-print-overlay {
@@ -326,10 +374,6 @@
     max-width: 100% !important;
     margin: 0 !important;
     border-radius: 0 !important;
-  }
-
-  .no-print {
-    display: none !important;
   }
 }
 

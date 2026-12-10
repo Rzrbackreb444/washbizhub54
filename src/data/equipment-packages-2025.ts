@@ -16,11 +16,11 @@ const EQUIPMENT_BY_ID: Map<string, EquipmentItem2025> = new Map(
 // Partner affiliate links
 export const PARTNER_LINKS = {
   aadvantage: {
-    name: "AAdvantage Laundry",
-    url: "https://go.laundry.equipment/laundromat-fb-group-aadvantage-laundry",
-    description: "Commercial laundry equipment distributor - Speed Queen, Dexter, ADC authorized dealer",
-    commission: "10-15%",
-    trackingParam: "ref=washbizhub"
+    name: "WashBizHub Equipment & Financing Hub",
+    url: "/funding",
+    description: "Neutral multi-brand commercial laundry equipment financing & OEM distributor lookup",
+    commission: "0% bias",
+    trackingParam: "source=equipment-packages"
   },
   atmDepot: {
     name: "ATM Depot",

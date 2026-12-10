@@ -3,9 +3,9 @@
  * Complete CAD-ready equipment catalog with dimensions, 3-tier pricing, and partner links
  */
 
-// Partner Affiliate Links
+// Equipment & Funding Hub Links (neutral OEM & financing routing)
 export const PARTNER_LINKS = {
-  aadvantage: "https://go.laundry.equipment/laundromat-fb-group-aadvantage-laundry",
+  aadvantage: "/funding",
   atmDepot: "https://atmdepot.com/laundromat",
   preferredFunding: "https://preferredfundinggroup.wufoo.com/forms/z84eu6p0dp3x12/",
 } as const;

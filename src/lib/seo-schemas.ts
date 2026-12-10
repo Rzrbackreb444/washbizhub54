@@ -15,6 +15,10 @@ import {
   type BlogPostRecord,
 } from '../config/blog-seed.ts';
 import {
+  getArticleCanonicalPath,
+  isExitStrategyGuideSlug,
+} from '../config/grand-stage-exits.ts';
+import {
   clampSeoTitle,
   DEFAULT_OG_IMAGE_URL,
   SITE_ORIGIN,
@@ -300,8 +304,10 @@ export function buildHomepageJsonLd(): Record<string, unknown> {
   };
 }
 
-export function buildCalculatorJsonLd(): Record<string, unknown> {
-  const calcUrl = `${CANONICAL_SITE_URL}/laundromat-valuation-calculator`;
+export function buildCalculatorJsonLd(
+  canonicalPath: '/laundromat-valuation-calculator' | '/deal-analyzer' = '/laundromat-valuation-calculator'
+): Record<string, unknown> {
+  const calcUrl = `${CANONICAL_SITE_URL}${canonicalPath}`;
   return {
     '@context': 'https://schema.org',
     '@graph': [
@@ -309,7 +315,10 @@ export function buildCalculatorJsonLd(): Record<string, unknown> {
       {
         '@type': 'WebApplication',
         '@id': `${calcUrl}#webapp`,
-        name: 'WashBizHub Laundromat Valuation Calculator & SBA 7(a) Deal Simulator',
+        name:
+          canonicalPath === '/deal-analyzer'
+            ? 'WashBizHub Deal Simulator Pro & SBA 7(a) Laundromat Analyzer'
+            : 'WashBizHub Laundromat Valuation Calculator & SBA 7(a) Deal Simulator',
         url: calcUrl,
         applicationCategory: 'FinanceApplication',
         operatingSystem: 'Web',
@@ -366,8 +375,114 @@ export function buildCalculatorJsonLd(): Record<string, unknown> {
           {
             '@type': 'ListItem',
             position: 2,
-            name: 'Laundromat Valuation Calculator',
+            name: canonicalPath === '/deal-analyzer' ? 'Deal Simulator Pro' : 'Laundromat Valuation Calculator',
             item: calcUrl,
+          },
+        ],
+      },
+    ],
+  };
+}
+
+export const DUE_DILIGENCE_AEO_FAQS: readonly SchemaFaqPair[] = [
+  {
+    question: 'What are the biggest commercial lease traps when buying a laundromat?',
+    answer:
+      'The five deadliest laundromat lease traps are a remaining lease term under 10 years (which blocks SBA 7(a) financing), uncapped multi-year personal guarantees, landlord demolition or relocation clauses, uncapped NNN/CAM pass-throughs, and excessive assignment fees or recapture rights.',
+  },
+  {
+    question: 'How do you verify a laundromat seller’s claimed revenue using water bills?',
+    answer:
+      'Pull 12 months of municipal water and sewer bills, divide monthly gallons by 22–28 gallons per wash cycle, multiply by weighted average wash vend price, and add ~35% for dryer and vending revenue. If water-implied gross is more than 15% below claimed revenue, re-underwrite to water-proven turns.',
+  },
+  {
+    question: 'How do you check commercial washer and dryer age during a field inspection?',
+    answer:
+      'Photograph the manufacturer serial plate on every washer and dryer bank (Dexter, Speed Queen, Huebsch, Wascomat, Continental Girbau) to decode true manufacture year rather than trusting verbal seller estimates, and spin drums by hand to inspect bearings and rear seals.',
+  },
+  {
+    question: 'How should inspection red flags adjust my laundromat offer price?',
+    answer:
+      'Quantify each lease defect, boiler or slab repair, out-of-service machine rebuild, and revenue variance as a concrete CapEx or valuation deduction, subtract the total from the seller’s asking price, and stress-test the adjusted offer at a minimum 1.25x SBA DSCR before waiving contingencies.',
+  },
+];
+
+export function buildDueDiligenceJsonLd(): Record<string, unknown> {
+  const pageUrl = `${CANONICAL_SITE_URL}/due-diligence`;
+  return {
+    '@context': 'https://schema.org',
+    '@graph': [
+      buildOrganizationNode(),
+      {
+        '@type': 'WebApplication',
+        '@id': `${pageUrl}#webapp`,
+        name: 'WashBizHub Before You Sign Field & Lease Due-Diligence Auditor',
+        url: pageUrl,
+        applicationCategory: 'BusinessApplication',
+        operatingSystem: 'Web',
+        description:
+          'Interactive, printable 5-category laundromat due-diligence auditor covering lease traps, building mechanicals, serial-plate equipment audits, silent local competition, and water-bill vs. P&L reality checks with live CapEx deduction math.',
+        creator: { '@id': `${CANONICAL_SITE_URL}/#organization` },
+        offers: {
+          '@type': 'Offer',
+          price: '0',
+          priceCurrency: 'USD',
+        },
+      },
+      {
+        '@type': 'HowTo',
+        '@id': `${pageUrl}#howto`,
+        name: 'How to Conduct Laundromat Field & Lease Due Diligence Before Signing an LOI',
+        description:
+          'Five-category physical, lease, equipment, competitive, and water-bill audit used to calculate recommended CapEx deductions and adjusted offer price.',
+        step: [
+          {
+            '@type': 'HowToStep',
+            position: 1,
+            name: 'Audit Commercial Lease Traps',
+            text: 'Verify at least 10 years of remaining term plus options, cap NNN pass-throughs, eliminate demolition or relocation clauses, and review assignment fees and personal guarantee burn-offs.',
+          },
+          {
+            '@type': 'HowToStep',
+            position: 2,
+            name: 'Inspect Building & Mechanical Infrastructure',
+            text: 'Check roof and dryer venting penetrations, concrete slab settling under high-spin washers, commercial hot-water boiler capacity, drain-trough sizing, and electrical panel amperage.',
+          },
+          {
+            '@type': 'HowToStep',
+            position: 3,
+            name: 'Verify Equipment Serial Plates & Payment Contracts',
+            text: 'Decode washer and dryer serial plates against seller age claims, test drum bearings and door seals, and confirm card/coin systems are owned outright rather than revenue-share leases.',
+          },
+          {
+            '@type': 'HowToStep',
+            position: 4,
+            name: 'Map Neighborhood & Silent Competition',
+            text: 'Count 1-mile competing laundromats, audit nearby apartment laundry vend pricing, check municipal building permits for new builds, and inspect nearby vacant retail spaces.',
+          },
+          {
+            '@type': 'HowToStep',
+            position: 5,
+            name: 'Run Water-Bill & P&L Reality Check',
+            text: 'Reconcile 3 years of tax returns and P&Ls against metered municipal water/sewer gallon usage to detect overstated cash revenue before finalizing your offer.',
+          },
+        ],
+      },
+      buildFaqPageNode(`${pageUrl}#faq`, DUE_DILIGENCE_AEO_FAQS),
+      {
+        '@type': 'BreadcrumbList',
+        itemListElement: [
+          {
+            '@type': 'ListItem',
+            position: 1,
+            name: 'Home',
+            item: `${CANONICAL_SITE_URL}/`,
+          },
+          {
+            '@type': 'ListItem',
+            position: 2,
+            name: 'Due Diligence Auditor',
+            item: pageUrl,
           },
         ],
       },
@@ -732,7 +847,7 @@ export function buildBlogIndexJsonLd(posts: readonly BlogPostRecord[]): Record<s
             '@type': 'BlogPosting',
             headline: clampSeoTitle(post.seoTitle || post.title),
             description: post.metaDescription || post.excerpt,
-            url: `${CANONICAL_SITE_URL}/blog/${post.slug}`,
+            url: `${CANONICAL_SITE_URL}${getArticleCanonicalPath(post.slug)}`,
             articleSection: post.category,
             image: {
               '@type': 'ImageObject',
@@ -772,7 +887,8 @@ export function buildBlogIndexJsonLd(posts: readonly BlogPostRecord[]): Record<s
 }
 
 export function buildBlogArticleJsonLd(post: BlogPostRecord): Record<string, unknown> {
-  const articleUrl = `${CANONICAL_SITE_URL}/blog/${post.slug}`;
+  const isExitGuide = isExitStrategyGuideSlug(post.slug);
+  const articleUrl = `${CANONICAL_SITE_URL}${getArticleCanonicalPath(post.slug)}`;
   const headline = clampSeoTitle(post.seoTitle || post.title);
   const imageMeta = resolveBlogFeaturedImage(post);
   const absoluteImageUrl = resolveBlogSocialImageUrl(post);
@@ -839,7 +955,7 @@ export function buildBlogArticleJsonLd(post: BlogPostRecord): Record<string, unk
           '@type': 'ListItem',
           position: 2,
           name: 'Insights',
-          item: `${CANONICAL_SITE_URL}/blog`,
+          item: `${CANONICAL_SITE_URL}${isExitGuide ? '/insights' : '/blog'}`,
         },
         {
           '@type': 'ListItem',

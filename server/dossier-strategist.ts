@@ -13,8 +13,7 @@ import type {
   StrategistOutput,
 } from '../src/types/deal-dossier.ts';
 
-export const AADVANTAGE_DEXTER_QUOTE_URL =
-  'https://go.laundry.equipment/laundromat-fb-group-aadvantage-laundry';
+export const AADVANTAGE_DEXTER_QUOTE_URL = 'https://washbizhub.com/funding';
 
 export const STRATEGIST_MODEL = 'gemini-4-hydrogen';
 
@@ -63,7 +62,7 @@ const MODE_DIRECTIVES: Record<StrategistMode, string> = {
   consulting: [
     'MODE: OPERATOR CONSULTING & RETOOL RECOMMENDATION.',
     'Issue an explicit verdict: expand, right-size/downgrade, retool with Dexter high-spin equipment, add WDF, or walk away.',
-    'If retooling or right-sizing, specify a concrete Dexter X-Series / T-Series washer-dryer capacity mix (e.g., 20lb/40lb/60lb/80lb Express ratio + 30lb/50lb stacks), estimated CapEx budget range, and instruct the operator to route the retool quote through AAdvantage Laundry Systems.',
+    'If retooling or right-sizing, specify a concrete high-spin commercial washer-dryer capacity mix (e.g., 20lb/40lb/60lb/80lb Express ratio + 30lb/50lb stacks), estimated CapEx budget range, and instruct the operator to compare multiple authorized OEM distributor quotes via WashBizHub Funding & Equipment Hub.',
   ].join(' '),
 };
 

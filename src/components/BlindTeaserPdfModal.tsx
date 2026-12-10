@@ -203,6 +203,7 @@ function buildStandaloneBlindTeaserHtml(deal: BrokerDeal): string {
     <footer style="margin-top:20px;border-top:1px solid #cbd5e1;padding-top:10px;font-size:10px;color:#64748b;">
       <div>${escapeHtml(LEGAL_COPY.trademarkFooter)}</div>
       <div style="margin-top:3px;">Information provided by seller and deemed reliable but not independently audited. Buyers must verify water bills, tax returns, and lease terms during due diligence.</div>
+      <div style="margin-top:4px;font-weight:600;color:#1B365D;">${escapeHtml(LEGAL_COPY.grandStageComplianceNotice)}</div>
     </footer>
   </div>
 </body>
@@ -439,6 +440,7 @@ export default function BlindTeaserPdfModal({
             <p>
               Figures provided by seller and deemed reliable but not independently audited. Buyers must verify water bills, tax returns, and lease terms during due diligence.
             </p>
+            <p className="font-semibold text-[#1B365D]">{LEGAL_COPY.grandStageComplianceNotice}</p>
           </footer>
         </div>
       </div>

@@ -1,18 +1,26 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowRight,
   ArrowUpRight,
+  BookOpen,
   Building2,
+  Calculator,
+  Check,
   CheckCircle2,
+  ChevronDown,
+  ClipboardCheck,
   Coins,
   Columns3,
   Droplets,
   FileDown,
+  FileText,
   Lock,
   RotateCcw,
   Share2,
   ShieldCheck,
   Sliders,
+  Sparkles,
   TrendingUp,
 } from 'lucide-react';
 import {
@@ -21,11 +29,10 @@ import {
   calculateROI,
   calculateTPD,
   calculateUtilities,
-  calculateValuation,
   MAX_ASKING_PRICE,
   MAX_MONTHLY_GROSS_REVENUE,
-  monteCarloRevenue,
   REAL_ESTATE_SBA_TERM_YEARS,
+  runInstitutionalMonteCarloSimulation,
   type CalculatorResult,
   type DealSimulatorProInput,
   type ScenarioMetrics,
@@ -58,6 +65,13 @@ import DataConfidencePill from './DataConfidencePill';
 import LiveIntelBadgesStrip from './LiveIntelBadgesStrip';
 import WaterBillAuditCard from './WaterBillAuditCard';
 import DealAdvisorPanel from './DealAdvisorPanel';
+import {
+  GatedActionPlanCard,
+  PlainEnglishMetricGrid,
+  PlainEnglishVerdictBox,
+} from './PlainEnglishCallout';
+import { useJourneyEntitlements } from '../hooks/useJourneyEntitlements';
+import { translateDealMetrics } from '../engines/plain-english-translator';
 import FacilityEngineeringSuite from './FacilityEngineeringSuite';
 import GoogleWorkspaceSuite from './GoogleWorkspaceSuite';
 import StoreComparisonDrawer from './StoreComparisonDrawer';
@@ -69,12 +83,21 @@ import {
   hasUnderwritingPdfAccess,
 } from '../lib/pdfExport';
 import type { ComparedStoreRecord } from '../utils/comparedStores';
+import {
+  buildFunnelHandoffUrl,
+  parseFunnelHandoffParams,
+  readFunnelHandoffSession,
+} from '../lib/funnel-handoff';
+import BovValuationCalculatorView from './BovValuationCalculatorView';
+import DealPacketDropzone from './DealPacketDropzone';
+import { readDealPacketSession, saveDealPacketSession } from '../lib/dealPacketSession';
+import type { ParsedDealPacket } from '../../shared/schemas/dealPacket';
 
 type CalcTab =
+  | 'valuation'
   | 'deal_pro'
   | 'workspace'
   | 'engineering'
-  | 'valuation'
   | 'roi'
   | 'tpd'
   | 'loan_dscr'
@@ -82,10 +105,10 @@ type CalcTab =
   | 'utilities';
 
 const CALC_TABS: { id: CalcTab; label: string }[] = [
+  { id: 'valuation', label: 'Valuation & BOV' },
   { id: 'deal_pro', label: 'Deal Simulator Pro' },
   { id: 'workspace', label: 'Google Workspace' },
   { id: 'engineering', label: 'Buildout & Mechanical' },
-  { id: 'valuation', label: 'Valuation' },
   { id: 'roi', label: 'ROI & Payback' },
   { id: 'tpd', label: 'Turns / Day' },
   { id: 'loan_dscr', label: 'Loan & DSCR' },
@@ -103,7 +126,9 @@ function fmtUSD(val: number, decimals = 0): string {
 }
 
 interface CalculatorsViewProps {
+  defaultTab?: CalcTab;
   onOpenBrokerDossier?: () => void;
+  onNavigate?: (path: string) => void;
   isBrokerAdmin?: boolean;
   userEmail?: string | null;
   emailVerified?: boolean;
@@ -111,15 +136,60 @@ interface CalculatorsViewProps {
 }
 
 export default function CalculatorsView({
+  defaultTab = 'deal_pro',
   onOpenBrokerDossier,
+  onNavigate,
   isBrokerAdmin = false,
   userEmail = null,
   emailVerified = false,
   userRole = null,
 }: CalculatorsViewProps = {}) {
-  const [tab, setTab] = useState<CalcTab>('deal_pro');
+  const [tab, setTab] = useState<CalcTab>(() => {
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      const qTab = params.get('tab');
+      if (qTab && CALC_TABS.some((t) => t.id === qTab)) {
+        return qTab as CalcTab;
+      }
+      if (params.get('focusSection') || params.get('price') || params.get('gross')) {
+        return 'deal_pro';
+      }
+    }
+    return defaultTab;
+  });
+
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('focusSection') || params.get('tab')) return;
+    }
+    setTab(defaultTab);
+  }, [defaultTab]);
+
   const [controlTab, setControlTab] = useState<DashboardControlTab>('deal_financing');
+  const [calcMenuOpen, setCalcMenuOpen] = useState(false);
+  const calcMenuRef = useRef<HTMLDivElement | null>(null);
   const [pdfOpen, setPdfOpen] = useState(false);
+
+  useEffect(() => {
+    if (!calcMenuOpen) return;
+    function handlePointerDown(event: MouseEvent) {
+      if (calcMenuRef.current && !calcMenuRef.current.contains(event.target as Node)) {
+        setCalcMenuOpen(false);
+      }
+    }
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        setCalcMenuOpen(false);
+      }
+    }
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [calcMenuOpen]);
   const [paywallOpen, setPaywallOpen] = useState(false);
   const [paywallFeature, setPaywallFeature] = useState('Deal Simulator Pro Institutional Suite');
   const [paywallTier, setPaywallTier] = useState<'pro_monthly' | 'broker_elite'>('pro_monthly');
@@ -130,6 +200,11 @@ export default function CalculatorsView({
     unlimited: hasUnlimitedCredits,
     openCreditPackModal,
   } = useCredits();
+  const {
+    hasDealDeliverables: hasJourneyDealDeliverables,
+    hasOperatorPro: hasJourneyOperatorPro,
+    isAdmin: isJourneyAdmin,
+  } = useJourneyEntitlements();
 
   const proAccess = useMemo(
     () =>
@@ -188,7 +263,30 @@ export default function CalculatorsView({
     cleanbiCredits,
   });
 
+  const [dueDiligenceBanner, setDueDiligenceBanner] = useState<{
+    riskScore: number;
+    flags: number;
+    deduction: number;
+    origAsk: number;
+  } | null>(() => {
+    if (typeof window === 'undefined') return null;
+    const handoff = parseFunnelHandoffParams(window.location.search);
+    if (!handoff.ddAdjusted && !(handoff.capexDeduction && handoff.capexDeduction > 0)) {
+      return null;
+    }
+    return {
+      riskScore: handoff.riskScore ?? 0,
+      flags: handoff.flaggedCount ?? (handoff.previewFlags?.length ?? 0),
+      deduction: handoff.capexDeduction ?? 0,
+      origAsk: handoff.originalAskingPrice ?? handoff.askingPrice ?? 0,
+    };
+  });
+
   function navigateToPath(path: string) {
+    if (onNavigate) {
+      onNavigate(path);
+      return;
+    }
     if (typeof window === 'undefined') return;
     window.history.pushState({}, '', path);
     window.dispatchEvent(new PopStateEvent('popstate'));
@@ -270,6 +368,72 @@ export default function CalculatorsView({
     resetActiveDeal,
   } = useActiveDeal();
 
+  const [dealPacket, setDealPacket] = useState<ParsedDealPacket | null>(() =>
+    readDealPacketSession()
+  );
+
+  const isRealEstateIncluded = levers.valueAddChips.includes('real_estate_included');
+  const effectiveMonthlyRent = isRealEstateIncluded ? 0 : proInput.monthlyRent;
+
+  function handleDealPacketParsed(packet: ParsedDealPacket) {
+    setDealPacket(packet);
+    saveDealPacketSession(packet);
+    const patch = packet.bovInputPatch;
+    const isRe = patch.dealStructure === 'business_and_real_estate';
+    const nextSimPatch: Partial<DealSimulatorProInput> = {};
+    if (patch.locationQuery && patch.locationQuery.trim().length > 0) {
+      nextSimPatch.propertyLabel = patch.locationQuery.trim();
+    }
+    if (typeof patch.annualGrossRevenue === 'number' && patch.annualGrossRevenue > 0) {
+      nextSimPatch.monthlyGrossRevenue = Math.min(
+        MAX_MONTHLY_GROSS_REVENUE,
+        Math.max(1_000, Math.round(patch.annualGrossRevenue / 12))
+      );
+    }
+    if (isRe) {
+      nextSimPatch.monthlyRent = 0;
+    } else if (typeof patch.annualRent === 'number' && patch.annualRent >= 0) {
+      nextSimPatch.monthlyRent = Math.round(patch.annualRent / 12);
+    }
+    if (typeof patch.annualUtilities === 'number' && patch.annualUtilities > 0) {
+      const monthlyUtil = Math.round(patch.annualUtilities / 12);
+      nextSimPatch.monthlyWaterSewerBill = Math.round(monthlyUtil * 0.55);
+      nextSimPatch.monthlyGasElectricBill = Math.round(monthlyUtil * 0.45);
+    }
+    if (typeof patch.attendantPayrollAnnual === 'number' && patch.attendantPayrollAnnual >= 0) {
+      nextSimPatch.monthlyPayroll = Math.round(patch.attendantPayrollAnnual / 12);
+    }
+    if (Object.keys(nextSimPatch).length > 0) {
+      updateSimProInput(nextSimPatch);
+    }
+    const nextChips = isRe
+      ? Array.from(new Set([...levers.valueAddChips, 'real_estate_included' as const]))
+      : levers.valueAddChips.filter((chip) => chip !== 'real_estate_included');
+    updateLevers({
+      ...levers,
+      leaseTerm:
+        patch.leaseTermBand === '10_15' || patch.leaseTermBand === '15_plus'
+          ? '10_plus'
+          : patch.leaseTermBand === '7_10'
+            ? '5_9'
+            : patch.leaseTermBand === 'under_7'
+              ? 'under_5'
+              : levers.leaseTerm,
+      booksVerification:
+        patch.revenueVerification === 'utility_card_verified'
+          ? 'card_verified'
+          : patch.revenueVerification === 'unverified_cash'
+            ? 'coin_unverified'
+            : levers.booksVerification,
+      valueAddChips: nextChips,
+    });
+  }
+
+  function handleClearDealPacket() {
+    setDealPacket(null);
+    saveDealPacketSession(null);
+  }
+
   function handleSelectComparedStore(store: ComparedStoreRecord) {
     if (store.gradeResultSnapshot) {
       syncCleanbiResult(store.gradeResultSnapshot, store.liveLookupSnapshot ?? null, store.coordinates, {
@@ -328,14 +492,33 @@ export default function CalculatorsView({
   }
 
   useEffect(() => {
-    if (typeof window !== 'undefined' && window.location.search.length > 1) {
+    if (typeof window === 'undefined') return;
+    if (window.location.search.length > 1) {
       hydrateFromUrlSearch(window.location.search);
       const params = new URLSearchParams(window.location.search);
       const focusSection = params.get('focusSection');
       if (focusSection) {
         handleConfidenceJump(focusSection);
       }
+      return;
     }
+    // Fallback: hydrate from sessionStorage funnel handoff when navigating via top nav
+    const session = readFunnelHandoffSession();
+    const fallbackPatch: Partial<DealSimulatorProInput> = {};
+    if (session.address && !syncedLocation?.address) {
+      fallbackPatch.propertyLabel = session.address;
+    }
+    if (session.askingPrice) fallbackPatch.askingPrice = session.askingPrice;
+    if (session.annualGrossRevenue) {
+      fallbackPatch.monthlyGrossRevenue = Math.round(session.annualGrossRevenue / 12);
+    }
+    if (session.monthlyRent) fallbackPatch.monthlyRent = session.monthlyRent;
+    if (session.downPaymentPercent) fallbackPatch.downPaymentPercent = session.downPaymentPercent;
+    if (session.sbaRatePercent) fallbackPatch.sbaRatePercent = session.sbaRatePercent;
+    if (Object.keys(fallbackPatch).length > 0) {
+      updateSimProInput(fallbackPatch);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hydrateFromUrlSearch]);
 
   function updatePro<K extends keyof DealSimulatorProInput>(
@@ -364,13 +547,7 @@ export default function CalculatorsView({
     updateSimProInput({ [key]: value });
   }
 
-  // Legacy Utility Calculators State
-  const [valRev, setValRev] = useState(280000);
-  const [valExp, setValExp] = useState(175000);
-  const [valEquip, setValEquip] = useState(220000);
-  const [valMethod, setValMethod] = useState<'income' | 'asset' | 'hybrid'>('income');
-  const [valMult, setValMult] = useState(4.0);
-
+  // Secondary Utility Calculators State
   const [roiPrice, setRoiPrice] = useState(375000);
   const [roiRev, setRoiRev] = useState(280000);
   const [roiExp, setRoiExp] = useState(175000);
@@ -389,9 +566,11 @@ export default function CalculatorsView({
   const [loanYears, setLoanYears] = useState(10);
   const [annualNoi, setAnnualNoi] = useState(95000);
 
-  const [mcDailyRev, setMcDailyRev] = useState(850);
-  const [mcVolatility, setMcVolatility] = useState(0.18);
-  const [mcYears, setMcYears] = useState(5);
+  const [mcDailyRev, setMcDailyRev] = useState(960);
+  const [mcTpdShockPct, setMcTpdShockPct] = useState(15);
+  const [mcUtilShockPct, setMcUtilShockPct] = useState(20);
+  const [mcRepairCapEx, setMcRepairCapEx] = useState(14_000);
+  const [mcSeed, setMcSeed] = useState(20261208);
 
   const [waterGal, setWaterGal] = useState(95000);
   const [waterRate, setWaterRate] = useState(0.012);
@@ -407,25 +586,15 @@ export default function CalculatorsView({
     secondary?: { label: string; value: string; result: CalculatorResult } | null;
     error: string | null;
   }>(() => {
-    if (tab === 'deal_pro' || tab === 'engineering' || tab === 'workspace') {
+    if (
+      tab === 'deal_pro' ||
+      tab === 'valuation' ||
+      tab === 'engineering' ||
+      tab === 'workspace'
+    ) {
       return { primaryLabel: '', primaryDisplay: '', result: null, error: null };
     }
     try {
-      if (tab === 'valuation') {
-        const res = calculateValuation({
-          annualRevenue: valRev,
-          annualExpenses: valExp,
-          equipmentValue: valEquip,
-          method: valMethod,
-          multiplier: valMult,
-        });
-        return {
-          primaryLabel: 'Estimated Store Valuation',
-          primaryDisplay: fmtUSD(res.value, 2),
-          result: res,
-          error: null,
-        };
-      }
       if (tab === 'roi') {
         const res = calculateROI({
           purchasePrice: Math.max(1, roiPrice),
@@ -481,16 +650,59 @@ export default function CalculatorsView({
         };
       }
       if (tab === 'montecarlo') {
-        const res = monteCarloRevenue({
-          avgDailyRevenue: Math.max(1, mcDailyRev),
-          volatility: Math.min(1, Math.max(0, mcVolatility)),
-          simulations: 500,
-          years: Math.max(1, Math.min(30, mcYears)),
+        const baseAnnualGross = Math.max(10_000, Math.round(mcDailyRev * 365));
+        const baseAnnualRent = Math.round(proInput.monthlyRent * 12);
+        const baseAnnualUtilities = Math.round(
+          (proInput.monthlyWaterSewerBill + proInput.monthlyGasElectricBill) * 12
+        );
+        const baseAnnualPayroll = Math.round(proInput.monthlyPayroll * 12);
+        const annualDebt = proOutput.capitalStack.totalStabilizedAnnualDebtService;
+        const sim = runInstitutionalMonteCarloSimulation({
+          purchasePrice: proInput.askingPrice,
+          initialEquityInjection: Math.max(25_000, proOutput.capitalStack.totalCashToClose),
+          baseAnnualGrossRevenue: baseAnnualGross,
+          baseAnnualRent,
+          baseAnnualUtilities,
+          baseAnnualPayrollAndOtherOpEx: baseAnnualPayroll,
+          annualDebtService: annualDebt,
+          year5RemainingDebt: proOutput.scenarios.asIs.year5RemainingDebt,
+          exitMultiple: proInput.exitMultipleLow || 3.8,
+          baseAnnualRepairCapEx: Math.max(2_000, mcRepairCapEx),
+          tpdShockPct: Math.max(0.05, Math.min(0.4, mcTpdShockPct / 100)),
+          utilityShockPct: Math.max(0.05, Math.min(0.45, mcUtilShockPct / 100)),
+          iterations: 1000,
+          seed: mcSeed,
         });
+        const mcResult: CalculatorResult = {
+          value: sim.p50IrrPct,
+          breakdown: {
+            p10DownsideIrrPercent: sim.p10IrrPct,
+            p50BaseIrrPercent: sim.p50IrrPct,
+            p90UpsideIrrPercent: sim.p90IrrPct,
+            dscrSurvivalRate100Percent: sim.dscrSurvival100Pct,
+            dscrBankableRate125Percent: sim.dscrBankable125Pct,
+            medianDscr: sim.medianDscr,
+            p10FiveYrCashFlow: sim.p10FiveYrCashFlowUsd,
+            p50FiveYrCashFlow: sim.p50FiveYrCashFlowUsd,
+            p90FiveYrCashFlow: sim.p90FiveYrCashFlowUsd,
+          },
+          insights: sim.insights,
+          warnings: sim.warnings,
+        };
         return {
-          primaryLabel: `Expected ${mcYears}-Year Revenue`,
-          primaryDisplay: fmtUSD(res.value, 2),
-          result: res,
+          primaryLabel: `P50 Base 5-Yr IRR (1,000 Paths · P10 ${sim.p10IrrPct.toFixed(1)}% / P90 ${sim.p90IrrPct.toFixed(1)}%)`,
+          primaryDisplay: `${sim.p50IrrPct.toFixed(1)}% IRR`,
+          result: mcResult,
+          secondary: {
+            label: 'DSCR Survival Probability (≥ 1.00× / ≥ 1.25× SBA)',
+            value: `${sim.dscrSurvival100Pct.toFixed(1)}% / ${sim.dscrBankable125Pct.toFixed(1)}%`,
+            result: {
+              value: sim.dscrSurvival100Pct,
+              insights: [
+                `P10 Downside DSCR: ${sim.p10Dscr.toFixed(2)}× · Median DSCR: ${sim.medianDscr.toFixed(2)}× · P90 Upside DSCR: ${sim.p90Dscr.toFixed(2)}×`,
+              ],
+            },
+          },
           error: null,
         };
       }
@@ -518,11 +730,6 @@ export default function CalculatorsView({
     }
   }, [
     tab,
-    valRev,
-    valExp,
-    valEquip,
-    valMethod,
-    valMult,
     roiPrice,
     roiRev,
     roiExp,
@@ -539,8 +746,12 @@ export default function CalculatorsView({
     loanYears,
     annualNoi,
     mcDailyRev,
-    mcVolatility,
-    mcYears,
+    mcTpdShockPct,
+    mcUtilShockPct,
+    mcRepairCapEx,
+    mcSeed,
+    proInput,
+    proOutput,
     waterGal,
     waterRate,
     gasTherms,
@@ -574,13 +785,19 @@ export default function CalculatorsView({
             iconColor: 'text-red-600',
           };
 
+  const activeCalcLabel = CALC_TABS.find((t) => t.id === tab)?.label ?? 'Valuation & BOV';
+
   return (
-    <div className="space-y-6">
-      {/* Header Row */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-slate-200 pb-5">
-        <div>
-          <div className="flex flex-wrap items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#2BB3A3]">
-            <span>WashBizHub Institutional Underwriting</span>
+    <div className="space-y-5">
+      {/* Streamlined Page Header + Compact "More Calculators ▾" Selector */}
+      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-slate-200 pb-4">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#9E7C38]">
+            <span>
+              {tab === 'valuation'
+                ? 'WashBizHub × Grand Stage Exits · Broker Opinion of Value'
+                : 'WashBizHub Institutional Underwriting'}
+            </span>
             {proAccess.unlocked && (
               <>
                 <span aria-hidden="true" className="text-slate-300">·</span>
@@ -591,84 +808,149 @@ export default function CalculatorsView({
               </>
             )}
           </div>
-          <h1 className="mt-1 text-2xl font-bold tracking-tight text-[#1B365D]">
-            Deal Simulator Pro &amp; Financial Calculators
+          <h1 className="mt-1 text-2xl font-extrabold tracking-tight text-[#0A1628]">
+            {tab === 'valuation'
+              ? 'Laundromat BOV & Pre-Listing Exit Studio'
+              : tab === 'deal_pro'
+                ? 'Deal Simulator Pro & Financial Calculators'
+                : activeCalcLabel}
           </h1>
-          <p className="mt-1 text-sm text-slate-600">
-            Model real SBA 7(a)/504 + seller standby capital stacks up to $3.5M, SDE &amp; EBITDA multiples, 25-year Real Estate amortization, water-bill verification, and 5-year wealth projections.
+          <p className="mt-1 text-sm text-slate-600 max-w-2xl">
+            {tab === 'valuation'
+              ? 'Enter 4 core store numbers or drop your deal files. We silently triangulate 10 market, utility, and comp feeds to compute your defensible value and highest-ROI pre-listing moves.'
+              : 'Model real SBA 7(a)/504 + seller standby capital stacks up to $3.5M, SDE & EBITDA multiples, 25-year Real Estate amortization, water-bill verification, and 5-year wealth projections.'}
           </p>
         </div>
 
-        {tab === 'deal_pro' && (
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <button
-              type="button"
-              data-testid="analyzer-credits-pill"
-              onClick={() => openCreditPackModal()}
-              className="min-h-[42px] md:min-h-[38px] px-3 py-1.5 rounded-md bg-[#0A1628] hover:bg-[#132542] border border-[#C8A661]/55 text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
-            >
-              <Coins className="w-3.5 h-3.5 text-[#C8A661] shrink-0" aria-hidden="true" />
-              <span className="font-mono tabular-nums">
-                Credits: <strong className="text-[#E5C989]">{hasUnlimitedCredits || proAccess.unlocked ? '∞' : cleanbiCredits}</strong>
-              </span>
-              {!hasUnlimitedCredits && !proAccess.unlocked && (
-                <span className="ml-0.5 px-1.5 py-0.5 rounded bg-[#C8A661] text-[#0A1628] text-[10px] font-extrabold leading-none">
-                  + Buy Pack
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {tab === 'deal_pro' && (
+            <>
+              <button
+                type="button"
+                data-testid="analyzer-credits-pill"
+                onClick={() => openCreditPackModal()}
+                className="min-h-[42px] md:min-h-[38px] px-3 py-1.5 rounded-md bg-[#0A1628] hover:bg-[#132542] border border-[#C8A661]/55 text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+              >
+                <Coins className="w-3.5 h-3.5 text-[#C8A661] shrink-0" aria-hidden="true" />
+                <span className="font-mono tabular-nums">
+                  Credits: <strong className="text-[#E5C989]">{hasUnlimitedCredits || proAccess.unlocked ? '∞' : cleanbiCredits}</strong>
                 </span>
-              )}
-            </button>
-            <button
-              type="button"
-              onClick={() => resetActiveDeal(true)}
-              className="min-h-[42px] md:min-h-[38px] px-3.5 py-2 rounded-md border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-600 inline-flex items-center gap-1.5 whitespace-nowrap"
-            >
-              <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Reset</span>
-            </button>
-            {onOpenBrokerDossier && (
+                {!hasUnlimitedCredits && !proAccess.unlocked && (
+                  <span className="ml-0.5 px-1.5 py-0.5 rounded bg-[#C8A661] text-[#0A1628] text-[10px] font-extrabold leading-none">
+                    + Buy Pack
+                  </span>
+                )}
+              </button>
               <button
                 type="button"
-                onClick={onOpenBrokerDossier}
-                className="min-h-[42px] md:min-h-[38px] px-3.5 py-2 rounded-md border border-[#1B365D]/25 bg-[#F4F7FA] hover:bg-slate-100 text-[#1B365D] text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
+                onClick={() => resetActiveDeal(true)}
+                className="min-h-[42px] md:min-h-[38px] px-3.5 py-2 rounded-md border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-600 inline-flex items-center gap-1.5 whitespace-nowrap"
               >
-                <span>Open in /broker Dossier</span>
-                <ArrowUpRight className="w-3.5 h-3.5 text-[#2BB3A3]" aria-hidden="true" />
+                <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Reset</span>
               </button>
-            )}
-            {comparedStores.length >= 2 && (
+              {onOpenBrokerDossier && (
+                <button
+                  type="button"
+                  onClick={onOpenBrokerDossier}
+                  className="min-h-[42px] md:min-h-[38px] px-3.5 py-2 rounded-md border border-[#1B365D]/25 bg-[#F4F7FA] hover:bg-slate-100 text-[#1B365D] text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
+                >
+                  <span>Open in /broker Dossier</span>
+                  <ArrowUpRight className="w-3.5 h-3.5 text-[#2BB3A3]" aria-hidden="true" />
+                </button>
+              )}
+              {comparedStores.length >= 2 && (
+                <button
+                  type="button"
+                  data-testid="calc-compare-stores-btn"
+                  onClick={() => setComparisonDrawerOpen(true)}
+                  className="min-h-[42px] md:min-h-[38px] px-3.5 py-2 rounded-md bg-[#2BB5B2] hover:bg-[#239c99] text-[#0A1628] text-xs font-extrabold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+                >
+                  <Columns3 className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Compare Stores ({comparedStores.length})</span>
+                </button>
+              )}
               <button
                 type="button"
-                data-testid="calc-compare-stores-btn"
-                onClick={() => setComparisonDrawerOpen(true)}
-                className="min-h-[42px] md:min-h-[38px] px-3.5 py-2 rounded-md bg-[#2BB5B2] hover:bg-[#239c99] text-[#0A1628] text-xs font-extrabold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+                onClick={() => setTab('workspace')}
+                className="min-h-[42px] md:min-h-[38px] px-3.5 py-2 rounded-md border border-[#C8A661]/55 bg-[#0A1628] hover:bg-[#132542] text-[#E5C989] text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
               >
-                <Columns3 className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Compare Stores ({comparedStores.length})</span>
+                <Share2 className="w-3.5 h-3.5 text-[#2BB3A3]" aria-hidden="true" />
+                <span>Export to Workspace</span>
               </button>
+              <button
+                type="button"
+                data-testid="calc-underwriting-pdf-btn"
+                onClick={handleOpenPdf}
+                className="min-h-[42px] md:min-h-[38px] px-4 py-2 rounded-md bg-[#1B365D] hover:bg-[#132948] text-white text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap"
+              >
+                {!canDownloadPacketPdf ? (
+                  <Lock className="w-3.5 h-3.5 text-[#C8A661]" aria-hidden="true" />
+                ) : (
+                  <FileDown className="w-3.5 h-3.5 text-[#2BB3A3]" aria-hidden="true" />
+                )}
+                <span>1-Click Underwriting PDF</span>
+              </button>
+            </>
+          )}
+
+          {/* Compact "More Calculators ▾" Selector */}
+          <div ref={calcMenuRef} className="relative">
+            <button
+              type="button"
+              data-testid="more-calculators-dropdown-btn"
+              aria-haspopup="menu"
+              aria-expanded={calcMenuOpen}
+              onClick={() => setCalcMenuOpen((prev) => !prev)}
+              className="min-h-[40px] md:min-h-[38px] px-3.5 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 hover:border-[#0A1628] text-xs font-bold text-[#0A1628] inline-flex items-center gap-2 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+            >
+              <Calculator className="w-3.5 h-3.5 text-[#1B7A78] shrink-0" aria-hidden="true" />
+              <span>{tab === 'valuation' ? 'More Calculators' : activeCalcLabel}</span>
+              <ChevronDown
+                className={`w-3.5 h-3.5 text-slate-500 transition-transform ${calcMenuOpen ? 'rotate-180' : ''}`}
+                aria-hidden="true"
+              />
+            </button>
+
+            {calcMenuOpen && (
+              <div
+                role="menu"
+                aria-label="Switch financial calculator"
+                data-testid="more-calculators-menu"
+                className="absolute right-0 mt-1.5 w-60 rounded-xl border border-slate-200 bg-white shadow-xl py-1.5 z-40"
+              >
+                <div className="px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  Underwriting &amp; Calculators
+                </div>
+                {CALC_TABS.map((item) => {
+                  const active = tab === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      role="menuitemradio"
+                      aria-checked={active}
+                      onClick={() => {
+                        setTab(item.id);
+                        setCalcMenuOpen(false);
+                      }}
+                      className={`w-full px-3 py-2 text-left text-xs font-semibold flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                        active
+                          ? 'bg-[#F4F7FA] text-[#0A1628] font-bold'
+                          : 'text-slate-700 hover:bg-slate-50 hover:text-[#0A1628]'
+                      }`}
+                    >
+                      <span className="truncate">{item.label}</span>
+                      {active && (
+                        <Check className="w-3.5 h-3.5 text-[#1B7A78] shrink-0" aria-hidden="true" />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
             )}
-            <button
-              type="button"
-              onClick={() => setTab('workspace')}
-              className="min-h-[42px] md:min-h-[38px] px-3.5 py-2 rounded-md border border-[#C8A661]/55 bg-[#0A1628] hover:bg-[#132542] text-[#E5C989] text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
-            >
-              <Share2 className="w-3.5 h-3.5 text-[#2BB3A3]" aria-hidden="true" />
-              <span>Export to Workspace</span>
-            </button>
-            <button
-              type="button"
-              data-testid="calc-underwriting-pdf-btn"
-              onClick={handleOpenPdf}
-              className="min-h-[42px] md:min-h-[38px] px-4 py-2 rounded-md bg-[#1B365D] hover:bg-[#132948] text-white text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap"
-            >
-              {!canDownloadPacketPdf ? (
-                <Lock className="w-3.5 h-3.5 text-[#C8A661]" aria-hidden="true" />
-              ) : (
-                <FileDown className="w-3.5 h-3.5 text-[#2BB3A3]" aria-hidden="true" />
-              )}
-              <span>1-Click Underwriting PDF</span>
-            </button>
           </div>
-        )}
+        </div>
       </div>
 
       {pdfDownloadNotice && (
@@ -688,32 +970,6 @@ export default function CalculatorsView({
         </div>
       )}
 
-      {/* Calculator Segmented Tabs */}
-      <div className="overflow-x-auto no-scrollbar pb-1">
-        <div
-          className="inline-flex items-center gap-1 p-1 bg-[#F4F7FA] border border-slate-200 rounded-md"
-          role="tablist"
-          aria-label="Financial calculators"
-        >
-          {CALC_TABS.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              role="tab"
-              aria-selected={tab === item.id}
-              onClick={() => setTab(item.id)}
-              className={`min-h-[42px] lg:min-h-[34px] px-3.5 py-2 text-xs font-semibold rounded transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2BB3A3] ${
-                tab === item.id
-                  ? 'bg-[#1B365D] text-white'
-                  : 'text-slate-600 hover:text-[#1B365D]'
-              }`}
-            >
-              {item.label}
-            </button>
-          ))}
-        </div>
-      </div>
-
       {/* ==================================================================== */}
       {/* TAB 1: DEAL SIMULATOR PRO                                            */}
       {/* ==================================================================== */}
@@ -723,6 +979,57 @@ export default function CalculatorsView({
           viewPerspective={viewPerspective}
         >
           <div className="space-y-5">
+            {dueDiligenceBanner && (
+              <div
+                role="status"
+                data-testid="deal-analyzer-dd-banner"
+                className="rounded-xl border border-[#C8A661]/60 bg-[#FDFBF5] px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+              >
+                <div className="flex items-start gap-2.5 text-xs text-[#0A1628]">
+                  <ClipboardCheck className="w-4 h-4 text-[#A86B2D] shrink-0 mt-0.5" aria-hidden="true" />
+                  <div>
+                    <div className="font-extrabold">
+                      Due-Diligence Adjustments Applied ({dueDiligenceBanner.flags} Red Flags · Risk Score {dueDiligenceBanner.riskScore}/100)
+                    </div>
+                    <p className="mt-0.5 text-slate-600">
+                      Recommended CapEx deduction of{' '}
+                      <span className="font-mono font-bold text-rose-700">
+                        -{fmtUSD(dueDiligenceBanner.deduction)}
+                      </span>{' '}
+                      applied from {fmtUSD(dueDiligenceBanner.origAsk)} original ask. Review 4 SBA guardrails and 5-tier equipment asset floor below.
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      navigateToPath(
+                        buildFunnelHandoffUrl('/due-diligence', {
+                          address: syncedLocation?.address || proInput.propertyLabel,
+                          askingPrice: dueDiligenceBanner.origAsk || proInput.askingPrice,
+                          annualGrossRevenue: proInput.monthlyGrossRevenue * 12,
+                          monthlyRent: effectiveMonthlyRent,
+                          downPaymentPercent: proInput.downPaymentPercent,
+                          sbaRatePercent: proInput.sbaRatePercent,
+                        })
+                      )
+                    }
+                    className="px-3 py-1.5 rounded-md border border-slate-300 bg-white hover:bg-slate-50 text-xs font-bold text-[#0A1628] whitespace-nowrap cursor-pointer"
+                  >
+                    Edit Audit
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDueDiligenceBanner(null)}
+                    className="px-2 py-1.5 text-xs font-semibold text-slate-500 hover:text-slate-800"
+                  >
+                    Dismiss
+                  </button>
+                </div>
+              </div>
+            )}
+
             {/* Clean Public Paywall Conversion Banner (Hidden for Active Pro/Elite Subscribers & Broker Admins) */}
             {!proAccess.unlocked && (
               <div
@@ -809,153 +1116,27 @@ export default function CalculatorsView({
               onResetToEia={resetUtilityRatesToLive}
             />
 
-            {/* UNIT 7: Executive Deal Advisor — Plain-English Verdict & Low/Mid/High Bands BEFORE Raw Charts/Tables */}
-            <DealAdvisorPanel />
-
-            {/* LAYER 2: Two High-Impact Recharts Analytics (Waterfall + Expense/Margin Donut) */}
-            <DealAnalyticsChartsRow />
-
-            {/* LAYER 3: Pinned 4 SBA Guardrail Badges + 3 Clean Progressive Disclosure Control Tabs */}
+            {/* Pinned 4 SBA Guardrail Badges + 3 Clean Progressive Disclosure Control Tabs */}
             <SbaGuardrailCompactStrip
               activeTab={controlTab}
               onSelectTab={setControlTab}
             />
 
-            {/* TAB 1: DEAL & FINANCING */}
+            {/* TAB 1: DEAL & FINANCING — Unified Sticky 2-Column Workspace */}
             {controlTab === 'deal_financing' && (
-              <div className="space-y-5" role="tabpanel" aria-label="Deal and Financing controls">
-                {/* Live Pricing Bar (Public locked to Buyer Mode; Admin gets Seller | Buyer | Broker Split) */}
-                <LivePricingBandBar
-                  askingPrice={proInput.askingPrice}
-                  onChangeAskingPrice={(nextPrice) => updatePro('askingPrice', nextPrice)}
-                  onSnapPrice={applyRecommendedPrice}
-                  onChangeValuationMode={setValuationMode}
-                  pricing={pricing}
-                  syncedLocation={syncedLocation}
-                  propertyLabel={proInput.propertyLabel}
-                  isInstitutionalLocked={!proAccess.unlocked}
-                  isAdmin={proAccess.isAdmin}
-                  viewPerspective={viewPerspective}
-                  onChangeViewPerspective={setViewPerspective}
-                  onRequestUpgrade={openUpgradeModal}
-                />
+              <div className="space-y-6" role="tabpanel" aria-label="Deal and Financing controls">
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+                  {/* LEFT COLUMN (5 cols): AI Deal Packet Dropzone -> Core Inputs -> Deal & Value-Add Levers -> Capital Stack */}
+                  <div className="order-2 lg:order-1 lg:col-span-5 space-y-5 min-w-0">
+                    {/* AI Deal Packet Dropzone */}
+                    <DealPacketDropzone
+                      packet={dealPacket}
+                      onPacketParsed={handleDealPacketParsed}
+                      onClearPacket={handleClearDealPacket}
+                      variant="light"
+                    />
 
-                {/* Interactive Real-World Deal Levers */}
-                <DealLeversPanel
-                  levers={levers}
-                  syncedLocation={syncedLocation}
-                  managerSalaryAnnual={proInput.managerSalaryAnnual}
-                  onChangeManagerSalary={(nextSalary) => updatePro('managerSalaryAnnual', nextSalary)}
-                  onUpdateLevers={updateLevers}
-                  onToggleChip={toggleValueAddChip}
-                  isProLocked={!proAccess.unlocked}
-                  onRequestUpgrade={openUpgradeModal}
-                />
-
-                {/* PAIRED SLIDERS ↔ LIVE DSCR GAUGE COCKPIT (Side-by-side sticky on desktop, pinned top dock on mobile) */}
-                <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-                  {/* LIVE LENDER DSCR GAUGE COCKPIT: Pinned above sliders on mobile, sticky beside sliders on desktop */}
-                  <aside
-                    aria-label="Live Lender DSCR Gauge and Underwriting Telemetry"
-                    className="order-1 lg:order-2 lg:col-span-5 sticky top-[56px] lg:top-20 z-20 space-y-4 min-w-0"
-                  >
-                    {/* Mobile Compact Sticky Dock */}
-                    <div className="lg:hidden bg-white/95 backdrop-blur-sm border border-slate-200 rounded-lg px-3.5 py-2.5 shadow-sm">
-                      <DscrGaugeDial
-                        dscr={pricing.effectiveDscr}
-                        layout="horizontal-compact"
-                        isLiveAdjusting={isAdjustingDeal}
-                        sbaTargetPrice={pricing.maxSbaBankableOffer}
-                        currentAskingPrice={proInput.askingPrice}
-                        onSnapToSba={() => applyRecommendedPrice('max_sba')}
-                        subtitle={`Yr-1 CF ${fmtUSD(pricing.effectiveYear1NetCashFlow)} · Debt ${fmtUSD(pricing.effectiveMonthlyDebtService)}/mo`}
-                      />
-                    </div>
-
-                    {/* Desktop Full Precision Instrument + Live $3.5M Underwriting Readout */}
-                    <div className="hidden lg:block bg-white border border-slate-200 rounded-lg p-5 space-y-4 shadow-sm">
-                      <div className="text-xs font-bold text-[#1B365D] flex items-center justify-between gap-2 pb-2 border-b border-slate-100">
-                        <span>Live Lender DSCR Gauge</span>
-                        <ClickableMetric
-                          metricKey="dscr"
-                          surface="light"
-                          className="font-mono text-[11px] font-bold text-[#1B365D]"
-                          value={`Yr-1 Debt ${fmtUSD(pricing.effectiveAnnualDebtService)} (${pricing.effectiveDscr.toFixed(2)}x)`}
-                        />
-                      </div>
-
-                      <DscrGaugeDial
-                        dscr={pricing.effectiveDscr}
-                        isLiveAdjusting={isAdjustingDeal}
-                        sbaTargetPrice={pricing.maxSbaBankableOffer}
-                        currentAskingPrice={proInput.askingPrice}
-                        onSnapToSba={() => applyRecommendedPrice('max_sba')}
-                        subtitle={`Yr-1 Net CF: ${fmtUSD(pricing.effectiveYear1NetCashFlow)} · CoC ${pricing.effectiveCashOnCashPercent.toFixed(1)}%`}
-                      />
-
-                      {/* Live Underwriting Telemetry Grid synchronized 1:1 with sliders */}
-                      <div className="grid grid-cols-2 gap-2.5 pt-3 border-t border-slate-100">
-                        <div className="p-2.5 rounded-md bg-[#F4F7FA] border border-slate-200">
-                          <div className="text-[10px] font-medium text-slate-500">
-                            Asking / Multiple
-                          </div>
-                          <div className="mt-0.5 text-sm font-bold font-mono tabular-nums text-[#1B365D]">
-                            {fmtUSD(proInput.askingPrice)}
-                          </div>
-                          <div className="text-[10px] font-mono tabular-nums text-slate-500">
-                            {pricing.askingSdeMultiple.toFixed(2)}x SDE
-                            {pricing.askingEbitdaMultiple > 0
-                              ? ` · ${pricing.askingEbitdaMultiple.toFixed(2)}x EBITDA`
-                              : ''}
-                          </div>
-                        </div>
-                        <div className="p-2.5 rounded-md bg-[#F4F7FA] border border-slate-200">
-                          <div className="text-[10px] font-medium text-slate-500">
-                            Max 1.25x SBA Offer
-                          </div>
-                          <div className="mt-0.5 text-sm font-bold font-mono tabular-nums text-emerald-700">
-                            {fmtUSD(pricing.maxSbaBankableOffer)}
-                          </div>
-                          <div className="text-[10px] font-mono tabular-nums text-slate-500">
-                            Debt {fmtUSD(pricing.effectiveMonthlyDebtService)}/mo
-                          </div>
-                        </div>
-                        <div className="p-2.5 rounded-md bg-[#F4F7FA] border border-slate-200">
-                          <div className="text-[10px] font-medium text-slate-500">
-                            Est. Annual SDE
-                          </div>
-                          <div className="mt-0.5 text-sm font-bold font-mono tabular-nums text-[#1B365D]">
-                            {fmtUSD(pricing.verifiedAnnualSde)}
-                          </div>
-                          <div className="text-[10px] font-mono tabular-nums text-slate-500">
-                            EBITDA {fmtUSD(pricing.verifiedAnnualEbitda)}
-                          </div>
-                        </div>
-                        <div className="p-2.5 rounded-md bg-[#F4F7FA] border border-slate-200">
-                          <div className="text-[10px] font-medium text-slate-500">
-                            Year-1 Net Cash Flow
-                          </div>
-                          <div
-                            className={`mt-0.5 text-sm font-bold font-mono tabular-nums ${
-                              pricing.effectiveYear1NetCashFlow >= 0
-                                ? 'text-emerald-700'
-                                : 'text-red-700'
-                            }`}
-                          >
-                            {fmtUSD(pricing.effectiveYear1NetCashFlow)}
-                          </div>
-                          <div className="text-[10px] font-mono tabular-nums text-slate-500">
-                            CoC {pricing.effectiveCashOnCashPercent.toFixed(1)}% · True Cash{' '}
-                            {fmtUSD(pricing.effectiveTrueCashToClose)}
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                  </aside>
-
-                  {/* LEFT 7 COLS ON DESKTOP (Below sticky gauge on mobile): Interactive Sliders + P&L + Capital Stack */}
-                  <div className="order-2 lg:order-1 lg:col-span-7 space-y-5 min-w-0">
-                    {/* 1. Store Baseline & Operating Profile */}
+                    {/* 1. Deal Baseline & Core Inputs (Single Unified Sliders — Zero Duplicate Asking/Gross Inputs) */}
                     <section
                       id="deal-baseline-section"
                       className="bg-white border border-slate-200 rounded-lg p-5 space-y-4"
@@ -964,7 +1145,7 @@ export default function CalculatorsView({
                         <div className="flex items-center gap-2">
                           <Building2 className="w-4 h-4 text-[#2BB3A3]" aria-hidden="true" />
                           <h2 className="text-sm font-bold text-[#1B365D]">
-                            1. Deal Baseline &amp; Live Underwriting Sliders
+                            1. Core Store Inputs
                           </h2>
                         </div>
                         <ClickableMetric
@@ -975,7 +1156,24 @@ export default function CalculatorsView({
                         />
                       </div>
 
-                      {/* Primary Live Sliders directly adjacent to the sticky DSCR Gauge */}
+                      <div>
+                        <label
+                          htmlFor="pro-deal-label"
+                          className="block text-xs font-medium text-slate-600 mb-1"
+                        >
+                          Deal / Property Address (appears on PDF sheet)
+                        </label>
+                        <input
+                          id="pro-deal-label"
+                          type="text"
+                          value={proInput.propertyLabel ?? ''}
+                          onChange={(e) => updatePro('propertyLabel', e.target.value)}
+                          placeholder="e.g. 3113 Phoenix Ave, Fort Smith, AR 72903"
+                          maxLength={120}
+                          className="w-full min-h-[36px] px-3 py-1.5 text-xs text-[#1B365D] border border-slate-200 rounded-md focus:outline-none focus:ring-2 focus:ring-[#2BB3A3]"
+                        />
+                      </div>
+
                       {(() => {
                         const proAskingCap = proAccess.unlocked
                           ? MAX_ASKING_PRICE
@@ -986,18 +1184,18 @@ export default function CalculatorsView({
                             : pricing.effectiveDscr >= 1.15
                               ? 'amber'
                               : 'red';
-                        const rentToRevPct =
-                          proInput.monthlyGrossRevenue > 0
-                            ? (proInput.monthlyRent / proInput.monthlyGrossRevenue) * 100
+                        const rentToRevPct = isRealEstateIncluded
+                          ? 0
+                          : proInput.monthlyGrossRevenue > 0
+                            ? (effectiveMonthlyRent / proInput.monthlyGrossRevenue) * 100
                             : 0;
-                        const rentTone: PrecisionSliderTone =
-                          levers.valueAddChips.includes('real_estate_included')
-                            ? 'teal'
-                            : rentToRevPct <= 20
-                              ? 'emerald'
-                              : rentToRevPct <= 25
-                                ? 'amber'
-                                : 'red';
+                        const rentTone: PrecisionSliderTone = isRealEstateIncluded
+                          ? 'teal'
+                          : rentToRevPct <= 20
+                            ? 'emerald'
+                            : rentToRevPct <= 25
+                              ? 'amber'
+                              : 'red';
                         const idealRentCap = Math.min(
                           35_000,
                           Math.max(1500, Math.round((proInput.monthlyGrossRevenue * 0.2) / 100) * 100)
@@ -1070,39 +1268,43 @@ export default function CalculatorsView({
                             <PrecisionSlider
                               id="pro-rent-slider"
                               label="Monthly Base + NNN Rent"
-                              value={Math.min(35_000, Math.max(1500, proInput.monthlyRent))}
-                              min={1500}
+                              value={isRealEstateIncluded ? 0 : Math.min(35_000, Math.max(0, effectiveMonthlyRent))}
+                              min={0}
                               max={35_000}
                               step={100}
-                              disabled={levers.valueAddChips.includes('real_estate_included')}
+                              disabled={isRealEstateIncluded}
                               accentTone={rentTone}
                               formatValue={(v) =>
-                                levers.valueAddChips.includes('real_estate_included')
-                                  ? '$0/mo (25-Yr SBA RE)'
+                                isRealEstateIncluded
+                                  ? '$0/mo (Owned RE · 0.0%)'
                                   : `${fmtUSD(v)}/mo`
                               }
                               formatTooltip={(v) =>
-                                `${fmtUSD(v)}/mo · ${rentToRevPct.toFixed(1)}% of rev`
+                                isRealEstateIncluded
+                                  ? '$0/mo · 0.0% Owned RE'
+                                  : `${fmtUSD(v)}/mo · ${rentToRevPct.toFixed(1)}% of rev`
                               }
                               statusHint={
-                                !levers.valueAddChips.includes('real_estate_included') ? (
-                                  <span
-                                    className={`text-[10px] font-mono tabular-nums font-semibold ${
-                                      rentToRevPct <= 20
+                                <span
+                                  className={`text-[10px] font-mono tabular-nums font-semibold ${
+                                    isRealEstateIncluded
+                                      ? 'text-teal-700'
+                                      : rentToRevPct <= 20
                                         ? 'text-emerald-700'
                                         : rentToRevPct <= 25
                                           ? 'text-amber-700'
                                           : 'text-red-700'
-                                    }`}
-                                  >
-                                    {rentToRevPct.toFixed(1)}% rev
-                                  </span>
-                                ) : undefined
+                                  }`}
+                                >
+                                  {isRealEstateIncluded
+                                    ? '0.0% Owned RE'
+                                    : `${rentToRevPct.toFixed(1)}% rev`}
+                                </span>
                               }
                               onDragStateChange={setIsAdjustingDeal}
                               onChange={(v) => updatePro('monthlyRent', v)}
                               markers={
-                                !levers.valueAddChips.includes('real_estate_included')
+                                !isRealEstateIncluded
                                   ? [
                                       {
                                         value: idealRentCap,
@@ -1113,59 +1315,18 @@ export default function CalculatorsView({
                                     ]
                                   : undefined
                               }
-                              helperLeft="$1.5k/mo"
+                              helperLeft="$0/mo"
                               helperRight="$35k/mo"
                             />
                           </div>
                         );
                       })()}
 
-                      <div>
-                        <label
-                          htmlFor="pro-deal-label"
-                          className="block text-xs font-medium text-slate-600 mb-1"
-                        >
-                          Deal / Property Label (appears on PDF sheet)
-                        </label>
-                        <input
-                          id="pro-deal-label"
-                          type="text"
-                          value={proInput.propertyLabel ?? ''}
-                          onChange={(e) => updatePro('propertyLabel', e.target.value)}
-                          placeholder="e.g. Oakridge Plaza 28-Washer Store"
-                          maxLength={120}
-                          className="w-full min-h-[36px] px-3 py-1.5 text-xs text-[#1B365D] border border-slate-200 rounded-md focus:outline-none focus:ring-2 focus:ring-[#2BB3A3]"
-                        />
-                      </div>
-
-                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                        <ProNumberField
-                          id="pro-asking"
-                          label="Exact Asking ($)"
-                          value={proInput.askingPrice}
-                          onChange={(v) => updatePro('askingPrice', v)}
-                          step={10000}
-                          min={25000}
-                          max={MAX_ASKING_PRICE}
-                        />
-                        <ProNumberField
-                          id="pro-gross-mo"
-                          label="Claimed Gross ($/mo · $2.5M/yr max)"
-                          value={proInput.monthlyGrossRevenue}
-                          onChange={(v) => updatePro('monthlyGrossRevenue', v)}
-                          step={500}
-                          max={MAX_MONTHLY_GROSS_REVENUE}
-                        />
-                        <ProNumberField
-                          id="pro-rent-mo"
-                          label="Base + NNN Rent ($/mo)"
-                          value={proInput.monthlyRent}
-                          onChange={(v) => updatePro('monthlyRent', v)}
-                          step={100}
-                        />
+                      {/* Monthly Operating P&L Inputs (No duplicate Asking/Gross/Rent boxes) */}
+                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
                         <ProNumberField
                           id="pro-wdf-mo"
-                          label="WDF / Commercial ($/mo)"
+                          label="WDF / Comm. ($/mo)"
                           value={proInput.wdfMonthlyRevenue}
                           onChange={(v) => updatePro('wdfMonthlyRevenue', v)}
                           step={250}
@@ -1186,7 +1347,7 @@ export default function CalculatorsView({
                         />
                         <ProNumberField
                           id="pro-payroll-mo"
-                          label="Attendant Payroll ($/mo)"
+                          label="Payroll ($/mo)"
                           value={proInput.monthlyPayroll}
                           onChange={(v) => updatePro('monthlyPayroll', v)}
                           step={100}
@@ -1203,12 +1364,24 @@ export default function CalculatorsView({
                       </div>
                     </section>
 
-                    {/* 2. Real Capital Stack */}
+                    {/* 2. Interactive Real-World Deal & Value-Add Levers */}
+                    <DealLeversPanel
+                      levers={levers}
+                      syncedLocation={syncedLocation}
+                      managerSalaryAnnual={proInput.managerSalaryAnnual}
+                      onChangeManagerSalary={(nextSalary) => updatePro('managerSalaryAnnual', nextSalary)}
+                      onUpdateLevers={updateLevers}
+                      onToggleChip={toggleValueAddChip}
+                      isProLocked={!proAccess.unlocked}
+                      onRequestUpgrade={openUpgradeModal}
+                    />
+
+                    {/* 3. Real Capital Stack */}
                     <section className="bg-white border border-slate-200 rounded-lg p-5 space-y-4">
                       <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
                         <div className="flex items-center gap-2">
                           <Sliders className="w-4 h-4 text-[#2BB3A3]" aria-hidden="true" />
-                          <h2 className="text-sm font-bold text-[#1B365D]">2. Real Capital Stack</h2>
+                          <h2 className="text-sm font-bold text-[#1B365D]">3. Real Capital Stack</h2>
                         </div>
                         <ClickableMetric
                           metricKey="true_cash_to_close"
@@ -1369,7 +1542,8 @@ export default function CalculatorsView({
                         {pricing.realEstateAmortizationActive && proAccess.unlocked && (
                           <div className="text-[11px] font-medium text-[#2BB3A3] bg-[#F4F7FA] border border-[#2BB3A3]/25 rounded px-2.5 py-1.5">
                             Real Estate Included active: SBA amortization automatically expanded to{' '}
-                            <strong>{REAL_ESTATE_SBA_TERM_YEARS} years</strong>.
+                            <strong>{REAL_ESTATE_SBA_TERM_YEARS} years</strong> and occupancy set to{' '}
+                            <strong>0.0% Rent</strong>.
                           </div>
                         )}
                         <div className="grid grid-cols-2 gap-3">
@@ -1403,12 +1577,206 @@ export default function CalculatorsView({
                       </div>
                     </section>
                   </div>
+
+                  {/* RIGHT COLUMN (7 cols, Sticky): Live DSCR Gauge, Pricing Band, Plain-English Verdict, Advisor & Interactive Charts */}
+                  <div className="order-1 lg:order-2 lg:col-span-7 lg:sticky lg:top-20 space-y-5 min-w-0">
+                    {/* Mobile Compact Sticky DSCR Dock */}
+                    <div className="lg:hidden sticky top-[56px] z-20 bg-white/95 backdrop-blur-sm border border-slate-200 rounded-lg px-3.5 py-2.5 shadow-sm">
+                      <DscrGaugeDial
+                        dscr={pricing.effectiveDscr}
+                        layout="horizontal-compact"
+                        isLiveAdjusting={isAdjustingDeal}
+                        sbaTargetPrice={pricing.maxSbaBankableOffer}
+                        currentAskingPrice={proInput.askingPrice}
+                        onSnapToSba={() => applyRecommendedPrice('max_sba')}
+                        subtitle={`Yr-1 CF ${fmtUSD(pricing.effectiveYear1NetCashFlow)} · Debt ${fmtUSD(pricing.effectiveMonthlyDebtService)}/mo`}
+                      />
+                    </div>
+
+                    {/* Live Pricing Band Summary (Hoisted Admin Toggle & Single Asking Slider in Left Column) */}
+                    <LivePricingBandBar
+                      askingPrice={proInput.askingPrice}
+                      onChangeAskingPrice={(nextPrice) => updatePro('askingPrice', nextPrice)}
+                      onSnapPrice={applyRecommendedPrice}
+                      onChangeValuationMode={setValuationMode}
+                      pricing={pricing}
+                      syncedLocation={syncedLocation}
+                      propertyLabel={proInput.propertyLabel}
+                      compact
+                      hideAdminHeader
+                      hideAskingSlider
+                      isInstitutionalLocked={!proAccess.unlocked}
+                      isAdmin={proAccess.isAdmin}
+                      viewPerspective={viewPerspective}
+                      onChangeViewPerspective={setViewPerspective}
+                      onRequestUpgrade={openUpgradeModal}
+                    />
+
+                    {/* Desktop Precision DSCR Gauge + 4 Telemetry Readouts */}
+                    <div className="hidden lg:grid lg:grid-cols-12 gap-4 bg-white border border-slate-200 rounded-lg p-5 shadow-sm items-center">
+                      <div className="lg:col-span-6 space-y-2">
+                        <div className="text-xs font-bold text-[#1B365D] flex items-center justify-between gap-2 pb-1.5 border-b border-slate-100">
+                          <span>Live Lender DSCR Gauge</span>
+                          <ClickableMetric
+                            metricKey="dscr"
+                            surface="light"
+                            className="font-mono text-[11px] font-bold text-[#1B365D]"
+                            value={`Debt ${fmtUSD(pricing.effectiveAnnualDebtService)}/yr`}
+                          />
+                        </div>
+                        <DscrGaugeDial
+                          dscr={pricing.effectiveDscr}
+                          isLiveAdjusting={isAdjustingDeal}
+                          sbaTargetPrice={pricing.maxSbaBankableOffer}
+                          currentAskingPrice={proInput.askingPrice}
+                          onSnapToSba={() => applyRecommendedPrice('max_sba')}
+                          subtitle={`Yr-1 Net CF: ${fmtUSD(pricing.effectiveYear1NetCashFlow)} · CoC ${pricing.effectiveCashOnCashPercent.toFixed(1)}%`}
+                        />
+                      </div>
+
+                      <div className="lg:col-span-6 grid grid-cols-2 gap-2.5">
+                        <div className="p-2.5 rounded-md bg-[#F4F7FA] border border-slate-200">
+                          <div className="text-[10px] font-medium text-slate-500">
+                            Asking / Multiple
+                          </div>
+                          <div className="mt-0.5 text-sm font-bold font-mono tabular-nums text-[#1B365D]">
+                            {fmtUSD(proInput.askingPrice)}
+                          </div>
+                          <div className="text-[10px] font-mono tabular-nums text-slate-500">
+                            {pricing.askingSdeMultiple.toFixed(2)}x SDE
+                            {pricing.askingEbitdaMultiple > 0
+                              ? ` · ${pricing.askingEbitdaMultiple.toFixed(2)}x EBITDA`
+                              : ''}
+                          </div>
+                        </div>
+                        <div className="p-2.5 rounded-md bg-[#F4F7FA] border border-slate-200">
+                          <div className="text-[10px] font-medium text-slate-500">
+                            Max 1.25x SBA Offer
+                          </div>
+                          <div className="mt-0.5 text-sm font-bold font-mono tabular-nums text-emerald-700">
+                            {fmtUSD(pricing.maxSbaBankableOffer)}
+                          </div>
+                          <div className="text-[10px] font-mono tabular-nums text-slate-500">
+                            Debt {fmtUSD(pricing.effectiveMonthlyDebtService)}/mo
+                          </div>
+                        </div>
+                        <div className="p-2.5 rounded-md bg-[#F4F7FA] border border-slate-200">
+                          <div className="text-[10px] font-medium text-slate-500">
+                            Est. Annual SDE
+                          </div>
+                          <div className="mt-0.5 text-sm font-bold font-mono tabular-nums text-[#1B365D]">
+                            {fmtUSD(pricing.verifiedAnnualSde)}
+                          </div>
+                          <div className="text-[10px] font-mono tabular-nums text-slate-500">
+                            EBITDA {fmtUSD(pricing.verifiedAnnualEbitda)}
+                          </div>
+                        </div>
+                        <div className="p-2.5 rounded-md bg-[#F4F7FA] border border-slate-200">
+                          <div className="text-[10px] font-medium text-slate-500">
+                            Year-1 Net Cash Flow
+                          </div>
+                          <div
+                            className={`mt-0.5 text-sm font-bold font-mono tabular-nums ${
+                              pricing.effectiveYear1NetCashFlow >= 0
+                                ? 'text-emerald-700'
+                                : 'text-red-700'
+                            }`}
+                          >
+                            {fmtUSD(pricing.effectiveYear1NetCashFlow)}
+                          </div>
+                          <div className="text-[10px] font-mono tabular-nums text-slate-500">
+                            CoC {pricing.effectiveCashOnCashPercent.toFixed(1)}% · Cash{' '}
+                            {fmtUSD(pricing.effectiveTrueCashToClose)}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Executive Deal Advisor */}
+                    <DealAdvisorPanel />
+
+                    {/* Plain-English Translation Layer for DSCR, Rent %, UPG %, Recast Net/Payback & CapEx */}
+                    {(() => {
+                      const monthlyUtilities =
+                        Math.max(0, proInput.monthlyWaterSewerBill) +
+                        Math.max(0, proInput.monthlyGasElectricBill);
+                      const utilityToRevPct =
+                        proInput.monthlyGrossRevenue > 0
+                          ? (monthlyUtilities / proInput.monthlyGrossRevenue) * 100
+                          : 19.5;
+                      const leaseYrs =
+                        levers.leaseTerm === '10_plus' ? 12 : levers.leaseTerm === '5_9' ? 7 : 3;
+                      const dealPlain = translateDealMetrics({
+                        propertyLabel:
+                          syncedLocation?.address || proInput.propertyLabel || 'Active Deal Model',
+                        askingPrice: proInput.askingPrice,
+                        annualGrossRevenue: proInput.monthlyGrossRevenue * 12,
+                        monthlyRent: effectiveMonthlyRent,
+                        realEstateIncluded: isRealEstateIncluded,
+                        annualSde: pricing.verifiedAnnualSde,
+                        dscr: pricing.effectiveDscr,
+                        adjustedMultiple: pricing.adjustedMultiple,
+                        year1NetCashFlow: pricing.effectiveYear1NetCashFlow,
+                        maxSbaBankableOffer: pricing.maxSbaBankableOffer,
+                        utilityToRevenuePercent: utilityToRevPct,
+                        leaseRemainingYears: leaseYrs,
+                        capexDeduction: pricing.equipmentValuation.fiveYearRetoolCapexLiability,
+                      });
+
+                      return (
+                        <div className="space-y-4">
+                          <PlainEnglishVerdictBox
+                            eyebrow="What This Deal Means in Plain English + Exact Next Move"
+                            verdictLabel={dealPlain.verdictLabel}
+                            tone={dealPlain.tone}
+                            verdictText={dealPlain.plainEnglishVerdict}
+                            exactNextMove={dealPlain.exactNextMove}
+                            testId="deal-analyzer-plain-english-verdict"
+                          />
+
+                          <PlainEnglishMetricGrid
+                            title="Plain-English Metric Decoder (DSCR, Rent %, UPG %, Recast Net & Payback)"
+                            subtitle="Every underwriting ratio explained in plain operator terms with the exact dollar or negotiation move to make next."
+                            metrics={dealPlain.metrics}
+                            testId="deal-analyzer-plain-english-grid"
+                          />
+
+                          <GatedActionPlanCard
+                            unlocked={Boolean(
+                              proAccess.unlocked ||
+                                canDownloadPacketPdf ||
+                                hasJourneyDealDeliverables ||
+                                hasJourneyOperatorPro ||
+                                isJourneyAdmin
+                            )}
+                            summary={dealPlain}
+                            propertyLabel={
+                              syncedLocation?.address || proInput.propertyLabel || 'Active Deal Model'
+                            }
+                            onUnlockMemo={() => navigateToPath('/pricing#acquisition-memo')}
+                            onUnlockBundle={() => navigateToPath('/pricing#buyer-bundle')}
+                            onUnlockPro={() =>
+                              openUpgradeModal(
+                                'Full Plain-English Action Plan, Counter-Offer Script & Operator Pro',
+                                'pro_monthly'
+                              )
+                            }
+                            testId="deal-analyzer-gated-action-plan"
+                          />
+                        </div>
+                      );
+                    })()}
+
+                    {/* Two High-Impact Recharts Analytics (Waterfall + Expense/Margin Donut) */}
+                    <DealAnalyticsChartsRow />
+
+                    {/* 5-Year Cumulative Cash Flow & Equity Growth Area Chart */}
+                    <FiveYearEquityAreaChart data={proOutput.fiveYearCurve} />
+                  </div>
                 </div>
 
-                {/* FULL-WIDTH BELOW COCKPIT: 5-Year Equity Curve + 3-Scenario Comparison */}
+                {/* FULL-WIDTH BELOW 2-COLUMN WORKSPACE: 3-Scenario Comparison */}
                 <div className="space-y-5 min-w-0">
-                  {/* 5-Year Cumulative Cash Flow & Equity Growth Area Chart */}
-                  <FiveYearEquityAreaChart data={proOutput.fiveYearCurve} />
 
                   {/* Side-by-Side 3-Column Scenario Comparison */}
                   <section
@@ -1935,6 +2303,75 @@ export default function CalculatorsView({
               onNavigate={navigateToPath}
             />
 
+            {/* Connected Underwriting & Due-Diligence Cross-Links */}
+            <div className="rounded-xl border border-slate-200 bg-white p-5">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-100">
+                <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-slate-500">
+                  Connected Acquisition Workflow
+                </p>
+                <span className="text-xs text-slate-500">
+                  Syncs live with your active store inputs
+                </span>
+              </div>
+              <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => navigateToPath('/')}
+                  className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-left text-xs font-bold text-[#0A1628] transition hover:border-[#0A1628] hover:bg-white cursor-pointer"
+                >
+                  <span className="inline-flex items-center gap-2">
+                    <Sparkles className="w-3.5 h-3.5 text-[#C8A661] shrink-0" aria-hidden="true" />
+                    <span>CLEANBI™ Grade</span>
+                  </span>
+                  <ArrowRight className="w-3.5 h-3.5 text-slate-400 shrink-0" aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => navigateToPath('/laundromat-valuation-calculator')}
+                  className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-left text-xs font-bold text-[#0A1628] transition hover:border-[#0A1628] hover:bg-white cursor-pointer"
+                >
+                  <span className="inline-flex items-center gap-2">
+                    <ClipboardCheck className="w-3.5 h-3.5 text-[#2BB5B2] shrink-0" aria-hidden="true" />
+                    <span>BOV &amp; Exit Engine</span>
+                  </span>
+                  <ArrowRight className="w-3.5 h-3.5 text-slate-400 shrink-0" aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    navigateToPath(
+                      buildFunnelHandoffUrl('/due-diligence', {
+                        address: syncedLocation?.address || proInput.propertyLabel,
+                        askingPrice: proInput.askingPrice,
+                        annualGrossRevenue: proInput.monthlyGrossRevenue * 12,
+                        monthlyRent: effectiveMonthlyRent,
+                        downPaymentPercent: proInput.downPaymentPercent,
+                        sbaRatePercent: proInput.sbaRatePercent,
+                      })
+                    )
+                  }
+                  className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-left text-xs font-bold text-[#0A1628] transition hover:border-[#0A1628] hover:bg-white cursor-pointer"
+                >
+                  <span className="inline-flex items-center gap-2">
+                    <FileText className="w-3.5 h-3.5 text-[#1B365D] shrink-0" aria-hidden="true" />
+                    <span>Full 19-Point Audit &amp; BOV Dossier</span>
+                  </span>
+                  <ArrowRight className="w-3.5 h-3.5 text-slate-400 shrink-0" aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => navigateToPath('/#the-laundromat-doctrine')}
+                  className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-left text-xs font-bold text-[#0A1628] transition hover:border-[#0A1628] hover:bg-white cursor-pointer"
+                >
+                  <span className="inline-flex items-center gap-2">
+                    <BookOpen className="w-3.5 h-3.5 text-[#C8A661] shrink-0" aria-hidden="true" />
+                    <span>The Laundromat Doctrine</span>
+                  </span>
+                  <ArrowRight className="w-3.5 h-3.5 text-slate-400 shrink-0" aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+
             <StoreComparisonDrawer
               open={comparisonDrawerOpen}
               onClose={() => setComparisonDrawerOpen(false)}
@@ -2012,36 +2449,30 @@ export default function CalculatorsView({
       )}
 
       {/* ==================================================================== */}
-      {/* SECONDARY UTILITY CALCULATORS (VALUATION, ROI, TPD, LOAN, MC, UTIL)  */}
+      {/* INSTITUTIONAL BROKER OPINION OF VALUE (BOV) & EXIT STRATEGY ENGINE   */}
       {/* ==================================================================== */}
-      {tab !== 'deal_pro' && tab !== 'engineering' && tab !== 'workspace' && (
+      {tab === 'valuation' && (
+        <BovValuationCalculatorView
+          onLoadIntoDealSimulator={() => {
+            setTab('deal_pro');
+            if (onNavigate) {
+              onNavigate('/deal-analyzer');
+            }
+          }}
+          onNavigate={onNavigate}
+        />
+      )}
+
+      {/* ==================================================================== */}
+      {/* SECONDARY UTILITY CALCULATORS (ROI, TPD, LOAN, MC, UTILITIES)        */}
+      {/* ==================================================================== */}
+      {tab !== 'deal_pro' &&
+        tab !== 'valuation' &&
+        tab !== 'engineering' &&
+        tab !== 'workspace' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           <section className="lg:col-span-6 border border-slate-200 rounded-lg bg-white p-6 space-y-4">
             <h2 className="text-sm font-semibold text-[#1B365D]">Inputs</h2>
-
-            {tab === 'valuation' && (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <NumberField label="Annual Revenue ($)" value={valRev} onChange={setValRev} step={5000} />
-                <NumberField label="Annual Expenses ($)" value={valExp} onChange={setValExp} step={5000} />
-                <NumberField label="Equipment Value ($)" value={valEquip} onChange={setValEquip} step={5000} />
-                <NumberField label="SDE / Income Multiple" value={valMult} onChange={setValMult} step={0.25} min={1} max={10} />
-                <div className="sm:col-span-2">
-                  <label htmlFor="val-method" className="block text-xs font-medium text-slate-700 mb-1.5">
-                    Methodology
-                  </label>
-                  <select
-                    id="val-method"
-                    value={valMethod}
-                    onChange={(e) => setValMethod(e.target.value as 'income' | 'asset' | 'hybrid')}
-                    className="w-full min-h-[40px] px-3 py-2 text-sm border border-slate-200 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-[#2BB3A3]"
-                  >
-                    <option value="income">Income Multiple (SDE x Multiple)</option>
-                    <option value="hybrid">Hybrid (60% Income + 40% Asset)</option>
-                    <option value="asset">Asset Replacement Basis</option>
-                  </select>
-                </div>
-              </div>
-            )}
 
             {tab === 'roi' && (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -2076,10 +2507,23 @@ export default function CalculatorsView({
             )}
 
             {tab === 'montecarlo' && (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <NumberField label="Avg Daily Revenue ($)" value={mcDailyRev} onChange={setMcDailyRev} step={50} min={1} />
-                <NumberField label="Volatility (0-1)" value={mcVolatility} onChange={setMcVolatility} step={0.02} min={0} max={1} />
-                <NumberField label="Horizon (Years)" value={mcYears} onChange={setMcYears} step={1} min={1} max={20} />
+              <div className="space-y-4">
+                <div className="rounded-lg bg-[#F4F7FA] border border-slate-200 px-3.5 py-2.5 text-xs text-slate-700">
+                  <strong>1,000-Iteration Institutional Risk Engine:</strong> Varies Turns Per Day (±{mcTpdShockPct}%), utility tariffs (±{mcUtilShockPct}%), and stochastic repair CapEx against your active deal debt stack ({fmtUSD(proOutput.capitalStack.totalStabilizedAnnualDebtService)}/yr debt).
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <NumberField label="Base Daily Gross Revenue ($)" value={mcDailyRev} onChange={setMcDailyRev} step={50} min={100} />
+                  <NumberField label="TPD Demand Shock (±%)" value={mcTpdShockPct} onChange={setMcTpdShockPct} step={1} min={5} max={40} />
+                  <NumberField label="Utility Tariff Shock (±%)" value={mcUtilShockPct} onChange={setMcUtilShockPct} step={1} min={5} max={45} />
+                  <NumberField label="Base Annual Repair CapEx ($)" value={mcRepairCapEx} onChange={setMcRepairCapEx} step={1000} min={2000} />
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setMcSeed((prev) => prev + 1)}
+                  className="px-3.5 py-2 rounded-lg bg-[#1B365D] hover:bg-[#132847] text-white text-xs font-semibold transition-colors cursor-pointer"
+                >
+                  Re-Run 1,000 Stochastic Paths
+                </button>
               </div>
             )}
 

@@ -1,6 +1,7 @@
 import { defineConfig, loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
+import { VitePWA } from 'vite-plugin-pwa';
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '');
@@ -12,12 +13,117 @@ export default defineConfig(({ mode }) => {
     '';
 
   return {
-    plugins: [react(), tailwindcss()],
+    plugins: [
+      react(),
+      tailwindcss(),
+      VitePWA({
+        registerType: 'autoUpdate',
+        includeAssets: [
+          'apple-touch-icon.png',
+          'pwa-192x192.png',
+          'pwa-512x512.png',
+          'pwa-maskable-512x512.png',
+        ],
+        manifest: {
+          id: '/',
+          name: 'WashBizHub — Laundromat Underwriting & Field Intelligence',
+          short_name: 'WashBizHub',
+          description:
+            'Grade any U.S. laundromat with CLEANBI™, calculate SBA 7(a) DSCR, scan commercial washers, and underwrite deals from the field.',
+          theme_color: '#0A1628',
+          background_color: '#07101F',
+          display: 'standalone',
+          orientation: 'any',
+          scope: '/',
+          start_url: '/',
+          categories: ['business', 'finance', 'productivity'],
+          icons: [
+            {
+              src: '/pwa-192x192.png',
+              sizes: '192x192',
+              type: 'image/png',
+              purpose: 'any',
+            },
+            {
+              src: '/pwa-512x512.png',
+              sizes: '512x512',
+              type: 'image/png',
+              purpose: 'any',
+            },
+            {
+              src: '/pwa-maskable-512x512.png',
+              sizes: '512x512',
+              type: 'image/png',
+              purpose: 'maskable',
+            },
+          ],
+        },
+        workbox: {
+          cleanupOutdatedCaches: true,
+          skipWaiting: true,
+          clientsClaim: true,
+          maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
+          globPatterns: ['**/*.{js,css,html,ico,png,svg,webp,woff,woff2}'],
+          globIgnores: ['**/assets/aistudio/**', '**/*.map'],
+          navigateFallback: '/index.html',
+          navigateFallbackDenylist: [
+            /^\/api\//,
+            /^\/sitemap\.xml$/,
+            /^\/robots\.txt$/,
+            /^\/rss\.xml$/,
+            /^\/llms.*\.txt$/,
+          ],
+          runtimeCaching: [
+            {
+              urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
+              handler: 'StaleWhileRevalidate',
+              options: {
+                cacheName: 'google-fonts-stylesheets',
+                expiration: { maxEntries: 10, maxAgeSeconds: 60 * 60 * 24 * 365 },
+              },
+            },
+            {
+              urlPattern: /^https:\/\/fonts\.gstatic\.com\/.*/i,
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'google-fonts-webfonts',
+                expiration: { maxEntries: 30, maxAgeSeconds: 60 * 60 * 24 * 365 },
+                cacheableResponse: { statuses: [0, 200] },
+              },
+            },
+            {
+              urlPattern: ({ url }) =>
+                url.pathname.startsWith('/machine-scanner') ||
+                url.pathname.startsWith('/error-codes') ||
+                url.pathname.startsWith('/equipment/compare') ||
+                url.pathname.startsWith('/laundromat-valuation-calculator') ||
+                url.pathname.startsWith('/laundromat-buildout-calculator'),
+              handler: 'NetworkFirst',
+              options: {
+                cacheName: 'washbizhub-field-tools',
+                networkTimeoutSeconds: 4,
+                expiration: { maxEntries: 40, maxAgeSeconds: 60 * 60 * 24 * 7 },
+                cacheableResponse: { statuses: [0, 200] },
+              },
+            },
+          ],
+        },
+        devOptions: {
+          enabled: false,
+        },
+      }),
+    ],
     resolve: {
-      dedupe: ['react', 'react-dom', 'react/jsx-runtime', 'react/jsx-dev-runtime'],
+      dedupe: ['react', 'react-dom', 'react/jsx-runtime', 'react/jsx-dev-runtime', 'scheduler'],
     },
     optimizeDeps: {
-      entries: ['index.html'],
+      entries: [
+        'index.html',
+        'src/main.tsx',
+        'src/App.tsx',
+        'src/components/**/*.{ts,tsx}',
+        'src/pages/**/*.{ts,tsx}',
+      ],
       holdUntilCrawlEnd: true,
       include: [
         'react',
@@ -33,6 +139,7 @@ export default defineConfig(({ mode }) => {
         'firebase/analytics',
         'lucide-react',
         'recharts',
+        'workbox-window',
         'zod',
       ],
     },
@@ -44,11 +151,34 @@ export default defineConfig(({ mode }) => {
       minify: 'esbuild',
       rollupOptions: {
         output: {
-          manualChunks: {
-            'vendor-react': ['react', 'react-dom'],
-            'vendor-firebase': ['firebase/app', 'firebase/auth', 'firebase/firestore'],
-            'vendor-charts': ['recharts'],
-            'vendor-maps': ['@vis.gl/react-google-maps', '@googlemaps/markerclusterer'],
+          manualChunks(id: string) {
+            if (!id.includes('node_modules')) return undefined;
+            if (
+              id.includes('/node_modules/react/') ||
+              id.includes('/node_modules/react-dom/') ||
+              id.includes('/node_modules/scheduler/')
+            ) {
+              return 'vendor-react';
+            }
+            if (
+              id.includes('/node_modules/@firebase/') ||
+              id.includes('/node_modules/firebase/')
+            ) {
+              return 'vendor-firebase';
+            }
+            if (id.includes('/node_modules/recharts') || id.includes('/node_modules/d3-')) {
+              return 'vendor-charts';
+            }
+            if (
+              id.includes('/node_modules/@vis.gl/react-google-maps') ||
+              id.includes('/node_modules/@googlemaps/')
+            ) {
+              return 'vendor-maps';
+            }
+            if (id.includes('/node_modules/lucide-react')) {
+              return 'vendor-icons';
+            }
+            return undefined;
           },
         },
       },

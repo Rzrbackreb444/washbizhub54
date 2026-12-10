@@ -16,6 +16,7 @@ export interface DataConfidencePillProps {
   onJumpToTarget?: (targetTab: string) => void;
   compact?: boolean;
   sampleBadge?: boolean;
+  verifiedLabel?: string;
   className?: string;
 }
 
@@ -50,6 +51,7 @@ export default function DataConfidencePill({
   onJumpToTarget,
   compact = false,
   sampleBadge = false,
+  verifiedLabel,
   className = '',
 }: DataConfidencePillProps) {
   const [open, setOpen] = useState(false);
@@ -75,18 +77,24 @@ export default function DataConfidencePill({
         onClick={() => setOpen(true)}
         aria-haspopup="dialog"
         aria-expanded={open}
-        title="Click to see how uploading a water bill & P&L lifts underwriting confidence from 45% to 96%"
+        title="Click to see how verified Maps, Census, EIA, water bills & P&Ls drive underwriting confidence up to 96%"
         data-testid="data-confidence-pill"
-        className={`inline-flex items-center gap-1.5 min-h-[32px] px-3 py-1 rounded-md bg-[#0F172A] hover:bg-[#16233B] border border-[#C8A661]/55 text-white transition-colors shadow-xs cursor-pointer whitespace-nowrap ${className}`}
+        className={`inline-flex items-center gap-1.5 min-h-[30px] px-2.5 py-1 rounded-md bg-[#0F172A] hover:bg-[#16233B] border border-[#C8A661]/55 text-white transition-colors shadow-xs cursor-pointer whitespace-nowrap ${className}`}
       >
         <span className={`w-2 h-2 rounded-full shrink-0 ${tone.dot}`} aria-hidden="true" />
         <span className="text-xs font-semibold text-slate-200 leading-none">
-          Data Confidence:{' '}
           <strong className="font-mono tabular-nums text-[#E5C989] font-extrabold">
             {breakdown.totalPct}%
           </strong>
+          {verifiedLabel ? (
+            <span className="ml-1.5 text-[11px] font-medium text-emerald-300">
+              {verifiedLabel}
+            </span>
+          ) : (
+            <span className="ml-1 text-slate-300 font-medium">Confidence</span>
+          )}
         </span>
-        {!compact && !sampleBadge && (
+        {!compact && !sampleBadge && !verifiedLabel && (
           <span
             className={`hidden sm:inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold uppercase tracking-wide border ${tone.badge}`}
           >

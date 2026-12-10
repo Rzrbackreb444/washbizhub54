@@ -19,6 +19,7 @@ import {
   fetchTractDemographics,
   geocodeAddressWithCensus,
 } from './services/censusService.ts';
+import { getStateMarketCalibration } from '../shared/data/usMarketCalibration.ts';
 
 export interface GeoCoordinates {
   lat: number;
@@ -86,7 +87,10 @@ const EARTH_RADIUS_MILES = 3958.7613;
 const FIVE_MILES_IN_METERS = 8047.0;
 
 const NON_LAUNDROMAT_SERVICE_RE =
-  /(\bcarpet\b|\bgutter\b|\binsulation\b|\bduct\b|\bpressure\s*wash|\broof\b|\bwindow\s*clean|\bjanitorial\b|\bmaid\b|\bhouse\s*clean|\bhome\s*clean|\boffice\s*clean|\bcommercial\s*clean|\bauto\s*detail|\bcar\s*wash|\bpest\b|\bplumb|\bhvac\b|\brestoration\b|\bchimney\b|\bpool\s*clean|\bjunk\b|\bhandyman\b|\bcontractor\b|\brug\s*clean|\bupholstery\b|\bcleaning\s*service)/i;
+  /(\bcarpet\b|\bgutter\b|\binsulation\b|\bduct\b|\bpressure\s*wash|\broof\b|\bwindow\s*clean|\bjanitorial\b|\bmaid\b|\bhouse\s*clean|\bhome\s*clean|\boffice\s*clean|\bcommercial\s*clean|\bauto\s*detail|\bcar\s*wash|\bpest\b|\bplumb|\bhvac\b|\brestoration\b|\bchimney\b|\bpool\s*clean|\bjunk\b|\bhandyman\b|\bcontractor\b|\brug\s*clean|\bupholstery\b|\bcleaning\s*service|\buniform\s*rental|\blinen\s*supply|\bshoe\s*repair|\btailor|\balteration)/i;
+
+const DRY_CLEAN_ONLY_RE = /\bdry\s*clean/i;
+const SELF_SERVE_LAUNDRY_RE = /(\blaundromat\b|\blaundry\b|\bwash\b|\bcoin\b|\bsuds\b|\bspin\b|\bwashateria\b|\blavanderia\b)/i;
 
 /**
  * Resolves deduplicated Google Maps API key candidates, prioritizing
@@ -109,13 +113,17 @@ export function resolveMapsApiKeyCandidates(
 }
 
 /**
- * Excludes home/building cleaning contractors (carpet, gutter, insulation, maid,
- * janitorial, etc.) that occasionally carry a generic `laundry` type in Places.
+ * Excludes home/building cleaning contractors, uniform/linen depots, and dry-cleaner-only
+ * storefronts that occasionally carry a generic `laundry` type in Places.
  */
 export function isLikelyLaundromat(name: string): boolean {
   const normalized = name.trim();
   if (!normalized) return false;
-  return !NON_LAUNDROMAT_SERVICE_RE.test(normalized);
+  if (NON_LAUNDROMAT_SERVICE_RE.test(normalized)) return false;
+  if (DRY_CLEAN_ONLY_RE.test(normalized) && !SELF_SERVE_LAUNDRY_RE.test(normalized)) {
+    return false;
+  }
+  return true;
 }
 
 /**
@@ -137,12 +145,32 @@ export function haversineMiles(
   return Number((EARTH_RADIUS_MILES * c).toFixed(2));
 }
 
+function normalizeStreetPrefix(address: string | undefined): string {
+  if (!address) return '';
+  const firstPart = address.split(',')[0] ?? '';
+  return firstPart
+    .toLowerCase()
+    .replace(/\b(suite|ste|unit|apt|#)\s*[a-z0-9-]+/gi, '')
+    .replace(/[^a-z0-9]/g, '')
+    .trim();
+}
+
+export interface BucketCompetitorsOptions {
+  /** Radius in miles within which a Places pin is treated as the subject laundromat itself (default 0.06 mi ~315 ft) */
+  excludeSubjectRadiusMiles?: number;
+  /** Optional formatted address of the subject property to catch same-address pins up to 0.12 mi */
+  subjectAddress?: string;
+}
+
 export function bucketCompetitorsByRadius(
   origin: GeoCoordinates,
-  rawPlaces: RawNearbyPlace[]
+  rawPlaces: RawNearbyPlace[],
+  options: BucketCompetitorsOptions = {}
 ): { competitors: NearbyCompetitor[]; radiusCounts: CompetitorRadiusCounts } {
   const competitors: NearbyCompetitor[] = [];
   const seenIds = new Set<string>();
+  const subjectRadius = options.excludeSubjectRadiusMiles ?? 0.06;
+  const subjectStreetNorm = normalizeStreetPrefix(options.subjectAddress);
 
   for (const place of rawPlaces) {
     if (place.businessStatus === 'CLOSED_PERMANENTLY') continue;
@@ -156,6 +184,17 @@ export function bucketCompetitorsByRadius(
     const distanceMiles = haversineMiles(origin.lat, origin.lng, lat, lng);
     if (distanceMiles > 5.0) continue;
 
+    // Never count the subject laundromat itself as a competitor
+    if (distanceMiles < subjectRadius) continue;
+    const placeAddress = String(place.formattedAddress ?? '').trim();
+    if (
+      subjectStreetNorm.length >= 6 &&
+      distanceMiles <= 0.12 &&
+      normalizeStreetPrefix(placeAddress) === subjectStreetNorm
+    ) {
+      continue;
+    }
+
     const placeId = String(place.id ?? `${lat.toFixed(5)},${lng.toFixed(5)}`);
     if (seenIds.has(placeId)) continue;
     seenIds.add(placeId);
@@ -163,7 +202,7 @@ export function bucketCompetitorsByRadius(
     competitors.push({
       placeId,
       name,
-      formattedAddress: String(place.formattedAddress ?? '').trim(),
+      formattedAddress: placeAddress,
       distanceMiles,
       rating: typeof place.rating === 'number' ? Number(place.rating.toFixed(1)) : null,
       userRatingCount:
@@ -207,21 +246,46 @@ export function computeEnrichedCleanbiGrade(
     ? competitors.filter((c) => c.distanceMiles <= 1.5).length
     : baseGrade.competitorsWithin1_5Miles;
 
+  const stateCal = getStateMarketCalibration(formattedAddress);
+  const stateRenterBase = stateCal?.baselineRenterPct ?? 44;
+  const stateIncomeBase = stateCal?.baselineMedianIncome ?? 72_000;
+  const isUrbanCoastal = stateCal?.marketArchetype === 'urban_coastal';
+
   let score = 54;
 
-  // Renter share weighting (core laundromat demand engine)
-  if (renterDensityPercent >= 65) score += 22;
-  else if (renterDensityPercent >= 55) score += 18;
-  else if (renterDensityPercent >= 45) score += 13;
-  else if (renterDensityPercent >= 35) score += 8;
-  else score += 4;
+  // Renter share weighting calibrated across dense urban coastal AND suburban/regional corridors
+  let absRenterPts = 5;
+  if (renterDensityPercent >= 65) absRenterPts = 22;
+  else if (renterDensityPercent >= 55) absRenterPts = 19;
+  else if (renterDensityPercent >= 45) absRenterPts = 15;
+  else if (renterDensityPercent >= 35) absRenterPts = 11;
+  else if (renterDensityPercent >= 26) absRenterPts = 8;
 
-  // Household income band (working-class to mid-tier sweet spot vs affluent self-owned homes)
-  if (medianHouseholdIncome >= 38000 && medianHouseholdIncome <= 75000) {
+  let relRenterPts = absRenterPts;
+  if (!isUrbanCoastal) {
+    const renterDelta = renterDensityPercent - stateRenterBase;
+    if (renterDelta >= 14) relRenterPts = 22;
+    else if (renterDelta >= 6) relRenterPts = 19;
+    else if (renterDelta >= 0) relRenterPts = 16;
+    else if (renterDelta >= -7) relRenterPts = 12;
+    else if (renterDelta >= -14) relRenterPts = 9;
+    else relRenterPts = 6;
+  }
+  score += Math.max(absRenterPts, relRenterPts);
+
+  // Household income band calibrated against BOTH national floor and state cost-of-living median
+  const incomeRatioVsState = medianHouseholdIncome / stateIncomeBase;
+  if (
+    (medianHouseholdIncome >= 38000 && medianHouseholdIncome <= 75000) ||
+    (incomeRatioVsState >= 0.65 && incomeRatioVsState <= 1.15)
+  ) {
     score += 14;
-  } else if (medianHouseholdIncome > 75000 && medianHouseholdIncome <= 95000) {
+  } else if (
+    (medianHouseholdIncome > 75000 && medianHouseholdIncome <= 95000) ||
+    (incomeRatioVsState > 1.15 && incomeRatioVsState <= 1.38)
+  ) {
     score += 10;
-  } else if (medianHouseholdIncome < 38000) {
+  } else if (medianHouseholdIncome < 38000 || incomeRatioVsState < 0.65) {
     score += 9;
   } else {
     score += 5;
@@ -241,8 +305,9 @@ export function computeEnrichedCleanbiGrade(
     score -= 2;
   }
 
-  if (baseGrade.estimatedPopulation1Mile >= 24000) score += 4;
-  else if (baseGrade.estimatedPopulation1Mile >= 18000) score += 2;
+  const popTarget = stateCal?.marketArchetype === 'rural_regional' ? 14_000 : 24_000;
+  if (baseGrade.estimatedPopulation1Mile >= popTarget) score += 4;
+  else if (baseGrade.estimatedPopulation1Mile >= Math.round(popTarget * 0.75)) score += 2;
 
   const clampedScore = Math.max(55, Math.min(96, score));
   const grade = scoreToFreeGrade(clampedScore);
@@ -441,7 +506,8 @@ async function attemptGoogleMapsWithKey(
 
   const { competitors, radiusCounts } = bucketCompetitorsByRadius(
     coordinates,
-    placesJson.places ?? []
+    placesJson.places ?? [],
+    { subjectAddress: formattedAddress }
   );
 
   return {

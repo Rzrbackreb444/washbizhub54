@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AlertCircle, Loader2, PlayCircle, RefreshCw, X } from 'lucide-react';
+import { auth } from '../lib/firebase';
 
 export interface CleanbiVideoModalProps {
   open: boolean;
@@ -86,9 +87,14 @@ export default function CleanbiVideoModal({ open, onClose }: CleanbiVideoModalPr
     setErrorMessage(null);
     setPlaybackError(null);
     try {
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (auth.currentUser) {
+        const idToken = await auth.currentUser.getIdToken();
+        headers.Authorization = `Bearer ${idToken}`;
+      }
       const resp = await fetch('/api/video/cleanbi-guide/generate', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({ forceRegenerate: false }),
       });
       const data = (await resp.json().catch(() => ({}))) as CleanbiVideoStatusPayload;
@@ -187,7 +193,7 @@ export default function CleanbiVideoModal({ open, onClose }: CleanbiVideoModalPr
               <div className="absolute inset-0 flex flex-col justify-between p-6 text-left">
                 <div className="space-y-2">
                   <div className="h-3 w-36 rounded wbh-skeleton-dark" />
-                  <div className="h-5 w-64 rounded wbh-skeleton-dark" />
+                  <div className="h-5 w-full max-w-[16rem] rounded wbh-skeleton-dark" />
                 </div>
                 <div className="grid grid-cols-3 gap-3">
                   {['50% Location', '35% Revenue', '15% Rent Health'].map((ch) => (

@@ -1,5 +1,48 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
 
+const RELOAD_STORAGE_KEY = 'wbh_chunk_reload_ts';
+const RELOAD_COOLDOWN_MS = 15_000;
+
+function isStaleChunkOrReactMismatchError(error: Error): boolean {
+  const msg = error?.message || '';
+  return (
+    /Cannot read properties of null \(reading ['"]?(?:useState|useEffect|useContext|useMemo|useRef|useCallback|useReducer|useLayoutEffect)['"]?\)/i.test(
+      msg
+    ) ||
+    /Invalid hook call/i.test(msg) ||
+    /Failed to fetch dynamically imported module/i.test(msg) ||
+    /Importing a module script failed/i.test(msg) ||
+    /Loading chunk [\d\w-]+ failed/i.test(msg)
+  );
+}
+
+function canAttemptGuardedReload(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    const now = Date.now();
+    const lastTs = Number(window.sessionStorage.getItem(RELOAD_STORAGE_KEY) || '0');
+    return !(Number.isFinite(lastTs) && now - lastTs < RELOAD_COOLDOWN_MS);
+  } catch {
+    return false;
+  }
+}
+
+function triggerGuardedReload(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    const now = Date.now();
+    const lastTs = Number(window.sessionStorage.getItem(RELOAD_STORAGE_KEY) || '0');
+    if (Number.isFinite(lastTs) && now - lastTs < RELOAD_COOLDOWN_MS) {
+      return false;
+    }
+    window.sessionStorage.setItem(RELOAD_STORAGE_KEY, String(now));
+    window.location.reload();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 interface ErrorBoundaryProps {
   children: ReactNode;
   resetKey?: string;
@@ -8,12 +51,13 @@ interface ErrorBoundaryProps {
 interface ErrorBoundaryState {
   hasError: boolean;
   message: string;
+  recovering: boolean;
 }
 
 export default class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
   constructor(props: ErrorBoundaryProps) {
     super(props);
-    this.state = { hasError: false, message: '' };
+    this.state = { hasError: false, message: '', recovering: false };
   }
 
   static getDerivedStateFromError(error: Error): ErrorBoundaryState {
@@ -28,20 +72,39 @@ export default class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBo
     } catch {
       // Plain error message
     }
-    return { hasError: true, message: readable };
+    const recovering = isStaleChunkOrReactMismatchError(error) && canAttemptGuardedReload();
+    return { hasError: true, message: readable, recovering };
   }
 
   componentDidUpdate(prevProps: ErrorBoundaryProps): void {
     if (this.state.hasError && prevProps.resetKey !== this.props.resetKey) {
-      this.setState({ hasError: false, message: '' });
+      this.setState({ hasError: false, message: '', recovering: false });
     }
   }
 
   componentDidCatch(error: Error, errorInfo: ErrorInfo): void {
+    if (isStaleChunkOrReactMismatchError(error) && triggerGuardedReload()) {
+      console.warn('Recovering from stale module bundle with automatic reload:', error.message);
+      return;
+    }
     console.error('Application ErrorBoundary caught:', error, errorInfo);
   }
 
   render(): ReactNode {
+    if (this.state.hasError && this.state.recovering) {
+      return (
+        <div className="min-h-screen bg-[#07101F] text-white flex items-center justify-center p-6">
+          <div className="max-w-md w-full bg-[#0F172A] border border-slate-700 rounded-xl p-6 text-center space-y-3 shadow-2xl">
+            <div className="w-8 h-8 mx-auto border-2 border-[#C8A661] border-t-transparent rounded-full animate-spin" />
+            <h1 className="text-base font-bold text-white">Refreshing updated workspace…</h1>
+            <p className="text-xs text-slate-400">
+              Syncing the latest application modules automatically.
+            </p>
+          </div>
+        </div>
+      );
+    }
+
     if (this.state.hasError) {
       return (
         <div className="min-h-screen bg-[#07101F] text-white flex items-center justify-center p-6">
@@ -52,7 +115,7 @@ export default class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBo
               <button
                 type="button"
                 onClick={() => {
-                  this.setState({ hasError: false, message: '' });
+                  this.setState({ hasError: false, message: '', recovering: false });
                   window.location.reload();
                 }}
                 className="min-h-[40px] px-4 py-2 rounded-lg bg-[#C8A661] text-[#0A1628] text-sm font-extrabold hover:bg-[#d8b873]"

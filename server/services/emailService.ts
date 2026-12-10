@@ -16,7 +16,12 @@ export type EmailTemplateKey =
   | 'funding_inquiry_admin_alert'
   | 'broker_deal_review_alert'
   | 'abandoned_cart_recovery'
-  | 'cleanbi_activity_admin_alert';
+  | 'cleanbi_activity_admin_alert'
+  | 'grand_stage_exits_broker_inquiry'
+  | 'grand_stage_exits_seller_receipt'
+  | 'team_otp_login'
+  | 'bov_client_report'
+  | 'custom_broker_outreach';
 
 export interface EmailLogRecord {
   id: string;
@@ -42,9 +47,122 @@ export interface RenderedEmail {
 }
 
 export const DEFAULT_RESEND_FROM_EMAIL = 'WashBizHub <nick@washbizhub.com>';
+export const RESEND_SANDBOX_FROM_EMAIL = 'WashBizHub <onboarding@resend.dev>';
 export const DEFAULT_ADMIN_ALERT_TO = 'thelaundromatfb@gmail.com';
 export const DEFAULT_ADMIN_ALERT_CC = 'nick@washbizhub.com';
 export const PRIVACY_POLICY_URL = 'https://washbizhub.com/privacy';
+
+const UNVERIFIABLE_PUBLIC_EMAIL_DOMAINS = new Set([
+  'gmail.com',
+  'googlemail.com',
+  'yahoo.com',
+  'ymail.com',
+  'hotmail.com',
+  'outlook.com',
+  'live.com',
+  'msn.com',
+  'icloud.com',
+  'me.com',
+  'aol.com',
+  'proton.me',
+  'protonmail.com',
+]);
+
+const STRICT_EMAIL_REGEX = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+$/;
+
+function stripWrappingQuotesAndNoise(input: string): string {
+  let cleaned = input
+    .replace(/[\u200B-\u200D\uFEFF\r\n\t]+/g, ' ')
+    .trim();
+  while (
+    cleaned.length >= 2 &&
+    ((cleaned.startsWith('"') && cleaned.endsWith('"')) ||
+      (cleaned.startsWith("'") && cleaned.endsWith("'")) ||
+      (cleaned.startsWith('`') && cleaned.endsWith('`')))
+  ) {
+    cleaned = cleaned.slice(1, -1).trim();
+  }
+  return cleaned.replace(/^mailto:/i, '').trim();
+}
+
+function extractBareEmailAddress(input: string): string {
+  const cleaned = stripWrappingQuotesAndNoise(input);
+  const angleMatch = cleaned.match(/<([^<>]+)>/);
+  const candidatePool = angleMatch?.[1] ? angleMatch[1] : cleaned;
+  const emailMatch = candidatePool.match(
+    /([a-zA-Z0-9._%+-]+@[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+)/
+  );
+  const candidate = (emailMatch?.[1] ?? '').trim().toLowerCase();
+  if (!STRICT_EMAIL_REGEX.test(candidate)) return '';
+  const domain = candidate.split('@')[1] || '';
+  if (!/\.[a-zA-Z]{2,}$/.test(domain)) return '';
+  return candidate;
+}
+
+function sanitizeResendDisplayName(rawName: string): string {
+  return rawName
+    .replace(/[\u200B-\u200D\uFEFF\r\n\t]+/g, ' ')
+    .replace(/[^a-zA-Z0-9 &+\-_]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 60);
+}
+
+/**
+ * Normalizes and validates the Resend `from` header so it strictly matches
+ * `email@example.com` or `Name <email@example.com>` (preventing HTTP 422 rejections
+ * from quoted env vars, punctuation in display names, missing brackets, or stray whitespace).
+ * Also rejects unverifiable public webmail domains (like gmail.com) and falls back to
+ * DEFAULT_RESEND_FROM_EMAIL while preserving the original address for `reply_to`.
+ */
+export function resolveVerifiedFromEmail(rawFromEmail?: string): {
+  fromEmail: string;
+  fallbackReplyTo?: string;
+  warning?: string;
+} {
+  const rawTrimmed = (rawFromEmail || '').trim();
+  if (!rawTrimmed) {
+    return { fromEmail: DEFAULT_RESEND_FROM_EMAIL };
+  }
+
+  const cleaned = stripWrappingQuotesAndNoise(rawTrimmed);
+  const bare = extractBareEmailAddress(cleaned);
+  const domain = bare.split('@')[1] || '';
+  if (!bare || !domain) {
+    return {
+      fromEmail: DEFAULT_RESEND_FROM_EMAIL,
+      warning: `Invalid RESEND_FROM_EMAIL format — falling back to ${DEFAULT_RESEND_FROM_EMAIL}.`,
+    };
+  }
+
+  if (UNVERIFIABLE_PUBLIC_EMAIL_DOMAINS.has(domain)) {
+    return {
+      fromEmail: DEFAULT_RESEND_FROM_EMAIL,
+      fallbackReplyTo: bare,
+      warning: `RESEND_FROM_EMAIL uses public domain "${domain}" which Resend cannot verify; using ${DEFAULT_RESEND_FROM_EMAIL} with Reply-To ${bare}.`,
+    };
+  }
+
+  const angleIndex = cleaned.indexOf('<');
+  const bareIndex = cleaned.toLowerCase().indexOf(bare);
+  const rawDisplayPart =
+    angleIndex > 0
+      ? cleaned.slice(0, angleIndex)
+      : angleIndex === -1 && bareIndex > 0
+        ? cleaned.slice(0, bareIndex)
+        : '';
+  const cleanName = sanitizeResendDisplayName(rawDisplayPart);
+  const normalizedFrom = cleanName ? `${cleanName} <${bare}>` : bare;
+
+  if (normalizedFrom !== rawTrimmed) {
+    return {
+      fromEmail: normalizedFrom,
+      warning: `Normalized RESEND_FROM_EMAIL to "${normalizedFrom}" for strict Resend RFC compliance.`,
+    };
+  }
+
+  return { fromEmail: normalizedFrom };
+}
 
 // ── Strict Zod Schemas ────────────────────────────────────────────────────────
 
@@ -136,13 +254,15 @@ export type PaymentFailedDunningInput = z.infer<typeof paymentFailedDunningSchem
 
 export function getResendConfig() {
   const apiKey = (process.env.RESEND_API_KEY || '').trim();
-  const fromEmail = (process.env.RESEND_FROM_EMAIL || DEFAULT_RESEND_FROM_EMAIL).trim();
+  const resolvedFrom = resolveVerifiedFromEmail(process.env.RESEND_FROM_EMAIL);
   const adminAlertTo = (process.env.ALERT_EMAIL_TO || DEFAULT_ADMIN_ALERT_TO).trim();
   const adminAlertCc = (process.env.ALERT_EMAIL_CC || DEFAULT_ADMIN_ALERT_CC).trim();
   return {
     apiKey,
     configured: Boolean(apiKey),
-    fromEmail,
+    fromEmail: resolvedFrom.fromEmail,
+    fromEmailWarning: resolvedFrom.warning || '',
+    fallbackReplyTo: resolvedFrom.fallbackReplyTo,
     adminAlertTo,
     adminAlertCc,
   };
@@ -1130,7 +1250,7 @@ export function renderPaymentFailedDunningEmail(params: {
 
 export async function dispatchViaResend(params: {
   templateKey: EmailTemplateKey;
-  to: string;
+  to: string | string[];
   cc?: string[];
   subject: string;
   html: string;
@@ -1146,13 +1266,28 @@ export async function dispatchViaResend(params: {
   const createdAtIso = new Date().toISOString();
   const config = getResendConfig();
   const apiKey = (params.apiKeyOverride ?? config.apiKey).trim();
-  const fromEmail = (params.fromEmailOverride ?? config.fromEmail).trim() || DEFAULT_RESEND_FROM_EMAIL;
-  const normalizedTo = params.to.trim();
+  const resolvedFrom = resolveVerifiedFromEmail(params.fromEmailOverride ?? config.fromEmail);
+  const fromEmail = resolvedFrom.fromEmail;
+  const parsedReplyTo = extractBareEmailAddress(params.replyTo || '');
+  const effectiveReplyTo =
+    (parsedReplyTo || undefined) ??
+    resolvedFrom.fallbackReplyTo ??
+    config.fallbackReplyTo;
+  const rawToList = Array.isArray(params.to) ? params.to : [params.to];
+  const normalizedToList = Array.from(
+    new Set(
+      rawToList
+        .map((addr) => extractBareEmailAddress(addr) || addr.trim())
+        .filter((addr) => Boolean(addr))
+    )
+  );
+  const normalizedTo = normalizedToList.join(', ');
+  const normalizedToLowerSet = new Set(normalizedToList.map((addr) => addr.toLowerCase()));
   const normalizedCc = Array.from(
     new Set(
       (params.cc ?? [])
-        .map((addr) => addr.trim())
-        .filter((addr) => addr.includes('@') && addr.toLowerCase() !== normalizedTo.toLowerCase())
+        .map((addr) => extractBareEmailAddress(addr))
+        .filter((addr) => Boolean(addr) && !normalizedToLowerSet.has(addr.toLowerCase()))
     )
   );
 
@@ -1178,7 +1313,7 @@ export async function dispatchViaResend(params: {
 
   const body: Record<string, unknown> = {
     from: fromEmail,
-    to: [normalizedTo],
+    to: normalizedToList,
     subject: params.subject,
     html: params.html,
     text: params.text,
@@ -1186,8 +1321,8 @@ export async function dispatchViaResend(params: {
   if (normalizedCc.length > 0) {
     body.cc = normalizedCc;
   }
-  if (params.replyTo && params.replyTo.includes('@')) {
-    body.reply_to = params.replyTo.trim();
+  if (effectiveReplyTo && effectiveReplyTo.includes('@')) {
+    body.reply_to = effectiveReplyTo;
   }
   if (params.unsubscribeUrl) {
     body.headers = {
@@ -1198,16 +1333,15 @@ export async function dispatchViaResend(params: {
 
   const doFetch = params.fetchImpl ?? fetch;
 
-  try {
+  const postToResend = async (payload: Record<string, unknown>) => {
     const resp = await doFetch('https://api.resend.com/emails', {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${apiKey}`,
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify(body),
+      body: JSON.stringify(payload),
     });
-
     const rawText = await resp.text();
     let parsed: { id?: string; message?: string; error?: { message?: string } } = {};
     try {
@@ -1215,23 +1349,91 @@ export async function dispatchViaResend(params: {
     } catch {
       // Non-JSON response body
     }
+    const apiDetail =
+      parsed.message || parsed.error?.message || rawText.slice(0, 300) || `HTTP ${resp.status}`;
+    return { resp, parsed, apiDetail };
+  };
 
-    if (!resp.ok) {
-      const apiDetail = parsed.message || parsed.error?.message || rawText.slice(0, 300) || `HTTP ${resp.status}`;
-      const errorMessage = `Resend API rejected request (HTTP ${resp.status}): ${apiDetail}`;
+  try {
+    let attempt = await postToResend(body);
+    let deliveredTo = normalizedTo;
+    let deliveredCc = normalizedCc;
+    let activeFromEmail = fromEmail;
+
+    // Defensive guard: if Resend still rejects `from` with HTTP 422 due to an unexpected env format,
+    // retry once with the guaranteed-valid DEFAULT_RESEND_FROM_EMAIL header.
+    if (
+      !attempt.resp.ok &&
+      attempt.resp.status === 422 &&
+      /invalid [`'"]?from[`'"]? field/i.test(attempt.apiDetail) &&
+      activeFromEmail !== DEFAULT_RESEND_FROM_EMAIL
+    ) {
+      console.warn(
+        `[EmailService] Resend rejected custom from header (${params.templateKey}); retrying with ${DEFAULT_RESEND_FROM_EMAIL}.`
+      );
+      activeFromEmail = DEFAULT_RESEND_FROM_EMAIL;
+      body.from = DEFAULT_RESEND_FROM_EMAIL;
+      attempt = await postToResend(body);
+    }
+
+    // For internal admin alerts only: if the custom domain is not yet verified in Resend (HTTP 403),
+    // retry via Resend's built-in onboarding@resend.dev sender so operator alerts still deliver cleanly.
+    const isAdminAlertTemplate = params.templateKey.endsWith('_admin_alert');
+    if (
+      !attempt.resp.ok &&
+      attempt.resp.status === 403 &&
+      isAdminAlertTemplate &&
+      /domain is not verified/i.test(attempt.apiDetail) &&
+      !activeFromEmail.toLowerCase().includes('onboarding@resend.dev')
+    ) {
+      const sandboxBody: Record<string, unknown> = {
+        ...body,
+        from: RESEND_SANDBOX_FROM_EMAIL,
+        reply_to: effectiveReplyTo || 'nick@washbizhub.com',
+      };
+      delete sandboxBody.cc;
+      deliveredCc = [];
+      attempt = await postToResend(sandboxBody);
+
+      // If Resend sandbox restricts delivery to the Resend account owner's verified email,
+      // deliver this internal admin alert to that verified owner inbox instead of dropping it.
+      if (!attempt.resp.ok && attempt.resp.status === 403) {
+        const ownerEmailMatch = attempt.apiDetail.match(
+          /your own email address \(([^()\s]+@[^()\s]+)\)/i
+        );
+        const ownerEmail = ownerEmailMatch?.[1]?.trim().toLowerCase();
+        if (ownerEmail && ownerEmail !== normalizedTo.toLowerCase()) {
+          deliveredTo = ownerEmail;
+          attempt = await postToResend({
+            ...sandboxBody,
+            to: [ownerEmail],
+          });
+        }
+      }
+    }
+
+    if (!attempt.resp.ok) {
+      const isDomainOrSandboxRestriction =
+        attempt.resp.status === 403 &&
+        (/only send testing emails to your own email address/i.test(attempt.apiDetail) ||
+          /domain is not verified/i.test(attempt.apiDetail));
+      const actionableHint = isDomainOrSandboxRestriction
+        ? ' Action required: verify grandstageexits.com (or washbizhub.com) in Resend -> Domains and set RESEND_FROM_EMAIL to an address on that verified domain (for example, Grand Stage Exits <n.kremers@grandstageexits.com>) to send to any external recipient.'
+        : '';
+      const errorMessage = `Resend API rejected request (HTTP ${attempt.resp.status}): ${attempt.apiDetail}${actionableHint}`;
       console.error(
-        `[EmailService] RESEND API ERROR (${params.templateKey} -> ${normalizedTo}): ${errorMessage}`
+        `[EmailService] RESEND API ERROR (${params.templateKey} -> ${deliveredTo}): ${errorMessage}`
       );
       return {
         id,
         templateKey: params.templateKey,
-        to: normalizedTo,
-        cc: normalizedCc.length ? normalizedCc : undefined,
+        to: deliveredTo,
+        cc: deliveredCc.length ? deliveredCc : undefined,
         subject: params.subject,
         status: 'failed',
         provider: 'resend',
         providerMessageId: '',
-        httpStatus: resp.status,
+        httpStatus: attempt.resp.status,
         errorMessage: errorMessage.slice(0, 600),
         metadataSummary: params.metadataSummary,
         createdAtIso,
@@ -1241,13 +1443,13 @@ export async function dispatchViaResend(params: {
     return {
       id,
       templateKey: params.templateKey,
-      to: normalizedTo,
-      cc: normalizedCc.length ? normalizedCc : undefined,
+      to: deliveredTo,
+      cc: deliveredCc.length ? deliveredCc : undefined,
       subject: params.subject,
       status: 'sent',
       provider: 'resend',
-      providerMessageId: typeof parsed.id === 'string' ? parsed.id : '',
-      httpStatus: resp.status,
+      providerMessageId: typeof attempt.parsed.id === 'string' ? attempt.parsed.id : '',
+      httpStatus: attempt.resp.status,
       errorMessage: '',
       metadataSummary: params.metadataSummary,
       createdAtIso,
@@ -1889,5 +2091,315 @@ export function renderActivityAdminAlertEmail(
 
   return { subject, html, text };
 }
+
+// ── 5. Grand Stage Exits Team OTP & Send-To-Anyone BOV / Broker Emails ────────
+
+export function renderTeamOtpLoginEmail(params: {
+  recipientName: string;
+  recipientEmail: string;
+  roleLabel: string;
+  otpCode: string;
+  expiresInMinutes: number;
+  appBaseUrl: string;
+}): RenderedEmail {
+  const base = normalizeBaseUrl(params.appBaseUrl);
+  const subject = `${params.otpCode} is your Grand Stage Exits / WashBizHub verification code`;
+
+  const bodyHtml = `
+    <p style="margin:0 0 12px 0;">Hi ${escapeHtml(params.recipientName)},</p>
+    <p style="margin:0 0 16px 0;color:#CBD5E1;">
+      Use the single-use 6-digit verification code below to sign in to your <strong style="color:#F8FAFC;">${escapeHtml(
+        params.roleLabel
+      )}</strong> account (<span style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace;color:#E5C989;">${escapeHtml(
+        params.recipientEmail
+      )}</span>):
+    </p>
+    <div style="margin:20px 0;padding:18px 20px;background-color:#0A1628;border:2px solid #C8A661;border-radius:10px;text-align:center;">
+      <div style="font-size:11px;font-weight:700;letter-spacing:0.14em;text-transform:uppercase;color:#94A3B8;margin-bottom:8px;">
+        One-Time Verification Code
+      </div>
+      <div style="font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:34px;font-weight:800;letter-spacing:0.28em;color:#F8FAFC;">
+        ${escapeHtml(params.otpCode)}
+      </div>
+      <div style="font-size:12px;color:#C8A661;margin-top:8px;">
+        Expires in ${params.expiresInMinutes} minutes &middot; Single use only
+      </div>
+    </div>
+    <p style="margin:12px 0 0 0;font-size:12px;color:#94A3B8;">
+      If you did not request this code, ignore this email—your account remains locked and no session is created without this code.
+    </p>
+  `;
+
+  const html = wrapDarkIndustrialHtml({
+    eyebrow: 'GRAND STAGE EXITS · SECURE OTP SIGN-IN',
+    headline: 'Your 6-Digit Verification Code',
+    bodyHtml,
+    ctaLabel: 'Open WashBizHub Platform',
+    ctaHref: `${base}/laundromat-valuation-calculator`,
+    footerNote:
+      'Security notice: never share your one-time verification code with anyone. Issued by Grand Stage Exits / WashBizHub.',
+  });
+
+  const text = [
+    `Hi ${params.recipientName},`,
+    '',
+    `Your Grand Stage Exits / WashBizHub (${params.roleLabel}) verification code is: ${params.otpCode}`,
+    '',
+    `Account: ${params.recipientEmail}`,
+    `Expires in: ${params.expiresInMinutes} minutes (single use only).`,
+    '',
+    'If you did not request this login code, you can safely ignore this email.',
+  ].join('\n');
+
+  return { subject, html, text };
+}
+
+export interface BovClientReportEmailInput {
+  recipientName?: string;
+  senderName: string;
+  senderEmail: string;
+  senderBrand: 'grand_stage_exits' | 'washbizhub';
+  subject?: string;
+  personalNote?: string;
+  propertyAddress: string;
+  asIsLow: number;
+  asIsTarget: number;
+  asIsHigh: number;
+  exitOptimizedTarget: number;
+  impliedMultiple: number;
+  recastSde: number;
+  annualGross: number;
+  sbaStatus: string;
+  sbaScore: number;
+  cleanbiGrade?: string;
+  cleanbiScore?: number;
+  redFlags?: string[];
+  topMoves?: string[];
+  verifiedSignalsSummary?: string;
+  appBaseUrl: string;
+}
+
+export function renderBovClientReportEmail(params: BovClientReportEmailInput): RenderedEmail {
+  const base = normalizeBaseUrl(params.appBaseUrl);
+  const brandTitle =
+    params.senderBrand === 'grand_stage_exits'
+      ? 'Grand Stage Exits · Commercial Laundry Advisory'
+      : 'WashBizHub · Laundromat Valuation & Advisory';
+  const greetingName = params.recipientName?.trim() || 'there';
+  const subject =
+    params.subject?.trim() ||
+    `Broker Opinion of Value (BOV): ${params.propertyAddress} (${fmtUsd(params.asIsLow)}–${fmtUsd(params.asIsHigh)})`;
+
+  const personalNoteHtml = params.personalNote?.trim()
+    ? `<div style="margin:0 0 18px 0;padding:14px 16px;background-color:#0A1628;border-left:3px solid #C8A661;border-radius:6px;color:#F1F5F9;font-size:14px;line-height:1.65;white-space:pre-wrap;">${escapeHtml(
+        params.personalNote.trim()
+      )}</div>`
+    : '';
+
+  const rows: Array<{ label: string; value: string; mono?: boolean }> = [
+    { label: 'Subject Property', value: params.propertyAddress },
+    {
+      label: 'Defensible As-Is Range',
+      value: `${fmtUsd(params.asIsLow)} – ${fmtUsd(params.asIsHigh)}`,
+      mono: true,
+    },
+    {
+      label: 'Target Market Value (As-Is)',
+      value: `${fmtUsd(params.asIsTarget)} (${params.impliedMultiple.toFixed(2)}x Recast SDE)`,
+      mono: true,
+    },
+    {
+      label: 'Exit-Optimized Potential',
+      value: fmtUsd(params.exitOptimizedTarget),
+      mono: true,
+    },
+    {
+      label: 'Annual Gross / Recast SDE',
+      value: `${fmtUsd(params.annualGross)} Gross · ${fmtUsd(params.recastSde)} Recast SDE`,
+      mono: true,
+    },
+    {
+      label: 'SBA 7(a) Bankability',
+      value: `${params.sbaStatus} (${Math.round(params.sbaScore)}/100)`,
+      mono: true,
+    },
+  ];
+
+  if (params.cleanbiGrade) {
+    rows.push({
+      label: 'CLEANBI™ Location Grade',
+      value: `${params.cleanbiGrade}${
+        typeof params.cleanbiScore === 'number' ? ` (${Math.round(params.cleanbiScore)}/100)` : ''
+      }`,
+      mono: true,
+    });
+  }
+  if (params.verifiedSignalsSummary?.trim()) {
+    rows.push({
+      label: 'Verified Market Signals',
+      value: params.verifiedSignalsSummary.trim(),
+    });
+  }
+
+  const redFlagsHtml =
+    params.redFlags && params.redFlags.length > 0
+      ? `<div style="margin:16px 0;padding:14px 16px;background-color:#1F1215;border:1px solid #7F1D1D;border-radius:8px;">
+           <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:#FCA5A5;margin-bottom:6px;">
+             Key Underwriting Risks Identified
+           </div>
+           <ul style="margin:0;padding-left:18px;font-size:13px;color:#FECACA;line-height:1.55;">
+             ${params.redFlags.map((flag) => `<li>${escapeHtml(flag)}</li>`).join('')}
+           </ul>
+         </div>`
+      : '';
+
+  const topMovesHtml =
+    params.topMoves && params.topMoves.length > 0
+      ? `<div style="margin:16px 0;padding:14px 16px;background-color:#0B221D;border:1px solid #065F46;border-radius:8px;">
+           <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:#6EE7B7;margin-bottom:6px;">
+             Highest-ROI Pre-Listing / Value-Add Moves
+           </div>
+           <ol style="margin:0;padding-left:18px;font-size:13px;color:#D1FAE5;line-height:1.55;">
+             ${params.topMoves.map((move) => `<li>${escapeHtml(move)}</li>`).join('')}
+           </ol>
+         </div>`
+      : '';
+
+  const bodyHtml = `
+    <p style="margin:0 0 14px 0;">Hi ${escapeHtml(greetingName)},</p>
+    ${personalNoteHtml}
+    <p style="margin:0 0 12px 0;color:#CBD5E1;">
+      Here is the institutional <strong style="color:#F8FAFC;">Broker Opinion of Value (BOV)</strong> underwriting summary for <strong style="color:#F8FAFC;">${escapeHtml(
+        params.propertyAddress
+      )}</strong>:
+    </p>
+    ${renderKeyValueRows(rows)}
+    ${redFlagsHtml}
+    ${topMovesHtml}
+    <p style="margin:18px 0 0 0;color:#F8FAFC;">
+      Reply directly to this email anytime to review the line-by-line recast, SBA 7(a) debt structure, or confidential exit strategy.<br /><br />
+      &mdash; <strong>${escapeHtml(params.senderName)}</strong><br />
+      <span style="font-size:12px;color:#94A3B8;">${escapeHtml(brandTitle)} &middot; ${escapeHtml(
+        params.senderEmail
+      )} &middot; 479-276-9325</span>
+    </p>
+  `;
+
+  const html = wrapDarkIndustrialHtml({
+    eyebrow: brandTitle.toUpperCase(),
+    headline: `BOV Summary: ${params.propertyAddress}`,
+    bodyHtml,
+    ctaLabel: 'Open Interactive BOV Calculator',
+    ctaHref: `${base}/laundromat-valuation-calculator`,
+    secondaryCtaLabel: 'Schedule Confidential Exit Strategy Review →',
+    secondaryCtaHref: `${base}/sell`,
+    footerNote:
+      'Confidential Broker Opinion of Value prepared via Grand Stage Exits & WashBizHub. Informational underwriting estimate; not legal, tax, or lending advice.',
+  });
+
+  const text = [
+    `Hi ${greetingName},`,
+    '',
+    params.personalNote?.trim() ? `${params.personalNote.trim()}\n` : '',
+    `BROKER OPINION OF VALUE (BOV) SUMMARY — ${params.propertyAddress}`,
+    `Defensible As-Is Range: ${fmtUsd(params.asIsLow)} – ${fmtUsd(params.asIsHigh)}`,
+    `Target Market Value (As-Is): ${fmtUsd(params.asIsTarget)} (${params.impliedMultiple.toFixed(2)}x Recast SDE)`,
+    `Exit-Optimized Potential: ${fmtUsd(params.exitOptimizedTarget)}`,
+    `Annual Gross: ${fmtUsd(params.annualGross)} | Recast SDE: ${fmtUsd(params.recastSde)}`,
+    `SBA 7(a) Bankability: ${params.sbaStatus} (${Math.round(params.sbaScore)}/100)`,
+    params.cleanbiGrade
+      ? `CLEANBI Grade: ${params.cleanbiGrade}${
+          typeof params.cleanbiScore === 'number' ? ` (${Math.round(params.cleanbiScore)}/100)` : ''
+        }`
+      : '',
+    params.redFlags?.length ? `\nKey Risks:\n- ${params.redFlags.join('\n- ')}` : '',
+    params.topMoves?.length ? `\nTop Value-Add Moves:\n- ${params.topMoves.join('\n- ')}` : '',
+    '',
+    `Open Interactive BOV Calculator: ${base}/laundromat-valuation-calculator`,
+    `Confidential Advisory: ${base}/sell`,
+    '',
+    `— ${params.senderName} (${params.senderEmail})`,
+    brandTitle,
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  return { subject, html, text };
+}
+
+export function renderCustomBrokerEmail(params: {
+  recipientName?: string;
+  senderName: string;
+  senderEmail: string;
+  senderBrand: 'grand_stage_exits' | 'washbizhub';
+  subject: string;
+  message: string;
+  ctaLabel?: string;
+  ctaUrl?: string;
+  appBaseUrl: string;
+}): RenderedEmail {
+  const base = normalizeBaseUrl(params.appBaseUrl);
+  const brandTitle =
+    params.senderBrand === 'grand_stage_exits'
+      ? 'Grand Stage Exits · Commercial Laundry Advisory'
+      : 'WashBizHub · Laundromat Intelligence & Advisory';
+
+  const paragraphs = params.message
+    .trim()
+    .split(/\n{2,}/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+
+  const greetingHtml = params.recipientName?.trim()
+    ? `<p style="margin:0 0 14px 0;">Hi ${escapeHtml(params.recipientName.trim())},</p>`
+    : '';
+
+  const messageHtml = paragraphs
+    .map(
+      (p) =>
+        `<p style="margin:0 0 14px 0;color:#E2E8F0;white-space:pre-wrap;">${escapeHtml(p)}</p>`
+    )
+    .join('');
+
+  const bodyHtml = `
+    ${greetingHtml}
+    ${messageHtml}
+    <p style="margin:20px 0 0 0;color:#F8FAFC;">
+      &mdash; <strong>${escapeHtml(params.senderName)}</strong><br />
+      <span style="font-size:12px;color:#94A3B8;">${escapeHtml(brandTitle)} &middot; ${escapeHtml(
+        params.senderEmail
+      )}</span>
+    </p>
+  `;
+
+  const safeCtaUrl =
+    params.ctaUrl && /^https?:\/\//i.test(params.ctaUrl.trim())
+      ? params.ctaUrl.trim()
+      : undefined;
+
+  const html = wrapDarkIndustrialHtml({
+    eyebrow: brandTitle.toUpperCase(),
+    headline: params.subject.trim(),
+    bodyHtml,
+    ctaLabel: safeCtaUrl ? params.ctaLabel?.trim() || 'View Details' : undefined,
+    ctaHref: safeCtaUrl,
+    footerNote: `Direct advisory correspondence sent by ${params.senderName} (${params.senderEmail}) via ${brandTitle}.`,
+  });
+
+  const text = [
+    params.recipientName?.trim() ? `Hi ${params.recipientName.trim()},\n` : '',
+    params.message.trim(),
+    safeCtaUrl ? `\n${params.ctaLabel?.trim() || 'Link'}: ${safeCtaUrl}` : '',
+    '',
+    `— ${params.senderName} (${params.senderEmail})`,
+    brandTitle,
+    base,
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  return { subject: params.subject.trim(), html, text };
+}
+
 
 

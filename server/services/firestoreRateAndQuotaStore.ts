@@ -45,7 +45,9 @@ export interface FirestoreRestValue {
   integerValue?: string;
   doubleValue?: number;
   booleanValue?: boolean;
+  nullValue?: null;
   arrayValue?: { values?: FirestoreRestValue[] };
+  mapValue?: { fields?: Record<string, FirestoreRestValue> };
 }
 
 function hashDocKey(prefix: string, rawKey: string): string {
@@ -172,6 +174,31 @@ export class FirestoreRateAndQuotaStore {
   }) {
     this.backend = options && 'backend' in options ? (options.backend ?? null) : createFirestoreRestQuotaBackend();
     this.nowMs = options?.nowMs ?? (() => Date.now());
+  }
+
+  getBackend(): PersistentQuotaBackend | null {
+    return this.backend;
+  }
+
+  /**
+   * Read-only lookup of the current active count for a sliding/daily window bucket.
+   */
+  async getRateLimitCount(params: { scope: string; identifier: string }): Promise<number> {
+    const now = this.nowMs();
+    const docId = hashDocKey('rl', `${params.scope}:${params.identifier}`);
+    if (this.backend) {
+      const existing = await this.backend.getDocument('rate_limit_buckets', docId);
+      const existingResetAt = readInt(existing, 'resetAtMs', 0);
+      if (existing && existingResetAt > now) {
+        return readInt(existing, 'count', 0);
+      }
+      return 0;
+    }
+    const local = this.fallbackRateBuckets.get(docId);
+    if (local && local.resetAtMs > now) {
+      return local.count;
+    }
+    return 0;
   }
 
   /**

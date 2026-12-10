@@ -26,6 +26,7 @@ import ListingDetailDrawer from './ListingDetailDrawer';
 import ListingCompareDrawer from './ListingCompareDrawer';
 import PublishListingModal from './PublishListingModal';
 import ListingBillboardShowcase from './ListingBillboardShowcase';
+import DealScoutPanel from './DealScoutPanel';
 import {
   BILLBOARD_EXAMPLE_TEMPLATES,
   EXAMPLE_BILLBOARD_LISTING,
@@ -92,6 +93,7 @@ export default function MarketplaceView({
     loadLocalMandate()
   );
   const [mandateAlertBanner, setMandateAlertBanner] = useState<string | null>(null);
+  const [publishAlertBanner, setPublishAlertBanner] = useState<string | null>(null);
 
   const [ndaUnlocks, setNdaUnlocks] = useState<Record<string, StoredNdaUnlock>>(() =>
     loadLocalNdaUnlocks()
@@ -465,6 +467,43 @@ export default function MarketplaceView({
 
       {/* Main Content */}
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-10 space-y-10">
+        {publishAlertBanner && (
+          <div
+            role="status"
+            className="rounded-xl bg-emerald-50 border border-emerald-200 px-4 py-3 text-xs font-semibold text-emerald-900 flex items-center justify-between gap-3"
+          >
+            <div className="flex items-center gap-2">
+              <Check className="w-4 h-4 text-emerald-600 shrink-0" aria-hidden="true" />
+              <span>{publishAlertBanner}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setPublishAlertBanner(null)}
+              aria-label="Dismiss publish alert notice"
+              className="text-emerald-700 hover:text-emerald-950"
+            >
+              <X className="w-3.5 h-3.5" aria-hidden="true" />
+            </button>
+          </div>
+        )}
+
+        {/* Live Deal Scout Opportunity Radar & Automated Alert Engine */}
+        <DealScoutPanel
+          listings={allListings}
+          activeMandate={activeMandate}
+          defaultEmail={userEmail}
+          onInspectListing={(listing) => setSelectedListingId(listing.id)}
+          onAnalyzeListing={(listing) => {
+            const unlocked = !listing.ndaRequired || Boolean(ndaUnlocks[listing.id]);
+            const unlockedAddress = unlocked
+              ? listing.publicAddress || listing.confidentialVault.exactStreetAddress
+              : null;
+            onAnalyzeListing(listing, unlockedAddress);
+          }}
+          onSyncMandate={handleApplyMandate}
+          onOpenFullMandateBuilder={() => setSmartMatchModalOpen(true)}
+        />
+
         {/* Active Smart Match Strip */}
         {activeMandate && (
           <div
@@ -1030,7 +1069,10 @@ export default function MarketplaceView({
       {publishModalOpen && isAdmin && (
         <PublishListingModal
           onClose={() => setPublishModalOpen(false)}
-          onPublished={(created) => setLiveListings((prev) => [created, ...prev])}
+          onPublished={(created, dealScoutSummary) => {
+            setLiveListings((prev) => [created, ...prev]);
+            if (dealScoutSummary) setPublishAlertBanner(dealScoutSummary);
+          }}
         />
       )}
 

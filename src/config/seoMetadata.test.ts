@@ -48,7 +48,11 @@ test('every route in SEO_METADATA obeys strict title <= 70, description <= 160, 
 
   assert.equal(SEO_METADATA.broker.noIndex, true);
   assert.equal(SEO_METADATA.unsubscribe.noIndex, true);
-  assert.equal(PUBLIC_INDEXABLE_SEO_ROUTES.length, 15);
+  assert.equal(PUBLIC_INDEXABLE_SEO_ROUTES.length, 18);
+  assert.equal(SEO_METADATA.dealAnalyzer.canonicalPath, '/deal-analyzer');
+  assert.equal(SEO_METADATA.dueDiligence.canonicalPath, '/due-diligence');
+  assert.equal(getRouteSeoMetadataByPath('/deal-analyzer').canonicalPath, '/deal-analyzer');
+  assert.equal(getRouteSeoMetadataByPath('/due-diligence').canonicalPath, '/due-diligence');
   assert.equal(SEO_METADATA.errorCodes.canonicalPath, '/error-codes');
   assert.equal(SEO_METADATA.markets.canonicalPath, '/markets');
   assert.equal(getRouteSeoMetadataByPath('/error-codes').canonicalPath, '/error-codes');

@@ -224,6 +224,300 @@ export function monteCarloRevenue(paramsInput: z.infer<typeof monteCarloInputSch
   return { value: p50, breakdown, insights };
 }
 
+// ==================== INSTITUTIONAL 1,000-ITERATION MONTE CARLO RISK ENGINE ====================
+
+export interface InstitutionalMonteCarloInput {
+  /** Total acquisition purchase price ($) */
+  purchasePrice: number;
+  /** Buyer equity injection ($) — cash down + working capital */
+  initialEquityInjection: number;
+  /** Base annual gross revenue ($) */
+  baseAnnualGrossRevenue: number;
+  /** Base annual fixed rent ($) */
+  baseAnnualRent: number;
+  /** Base annual utilities ($) — subject to +/- utilityShockPct tariff stress */
+  baseAnnualUtilities: number;
+  /** Base annual payroll & other operating expenses ($) */
+  baseAnnualPayrollAndOtherOpEx: number;
+  /** Base annual scheduled debt service ($) */
+  annualDebtService: number;
+  /** Remaining debt balance at Year 5 exit ($) */
+  year5RemainingDebt: number;
+  /** Expected Year 5 exit SDE multiple (e.g. 3.8x) */
+  exitMultiple: number;
+  /** Expected annual repair & maintenance CapEx ($) */
+  baseAnnualRepairCapEx: number;
+  /** TPD demand shock range (default 0.15 = +/-15%) */
+  tpdShockPct?: number;
+  /** Utility tariff shock range (default 0.20 = +/-20%) */
+  utilityShockPct?: number;
+  /** Repair CapEx volatility multiplier (default 0.45 = +/-45% with tail breakdown events) */
+  repairCapExVolatilityPct?: number;
+  /** Number of Monte Carlo paths (default 1000) */
+  iterations?: number;
+  /** Optional deterministic PRNG seed for reproducible underwriting runs */
+  seed?: number;
+}
+
+export interface InstitutionalMonteCarloResult {
+  iterations: number;
+  tpdShockPct: number;
+  utilityShockPct: number;
+  repairCapExVolatilityPct: number;
+  // 5-Year Levered IRR Percentiles (%)
+  p10IrrPct: number;
+  p50IrrPct: number;
+  p90IrrPct: number;
+  meanIrrPct: number;
+  // 5-Year Cumulative Levered Cash Flow ($)
+  p10FiveYrCashFlowUsd: number;
+  p50FiveYrCashFlowUsd: number;
+  p90FiveYrCashFlowUsd: number;
+  // DSCR Survival Probabilities (%)
+  dscrSurvival100Pct: number;
+  dscrBankable125Pct: number;
+  p10Dscr: number;
+  medianDscr: number;
+  p90Dscr: number;
+  // Distribution Histogram (5 IRR bands)
+  irrDistribution: Array<{ bandLabel: string; count: number; pct: number }>;
+  insights: string[];
+  warnings: string[];
+}
+
+function createMulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return function next() {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function sampleStandardNormal(rand: () => number): number {
+  const u1 = Math.max(1e-7, rand());
+  const u2 = rand();
+  return Math.sqrt(-2.0 * Math.log(u1)) * Math.cos(2.0 * Math.PI * u2);
+}
+
+function solveFiveYearIrrPct(initialOutflow: number, annualCashFlows: readonly number[]): number {
+  const invest = Math.max(1, initialOutflow);
+  const totalInflows = annualCashFlows.reduce((sum, cf) => sum + cf, 0);
+  if (totalInflows <= 0) return -60;
+
+  const npv = (r: number): number => {
+    let val = -invest;
+    for (let t = 0; t < annualCashFlows.length; t++) {
+      val += annualCashFlows[t] / Math.pow(1 + r, t + 1);
+    }
+    return val;
+  };
+
+  // Bisection on [-0.85, 2.50] for guaranteed numerical stability across extreme downside/upside paths
+  let low = -0.85;
+  let high = 2.5;
+  const fLow = npv(low);
+  const fHigh = npv(high);
+  if (fLow < 0) return -85;
+  if (fHigh > 0) return 250;
+
+  for (let i = 0; i < 48; i++) {
+    const mid = (low + high) / 2;
+    const fMid = npv(mid);
+    if (Math.abs(fMid) < 1e-3) {
+      return Number((mid * 100).toFixed(1));
+    }
+    if (fMid > 0) {
+      low = mid;
+    } else {
+      high = mid;
+    }
+  }
+  return Number((((low + high) / 2) * 100).toFixed(1));
+}
+
+function percentile(sorted: readonly number[], p: number): number {
+  if (sorted.length === 0) return 0;
+  const idx = Math.max(0, Math.min(sorted.length - 1, Math.floor(sorted.length * p)));
+  return sorted[idx];
+}
+
+/**
+ * Runs a 1,000-iteration stochastic Monte Carlo simulation varying TPD (+/-15%),
+ * utility tariffs (+/-20%), and repair CapEx (with rare equipment shock tail events)
+ * to compute P10 (Downside), P50 (Base), and P90 (Upside) 5-year IRR and DSCR survival probability.
+ */
+export function runInstitutionalMonteCarloSimulation(
+  input: InstitutionalMonteCarloInput
+): InstitutionalMonteCarloResult {
+  const iterations = Math.max(100, Math.min(5000, Math.round(input.iterations ?? 1000)));
+  const tpdShock = Math.max(0.01, Math.min(0.45, input.tpdShockPct ?? 0.15));
+  const utilityShock = Math.max(0.01, Math.min(0.5, input.utilityShockPct ?? 0.2));
+  const repairVol = Math.max(0.05, Math.min(1.0, input.repairCapExVolatilityPct ?? 0.45));
+
+  const equity = Math.max(10_000, input.initialEquityInjection);
+  const baseGross = Math.max(10_000, input.baseAnnualGrossRevenue);
+  const baseRent = Math.max(0, input.baseAnnualRent);
+  const baseUtils = Math.max(0, input.baseAnnualUtilities);
+  const basePayroll = Math.max(0, input.baseAnnualPayrollAndOtherOpEx);
+  const debtService = Math.max(0, input.annualDebtService);
+  const remDebtYr5 = Math.max(0, input.year5RemainingDebt);
+  const exitMult = Math.max(1.5, Math.min(6.5, input.exitMultiple || 3.8));
+  const baseRepair = Math.max(1_000, input.baseAnnualRepairCapEx);
+
+  const rand = createMulberry32(typeof input.seed === 'number' ? input.seed : 20261208);
+
+  const irrs: number[] = [];
+  const fiveYrCashFlows: number[] = [];
+  const dscrPaths: number[] = [];
+  let survived100Count = 0;
+  let survived125Count = 0;
+
+  // Treat +/-15% and +/-20% as 1.96-sigma (~95% CI) half-widths so paths reflect realistic institutional bounds
+  const tpdSigma = tpdShock / 1.96;
+  const utilSigma = utilityShock / 1.96;
+
+  for (let i = 0; i < iterations; i++) {
+    // Persistent store-level demand regime + annual idiosyncratic variation
+    const regimeTpdDrift = sampleStandardNormal(rand) * (tpdSigma * 0.65);
+    const regimeUtilDrift = sampleStandardNormal(rand) * (utilSigma * 0.7);
+
+    const cashFlows: number[] = [];
+    let cumulativeCf = 0;
+    let minPathDscr = Number.POSITIVE_INFINITY;
+    let sumPathDscr = 0;
+    let year5Sde = 0;
+
+    for (let yr = 1; yr <= 5; yr++) {
+      const annualTpdFactor = Math.max(
+        1 - tpdShock * 1.4,
+        Math.min(1 + tpdShock * 1.4, 1 + regimeTpdDrift + sampleStandardNormal(rand) * (tpdSigma * 0.75))
+      );
+      const annualUtilRateFactor = Math.max(
+        1 - utilityShock * 1.35,
+        Math.min(1 + utilityShock * 1.35, 1 + regimeUtilDrift + sampleStandardNormal(rand) * (utilSigma * 0.7))
+      );
+
+      // 2% baseline inflation drift on vend & rent
+      const inflationFactor = Math.pow(1.02, yr - 1);
+      const yrGross = baseGross * inflationFactor * annualTpdFactor;
+      const yrRent = baseRent * Math.pow(1.025, yr - 1);
+      // Utilities scale partially with TPD load (70% variable) × tariff rate shock
+      const yrUtilities =
+        baseUtils * (0.3 + 0.7 * annualTpdFactor) * annualUtilRateFactor * inflationFactor;
+      const yrPayroll = basePayroll * inflationFactor;
+
+      // Stochastic Repair CapEx + 8% annual probability of a major boiler/inverter/bearing shock ($4k–$14k)
+      const baseRepairDraw =
+        baseRepair * Math.max(0.4, 1 + sampleStandardNormal(rand) * (repairVol / 1.65));
+      const tailBreakdownShock = rand() < 0.08 ? 4_000 + rand() * 10_000 : 0;
+      const yrRepairCapEx = baseRepairDraw + tailBreakdownShock;
+
+      const yrSdeBeforeRepair = yrGross - yrRent - yrUtilities - yrPayroll;
+      const yrNetOperatingCash = yrSdeBeforeRepair - yrRepairCapEx;
+      const yrLeveredCf = yrNetOperatingCash - debtService;
+
+      const yrDscr = debtService > 0 ? yrNetOperatingCash / debtService : 3.5;
+      minPathDscr = Math.min(minPathDscr, yrDscr);
+      sumPathDscr += yrDscr;
+      cumulativeCf += yrLeveredCf;
+
+      if (yr === 5) {
+        year5Sde = Math.max(0, yrNetOperatingCash);
+        const exitNetProceeds = Math.max(0, year5Sde * exitMult - remDebtYr5);
+        cashFlows.push(yrLeveredCf + exitNetProceeds);
+      } else {
+        cashFlows.push(yrLeveredCf);
+      }
+    }
+
+    const avgPathDscr = sumPathDscr / 5;
+    dscrPaths.push(avgPathDscr);
+    if (minPathDscr >= 1.0) survived100Count += 1;
+    if (avgPathDscr >= 1.25) survived125Count += 1;
+
+    fiveYrCashFlows.push(Math.round(cumulativeCf));
+    irrs.push(solveFiveYearIrrPct(equity, cashFlows));
+  }
+
+  irrs.sort((a, b) => a - b);
+  fiveYrCashFlows.sort((a, b) => a - b);
+  dscrPaths.sort((a, b) => a - b);
+
+  const p10IrrPct = Number(percentile(irrs, 0.1).toFixed(1));
+  const p50IrrPct = Number(percentile(irrs, 0.5).toFixed(1));
+  const p90IrrPct = Number(percentile(irrs, 0.9).toFixed(1));
+  const meanIrrPct = Number((irrs.reduce((s, v) => s + v, 0) / iterations).toFixed(1));
+
+  const p10FiveYrCashFlowUsd = percentile(fiveYrCashFlows, 0.1);
+  const p50FiveYrCashFlowUsd = percentile(fiveYrCashFlows, 0.5);
+  const p90FiveYrCashFlowUsd = percentile(fiveYrCashFlows, 0.9);
+
+  const dscrSurvival100Pct = Number(((survived100Count / iterations) * 100).toFixed(1));
+  const dscrBankable125Pct = Number(((survived125Count / iterations) * 100).toFixed(1));
+  const p10Dscr = Number(percentile(dscrPaths, 0.1).toFixed(2));
+  const medianDscr = Number(percentile(dscrPaths, 0.5).toFixed(2));
+  const p90Dscr = Number(percentile(dscrPaths, 0.9).toFixed(2));
+
+  const bands: Array<{ label: string; min: number; max: number }> = [
+    { label: '< 0% IRR', min: Number.NEGATIVE_INFINITY, max: 0 },
+    { label: '0%–12%', min: 0, max: 12 },
+    { label: '12%–22%', min: 12, max: 22 },
+    { label: '22%–35%', min: 22, max: 35 },
+    { label: '35%+ IRR', min: 35, max: Number.POSITIVE_INFINITY },
+  ];
+  const irrDistribution = bands.map((b) => {
+    const count = irrs.filter((v) => v >= b.min && v < b.max).length;
+    return {
+      bandLabel: b.label,
+      count,
+      pct: Number(((count / iterations) * 100).toFixed(1)),
+    };
+  });
+
+  const insights = [
+    `${iterations.toLocaleString()} stochastic paths simulated (TPD ±${Math.round(tpdShock * 100)}%, Utilities ±${Math.round(utilityShock * 100)}%, Repair CapEx + breakdown tails).`,
+    `5-Year Levered IRR: P10 Downside ${p10IrrPct.toFixed(1)}% · P50 Base ${p50IrrPct.toFixed(1)}% · P90 Upside ${p90IrrPct.toFixed(1)}%.`,
+    `DSCR Survival: ${dscrSurvival100Pct.toFixed(1)}% of paths stay ≥ 1.00× every year; ${dscrBankable125Pct.toFixed(1)}% average ≥ 1.25× SBA covenant.`,
+  ];
+
+  const warnings: string[] = [];
+  if (dscrSurvival100Pct < 80) {
+    warnings.push(
+      `Elevated Debt Stress: ${(100 - dscrSurvival100Pct).toFixed(1)}% of simulated paths dip below 1.00× DSCR under combined TPD and utility shocks.`
+    );
+  }
+  if (p10IrrPct < 5) {
+    warnings.push(
+      `Downside P10 IRR (${p10IrrPct.toFixed(1)}%) signals thin margin of safety — negotiate price reduction or lower leverage.`
+    );
+  }
+
+  return {
+    iterations,
+    tpdShockPct: tpdShock,
+    utilityShockPct: utilityShock,
+    repairCapExVolatilityPct: repairVol,
+    p10IrrPct,
+    p50IrrPct,
+    p90IrrPct,
+    meanIrrPct,
+    p10FiveYrCashFlowUsd,
+    p50FiveYrCashFlowUsd,
+    p90FiveYrCashFlowUsd,
+    dscrSurvival100Pct,
+    dscrBankable125Pct,
+    p10Dscr,
+    medianDscr,
+    p90Dscr,
+    irrDistribution,
+    insights,
+    warnings,
+  };
+}
+
 // ==================== OPERATIONAL CALCULATORS ====================
 
 /**

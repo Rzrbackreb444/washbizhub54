@@ -16,6 +16,10 @@ import {
   resolveServerRouteSeo,
 } from './seoService.ts';
 import { SEEDED_BLOG_POSTS, type BlogPostRecord } from '../../src/config/blog-seed.ts';
+import {
+  EXIT_STRATEGY_GUIDE_SLUGS,
+  getArticleCanonicalPath,
+} from '../../src/config/grand-stage-exits.ts';
 import { PUBLIC_ERROR_CODES } from '../../src/config/error-code-slugs.ts';
 import { METRO_MARKET_GUIDES } from '../../src/config/metro-markets.ts';
 import {
@@ -24,6 +28,7 @@ import {
   buildBrokeragePageJsonLd,
   buildBuildoutCalculatorJsonLd,
   buildCalculatorJsonLd,
+  buildDueDiligenceJsonLd,
   buildErrorCodeDetailJsonLd,
   buildErrorCodesHubJsonLd,
   buildFundingJsonLd,
@@ -56,6 +61,8 @@ test('buildSitemapXml emits valid XML covering all canonical routes + published 
   assert.ok(xml.startsWith('<?xml version="1.0" encoding="UTF-8"?>'));
   assert.ok(xml.includes('<loc>https://washbizhub.com/</loc>'));
   assert.ok(xml.includes('<loc>https://washbizhub.com/laundromat-valuation-calculator</loc>'));
+  assert.ok(xml.includes('<loc>https://washbizhub.com/deal-analyzer</loc>'));
+  assert.ok(xml.includes('<loc>https://washbizhub.com/due-diligence</loc>'));
   assert.ok(xml.includes('<loc>https://washbizhub.com/laundromat-buildout-calculator</loc>'));
   assert.ok(xml.includes('<loc>https://washbizhub.com/templates</loc>'));
   assert.ok(xml.includes('<loc>https://washbizhub.com/buy-a-laundromat</loc>'));
@@ -83,7 +90,14 @@ test('buildSitemapXml emits valid XML covering all canonical routes + published 
   assert.ok(xml.includes('<lastmod>2026-04-02</lastmod>'));
   assert.ok(!xml.includes('unpublished-secret-draft'));
   assert.ok(!xml.includes('/broker'));
-  assert.ok(SEEDED_BLOG_POSTS.length >= 12, `Expected >=12 seeded guides, got ${SEEDED_BLOG_POSTS.length}`);
+  assert.ok(xml.includes('<loc>https://washbizhub.com/insights</loc>'));
+  for (const exitSlug of EXIT_STRATEGY_GUIDE_SLUGS) {
+    assert.ok(
+      xml.includes(`<loc>https://washbizhub.com/insights/${exitSlug}</loc>`),
+      `Missing /insights/${exitSlug} in sitemap`
+    );
+  }
+  assert.ok(SEEDED_BLOG_POSTS.length >= 16, `Expected >=16 seeded guides, got ${SEEDED_BLOG_POSTS.length}`);
   assert.ok(METRO_MARKET_GUIDES.length >= 20, `Expected >=20 metro markets, got ${METRO_MARKET_GUIDES.length}`);
   assert.equal(PUBLIC_ERROR_CODES.length, 39);
 
@@ -92,7 +106,11 @@ test('buildSitemapXml emits valid XML covering all canonical routes + published 
   assert.ok(rss.startsWith('<?xml version="1.0" encoding="UTF-8"?>'));
   assert.ok(rss.includes('<rss version="2.0"'));
   assert.ok(rss.includes('https://washbizhub.com/rss.xml'));
-  assert.ok(rss.includes(`<link>https://washbizhub.com/blog/${SEEDED_BLOG_POSTS[0].slug}</link>`));
+  assert.ok(
+    rss.includes(
+      `<link>https://washbizhub.com${getArticleCanonicalPath(SEEDED_BLOG_POSTS[0].slug)}</link>`
+    )
+  );
 
   // IndexNow URL list includes hubs, markets, error codes, and blog posts
   const indexNowUrls = buildIndexNowUrlList(SEEDED_BLOG_POSTS);
@@ -120,6 +138,8 @@ test('buildLlmsTxt and buildLlmsFullTxt include CLEANBI, SBA 1.25x DSCR, 4 guard
   const llms = buildLlmsTxt(SEEDED_BLOG_POSTS);
   assert.ok(llms.includes('https://washbizhub.com/llms-full.txt'));
   assert.ok(llms.includes('https://washbizhub.com/laundromat-valuation-calculator'));
+  assert.ok(llms.includes('https://washbizhub.com/deal-analyzer'));
+  assert.ok(llms.includes('https://washbizhub.com/due-diligence'));
   assert.ok(llms.includes('https://washbizhub.com/laundromat-buildout-calculator'));
   assert.ok(llms.includes('https://washbizhub.com/templates'));
   assert.ok(llms.includes('https://washbizhub.com/buy-a-laundromat'));
@@ -195,7 +215,8 @@ test('HTTP 301 middleware redirects every legacy indexed URL (exact and trailing
   const expectedRedirects: ReadonlyArray<readonly [string, string]> = [
     ['/downtime-cost-calculator', '/laundromat-valuation-calculator'],
     ['/laundromat-startup-cost-calculator', '/laundromat-valuation-calculator'],
-    ['/utility-bill-auditor', '/laundromat-valuation-calculator'],
+    ['/utility-bill-auditor', '/utility-bill-scanner'],
+    ['/operations', '/store-command'],
     ['/all-features', '/pricing'],
     ['/aadvantage-equipment', '/funding'],
     ['/facebook-group', '/buy-a-laundromat'],
@@ -207,11 +228,10 @@ test('HTTP 301 middleware redirects every legacy indexed URL (exact and trailing
       '/blog/maytag-commercial-vs-competitors-the-best-washer-in-texas',
       '/equipment/compare/speed-queen-vs-maytag-commercial',
     ],
-    ['/bluewhaleusa', '/funding'],
     ['/unity-laundry', '/funding'],
     ['/machinescanner', '/machine-scanner'],
     ['/blog/laundromat-valuation-calculator', '/laundromat-valuation-calculator'],
-    ['/insights', '/blog'],
+    ['/blogs', '/blog'],
   ];
 
   const app = express();
@@ -253,6 +273,22 @@ test('HTTP 301 middleware redirects every legacy indexed URL (exact and trailing
 
     const canonical = await fetch(`${baseUrl}/pricing`, { redirect: 'manual' });
     assert.equal(canonical.status, 200);
+
+    const insightsResp = await fetch(`${baseUrl}/insights`, { redirect: 'manual' });
+    assert.equal(insightsResp.status, 200);
+
+    for (const exitSlug of EXIT_STRATEGY_GUIDE_SLUGS) {
+      const seo = resolveServerRouteSeo(`/insights/${exitSlug}`, SEEDED_BLOG_POSTS);
+      assert.equal(seo.isNotFound, false, `Expected /insights/${exitSlug} to resolve HTTP 200`);
+      assert.equal(seo.canonicalUrl, `https://washbizhub.com/insights/${exitSlug}`);
+      assert.equal(seo.ogType, 'article');
+      assert.ok(seo.jsonLd, `Expected JSON-LD graph for /insights/${exitSlug}`);
+      const graphTypes = (
+        (seo.jsonLd as { '@graph': Array<{ '@type': string }> })['@graph'] || []
+      ).map((n) => n['@type']);
+      assert.ok(graphTypes.includes('Article'));
+      assert.ok(graphTypes.includes('FAQPage'));
+    }
   } finally {
     await new Promise<void>((resolve, reject) =>
       server.close((err) => (err ? reject(err) : resolve()))
@@ -299,6 +335,15 @@ test('all structured JSON-LD payloads parse as valid JSON with required schema.o
   assert.ok(calcTypes.includes('HowTo'));
   assert.ok(calcTypes.includes('FAQPage'));
   assert.ok(calcTypes.includes('BreadcrumbList'));
+
+  const ddLd = JSON.parse(JSON.stringify(buildDueDiligenceJsonLd())) as {
+    '@graph': Array<{ '@type': string }>;
+  };
+  const ddTypes = ddLd['@graph'].map((n) => n['@type']);
+  assert.ok(ddTypes.includes('WebApplication'));
+  assert.ok(ddTypes.includes('HowTo'));
+  assert.ok(ddTypes.includes('FAQPage'));
+  assert.ok(ddTypes.includes('BreadcrumbList'));
 
   const pricing = JSON.parse(JSON.stringify(buildPricingJsonLd())) as {
     '@graph': Array<{ '@type': string; offers?: Array<{ '@type': string; price: string }> }>;
@@ -399,6 +444,19 @@ test('resolveServerRouteSeo and injectRouteSeoIntoHtml emit exact crawler metada
   assert.ok(calcHtml.includes('"@type":"HowTo"'));
   assert.equal((calcHtml.match(/<title>/g) ?? []).length, 1);
 
+  const dealAnalyzerSeo = resolveServerRouteSeo('/deal-analyzer', SEEDED_BLOG_POSTS);
+  const dealAnalyzerHtml = injectRouteSeoIntoHtml(baseHtml, dealAnalyzerSeo);
+  assert.ok(
+    dealAnalyzerHtml.includes('<link rel="canonical" href="https://washbizhub.com/deal-analyzer" />')
+  );
+  assert.ok(dealAnalyzerHtml.includes('"@type":"WebApplication"'));
+
+  const ddSeo = resolveServerRouteSeo('/due-diligence', SEEDED_BLOG_POSTS);
+  const ddHtml = injectRouteSeoIntoHtml(baseHtml, ddSeo);
+  assert.ok(ddHtml.includes('<link rel="canonical" href="https://washbizhub.com/due-diligence" />'));
+  assert.ok(ddHtml.includes('"@type":"HowTo"'));
+  assert.ok(ddHtml.includes('"@type":"FAQPage"'));
+
   const buildoutSeo = resolveServerRouteSeo('/laundromat-buildout-calculator', SEEDED_BLOG_POSTS);
   const buildoutHtml = injectRouteSeoIntoHtml(baseHtml, buildoutSeo);
   assert.ok(buildoutHtml.includes('https://washbizhub.com/laundromat-buildout-calculator'));
@@ -425,9 +483,10 @@ test('resolveServerRouteSeo and injectRouteSeoIntoHtml emit exact crawler metada
   assert.ok(brokerHtml.includes('<meta name="robots" content="noindex, nofollow" />'));
 
   const post = SEEDED_BLOG_POSTS[0];
-  const blogSeo = resolveServerRouteSeo(`/blog/${post.slug}`, SEEDED_BLOG_POSTS);
+  const postCanonicalPath = getArticleCanonicalPath(post.slug);
+  const blogSeo = resolveServerRouteSeo(postCanonicalPath, SEEDED_BLOG_POSTS);
   const blogHtml = injectRouteSeoIntoHtml(baseHtml, blogSeo);
-  assert.ok(blogHtml.includes(`https://washbizhub.com/blog/${post.slug}`));
+  assert.ok(blogHtml.includes(`https://washbizhub.com${postCanonicalPath}`));
   assert.ok(blogHtml.includes('<meta property="og:type" content="article" />'));
   assert.ok(blogHtml.includes('"@type":"Article"'));
   assert.ok(blogHtml.includes('"@type":"ImageObject"'));
@@ -514,6 +573,9 @@ test('Unit 9: unknown frontend URLs return HTTP 404 + noindex, valid SPA routes 
     for (const livePath of [
       '/',
       '/laundromat-valuation-calculator',
+      '/deal-analyzer',
+      '/due-diligence',
+      '/marketplace',
       '/templates',
       '/funding',
       '/buy-a-laundromat',

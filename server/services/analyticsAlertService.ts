@@ -158,6 +158,18 @@ export async function emitPlatformActivityAlert(params: {
     if (prevMs !== undefined && nowMs - prevMs < windowMs) {
       return { suppressedByCooldown: true };
     }
+    if (cleanbiScanCooldownMap.size >= 2000) {
+      for (const [k, ts] of cleanbiScanCooldownMap.entries()) {
+        if (nowMs - ts >= windowMs) {
+          cleanbiScanCooldownMap.delete(k);
+        }
+      }
+      while (cleanbiScanCooldownMap.size >= 2000) {
+        const oldestKey = cleanbiScanCooldownMap.keys().next().value;
+        if (!oldestKey) break;
+        cleanbiScanCooldownMap.delete(oldestKey);
+      }
+    }
     cleanbiScanCooldownMap.set(params.dedupKey, nowMs);
   }
 

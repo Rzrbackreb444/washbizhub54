@@ -17,6 +17,15 @@
  *      triggers high-contrast 'Lease Extension Required for SBA 7(a)' warning.
  */
 
+import {
+  evaluateCleanbiRedFlagCaps,
+  evaluateRecastPaybackTest,
+  evaluateSbaSop501081Compliance,
+  type CleanbiRedFlagCapResult,
+  type RecastPaybackTestResult,
+  type SbaSop501081ComplianceResult,
+} from './doctrine-underwriting.ts';
+
 export type RentGuardrailStatus =
   | 'owner_occupied'
   | 'healthy'
@@ -77,6 +86,9 @@ export interface SbaUnderwritingGuardrails {
   utilityReality: UtilityRealityGuardrail;
   trueCashToClose: TrueCashToCloseBreakdown;
   leaseHardStop: SbaLeaseHardStopGuardrail;
+  sbaSop501081: SbaSop501081ComplianceResult;
+  recastPayback: RecastPaybackTestResult;
+  cleanbiCaps: CleanbiRedFlagCapResult;
 }
 
 export const UTILITY_BENCHMARK_PERCENT = 21;
@@ -342,26 +354,76 @@ export function evaluateAllSbaGuardrails(params: {
   workingCapitalReserve?: number;
   realEstateIncluded: boolean;
   remainingLeaseYears: number;
+  askingPrice?: number;
+  annualRecastNet?: number;
+  downPaymentPercent?: number;
+  dscr?: number;
+  rawCleanbiScore?: number;
 }): SbaUnderwritingGuardrails {
+  const rentToRevenue = evaluateRentToRevenueGuardrail({
+    monthlyRent: params.monthlyRent,
+    monthlyGrossRevenue: params.monthlyGrossRevenue,
+    realEstateIncluded: params.realEstateIncluded,
+  });
+
+  const utilityReality = evaluateUtilityRealityGuardrail({
+    monthlyWaterSewerBill: params.monthlyWaterSewerBill,
+    monthlyGasElectricBill: params.monthlyGasElectricBill,
+    reportedMonthlyGross: params.monthlyGrossRevenue,
+  });
+
+  const trueCashToClose = evaluateTrueCashToClose({
+    downPayment: params.downPayment,
+    sbaLoanPrincipal: params.sbaLoanPrincipal,
+    workingCapitalReserve: params.workingCapitalReserve,
+  });
+
+  const leaseHardStop = evaluateSbaLeaseHardStop({
+    realEstateIncluded: params.realEstateIncluded,
+    remainingLeaseYears: params.remainingLeaseYears,
+  });
+
+  const inferredAskingPrice =
+    params.askingPrice ?? Math.max(0, Math.round(params.downPayment + params.sbaLoanPrincipal));
+  const inferredDownPct =
+    params.downPaymentPercent ??
+    (inferredAskingPrice > 0
+      ? Number(((params.downPayment / inferredAskingPrice) * 100).toFixed(1))
+      : 10);
+  const inferredRecastNet =
+    params.annualRecastNet ?? Math.max(0, Math.round(params.monthlyGrossRevenue * 12 * 0.34));
+  const inferredDscr = params.dscr ?? 1.35;
+
+  const sbaSop501081 = evaluateSbaSop501081Compliance({
+    downPaymentPercent: inferredDownPct,
+    dscr: inferredDscr,
+    remainingLeaseYears: params.remainingLeaseYears,
+    realEstateIncluded: params.realEstateIncluded,
+  });
+
+  const recastPayback = evaluateRecastPaybackTest({
+    askingPrice: inferredAskingPrice,
+    annualRecastNet: inferredRecastNet,
+    guaranteedLeaseYears: params.remainingLeaseYears,
+    realEstateIncluded: params.realEstateIncluded,
+  });
+
+  const cleanbiCaps = evaluateCleanbiRedFlagCaps({
+    rawScore: params.rawCleanbiScore ?? 82,
+    rentToGrossPercent: rentToRevenue.ratioPercent,
+    upgPercent: utilityReality.utilityToRevenuePercent,
+    dscr: inferredDscr,
+    remainingLeaseYears: params.remainingLeaseYears,
+    realEstateIncluded: params.realEstateIncluded,
+  });
+
   return {
-    rentToRevenue: evaluateRentToRevenueGuardrail({
-      monthlyRent: params.monthlyRent,
-      monthlyGrossRevenue: params.monthlyGrossRevenue,
-      realEstateIncluded: params.realEstateIncluded,
-    }),
-    utilityReality: evaluateUtilityRealityGuardrail({
-      monthlyWaterSewerBill: params.monthlyWaterSewerBill,
-      monthlyGasElectricBill: params.monthlyGasElectricBill,
-      reportedMonthlyGross: params.monthlyGrossRevenue,
-    }),
-    trueCashToClose: evaluateTrueCashToClose({
-      downPayment: params.downPayment,
-      sbaLoanPrincipal: params.sbaLoanPrincipal,
-      workingCapitalReserve: params.workingCapitalReserve,
-    }),
-    leaseHardStop: evaluateSbaLeaseHardStop({
-      realEstateIncluded: params.realEstateIncluded,
-      remainingLeaseYears: params.remainingLeaseYears,
-    }),
+    rentToRevenue,
+    utilityReality,
+    trueCashToClose,
+    leaseHardStop,
+    sbaSop501081,
+    recastPayback,
+    cleanbiCaps,
   };
 }

@@ -1,0 +1,1008 @@
+import { Router, type Request, type Response } from 'express';
+import { GoogleGenAI, Type } from '@google/genai';
+import {
+  bovEnrichRequestSchema,
+  type BovAiPreListingMove,
+  type BovEnrichSellerContext,
+  type BovEnrichmentResponse,
+  type BovTelemetryRow,
+} from '../../shared/schemas/bovEnrichment.ts';
+import { extractUsStateCode, type UsStateCode } from '../../shared/schemas/underwritingIntel.ts';
+import {
+  classifyLocalVendCeiling,
+  deriveTariffTierFromRates,
+  deriveUtilityAuditThresholds,
+  getStateMarketCalibration,
+  getStateUtilityProfile,
+  resolveUsStateCode,
+  US_STATE_MARKET_CALIBRATION,
+} from '../../shared/data/usMarketCalibration.ts';
+import { runLiveDealDossierRecon, parseUsAddressParts } from '../dossier-recon.ts';
+import { fetchCommercialUtilityRates } from '../services/eiaUtilityService.ts';
+import { evaluateAddressFreeGrade } from '../../src/engines/cleanbi-free-grade.ts';
+
+const ENRICH_CACHE_TTL_MS = 15 * 60 * 1000; // 15 minutes
+const DISTANCE_MATRIX_TIMEOUT_MS = 4_500;
+const GEMINI_TIMEOUT_MS = 7_500;
+const GEMINI_QUOTA_COOLDOWN_MS = 15 * 60 * 1000; // Avoid hammering depleted billing keys
+const GEMINI_MODEL = 'gemini-2.5-flash';
+
+interface BaseCacheEntry {
+  expiresAt: number;
+  payload: Omit<BovEnrichmentResponse, 'aiPreListingMoves' | 'geminiLive'>;
+}
+
+interface GeminiCacheEntry {
+  expiresAt: number;
+  moves: BovAiPreListingMove[];
+  live: boolean;
+}
+
+const baseEnrichCache = new Map<string, BaseCacheEntry>();
+const geminiMovesCache = new Map<string, GeminiCacheEntry>();
+const liveStateScanHits = new Map<string, number>();
+let geminiQuotaCooldownUntil = 0;
+
+function isQuotaOrBillingError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err ?? '');
+  return (
+    msg.includes('402') ||
+    msg.includes('429') ||
+    msg.includes('RESOURCE_EXHAUSTED') ||
+    msg.includes('prepayment credits') ||
+    msg.includes('quota')
+  );
+}
+
+function buildDeterministicPreListingMoves(
+  base: Omit<BovEnrichmentResponse, 'aiPreListingMoves' | 'geminiLive'>,
+  sellerContext?: BovEnrichSellerContext
+): BovAiPreListingMove[] {
+  const gross = Math.max(120_000, sellerContext?.annualGrossRevenue ?? 384_000);
+  const sde = Math.max(40_000, sellerContext?.sellerReportedSde ?? 138_000);
+  const rent = sellerContext?.annualRent ?? 68_400;
+  const leaseBand = sellerContext?.leaseTermBand ?? '10_15';
+  const c = base.signals.catchment;
+  const u = base.signals.utilitySolar;
+  const b = base.signals.buildingLease;
+
+  const moves: BovAiPreListingMove[] = [];
+
+  if (leaseBand === 'under_7' || leaseBand === '7_10') {
+    moves.push({
+      priority: 1,
+      title: 'Lock 10+ Year Assignable Lease Options Before Listing',
+      timeframe: 'Days 1–45',
+      estimatedCost: 3_500,
+      estimatedEquityLift: Math.round(sde * 0.55),
+      rationale: `Extending guaranteed transferable lease control to 10+ years unlocks SBA 7(a) bankability (local NNN benchmark $${b.benchmarkRentPerSqFtAnnual}/sq ft/yr) and expands qualified buyers ~3x.`,
+      dataSources: ['SBA 7(a) SOP', 'Local NNN Benchmark'],
+    });
+  } else {
+    const vendLift = Math.round(gross * (c.vendPriceCeilingIndex === 'Premium' ? 0.09 : 0.06));
+    moves.push({
+      priority: 1,
+      title: `Calibrate Big-Washer Vend Pricing to ${c.vendPriceCeilingIndex} Market Ceiling`,
+      timeframe: 'Days 1–30',
+      estimatedCost: 1_200,
+      estimatedEquityLift: Math.round(vendLift * 3.8),
+      rationale: `With ${c.renterPct}% local renters and ${c.hudTwoBrFmr ? `$${c.hudTwoBrFmr.toLocaleString()}/mo HUD 2BR FMR` : `$${c.medianHouseholdIncome.toLocaleString()} median income`}, a $0.50–$0.75 lift on 40–80 lb washers drops ~85% straight to SDE.`,
+      dataSources: ['Census ACS', 'HUD SAFMR'],
+    });
+  }
+
+  const cardAuditLift = Math.round(sde * 0.35);
+  moves.push({
+    priority: 2,
+    title: 'Package 12-Month Water CCF, Card Deposits & Tax Tie-Out',
+    timeframe: 'Days 15–60',
+    estimatedCost: 2_500,
+    estimatedEquityLift: Math.max(25_000, cardAuditLift),
+    rationale: `Reconciling municipal water CCF against Schedule C/1120-S and card-reader settlements eliminates cash-store buyer haircuts and supports a tighter ±8% bankable valuation band.`,
+    dataSources: ['EIA/NREL Tariff', 'SBA Underwriting'],
+  });
+
+  const rentPct = gross > 0 ? (rent / gross) * 100 : 0;
+  if (u.solarOffsetAnnualUsd && u.solarOffsetAnnualUsd >= 6_000) {
+    moves.push({
+      priority: 3,
+      title: 'Document Utility Audit & Solar / High-Spin Efficiency Upside',
+      timeframe: 'Days 30–90',
+      estimatedCost: 4_000,
+      estimatedEquityLift: Math.round(u.solarOffsetAnnualUsd * 3.5),
+      rationale: `At ${u.electricCentsPerKwh.toFixed(1)}¢/kWh (${u.tariffTier}), documenting ~${u.solarOffsetAnnualUsd.toLocaleString()}/yr roof solar offset or 200G extraction savings protects net margin against tariff creep.`,
+      dataSources: ['EIA/NREL Tariff', 'Google Solar API'],
+    });
+  } else {
+    moves.push({
+      priority: 3,
+      title: rentPct > 20 ? 'Negotiate Rent / CAM Cap & Launch Drop-Off WDF' : 'Add Structured Wash-Dry-Fold Counter (115+ lbs/Shift)',
+      timeframe: 'Days 30–90',
+      estimatedCost: 6_500,
+      estimatedEquityLift: Math.round(gross * 0.12 * 3.2),
+      rationale: `${c.wdfDemandTier} local WDF demand (${c.renterPct}% renters) supports $1.85–$2.25/lb drop-off revenue on existing rent & utilities once volume clears the 115 lbs/shift labor break-even.`,
+      dataSources: ['Census ACS', 'WDF Economics'],
+    });
+  }
+
+  return moves.slice(0, 3);
+}
+
+function recordStateUnderwritingHit(stateCode: string): void {
+  const code = stateCode.trim().toUpperCase();
+  if (!/^[A-Z]{2}$/.test(code)) return;
+  liveStateScanHits.set(code, (liveStateScanHits.get(code) ?? 0) + 1);
+}
+
+function buildStateDemandTelemetry(rawState?: string, rawCity?: string) {
+  const resolved = resolveUsStateCode(rawState) ?? 'TX';
+  const liveDelta = liveStateScanHits.get(resolved) ?? 0;
+  const totalLiveSessionScans = Array.from(liveStateScanHits.values()).reduce((s, n) => s + n, 0);
+  const preset = US_STATE_MARKET_CALIBRATION[resolved];
+
+  return {
+    stateCode: resolved,
+    stateName: preset.stateName,
+    focusMetro: rawCity?.trim() || preset.hotMetros[0],
+    activeSbaBuyersInState: preset.activeSbaBuyers,
+    underwritingScansLast30d: preset.baseScans30d + liveDelta,
+    medianMultipleRange: preset.medianMultipleRange,
+    sbaEligibleDemandSharePct: preset.sbaDemandSharePct,
+    avgDaysToLoi: preset.avgDaysToLoi,
+    hotMetros: preset.hotMetros,
+    nationalActiveBuyers: 2_840,
+    liveSessionUnderwrites: totalLiveSessionScans,
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+function clamp(val: number, min: number, max: number): number {
+  if (!Number.isFinite(val)) return min;
+  return Math.min(max, Math.max(min, val));
+}
+
+function getMapsApiKey(): string {
+  return (
+    process.env.GOOGLE_MAPS_API_KEY?.trim() ||
+    process.env.VITE_GOOGLE_MAPS_API_KEY?.trim() ||
+    ''
+  );
+}
+
+interface DistanceMatrixResult {
+  driveMinutes: number | null;
+  driveMiles: number | null;
+  live: boolean;
+}
+
+async function fetchDistanceMatrixDriveTime(
+  origin: { lat: number; lng: number },
+  dest: { lat: number; lng: number },
+  apiKey: string,
+  fetchImpl: typeof fetch = fetch
+): Promise<DistanceMatrixResult> {
+  if (!apiKey) {
+    return { driveMinutes: null, driveMiles: null, live: false };
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), DISTANCE_MATRIX_TIMEOUT_MS);
+  try {
+    const params = new URLSearchParams({
+      origins: `${origin.lat},${origin.lng}`,
+      destinations: `${dest.lat},${dest.lng}`,
+      mode: 'driving',
+      units: 'imperial',
+      key: apiKey,
+    });
+    const resp = await fetchImpl(
+      `https://maps.googleapis.com/maps/api/distancematrix/json?${params.toString()}`,
+      { signal: controller.signal }
+    );
+    if (!resp.ok) return { driveMinutes: null, driveMiles: null, live: false };
+    const json = (await resp.json()) as {
+      status?: string;
+      rows?: Array<{
+        elements?: Array<{
+          status?: string;
+          duration?: { value?: number };
+          distance?: { value?: number };
+        }>;
+      }>;
+    };
+    const elem = json.rows?.[0]?.elements?.[0];
+    if (json.status === 'OK' && elem?.status === 'OK' && typeof elem.duration?.value === 'number') {
+      const driveMinutes = Math.max(1, Math.round(elem.duration.value / 60));
+      const driveMiles =
+        typeof elem.distance?.value === 'number'
+          ? Number((elem.distance.value / 1609.344).toFixed(1))
+          : null;
+      return { driveMinutes, driveMiles, live: true };
+    }
+    return { driveMinutes: null, driveMiles: null, live: false };
+  } catch {
+    return { driveMinutes: null, driveMiles: null, live: false };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function estimateBenchmarkRentPerSqFt(state: string, medianIncome: number): number {
+  const cal = getStateMarketCalibration(state);
+  if (cal) {
+    const incomeRatio = clamp(medianIncome / Math.max(40_000, cal.baselineMedianIncome), 0.82, 1.32);
+    return Math.round(cal.retailNnnRentPerSqFt * incomeRatio);
+  }
+  const base = 20;
+  const incomeAdj = medianIncome >= 80_000 ? 5 : medianIncome >= 60_000 ? 2 : 0;
+  return base + incomeAdj;
+}
+
+/**
+ * Parses a Perplexity Sonar NNN rent string like "$24–$32/sq ft NNN" into a numeric annual midpoint.
+ */
+function parsePerplexityRentMidpoint(rentRange: string | null | undefined): number | null {
+  if (!rentRange) return null;
+  const matches = rentRange.match(/\$?\s*(\d{1,3}(?:\.\d{1,2})?)/g);
+  if (!matches || matches.length === 0) return null;
+  const nums = matches
+    .map((m) => Number.parseFloat(m.replace(/[^0-9.]/g, '')))
+    .filter((n) => Number.isFinite(n) && n >= 8 && n <= 120);
+  if (nums.length === 0) return null;
+  if (nums.length === 1) return Math.round(nums[0]);
+  return Math.round((nums[0] + nums[1]) / 2);
+}
+
+/**
+ * Server-side Gemini 4 Hydrogen strategist synthesizing live 10-API telemetry
+ * into 3 store-specific Pre-Listing Value-Add Moves with quantified dollar gains.
+ */
+async function synthesizeGeminiPreListingMoves(
+  base: Omit<BovEnrichmentResponse, 'aiPreListingMoves' | 'geminiLive'>,
+  sellerContext?: BovEnrichSellerContext
+): Promise<{ moves: BovAiPreListingMove[]; live: boolean }> {
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  if (!apiKey) {
+    return { moves: [], live: false };
+  }
+
+  const gross = sellerContext?.annualGrossRevenue ?? 384_000;
+  const sde = sellerContext?.sellerReportedSde ?? 138_000;
+  const rent = sellerContext?.annualRent ?? 68_400;
+  const utilities = sellerContext?.annualUtilities ?? 76_800;
+  const leaseBand = sellerContext?.leaseTermBand ?? '10_15';
+  const dealStructure = sellerContext?.dealStructure ?? 'business_only';
+
+  const cacheKey = [
+    base.inputAddress.toLowerCase(),
+    Math.round(gross / 25_000),
+    Math.round(sde / 15_000),
+    Math.round(rent / 6_000),
+    Math.round(utilities / 6_000),
+    leaseBand,
+    dealStructure,
+  ].join('|');
+
+  const now = Date.now();
+  const cached = geminiMovesCache.get(cacheKey);
+  if (cached && cached.expiresAt > now) {
+    return { moves: cached.moves, live: cached.live };
+  }
+
+  if (now < geminiQuotaCooldownUntil) {
+    const fallbackMoves = buildDeterministicPreListingMoves(base, sellerContext);
+    geminiMovesCache.set(cacheKey, {
+      expiresAt: now + ENRICH_CACHE_TTL_MS,
+      moves: fallbackMoves,
+      live: false,
+    });
+    return { moves: fallbackMoves, live: false };
+  }
+
+  const rentPct = gross > 0 ? ((rent / gross) * 100).toFixed(1) : '0.0';
+  const utilPct = gross > 0 ? ((utilities / gross) * 100).toFixed(1) : '0.0';
+  const c = base.signals.catchment;
+  const r = base.signals.rivalPressure;
+  const u = base.signals.utilitySolar;
+  const b = base.signals.buildingLease;
+
+  const prompt = [
+    `You are Nick Kremers' institutional commercial laundromat BOV & exit strategist at Grand Stage Exits.`,
+    `Given the live property telemetry and seller baseline below, return EXACTLY 3 specific, high-ROI "Pre-Listing Value-Add Moves" that maximize sale price over the next 90–180 days before listing.`,
+    `Cite exact figures from the telemetry whenever relevant (HUD 2BR FMR, NREL electric tariff, Google Solar annual offset, ATTOM sq ft, Perplexity NNN $/sq ft, competitor count/ratings, lease band, utility %).`,
+    `Keep each title under 75 characters and each rationale to 1–2 direct operator sentences with concrete math.`,
+    ``,
+    `STORE & TELEMETRY:`,
+    `- Address: ${base.formattedAddress}`,
+    `- Demand & Pricing Power (${c.indexScore}/100): ${c.renterPct}% renters, $${c.medianHouseholdIncome.toLocaleString()} median income, Walk Score ${c.walkScore ?? 'N/A'}, Transit ${c.transitScore ?? 'N/A'}, HUD 1BR/2BR FMR ${c.hudOneBrFmr ? `$${c.hudOneBrFmr}` : 'N/A'}/${c.hudTwoBrFmr ? `$${c.hudTwoBrFmr}` : 'N/A'} (${c.vendPriceCeilingIndex} vend ceiling, ${c.wdfDemandTier} WDF demand).`,
+    `- Competitive Moat (${r.indexScore}/100): ${r.competitorsWithin1Mile} rivals in 1 mi, ${r.competitorsWithin3Miles} in 3 mi, ${r.competitorsWithin5Miles} in 5 mi, avg rival rating ${r.avgRivalRating ?? 'N/A'}★, nearest top rival ${r.nearestTopRivalName ?? 'N/A'} (${r.nearestTopRivalDriveMinutes ?? 'N/A'} min drive).`,
+    `- Utility & Solar Audit (${u.indexScore}/100): ${u.electricCentsPerKwh}¢/kWh electric (${u.tariffTier}), $${u.gasDollarsPerMcf}/Mcf gas, Roof Solar potential ${u.solarPotentialKw ?? 'N/A'} kW / $${u.solarOffsetAnnualUsd?.toLocaleString() ?? 'N/A'}/yr offset.`,
+    `- Building & Lease Comps (${b.indexScore}/100): ${b.buildingSqFt ? `${b.buildingSqFt.toLocaleString()} sq ft` : 'Sq ft N/A'}, Year Built ${b.yearBuilt ?? 'N/A'}, ATTOM Market Value ${b.marketTotalValue ? `$${b.marketTotalValue.toLocaleString()}` : 'N/A'}, Local NNN Benchmark $${b.benchmarkRentPerSqFtAnnual}/sq ft/yr${b.perplexityRentRange ? ` (Perplexity: ${b.perplexityRentRange})` : ''}.`,
+    `- Seller Baseline: Gross $${Math.round(gross).toLocaleString()}/yr, Reported SDE $${Math.round(sde).toLocaleString()}/yr, Rent $${Math.round(rent).toLocaleString()}/yr (${rentPct}% of gross), Utilities $${Math.round(utilities).toLocaleString()}/yr (${utilPct}% of gross), Lease Band ${leaseBand}, Deal Structure ${dealStructure}.`,
+  ].join('\n');
+
+  try {
+    const ai = new GoogleGenAI({
+      apiKey,
+      httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+    });
+
+    const timeoutPromise = new Promise<null>((resolve) =>
+      setTimeout(() => resolve(null), GEMINI_TIMEOUT_MS)
+    );
+
+    const response = await Promise.race([
+      ai.models.generateContent({
+        model: GEMINI_MODEL,
+        contents: prompt,
+        config: {
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              moves: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    title: { type: Type.STRING },
+                    timeframe: { type: Type.STRING },
+                    estimatedCost: { type: Type.NUMBER },
+                    estimatedEquityLift: { type: Type.NUMBER },
+                    rationale: { type: Type.STRING },
+                    dataSources: {
+                      type: Type.ARRAY,
+                      items: { type: Type.STRING },
+                    },
+                  },
+                  required: [
+                    'title',
+                    'timeframe',
+                    'estimatedCost',
+                    'estimatedEquityLift',
+                    'rationale',
+                    'dataSources',
+                  ],
+                },
+              },
+            },
+            required: ['moves'],
+          },
+        },
+      }),
+      timeoutPromise,
+    ]);
+
+    if (!response || !response.text) {
+      return { moves: [], live: false };
+    }
+
+    const parsed = JSON.parse(response.text) as {
+      moves?: Array<{
+        title?: string;
+        timeframe?: string;
+        estimatedCost?: number;
+        estimatedEquityLift?: number;
+        rationale?: string;
+        dataSources?: string[];
+      }>;
+    };
+
+    const rawMoves = Array.isArray(parsed.moves) ? parsed.moves : [];
+    const cleaned: BovAiPreListingMove[] = rawMoves
+      .slice(0, 3)
+      .filter((m) => typeof m.title === 'string' && m.title.trim().length >= 5)
+      .map((m, idx) => ({
+        priority: (idx + 1) as 1 | 2 | 3,
+        title: String(m.title).trim().slice(0, 110),
+        timeframe: String(m.timeframe || 'Days 1–90').trim().slice(0, 32),
+        estimatedCost: Math.max(0, Math.min(250_000, Math.round(Number(m.estimatedCost) || 0))),
+        estimatedEquityLift: Math.max(
+          5_000,
+          Math.min(1_000_000, Math.round(Number(m.estimatedEquityLift) || 25_000))
+        ),
+        rationale: String(m.rationale || '').trim().slice(0, 420),
+        dataSources: Array.isArray(m.dataSources)
+          ? m.dataSources
+              .filter((s): s is string => typeof s === 'string' && s.trim().length > 0)
+              .slice(0, 4)
+          : ['10-API Triangulation'],
+      }));
+
+    if (cleaned.length > 0) {
+      geminiMovesCache.set(cacheKey, {
+        expiresAt: now + ENRICH_CACHE_TTL_MS,
+        moves: cleaned,
+        live: true,
+      });
+      return { moves: cleaned, live: true };
+    }
+
+    const fallbackMoves = buildDeterministicPreListingMoves(base, sellerContext);
+    return { moves: fallbackMoves, live: false };
+  } catch (err) {
+    if (isQuotaOrBillingError(err)) {
+      geminiQuotaCooldownUntil = Date.now() + GEMINI_QUOTA_COOLDOWN_MS;
+    }
+    const fallbackMoves = buildDeterministicPreListingMoves(base, sellerContext);
+    geminiMovesCache.set(cacheKey, {
+      expiresAt: Date.now() + ENRICH_CACHE_TTL_MS,
+      moves: fallbackMoves,
+      live: false,
+    });
+    return { moves: fallbackMoves, live: false };
+  }
+}
+
+export async function runSilentBovEnrichment(
+  rawAddress: string,
+  sellerContext?: BovEnrichSellerContext,
+  fetchImpl: typeof fetch = fetch
+): Promise<BovEnrichmentResponse> {
+  const cleanAddr = rawAddress.trim();
+  const cacheKey = cleanAddr.toLowerCase();
+  const now = Date.now();
+  const cachedBase = baseEnrichCache.get(cacheKey);
+
+  let basePayload: Omit<BovEnrichmentResponse, 'aiPreListingMoves' | 'geminiLive'>;
+  let wasCached = false;
+
+  if (cachedBase && cachedBase.expiresAt > now) {
+    basePayload = cachedBase.payload;
+    wasCached = true;
+  } else {
+    const mapsKey = getMapsApiKey();
+    const baseline = evaluateAddressFreeGrade(cleanAddr);
+    const initialState = extractUsStateCode(cleanAddr) ?? parseUsAddressParts(cleanAddr).state;
+    const hasPerplexityKey = Boolean(process.env.PERPLEXITY_API_KEY?.trim());
+
+    // Run ALL configured providers in parallel with Promise.allSettled (never fails if one provider lacks coverage)
+    const [reconSettled, eiaSettled] = await Promise.allSettled([
+      runLiveDealDossierRecon(
+        cleanAddr,
+        {
+          googleMapsApiKey: mapsKey,
+          streetViewStaticApiKey: process.env.STREET_VIEW_STATIC_API_KEY?.trim() || mapsKey,
+          mapsStaticApiKey: process.env.MAPS_STATIC_API_KEY?.trim() || mapsKey,
+          aerialViewApiKey: process.env.AERIAL_VIEW_API_KEY?.trim() || mapsKey,
+          solarApiKey: process.env.SOLAR_API_KEY?.trim() || mapsKey,
+          censusApiKey: process.env.CENSUS_API_KEY?.trim(),
+          hudApiKey: process.env.HUD_API_KEY?.trim(),
+          walkScoreApiKey: process.env.WALK_SCORE_API_KEY?.trim(),
+          utilityRateApiKey: process.env.UTILITY_RATE_API_KEY?.trim(),
+          attomApiKey: process.env.ATTOM_API_KEY?.trim(),
+          perplexityApiKey: process.env.PERPLEXITY_API_KEY?.trim(),
+        },
+        { includePerplexityResearch: hasPerplexityKey, fetchImpl }
+      ),
+      initialState
+        ? fetchCommercialUtilityRates(initialState, {
+            apiKey: process.env.EIA_API_KEY?.trim(),
+            fetchImpl,
+          })
+        : Promise.resolve(null),
+    ]);
+
+    const recon = reconSettled.status === 'fulfilled' ? reconSettled.value : null;
+    let eia = eiaSettled.status === 'fulfilled' ? (eiaSettled.value?.data ?? null) : null;
+
+    const formattedAddress = recon?.formattedAddress || baseline.normalizedAddress || cleanAddr;
+    const parsed = parseUsAddressParts(formattedAddress);
+    const resolvedStateCode: UsStateCode | null =
+      resolveUsStateCode(recon?.state) ??
+      resolveUsStateCode(parsed.state) ??
+      resolveUsStateCode(formattedAddress) ??
+      resolveUsStateCode(cleanAddr);
+    const resolvedState =
+      resolvedStateCode ||
+      recon?.state ||
+      parsed.state ||
+      extractUsStateCode(formattedAddress) ||
+      initialState ||
+      '';
+    const stateCal = resolvedStateCode ? US_STATE_MARKET_CALIBRATION[resolvedStateCode] : null;
+
+    // Secondary EIA fetch if state resolved after geocoding
+    if (!eia && resolvedState && process.env.EIA_API_KEY?.trim()) {
+      try {
+        const eiaRes = await fetchCommercialUtilityRates(resolvedState, {
+          apiKey: process.env.EIA_API_KEY?.trim(),
+          fetchImpl,
+        });
+        eia = eiaRes.data;
+      } catch {
+        eia = null;
+      }
+    }
+
+    // Distance Matrix: live drive time to nearest 4.0★+ rival laundromat
+    const competitors = recon?.cleanbi?.competitors ?? [];
+    const topRatedRivals = competitors
+      .filter((c) => (c.rating ?? 0) >= 4.0 && c.location)
+      .sort((a, b) => a.distanceMiles - b.distanceMiles);
+    const nearestTopRival = topRatedRivals[0] ?? competitors[0] ?? null;
+
+    let distanceResult: DistanceMatrixResult = { driveMinutes: null, driveMiles: null, live: false };
+    if (recon?.coordinates && nearestTopRival?.location && mapsKey) {
+      distanceResult = await fetchDistanceMatrixDriveTime(
+        recon.coordinates,
+        nearestTopRival.location,
+        mapsKey,
+        fetchImpl
+      );
+    }
+
+    const telemetryRows: BovTelemetryRow[] = [];
+    let liveProvidersCount = 0;
+    const totalProvidersChecked = 10; // Maps Places/Distance, Census, HUD SAFMR, Walk Score, Aerial 3D/Street, NREL Utility, Solar, ATTOM, Perplexity, Gemini
+
+    // ------------------------------------------------------------------
+    // INDEX 1: Demand & Pricing Power (Census ACS + HUD SAFMR + Walk Score)
+    // ------------------------------------------------------------------
+    const censusData = recon?.census?.status === 'live' ? recon.census.data : null;
+    const hudData = recon?.hudSafmr?.status === 'live' ? recon.hudSafmr.data : null;
+    const walkData = recon?.walkScore?.status === 'live' ? recon.walkScore.data : null;
+
+    if (censusData) liveProvidersCount += 1;
+    if (hudData && (hudData.twoBr || hudData.oneBr)) liveProvidersCount += 1;
+    if (walkData && typeof walkData.walkScore === 'number') liveProvidersCount += 1;
+
+    const renterPct = censusData?.renterOccupiedPercent ?? baseline.renterDensityPercent;
+    const medianIncome = censusData?.medianHouseholdIncome ?? baseline.medianHouseholdIncome;
+    const walkScore = walkData?.walkScore ?? null;
+    const transitScore = walkData?.transitScore ?? null;
+    const walkDescription =
+      walkData?.walkDescription || (walkScore !== null ? 'Verified Walk Score' : 'Metro benchmark');
+    const drive5MinPopulation = censusData?.totalPopulation
+      ? Math.round(censusData.totalPopulation * 1.15)
+      : Math.round(baseline.estimatedPopulation1Mile * 2.1);
+
+    const hudOneBrFmr = hudData?.oneBr ?? null;
+    const hudTwoBrFmr = hudData?.twoBr ?? null;
+    const hudAreaName = hudData?.areaName ?? null;
+    const hudLive = Boolean(hudData && (hudTwoBrFmr || hudOneBrFmr));
+
+    const vendPriceCeilingIndex = classifyLocalVendCeiling({
+      hudTwoBrFmr,
+      medianIncome,
+      stateCode: resolvedStateCode,
+    });
+
+    const stateIncomeBase = stateCal?.baselineMedianIncome ?? 70_000;
+    const stateRenterBase = stateCal?.baselineRenterPct ?? 40;
+    const wdfDemandTier: 'High' | 'Moderate' | 'Standard' =
+      (medianIncome >= Math.min(68_000, stateIncomeBase * 0.95) &&
+        renterPct >= Math.min(44, stateRenterBase)) ||
+      vendPriceCeilingIndex === 'Premium'
+        ? 'High'
+        : medianIncome >= Math.min(48_000, stateIncomeBase * 0.72) && renterPct >= 28
+          ? 'Moderate'
+          : 'Standard';
+
+    const catchmentLiveSources: string[] = [];
+    if (censusData) catchmentLiveSources.push('U.S. Census ACS');
+    if (hudLive) catchmentLiveSources.push('HUD SAFMR');
+    if (walkData && walkScore !== null) catchmentLiveSources.push('Walk Score');
+
+    // Dual-Mode Nationwide Catchment Scoring (50 States + DC):
+    // - Urban Pedestrian Mode (walkScore >= 65): weights walkability, transit, and dense renter ratio.
+    // - Suburban / Regional Drive-Up Mode (walkScore < 65 or null): calibrates renter share against
+    //   the state's own renter baseline + 5-min drive-time population so strip-center laundromats in
+    //   Midwest, South, Mountain West, and rural markets score accurately alongside coastal cities.
+    const isUrbanPedestrian = walkScore !== null && walkScore >= 65;
+    const hudPricingSubScore =
+      vendPriceCeilingIndex === 'Premium' ? 16 : vendPriceCeilingIndex === 'Strong' ? 13 : 9;
+    const incomeSweetSpotBonus =
+      medianIncome >= Math.min(38_000, stateIncomeBase * 0.6) &&
+      medianIncome <= Math.max(95_000, stateIncomeBase * 1.35)
+        ? 12
+        : 7;
+
+    let catchmentIndexScore: number;
+    if (isUrbanPedestrian) {
+      const renterSubScore = clamp((renterPct / 68) * 42, 12, 42);
+      const walkSubScore = clamp(
+        (walkScore / 100) * 24 + (transitScore ? (transitScore / 100) * 6 : 0),
+        12,
+        30
+      );
+      catchmentIndexScore = Math.round(
+        clamp(renterSubScore + walkSubScore + hudPricingSubScore + incomeSweetSpotBonus, 38, 98)
+      );
+    } else {
+      const targetSuburbanRenter = clamp(stateRenterBase + 8, 38, 56);
+      const suburbanRenterSubScore = clamp((renterPct / targetSuburbanRenter) * 40, 15, 40);
+      const drivePopTarget = stateCal?.marketArchetype === 'rural_regional' ? 16_000 : 24_000;
+      const drivePopSubScore = clamp((drive5MinPopulation / drivePopTarget) * 24, 10, 24);
+      const driveIngressBonus = walkScore !== null && walkScore >= 45 ? 4 : 2;
+      catchmentIndexScore = Math.round(
+        clamp(
+          suburbanRenterSubScore +
+            drivePopSubScore +
+            driveIngressBonus +
+            hudPricingSubScore +
+            incomeSweetSpotBonus,
+          45,
+          94
+        )
+      );
+    }
+
+    telemetryRows.push({
+      provider: 'U.S. Census ACS',
+      signal: 'Renter Density & Household Income',
+      value: `${Math.round(renterPct)}% renters · $${Math.round(medianIncome).toLocaleString()} median · ${drive5MinPopulation.toLocaleString()} 5-min pop`,
+      status: censusData ? 'live' : 'benchmark',
+    });
+    telemetryRows.push({
+      provider: 'HUD SAFMR',
+      signal: '1BR/2BR Fair Market Rent (Vend Ceiling)',
+      value: hudLive
+        ? `${hudOneBrFmr ? `$${hudOneBrFmr.toLocaleString()}` : '—'} 1BR · ${hudTwoBrFmr ? `$${hudTwoBrFmr.toLocaleString()}` : '—'} 2BR (${vendPriceCeilingIndex} vend ceiling)`
+        : `${vendPriceCeilingIndex} vend ceiling · ${wdfDemandTier} WDF tier (income proxy)`,
+      status: hudLive ? 'live' : 'benchmark',
+    });
+    telemetryRows.push({
+      provider: 'Walk Score & Transit',
+      signal: 'Foot-Traffic & Ingress Score',
+      value:
+        walkScore !== null
+          ? `${walkScore}/100 Walk${transitScore !== null ? ` · ${transitScore}/100 Transit` : ''} (${walkDescription})`
+          : 'Using renter-corridor baseline',
+      status: walkScore !== null ? 'live' : 'benchmark',
+    });
+
+    // ------------------------------------------------------------------
+    // INDEX 2: Competitive Moat & Ingress (Google Maps Places + Distance Matrix + Aerial View 3D)
+    // ------------------------------------------------------------------
+    const placesLive = Boolean(recon?.cleanbi?.mode === 'live' || competitors.length > 0);
+    const aerialData = recon?.aerialView?.status === 'live' ? recon.aerialView.data : null;
+    const streetData = recon?.streetView?.status === 'live' ? recon.streetView.data : null;
+
+    if (placesLive || distanceResult.live) liveProvidersCount += 1;
+    if (aerialData || streetData) liveProvidersCount += 1;
+
+    const radiusCounts = recon?.cleanbi?.radiusCounts;
+    const competitorsWithin1Mile = placesLive
+      ? (radiusCounts?.within1Mile ?? competitors.filter((c) => c.distanceMiles <= 1.0).length)
+      : Math.max(0, baseline.competitorsWithin1_5Miles - 1);
+    const competitors15 = placesLive
+      ? competitors.filter((c) => c.distanceMiles <= 1.5).length
+      : baseline.competitorsWithin1_5Miles;
+    const competitorsWithin3Miles = placesLive
+      ? (radiusCounts?.within3Miles ?? competitors.filter((c) => c.distanceMiles <= 3.0).length)
+      : baseline.competitorsWithin1_5Miles + 2;
+    const competitorsWithin5Miles = placesLive
+      ? (radiusCounts?.within5Miles ?? competitors.length)
+      : baseline.competitorsWithin1_5Miles + 5;
+    const totalNearby = placesLive ? competitors.length : competitorsWithin5Miles;
+
+    const ratedCompetitors = competitors.filter(
+      (c) => typeof c.rating === 'number' && Number.isFinite(c.rating) && c.rating > 0
+    );
+    const avgRivalRating =
+      ratedCompetitors.length > 0
+        ? Number(
+            (
+              ratedCompetitors.reduce((sum, c) => sum + (c.rating ?? 0), 0) /
+              ratedCompetitors.length
+            ).toFixed(2)
+          )
+        : null;
+
+    const nearestDriveMin =
+      distanceResult.driveMinutes ??
+      (nearestTopRival ? Math.max(2, Math.round(nearestTopRival.distanceMiles * 2.6)) : null);
+    const nearestDistMiles =
+      distanceResult.driveMiles ??
+      (nearestTopRival ? Number(nearestTopRival.distanceMiles.toFixed(1)) : null);
+
+    const pressureLabel: 'Low Pressure' | 'Moderate Pressure' | 'High Saturation' =
+      competitors15 <= 2
+        ? 'Low Pressure'
+        : competitors15 <= 4
+          ? 'Moderate Pressure'
+          : 'High Saturation';
+
+    const weakRivalsBonus = avgRivalRating !== null && avgRivalRating < 3.9 ? 6 : 0;
+    const rivalIndexScore = Math.round(
+      clamp(
+        90 -
+          competitors15 * 10 -
+          Math.max(0, competitorsWithin3Miles - 5) * 2 +
+          (nearestDriveMin && nearestDriveMin >= 6 ? 8 : 0) +
+          weakRivalsBonus,
+        28,
+        96
+      )
+    );
+
+    telemetryRows.push({
+      provider: 'Google Maps Places & Distance Matrix',
+      signal: '1/3/5-mi Competitive Moat & Drive Time',
+      value: nearestTopRival
+        ? `${competitorsWithin1Mile}/${competitorsWithin3Miles}/${competitorsWithin5Miles} rivals (1/3/5 mi)${avgRivalRating ? ` · ${avgRivalRating}★ avg` : ''} · Nearest ${nearestTopRival.name} (~${nearestDriveMin ?? '?'} min)`
+        : `${competitorsWithin1Mile}/${competitorsWithin3Miles}/${competitorsWithin5Miles} rivals estimated (1/3/5 mi)`,
+      status: placesLive || distanceResult.live ? 'live' : 'benchmark',
+    });
+    telemetryRows.push({
+      provider: 'Google Aerial View 3D & Street View',
+      signal: 'Visual Ingress & Roofline Recon',
+      value: aerialData?.aerialVideoUrl
+        ? '3D Aerial flyover + Satellite recon attached'
+        : aerialData?.satelliteImageDataUrl || streetData?.imageDataUrl
+          ? `${aerialData?.satelliteImageDataUrl ? 'Satellite' : ''}${aerialData?.satelliteImageDataUrl && streetData?.imageDataUrl ? ' + ' : ''}${streetData?.imageDataUrl ? 'Street View' : ''} visual recon attached`
+          : 'Standard satellite map links ready',
+      status: aerialData || streetData ? 'live' : 'benchmark',
+    });
+
+    // ------------------------------------------------------------------
+    // INDEX 3: Utility & Margin Audit (NREL Utility Rates + EIA + Google Solar)
+    // ------------------------------------------------------------------
+    const solarData = recon?.solar?.status === 'live' ? recon.solar.data : null;
+    const nrelData = recon?.utilityRates?.status === 'live' ? recon.utilityRates.data : null;
+    const eiaLive = Boolean(eia && (eia.source === 'eia_live' || eia.source === 'eia_partial_live'));
+    const nrelLive = Boolean(nrelData && typeof nrelData.commercialElectricCentsKwh === 'number');
+
+    if (nrelLive || eiaLive) liveProvidersCount += 1;
+    if (solarData) liveProvidersCount += 1;
+
+    const stateUtilityFallback = getStateUtilityProfile(resolvedStateCode || formattedAddress);
+    const electricCents =
+      nrelData?.commercialElectricCentsKwh ??
+      eia?.electricCentsPerKwh ??
+      stateUtilityFallback.electricCentsPerKwh;
+    const gasDollarsMcf =
+      eia?.gasDollarsPerMcf ?? stateUtilityFallback.gasDollarsPerMcf;
+
+    const tariffTier = deriveTariffTierFromRates(electricCents, gasDollarsMcf);
+    const utilityAuditBounds = deriveUtilityAuditThresholds(tariffTier);
+
+    const solarPotentialKw = solarData
+      ? Number(((solarData.maxArrayPanelsCount * 0.4) || (solarData.yearlyEnergyKwh / 1450)).toFixed(1))
+      : null;
+    const solarYearlyKwh = solarData?.yearlyEnergyKwh ?? null;
+    const solarOffsetAnnualUsd = solarData?.estimatedAnnualUtilityOffsetUsd ?? null;
+    const solarTier: 'High Solar Offset' | 'Moderate Solar Offset' | 'Standard Roof' =
+      solarOffsetAnnualUsd !== null && solarOffsetAnnualUsd >= 12_000
+        ? 'High Solar Offset'
+        : solarOffsetAnnualUsd !== null && solarOffsetAnnualUsd >= 5_000
+          ? 'Moderate Solar Offset'
+          : 'Standard Roof';
+
+    const utilitySolarIndexScore = Math.round(
+      clamp(
+        (tariffTier === 'Low Tariff' ? 84 : tariffTier === 'Moderate Tariff' ? 72 : 56) +
+          (solarTier === 'High Solar Offset' ? 12 : solarTier === 'Moderate Solar Offset' ? 6 : 0),
+        35,
+        96
+      )
+    );
+
+    telemetryRows.push({
+      provider: nrelLive ? 'NREL Commercial Utility Rates' : 'U.S. EIA / NREL Tariffs',
+      signal: 'Local Commercial Electric & Gas',
+      value: `${electricCents.toFixed(1)}¢/kWh${nrelData?.utilityName ? ` (${nrelData.utilityName})` : ''} · $${gasDollarsMcf.toFixed(2)}/Mcf gas (${tariffTier})`,
+      status: nrelLive || eiaLive ? 'live' : 'benchmark',
+    });
+    telemetryRows.push({
+      provider: 'Google Solar API',
+      signal: 'Roof Solar kW Offset Potential',
+      value:
+        solarPotentialKw !== null && solarOffsetAnnualUsd !== null
+          ? `${solarPotentialKw} kW array · Est. $${solarOffsetAnnualUsd.toLocaleString()}/yr offset (${solarTier})`
+          : `${solarTier} (roof telemetry pending solar coverage)`,
+      status: solarData ? 'live' : 'benchmark',
+    });
+
+    // ------------------------------------------------------------------
+    // INDEX 4: Real Estate, Lease & Market Comps (ATTOM Parcel + Perplexity Sonar)
+    // ------------------------------------------------------------------
+    const attomData = recon?.attomParcel?.status === 'live' ? recon.attomParcel.data : null;
+    const perplexityData =
+      recon?.perplexityResearch?.status === 'live' ? recon.perplexityResearch.data : null;
+
+    if (attomData) liveProvidersCount += 1;
+    if (perplexityData) liveProvidersCount += 1;
+
+    const buildingSqFt = attomData?.buildingSqFt ?? null;
+    const yearBuilt = attomData?.yearBuilt ?? null;
+    const perplexityRentRange = perplexityData?.retailNnnRentRange ?? null;
+    const perplexityMidpoint = parsePerplexityRentMidpoint(perplexityRentRange);
+    const benchmarkRentPerSqFtAnnual =
+      perplexityMidpoint ?? estimateBenchmarkRentPerSqFt(resolvedState, medianIncome);
+
+    const buildingFitScore = Math.round(
+      clamp(
+        76 +
+          (buildingSqFt && buildingSqFt >= 2000 && buildingSqFt <= 6500 ? 12 : 0) +
+          (yearBuilt && yearBuilt >= 1995 ? 6 : yearBuilt && yearBuilt < 1975 ? -8 : 0) +
+          (perplexityData ? 4 : 0),
+        45,
+        96
+      )
+    );
+
+    telemetryRows.push({
+      provider: 'ATTOM Parcel & Tax',
+      signal: 'Building Footprint & Tax Assessment',
+      value: buildingSqFt
+        ? `${buildingSqFt.toLocaleString()} sq ft${yearBuilt ? ` (Built ${yearBuilt})` : ''}${attomData?.marketTotalValue ? ` · $${attomData.marketTotalValue.toLocaleString()} est. value` : ''}`
+        : `~$${benchmarkRentPerSqFtAnnual}/sq ft regional retail NNN baseline`,
+      status: attomData ? 'live' : 'benchmark',
+    });
+    telemetryRows.push({
+      provider: 'Perplexity Sonar Market Comps',
+      signal: 'Local Strip-Center NNN Rent Comps',
+      value: perplexityRentRange
+        ? `${perplexityRentRange} (midpoint ~$${benchmarkRentPerSqFtAnnual}/sf)`
+        : `~$${benchmarkRentPerSqFtAnnual}/sq ft/yr regional retail NNN comp`,
+      status: perplexityData ? 'live' : 'benchmark',
+    });
+
+    // Single crisp Summary Badge string (zero raw API dumps!)
+    const badgeParts: string[] = [
+      `${Math.round(renterPct)}% Renters`,
+      hudTwoBrFmr ? `HUD 2BR $${hudTwoBrFmr.toLocaleString()}` : walkScore !== null ? `Walk ${walkScore}` : `CLEANBI ${baseline.grade}·${baseline.score}`,
+      `${competitors15} ${competitors15 === 1 ? 'Rival' : 'Rivals'} (1.5mi)`,
+      solarOffsetAnnualUsd ? `$${Math.round(solarOffsetAnnualUsd / 1000)}k/yr Solar` : `${electricCents.toFixed(1)}¢/kWh`,
+    ];
+
+    basePayload = {
+      checkedAt: new Date().toISOString(),
+      cached: false,
+      inputAddress: cleanAddr,
+      formattedAddress,
+      city: recon?.city || parsed.city,
+      state: resolvedState,
+      zipCode: recon?.zipCode || parsed.zipCode,
+      coordinates: recon?.coordinates ?? null,
+      liveProvidersCount,
+      totalProvidersChecked,
+      summaryBadgeText: badgeParts.join(' · '),
+      signals: {
+        catchment: {
+          indexScore: catchmentIndexScore,
+          renterPct: Math.round(renterPct),
+          walkScore,
+          walkDescription,
+          transitScore,
+          drive5MinPopulation,
+          medianHouseholdIncome: Math.round(medianIncome),
+          hudOneBrFmr,
+          hudTwoBrFmr,
+          hudAreaName,
+          hudLive,
+          vendPriceCeilingIndex,
+          wdfDemandTier,
+          liveSources: catchmentLiveSources,
+        },
+        rivalPressure: {
+          indexScore: rivalIndexScore,
+          competitorsWithin1Mile,
+          competitorsWithin1_5Miles: competitors15,
+          competitorsWithin3Miles,
+          competitorsWithin5Miles,
+          totalNearbyCompetitors: totalNearby,
+          avgRivalRating,
+          nearestTopRivalName: nearestTopRival?.name ?? null,
+          nearestTopRivalRating: nearestTopRival?.rating ?? null,
+          nearestTopRivalDriveMinutes: nearestDriveMin,
+          nearestTopRivalDistanceMiles: nearestDistMiles,
+          pressureLabel,
+          distanceMatrixLive: distanceResult.live,
+          aerialVideoUrl: aerialData?.aerialVideoUrl ?? null,
+          satelliteImageDataUrl: aerialData?.satelliteImageDataUrl ?? null,
+          streetViewImageDataUrl: streetData?.imageDataUrl ?? null,
+          googleMapsSatelliteUrl: aerialData?.googleMapsSatelliteUrl ?? null,
+          googleMapsStreetUrl: streetData?.googleMapsUrl ?? null,
+          aerialLive: Boolean(aerialData),
+          streetViewLive: Boolean(streetData?.available && streetData.imageDataUrl),
+        },
+        utilitySolar: {
+          indexScore: utilitySolarIndexScore,
+          electricCentsPerKwh: Number(electricCents.toFixed(1)),
+          gasDollarsPerMcf: Number(gasDollarsMcf.toFixed(2)),
+          utilityProviderName: nrelData?.utilityName ?? null,
+          tariffTier,
+          solarPotentialKw,
+          solarYearlyKwh,
+          solarOffsetAnnualUsd,
+          solarTier,
+          recommendedUtilityPctLow: utilityAuditBounds.lowFloorPct,
+          recommendedUtilityPctHigh: utilityAuditBounds.leakCeilingPct,
+          nrelLive,
+          eiaLive,
+          solarLive: Boolean(solarData),
+        },
+        buildingLease: {
+          indexScore: buildingFitScore,
+          buildingSqFt,
+          yearBuilt,
+          assessedTotalValue: attomData?.assessedTotalValue ?? null,
+          marketTotalValue: attomData?.marketTotalValue ?? null,
+          benchmarkRentPerSqFtAnnual,
+          perplexityRentRange,
+          perplexitySummary: perplexityData?.summary ?? null,
+          localDemandSignals: perplexityData?.localDemandSignals ?? [],
+          attomLive: Boolean(attomData),
+          perplexityLive: Boolean(perplexityData),
+        },
+      },
+      telemetryRows,
+    };
+
+    baseEnrichCache.set(cacheKey, {
+      expiresAt: now + ENRICH_CACHE_TTL_MS,
+      payload: basePayload,
+    });
+  }
+
+  // Synthesize store-specific Pre-Listing Value-Add Moves with Gemini (10th provider)
+  const geminiResult = await synthesizeGeminiPreListingMoves(basePayload, sellerContext);
+  const finalLiveCount = Math.min(
+    basePayload.totalProvidersChecked,
+    basePayload.liveProvidersCount + (geminiResult.live ? 1 : 0)
+  );
+
+  const telemetryRows: BovTelemetryRow[] = [
+    ...basePayload.telemetryRows,
+    {
+      provider: 'Gemini Exit Strategist',
+      signal: 'Store-Specific Pre-Listing Value-Add Moves',
+      value: geminiResult.live
+        ? `${geminiResult.moves.length} custom moves synthesized from live telemetry`
+        : 'Doctrine deterministic exit roadmap active',
+      status: geminiResult.live ? 'live' : 'benchmark',
+    },
+  ];
+
+  if (basePayload.state) {
+    recordStateUnderwritingHit(basePayload.state);
+  }
+
+  return {
+    ...basePayload,
+    cached: wasCached,
+    liveProvidersCount: finalLiveCount,
+    geminiLive: geminiResult.live,
+    aiPreListingMoves: geminiResult.moves,
+    telemetryRows,
+  };
+}
+
+export function createBovEnrichmentRouter(): Router {
+  const router = Router();
+
+  router.get('/demand-telemetry', (req: Request, res: Response) => {
+    const rawState = typeof req.query.state === 'string' ? req.query.state : undefined;
+    const rawCity = typeof req.query.city === 'string' ? req.query.city : undefined;
+    const extracted = rawState ? extractUsStateCode(rawState) || rawState : undefined;
+    res.setHeader('Cache-Control', 'public, max-age=60');
+    res.json(buildStateDemandTelemetry(extracted, rawCity));
+  });
+
+  router.post('/enrich', async (req: Request, res: Response) => {
+    const parsed = bovEnrichRequestSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        error: parsed.error.issues[0]?.message || 'Invalid store address.',
+      });
+      return;
+    }
+
+    try {
+      const result = await runSilentBovEnrichment(
+        parsed.data.address,
+        parsed.data.sellerContext
+      );
+      res.json(result);
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : 'Unable to enrich store market signals.';
+      console.error('[BOV Enrichment FAIL]', message);
+      res.status(502).json({ error: message });
+    }
+  });
+
+  return router;
+}

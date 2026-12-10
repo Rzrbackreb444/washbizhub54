@@ -65,6 +65,7 @@ test('brokerDealReviewSchema validates complete payload and rejects unknown keys
 test('POST /api/broker/deal-review-lead persists to brokerLeads with source deal_analyzer_review and triggers admin email', async () => {
   let savedRecord: { leadId: string; source: string; address: string } | null = null;
   let emailedToLeadId: string | null = null;
+  let forwardedPayload: Record<string, unknown> | null = null;
 
   const router = createBrokerDealReviewRouter({
     sendAdminEmail: async ({ leadId }) => {
@@ -83,6 +84,17 @@ test('POST /api/broker/deal-review-lead persists to brokerLeads with source deal
     saveLead: async ({ leadId, lead }) => {
       savedRecord = { leadId, source: lead.source, address: lead.address };
       return { ok: true, docId: leadId };
+    },
+    forwardToCrm: async (input) => {
+      forwardedPayload = { ...input };
+      return {
+        status: 'sent',
+        forwarded: true,
+        fallbackActive: false,
+        reason: 'delivered',
+        httpStatus: 200,
+        errorMessage: '',
+      };
     },
   });
 
@@ -109,10 +121,12 @@ test('POST /api/broker/deal-review-lead persists to brokerLeads with source deal
       leadId: string;
       source: string;
       emailStatus: string;
+      grandStageWebhookResult: { status: string; forwarded: boolean; fallbackActive: boolean };
     };
     assert.equal(body.ok, true);
     assert.equal(body.source, 'deal_analyzer_review');
     assert.equal(body.emailStatus, 'sent');
+    assert.equal(body.grandStageWebhookResult.forwarded, true);
     assert.ok(body.leadId.startsWith('bld-'));
     assert.equal(emailedToLeadId, body.leadId);
     assert.deepEqual(savedRecord, {
@@ -120,6 +134,11 @@ test('POST /api/broker/deal-review-lead persists to brokerLeads with source deal
       source: 'deal_analyzer_review',
       address: '800 Congress Ave, Austin, TX 78701',
     });
+    assert.equal(forwardedPayload?.leadType, 'broker_elite_inquiry');
+    assert.equal(forwardedPayload?.targetState, 'TX');
+    assert.equal(forwardedPayload?.budget, '$415,000');
+    assert.equal(forwardedPayload?.cleanbiGrade, 'B');
+    assert.equal(forwardedPayload?.propertyAddress, '800 Congress Ave, Austin, TX 78701');
   } finally {
     await srv.close();
   }

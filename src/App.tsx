@@ -1,4 +1,4 @@
-import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import {
   auth,
@@ -8,12 +8,14 @@ import {
 } from './lib/firebase';
 import { recordSiteVisitBeacon } from './lib/site-analytics';
 import ErrorBoundary from './components/ErrorBoundary';
+import OfflineIndicator from './components/OfflineIndicator';
 import SeoHead from './components/SeoHead';
 import { SEO_METADATA } from './config/seoMetadata';
 import {
   extractBlogSlug,
   extractErrorCodeSlug,
   extractMarketSlug,
+  extractSharedBovToken,
   getCanonicalComplianceRedirect,
   resolvePublicRoute,
 } from './lib/public-routes';
@@ -23,6 +25,7 @@ import {
   buildBrokeragePageJsonLd,
   buildBuildoutCalculatorJsonLd,
   buildCalculatorJsonLd,
+  buildDueDiligenceJsonLd,
   buildFundingJsonLd,
   buildHomepageJsonLd,
   buildPricingJsonLd,
@@ -34,32 +37,41 @@ import {
   type MarketplaceListing,
 } from './engines/marketplace-matching';
 import { useActiveDeal } from './context/ActiveDealContext';
+import { useOtpAuth } from './context/OtpAuthContext';
+import { lazyWithRetry } from './utils/lazyWithRetry';
 
 // Route-level code splitting: visitors on / never download /broker, Recharts, Marketplace, or secondary routes
-const PublicHomepageView = lazy(() => import('./components/PublicHomepageView'));
-const BrokerWorkspaceApp = lazy(() => import('./components/broker/BrokerWorkspaceApp'));
-const MarketplaceView = lazy(() => import('./components/marketplace/MarketplaceView'));
-const PublicSellerIntakeView = lazy(() => import('./components/PublicSellerIntakeView'));
-const FundingPage = lazy(() => import('./pages/FundingPage'));
-const TemplatesPage = lazy(() => import('./pages/TemplatesPage'));
-const BuildoutCalculatorPage = lazy(() => import('./pages/BuildoutCalculatorPage'));
-const PricingPageView = lazy(() => import('./components/PricingPageView'));
-const ResourcesBlogView = lazy(() => import('./components/ResourcesBlogView'));
-const BlogArticleView = lazy(() => import('./components/BlogArticleView'));
-const FaultCodesHubPage = lazy(() => import('./pages/FaultCodesHubPage'));
-const MetroMarketsPage = lazy(() => import('./pages/MetroMarketsPage'));
-const MachineScannerPage = lazy(() => import('./pages/MachineScannerPage'));
-const EquipmentComparePage = lazy(() => import('./pages/EquipmentComparePage'));
-const CalculatorsView = lazy(() => import('./components/CalculatorsView'));
-const Header = lazy(() => import('./components/Header'));
-const DirectAnswerBox = lazy(() => import('./components/DirectAnswerBox'));
-const GlobalPublicFooter = lazy(() => import('./components/GlobalPublicFooter'));
-const PrivacyPolicyView = lazy(() => import('./components/PrivacyPolicyView'));
-const TermsOfServiceView = lazy(() => import('./components/TermsOfServiceView'));
-const RefundPolicyView = lazy(() => import('./components/RefundPolicyView'));
-const ContactSupportView = lazy(() => import('./components/ContactSupportView'));
-const UnsubscribeView = lazy(() => import('./components/UnsubscribeView'));
-const NotFoundView = lazy(() => import('./components/NotFoundView'));
+const PublicHomepageView = lazyWithRetry(() => import('./components/PublicHomepageView'));
+const BrokerWorkspaceApp = lazyWithRetry(() => import('./components/broker/BrokerWorkspaceApp'));
+const MarketplaceView = lazyWithRetry(() => import('./components/marketplace/MarketplaceView'));
+const GrandStageExitsAdvisoryView = lazyWithRetry(
+  () => import('./components/GrandStageExitsAdvisoryView')
+);
+const FundingPage = lazyWithRetry(() => import('./pages/FundingPage'));
+const TemplatesPage = lazyWithRetry(() => import('./pages/TemplatesPage'));
+const SuperstorePage = lazyWithRetry(() => import('./pages/SuperstorePage'));
+const BuildoutCalculatorPage = lazyWithRetry(() => import('./pages/BuildoutCalculatorPage'));
+const PricingPageView = lazyWithRetry(() => import('./components/PricingPageView'));
+const ResourcesBlogView = lazyWithRetry(() => import('./components/ResourcesBlogView'));
+const BlogArticleView = lazyWithRetry(() => import('./components/BlogArticleView'));
+const FaultCodesHubPage = lazyWithRetry(() => import('./pages/FaultCodesHubPage'));
+const MetroMarketsPage = lazyWithRetry(() => import('./pages/MetroMarketsPage'));
+const MachineScannerPage = lazyWithRetry(() => import('./pages/MachineScannerPage'));
+const EquipmentComparePage = lazyWithRetry(() => import('./pages/EquipmentComparePage'));
+const DueDiligencePage = lazyWithRetry(() => import('./pages/DueDiligencePage'));
+const StoreCommandPage = lazyWithRetry(() => import('./pages/StoreCommandPage'));
+const UtilityBillScannerPage = lazyWithRetry(() => import('./pages/UtilityBillScannerPage'));
+const CalculatorsView = lazyWithRetry(() => import('./components/CalculatorsView'));
+const Header = lazyWithRetry(() => import('./components/Header'));
+const DirectAnswerBox = lazyWithRetry(() => import('./components/DirectAnswerBox'));
+const GlobalPublicFooter = lazyWithRetry(() => import('./components/GlobalPublicFooter'));
+const PrivacyPolicyView = lazyWithRetry(() => import('./components/PrivacyPolicyView'));
+const TermsOfServiceView = lazyWithRetry(() => import('./components/TermsOfServiceView'));
+const RefundPolicyView = lazyWithRetry(() => import('./components/RefundPolicyView'));
+const ContactSupportView = lazyWithRetry(() => import('./components/ContactSupportView'));
+const UnsubscribeView = lazyWithRetry(() => import('./components/UnsubscribeView'));
+const SharedBovDossierPage = lazyWithRetry(() => import('./pages/SharedBovDossierPage'));
+const NotFoundView = lazyWithRetry(() => import('./components/NotFoundView'));
 
 function RouteLoadingFallback() {
   return (
@@ -83,6 +95,7 @@ function RouteLoadingFallback() {
 
 export default function App() {
   const { updateSimProInput, updateLevers, levers } = useActiveDeal();
+  const { otpUser, isOtpAuthenticated, getUnifiedAuthToken } = useOtpAuth();
   const [pathname, setPathname] = useState<string>(() => window.location.pathname);
   const [user, setUser] = useState<User | null>(null);
   const [firestoreRole, setFirestoreRole] = useState<string | null>(null);
@@ -160,12 +173,22 @@ export default function App() {
   }, [user]);
 
   const isAdmin = useMemo(
-    () => isAuthorizedAdminUser(user, firestoreRole),
-    [user, firestoreRole]
+    () => isAuthorizedAdminUser(user, firestoreRole) || isOtpAuthenticated,
+    [user, firestoreRole, isOtpAuthenticated]
   );
 
+  const effectiveUserEmail = otpUser?.email ?? user?.email ?? null;
+  const effectiveEmailVerified = Boolean(otpUser?.verified || user?.emailVerified);
+  const effectiveUserRole = otpUser?.role ?? firestoreRole;
+
   const activeRoute = resolvePublicRoute(pathname);
-  const getIdToken = useMemo(() => (user ? () => user.getIdToken() : undefined), [user]);
+  const getIdToken = useMemo(
+    () =>
+      user || isOtpAuthenticated
+        ? async () => (await getUnifiedAuthToken()) ?? ''
+        : undefined,
+    [user, isOtpAuthenticated, getUnifiedAuthToken]
+  );
 
   const handleAnalyzeListing = useCallback(
     (listing: MarketplaceListing, unlockedAddress?: string | null) => {
@@ -186,7 +209,7 @@ export default function App() {
         nextChips.add('wdf');
       }
       updateLevers({ valueAddChips: Array.from(nextChips) });
-      navigateTo('/laundromat-valuation-calculator');
+      navigateTo('/deal-analyzer');
     },
     [levers.valueAddChips, navigateTo, updateLevers, updateSimProInput]
   );
@@ -205,9 +228,9 @@ export default function App() {
             <PublicHomepageView
               onNavigate={navigateTo}
               isAdmin={isAdmin}
-              userEmail={user?.email ?? null}
-              emailVerified={user?.emailVerified ?? false}
-              userRole={firestoreRole}
+              userEmail={effectiveUserEmail}
+              emailVerified={effectiveEmailVerified}
+              userRole={effectiveUserRole}
               getIdToken={getIdToken}
             />
           </>
@@ -225,7 +248,7 @@ export default function App() {
             <PricingPageView
               onNavigate={navigateTo}
               isAdmin={isAdmin}
-              userEmail={user?.email ?? null}
+              userEmail={effectiveUserEmail}
             />
           </>
         );
@@ -235,7 +258,7 @@ export default function App() {
           <ResourcesBlogView
             onNavigate={navigateTo}
             isAdmin={isAdmin}
-            userEmail={user?.email ?? null}
+            userEmail={effectiveUserEmail}
           />
         );
 
@@ -246,7 +269,7 @@ export default function App() {
             slug={blogSlug}
             onNavigate={navigateTo}
             isAdmin={isAdmin}
-            userEmail={user?.email ?? null}
+            userEmail={effectiveUserEmail}
           />
         );
       }
@@ -256,7 +279,7 @@ export default function App() {
           <FaultCodesHubPage
             onNavigate={navigateTo}
             isAdmin={isAdmin}
-            userEmail={user?.email ?? null}
+            userEmail={effectiveUserEmail}
           />
         );
 
@@ -275,7 +298,7 @@ export default function App() {
                 pathname={pathname}
                 onNavigate={navigateTo}
                 isAdmin={isAdmin}
-                userEmail={user?.email ?? null}
+                userEmail={effectiveUserEmail}
               />
             </>
           );
@@ -285,7 +308,7 @@ export default function App() {
             slug={codeSlug}
             onNavigate={navigateTo}
             isAdmin={isAdmin}
-            userEmail={user?.email ?? null}
+            userEmail={effectiveUserEmail}
           />
         );
       }
@@ -295,7 +318,7 @@ export default function App() {
           <MetroMarketsPage
             onNavigate={navigateTo}
             isAdmin={isAdmin}
-            userEmail={user?.email ?? null}
+            userEmail={effectiveUserEmail}
           />
         );
 
@@ -314,7 +337,7 @@ export default function App() {
                 pathname={pathname}
                 onNavigate={navigateTo}
                 isAdmin={isAdmin}
-                userEmail={user?.email ?? null}
+                userEmail={effectiveUserEmail}
               />
             </>
           );
@@ -324,7 +347,7 @@ export default function App() {
             slug={marketSlug}
             onNavigate={navigateTo}
             isAdmin={isAdmin}
-            userEmail={user?.email ?? null}
+            userEmail={effectiveUserEmail}
           />
         );
       }
@@ -334,7 +357,7 @@ export default function App() {
           <MachineScannerPage
             onNavigate={navigateTo}
             isAdmin={isAdmin}
-            userEmail={user?.email ?? null}
+            userEmail={effectiveUserEmail}
           />
         );
 
@@ -343,7 +366,7 @@ export default function App() {
           <EquipmentComparePage
             onNavigate={navigateTo}
             isAdmin={isAdmin}
-            userEmail={user?.email ?? null}
+            userEmail={effectiveUserEmail}
           />
         );
 
@@ -363,7 +386,7 @@ export default function App() {
                 navigateTo(`/?address=${encodeURIComponent(exactAddress)}`);
               }}
               isAdmin={isAdmin}
-              userEmail={user?.email ?? null}
+              userEmail={effectiveUserEmail}
             />
           </>
         );
@@ -377,13 +400,11 @@ export default function App() {
               canonicalPath={SEO_METADATA.sellers.canonicalPath}
               jsonLd={buildBrokeragePageJsonLd('sellers')}
             />
-            <PublicSellerIntakeView
-              onOpenBrokerDesk={() => navigateTo('/broker')}
-              onOpenHomepage={() => navigateTo('/')}
-              onOpenPublicBuyers={() => navigateTo('/buy-a-laundromat')}
+            <GrandStageExitsAdvisoryView
+              activePath={pathname || '/sell'}
               onNavigate={navigateTo}
               isAdmin={isAdmin}
-              userEmail={user?.email ?? null}
+              userEmail={effectiveUserEmail}
             />
           </>
         );
@@ -400,9 +421,9 @@ export default function App() {
             <FundingPage
               onNavigate={navigateTo}
               isAdmin={isAdmin}
-              userEmail={user?.email ?? null}
-              emailVerified={user?.emailVerified ?? false}
-              userRole={firestoreRole}
+              userEmail={effectiveUserEmail}
+              emailVerified={effectiveEmailVerified}
+              userRole={effectiveUserRole}
             />
           </>
         );
@@ -419,9 +440,9 @@ export default function App() {
             <BuildoutCalculatorPage
               onNavigate={navigateTo}
               isAdmin={isAdmin}
-              userEmail={user?.email ?? null}
-              emailVerified={user?.emailVerified ?? false}
-              userRole={firestoreRole}
+              userEmail={effectiveUserEmail}
+              emailVerified={effectiveEmailVerified}
+              userRole={effectiveUserRole}
             />
           </>
         );
@@ -438,45 +459,104 @@ export default function App() {
             <TemplatesPage
               onNavigate={navigateTo}
               isAdmin={isAdmin}
-              userEmail={user?.email ?? null}
+              userEmail={effectiveUserEmail}
               getIdToken={getIdToken}
             />
           </>
         );
 
-      case 'simulator':
+      case 'superstore':
+        return (
+          <>
+            <SeoHead
+              title={SEO_METADATA.superstore.title}
+              description={SEO_METADATA.superstore.description}
+              canonicalPath={SEO_METADATA.superstore.canonicalPath}
+            />
+            <SuperstorePage
+              onNavigate={navigateTo}
+              isAdmin={isAdmin}
+              userEmail={effectiveUserEmail}
+            />
+          </>
+        );
+
+      case 'due-diligence':
+        return (
+          <>
+            <SeoHead
+              title={SEO_METADATA.dueDiligence.title}
+              description={SEO_METADATA.dueDiligence.description}
+              canonicalPath={SEO_METADATA.dueDiligence.canonicalPath}
+              jsonLd={buildDueDiligenceJsonLd()}
+            />
+            <DueDiligencePage
+              onNavigate={navigateTo}
+              isAdmin={isAdmin}
+              userEmail={effectiveUserEmail}
+            />
+          </>
+        );
+
+      case 'store-command':
+        return (
+          <StoreCommandPage
+            onNavigate={navigateTo}
+            isAdmin={isAdmin}
+            userEmail={effectiveUserEmail}
+          />
+        );
+
+      case 'utility-bill-scanner':
+        return (
+          <UtilityBillScannerPage
+            onNavigate={navigateTo}
+            isAdmin={isAdmin}
+            userEmail={effectiveUserEmail}
+          />
+        );
+
+      case 'simulator': {
+        const isDealAnalyzerRoute = pathname.toLowerCase().replace(/\/+$/, '') === '/deal-analyzer';
+        const simMeta = isDealAnalyzerRoute ? SEO_METADATA.dealAnalyzer : SEO_METADATA.calculator;
+        const simCanonical: '/deal-analyzer' | '/laundromat-valuation-calculator' = isDealAnalyzerRoute
+          ? '/deal-analyzer'
+          : '/laundromat-valuation-calculator';
         return (
           <div className="min-h-screen flex flex-col bg-[#F4F7FA] text-slate-900">
             <SeoHead
-              title={SEO_METADATA.calculator.title}
-              description={SEO_METADATA.calculator.description}
-              canonicalPath={SEO_METADATA.calculator.canonicalPath}
-              jsonLd={buildCalculatorJsonLd()}
+              title={simMeta.title}
+              description={simMeta.description}
+              canonicalPath={simCanonical}
+              jsonLd={buildCalculatorJsonLd(simCanonical)}
             />
             <Header
-              activePath="/laundromat-valuation-calculator"
+              activePath={simCanonical}
               onNavigate={navigateTo}
               isAdmin={isAdmin}
-              userEmail={user?.email ?? null}
+              userEmail={effectiveUserEmail}
             />
             <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-8 space-y-6">
-              {SEO_METADATA.calculator.directAnswer && (
+              {simMeta.directAnswer && (
                 <DirectAnswerBox
-                  heading={SEO_METADATA.calculator.directAnswerHeading}
-                  summary={SEO_METADATA.calculator.directAnswer}
+                  heading={simMeta.directAnswerHeading}
+                  summary={simMeta.directAnswer}
                 />
               )}
               <CalculatorsView
+                defaultTab={isDealAnalyzerRoute ? 'deal_pro' : 'valuation'}
                 onOpenBrokerDossier={() => navigateTo('/broker?tab=deal-dossier')}
+                onNavigate={navigateTo}
                 isBrokerAdmin={isAdmin}
-                userEmail={user?.email ?? null}
-                emailVerified={user?.emailVerified ?? false}
-                userRole={firestoreRole}
+                userEmail={effectiveUserEmail}
+                emailVerified={effectiveEmailVerified}
+                userRole={effectiveUserRole}
               />
             </main>
             <GlobalPublicFooter onNavigate={navigateTo} />
           </div>
         );
+      }
 
       case 'privacy':
         return (
@@ -490,7 +570,7 @@ export default function App() {
             <PrivacyPolicyView
               onNavigate={navigateTo}
               isAdmin={isAdmin}
-              userEmail={user?.email ?? null}
+              userEmail={effectiveUserEmail}
             />
           </>
         );
@@ -507,7 +587,7 @@ export default function App() {
             <TermsOfServiceView
               onNavigate={navigateTo}
               isAdmin={isAdmin}
-              userEmail={user?.email ?? null}
+              userEmail={effectiveUserEmail}
             />
           </>
         );
@@ -524,7 +604,7 @@ export default function App() {
             <RefundPolicyView
               onNavigate={navigateTo}
               isAdmin={isAdmin}
-              userEmail={user?.email ?? null}
+              userEmail={effectiveUserEmail}
             />
           </>
         );
@@ -541,7 +621,7 @@ export default function App() {
             <ContactSupportView
               onNavigate={navigateTo}
               isAdmin={isAdmin}
-              userEmail={user?.email ?? null}
+              userEmail={effectiveUserEmail}
             />
           </>
         );
@@ -559,6 +639,21 @@ export default function App() {
           </>
         );
 
+      case 'shared-bov': {
+        const sharedToken = extractSharedBovToken(pathname) ?? '';
+        return (
+          <>
+            <SeoHead
+              title="Private Broker Opinion of Value Dossier | WashBizHub × Grand Stage Exits"
+              description="Confidential read-only laundromat Broker Opinion of Value (BOV) dossier with SBA 7(a) bankability, 3-year revenue forecast, and exit playbook."
+              canonicalPath="/laundromat-valuation-calculator"
+              noIndex
+            />
+            <SharedBovDossierPage token={sharedToken} onNavigate={navigateTo} />
+          </>
+        );
+      }
+
       case 'not-found':
         return (
           <>
@@ -572,28 +667,49 @@ export default function App() {
               pathname={pathname}
               onNavigate={navigateTo}
               isAdmin={isAdmin}
-              userEmail={user?.email ?? null}
+              userEmail={effectiveUserEmail}
             />
           </>
         );
 
       case 'broker':
-      default:
+      default: {
+        const cleanBrokerPath = pathname.toLowerCase().replace(/\/+$/, '');
+        if (cleanBrokerPath === '/broker') {
+          return (
+            <>
+              <SeoHead
+                title="Grand Stage Exits · Commercial Laundry Advisory | Nick Kremers"
+                description="Confidential laundromat valuation, pre-listing exit positioning, and discreet execution to funded SBA and cash buyers with Nick Kremers at Grand Stage Exits."
+                canonicalPath={SEO_METADATA.sellers.canonicalPath}
+                jsonLd={buildBrokeragePageJsonLd('sellers')}
+              />
+              <GrandStageExitsAdvisoryView
+                activePath="/broker"
+                onNavigate={navigateTo}
+                isAdmin={isAdmin}
+                userEmail={effectiveUserEmail}
+              />
+            </>
+          );
+        }
         return (
           <BrokerWorkspaceApp
             onNavigate={navigateTo}
             user={user}
-            firestoreRole={firestoreRole}
+            firestoreRole={effectiveUserRole}
             authReady={authReady}
             isAdmin={isAdmin}
           />
         );
+      }
     }
   }
 
   return (
     <ErrorBoundary resetKey={pathname}>
       <Suspense fallback={<RouteLoadingFallback />}>{renderActiveRoute()}</Suspense>
+      <OfflineIndicator />
     </ErrorBoundary>
   );
 }

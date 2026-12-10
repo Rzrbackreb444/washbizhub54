@@ -33,13 +33,15 @@ export function buildContentSecurityPolicy(options?: { isProduction?: boolean })
     ),
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
     "font-src 'self' data: https://fonts.gstatic.com",
-    "img-src 'self' data: blob: https://maps.googleapis.com https://maps.gstatic.com https://*.ggpht.com https://*.googleusercontent.com https://firebasestorage.googleapis.com https://www.googletagmanager.com https://www.google-analytics.com",
+    "img-src 'self' data: blob: https://maps.googleapis.com https://maps.gstatic.com https://*.ggpht.com https://*.googleusercontent.com https://firebasestorage.googleapis.com https://www.googletagmanager.com https://www.google-analytics.com https://*.media-amazon.com https://*.ssl-images-amazon.com https://*.images-amazon.com",
     "media-src 'self' blob: https:",
     `connect-src 'self' ${isProd ? '' : 'ws://localhost:* '}https://*.googleapis.com https://*.firebaseio.com https://*.firebaseapp.com https://securetoken.googleapis.com https://identitytoolkit.googleapis.com https://firestore.googleapis.com https://api.stripe.com https://maps.googleapis.com https://www.google-analytics.com https://*.google-analytics.com https://analytics.google.com https://*.analytics.google.com https://stats.g.doubleclick.net https://www.google.com`.replace(
       /\s+/g,
       ' '
     ),
     "frame-src 'self' https://js.stripe.com https://checkout.stripe.com https://hooks.stripe.com https://*.firebaseapp.com https://accounts.google.com https://www.youtube-nocookie.com https://player.vimeo.com https://www.loom.com",
+    "worker-src 'self' blob:",
+    "manifest-src 'self'",
     "form-action 'self' https://checkout.stripe.com https://buy.stripe.com",
   ];
 
@@ -89,6 +91,11 @@ export function isRateLimitedRequest(method: string, path: string): {
   // Stripe webhooks are authenticated via cryptographic signature + replay/idempotency checks
   if (normalizedPath === '/api/stripe/webhook') {
     return { limited: false, scope: 'webhook', limit: 1000, windowMs: 60_000 };
+  }
+
+  // Cron automation endpoints enforce X-Cron-Secret / admin Bearer token + overlap lock
+  if (normalizedPath.startsWith('/api/cron/')) {
+    return { limited: false, scope: 'cron', limit: 120, windowMs: 60_000 };
   }
 
   // Tighter limits for expensive external AI / Maps / Stripe / Email POST routes

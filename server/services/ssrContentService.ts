@@ -44,11 +44,18 @@ import { SEO_METADATA } from '../../src/config/seoMetadata.ts';
 import {
   BUILDOUT_AEO_FAQS,
   CALCULATOR_AEO_FAQS,
+  EQUIPMENT_COMPARISON_FAQS,
   FUNDING_AEO_FAQS,
   HOMEPAGE_AEO_FAQS,
+  MACHINE_SCANNER_FAQS,
   TEMPLATES_AEO_FAQS,
   type SchemaFaqPair,
 } from '../../src/lib/seo-schemas.ts';
+import {
+  EQUIPMENT_BRAND_ORDER,
+  EQUIPMENT_BRAND_PROFILES,
+} from '../../src/engines/equipmentValuation.ts';
+import { EQUIPMENT_DATABASE_2025 } from '../../src/data/equipment-database-2025.ts';
 import {
   getErrorCodeBySlug,
   getRelatedErrorCodes,
@@ -691,6 +698,85 @@ function renderMetroMarketDetailSsr(metro: MetroMarketGuide): string {
   ].join('\n');
 }
 
+function renderMachineScannerSsr(): string {
+  const commercialUnits = EQUIPMENT_DATABASE_2025.filter((m) => m.category === 'equipment');
+  const highlightedModels = commercialUnits.slice(0, 12);
+  return [
+    '<article>',
+    '  <nav aria-label="Breadcrumb"><a href="/">Home</a> / <span>Machine Scanner</span></nav>',
+    '  <h1>Commercial Laundry Machine Scanner &amp; Fair-Market Residual Value Lookup</h1>',
+    `  <p>${escapeHtml('Scan any commercial washer or dryer model across 11 laundry brands to compute 2026 fair-market residual value, G-force moisture extraction specs, 5-year retool CapEx reserves, and direct OEM fault code diagnostics.')}</p>`,
+    '  <section>',
+    '    <h2>11 Commercial Laundry Manufacturer Residual Curves (2026 Underwriting Standard)</h2>',
+    '    <table>',
+    '      <thead><tr><th>Manufacturer</th><th>Quality Mult.</th><th>Useful Life</th><th>Year-5 Residual</th><th>Year-10 Residual</th><th>Annual Maint. Ratio</th></tr></thead>',
+    '      <tbody>',
+    ...EQUIPMENT_BRAND_ORDER.map((brandId) => {
+      const p = EQUIPMENT_BRAND_PROFILES[brandId];
+      return `        <tr><td>${escapeHtml(p.label)}</td><td>${p.qualityMultiplier.toFixed(2)}x</td><td>${p.usefulLife} yrs</td><td>${Math.round(p.residualAt5 * 100)}%</td><td>${Math.round(p.residualAt10 * 100)}%</td><td>${(p.annualMaintenance * 100).toFixed(1)}%</td></tr>`;
+    }),
+    '      </tbody>',
+    '    </table>',
+    '  </section>',
+    '  <section>',
+    `    <h2>Commercial Washer &amp; Dryer Model Directory (${commercialUnits.length} Verified Specs)</h2>`,
+    '    <ul>',
+    ...highlightedModels.map(
+      (m) =>
+        `      <li><strong>${escapeHtml(m.brand)} ${escapeHtml(m.model)}</strong> (${escapeHtml(m.type)} · ${escapeHtml(m.capacity)} · ${m.gForce ? `${m.gForce}G extract · ` : ''}${m.width}&Prime;W &times; ${m.depth}&Prime;D) — Est. New Cost: $${(m.pricing?.new ?? 0).toLocaleString()}</li>`
+    ),
+    '    </ul>',
+    '    <p><a href="/laundromat-valuation-calculator">Open Deal Simulator Pro</a> · <a href="/equipment/compare/speed-queen-vs-maytag-commercial">Compare Speed Queen vs. Maytag Commercial</a> · <a href="/error-codes">Search Commercial Error Codes</a> · <a href="/funding">Compare Equipment Financing</a></p>',
+    '  </section>',
+    renderFaqSection('Commercial Machine Scanner & Depreciation FAQ', MACHINE_SCANNER_FAQS),
+    '</article>',
+  ].join('\n');
+}
+
+function renderEquipmentCompareSsr(): string {
+  const sq = EQUIPMENT_BRAND_PROFILES.speed_queen;
+  const maytag = EQUIPMENT_BRAND_PROFILES.maytag;
+  const dexter = EQUIPMENT_BRAND_PROFILES.dexter;
+  const txMetros = METRO_MARKET_GUIDES.filter((m) => m.state === 'TX');
+
+  return [
+    '<article>',
+    '  <nav aria-label="Breadcrumb"><a href="/">Home</a> / <a href="/funding">Equipment &amp; Funding</a> / <span>Speed Queen vs. Maytag Commercial</span></nav>',
+    '  <h1>Speed Queen vs. Maytag Commercial Washers: 2026 Operator &amp; Texas Underwriting Guide</h1>',
+    `  <p>${escapeHtml('Compare Speed Queen and Maytag Commercial washers head-to-head on 5- and 10-year residual value, 15-year vs. 12-year useful life, Texas water and sewer utility efficiency, and SBA 7(a) 1.25x DSCR exit multiple defense.')}</p>`,
+    '  <section>',
+    '    <h2>Head-to-Head Commercial Washer Residual &amp; Maintenance Benchmarks</h2>',
+    '    <table>',
+    '      <thead><tr><th>Metric</th><th>Speed Queen (Alliance)</th><th>Maytag Commercial</th><th>Dexter Laundry (Reference)</th></tr></thead>',
+    '      <tbody>',
+    `        <tr><td>Expected Useful Life</td><td>${sq.usefulLife} years</td><td>${maytag.usefulLife} years</td><td>${dexter.usefulLife} years</td></tr>`,
+    `        <tr><td>Year-5 Fair-Market Residual</td><td>${Math.round(sq.residualAt5 * 100)}%</td><td>${Math.round(maytag.residualAt5 * 100)}%</td><td>${Math.round(dexter.residualAt5 * 100)}%</td></tr>`,
+    `        <tr><td>Year-10 Fair-Market Residual</td><td>${Math.round(sq.residualAt10 * 100)}%</td><td>${Math.round(maytag.residualAt10 * 100)}%</td><td>${Math.round(dexter.residualAt10 * 100)}%</td></tr>`,
+    `        <tr><td>Annual Maintenance Ratio</td><td>${(sq.annualMaintenance * 100).toFixed(1)}%</td><td>${(maytag.annualMaintenance * 100).toFixed(1)}%</td><td>${(dexter.annualMaintenance * 100).toFixed(1)}%</td></tr>`,
+    '        <tr><td>Primary Duty Cycle</td><td>High-turn self-serve &amp; WDF (4.5–7 TPD)</td><td>Multi-housing &amp; light self-serve (2–3.5 TPD)</td><td>High-turn self-serve &amp; WDF (4.5–7 TPD)</td></tr>',
+    '      </tbody>',
+    '    </table>',
+    '  </section>',
+    '  <section>',
+    '    <h2>Texas Laundromat Utility &amp; Water/Sewer Economics</h2>',
+    '    <p>Across Houston, Dallas-Fort Worth, Austin, and San Antonio, rising municipal water/sewer tiers make 200G–350G high-extract washers critical to controlling utility expense ratios (target &le;20% of gross) and defending SBA 7(a) 1.25x DSCR exit multiples.</p>',
+    txMetros.length > 0
+      ? [
+          '    <ul>',
+          ...txMetros.map(
+            (m) =>
+              `      <li><a href="/markets/${encodeURIComponent(m.slug)}">${escapeHtml(m.city)}, ${escapeHtml(m.state)} Market Guide</a>: ${m.renterSharePct}% renters · Electric ${m.commercialElectricCentsKwh}&cent;/kWh · Gas $${m.commercialGasPerMcf}/Mcf · Multiple ${escapeHtml(m.sdeMultipleBand)}</li>`
+          ),
+          '    </ul>',
+        ].join('\n')
+      : '',
+    '    <p><a href="/machine-scanner">Run the Interactive Machine Scanner</a> · <a href="/laundromat-valuation-calculator">Model Retool ROI in Deal Simulator Pro</a> · <a href="/funding">Compare Equipment Financing Rates</a></p>',
+    '  </section>',
+    renderFaqSection('Speed Queen vs. Maytag Commercial FAQ', EQUIPMENT_COMPARISON_FAQS),
+    '</article>',
+  ].join('\n');
+}
+
 function renderNotFoundSsr(pathname: string): string {
   return [
     '<section>',
@@ -793,6 +879,20 @@ export function buildSsrBodyHtml(
       return renderSiteShell(renderFundingSsr());
     case '/templates':
       return renderSiteShell(renderTemplatesSsr());
+    case '/superstore':
+    case '/supplies':
+    case '/parts-store':
+      return renderSiteShell(`
+<article style="max-width:960px;margin:0 auto;padding:32px 20px;font-family:system-ui,sans-serif;color:#0F172A;">
+  <h1>WashBizHub Laundromat Operator Superstore</h1>
+  <p>Shop live commercial laundry repair parts (Speed Queen, Alliance, Dexter, Huebsch), field technician diagnostic tools, single-load soap vending boxes, Wash-Dry-Fold (WDF) scales and carts, commercial coin and bill counters, and one-click operator kits with live Amazon catalog pricing.</p>
+  <ul>
+    <li><strong>OEM &amp; Universal Repair Parts:</strong> Dryer drive belts, braided stainless hoses, drain valves, thermal fuses, and door switches.</li>
+    <li><strong>Field Tech Toolkit:</strong> True-RMS clamp multimeters, hollow-shaft nut drivers, thermal cameras, and commercial lint brushes.</li>
+    <li><strong>Vend &amp; WDF Supplies:</strong> Single-load detergent boxes, rolling wire laundry carts, digital scales, poly bags, and thermal receipt printers.</li>
+    <li><strong>Heavy Iron &amp; Capital Desk:</strong> Direct commercial distributor quotes, <a href="/funding">SBA 7(a) &amp; equipment financing</a>, and <a href="/templates">lender-ready operator templates</a>.</li>
+  </ul>
+</article>`);
     case '/pricing':
       return renderSiteShell(renderPricingSsr());
     case '/blog':
@@ -801,6 +901,10 @@ export function buildSsrBodyHtml(
       return renderSiteShell(renderErrorCodesHubSsr());
     case '/markets':
       return renderSiteShell(renderMarketsHubSsr());
+    case '/machine-scanner':
+      return renderSiteShell(renderMachineScannerSsr());
+    case '/equipment/compare/speed-queen-vs-maytag-commercial':
+      return renderSiteShell(renderEquipmentCompareSsr());
     case '/contact':
       return renderSiteShell(renderTrustPageSsr('contact'));
     case '/privacy':

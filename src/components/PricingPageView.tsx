@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import PublicMegaMenuHeader from './PublicMegaMenuHeader';
 import GlobalPublicFooter from './GlobalPublicFooter';
+import ZeroParalysisPricingSection from './ZeroParalysisPricingSection';
 import { useActiveDeal } from '../context/ActiveDealContext';
 import { useCredits } from '../context/CreditsContext';
 import { LEGAL_COPY, SCORE_NAME } from '../config/brand-constants';
@@ -66,14 +67,6 @@ export default function PricingPageView({
     | { kind: 'billing_portal'; url: string; reason: string }
     | null
   >(null);
-
-  const oneTimeTiers: PricingTierId[] = [
-    'free_grade',
-    'full_cleanbi',
-    'acquisition_memo',
-    'buyer_bundle',
-  ];
-  const subscriptionTiers: PricingTierId[] = ['pro_monthly', 'broker_elite'];
 
   function openCheckout(tierId: PricingTierId) {
     if (tierId === 'free_grade') {
@@ -213,8 +206,8 @@ export default function PricingPageView({
 
             <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-xs text-slate-600 pt-1">
               <span className="inline-flex items-center gap-1.5 font-semibold text-[#0A1628]">
-                <ShieldCheck className="w-4 h-4 text-[#2BB5B2]" aria-hidden="true" />
-                <span>30-day money-back guarantee on every paid report &amp; subscription</span>
+                <ShieldCheck className="w-4 h-4 text-[#2BB5B2] shrink-0" aria-hidden="true" />
+                <span>The most accurate &amp; reliable platform in the industry · 30-day no-questions-asked money-back guarantee</span>
               </span>
               <span className="text-slate-300 hidden sm:inline" aria-hidden="true">
                 ·
@@ -241,99 +234,15 @@ export default function PricingPageView({
           </div>
         </section>
 
-        {/* Tier Row 1: Pay-Per-Deal & Free Tier (4 Cards) */}
-        <section aria-labelledby="one-time-pricing-heading" className="max-w-6xl mx-auto px-4 sm:px-6 pt-12 pb-8 space-y-6">
-          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
-            <div>
-              <h2 id="one-time-pricing-heading" className="text-xl font-bold text-[#0A1628]">
-                Single-Deal Underwriting Reports
-              </h2>
-              <p className="text-xs sm:text-sm text-slate-600 mt-0.5">
-                Start free on any address. Upgrade a specific listing before you tour or submit an LOI.
-              </p>
-            </div>
+        {/* Zero-Paralysis 3-Card Pricing Matrix + Mode Toggle + Standalone Tech Pass */}
+        <section aria-labelledby="zero-paralysis-pricing-heading" className="max-w-6xl mx-auto px-4 sm:px-6 pt-12 pb-10 space-y-6">
+          <div className="sr-only">
+            <h2 id="zero-paralysis-pricing-heading">WashBizHub Plans &amp; Single-Deal Passes</h2>
           </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5">
-            {oneTimeTiers.map((tierId) => {
-              const tier = PRICING_TIERS[tierId];
-              const isPopular = tierId === 'acquisition_memo';
-              return (
-                <article
-                  key={tier.id}
-                  className={`rounded-lg p-6 flex flex-col justify-between border ${
-                    isPopular
-                      ? 'bg-[#0A1628] text-white border-[#0A1628] shadow-md'
-                      : 'bg-white text-[#0A1628] border-slate-200'
-                  }`}
-                >
-                  <div className="space-y-4">
-                    <div className="flex items-center justify-between gap-2 min-h-[22px]">
-                      <h3 className="text-base font-bold">{tier.name}</h3>
-                      {tier.highlightLabel && (
-                        <span
-                          className={`text-[11px] font-bold uppercase tracking-wide ${
-                            isPopular ? 'text-[#C8A661]' : 'text-[#2BB5B2]'
-                          }`}
-                        >
-                          {tier.highlightLabel}
-                        </span>
-                      )}
-                    </div>
-
-                    <div>
-                      <div className="text-3xl font-extrabold font-mono tabular-nums">
-                        {tier.priceDisplay}
-                      </div>
-                      <div
-                        className={`text-xs mt-0.5 ${
-                          isPopular ? 'text-slate-300' : 'text-slate-500'
-                        }`}
-                      >
-                        {tier.billingLabel}
-                      </div>
-                    </div>
-
-                    <p
-                      className={`text-xs leading-relaxed ${
-                        isPopular ? 'text-slate-200' : 'text-slate-600'
-                      }`}
-                    >
-                      {tier.summary}
-                    </p>
-
-                    <ul className="space-y-2 pt-3 border-t border-slate-200/20 text-xs">
-                      {tier.features.map((feat) => (
-                        <li key={feat} className="flex items-start gap-2">
-                          <Check
-                            className={`w-3.5 h-3.5 mt-0.5 shrink-0 ${
-                              isPopular ? 'text-[#C8A661]' : 'text-[#2BB5B2]'
-                            }`}
-                            aria-hidden="true"
-                          />
-                          <span className={isPopular ? 'text-slate-100' : 'text-slate-700'}>
-                            {feat}
-                          </span>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => openCheckout(tier.id)}
-                    className={`mt-6 w-full min-h-[42px] px-4 py-2 rounded-md text-xs font-bold transition-colors ${
-                      isPopular
-                        ? 'bg-[#C8A661] hover:bg-[#b8954d] text-[#0A1628]'
-                        : 'bg-[#0A1628] hover:bg-[#1D3461] text-white'
-                    }`}
-                  >
-                    {tier.ctaLabel}
-                  </button>
-                </article>
-              );
-            })}
-          </div>
+          <ZeroParalysisPricingSection
+            onSelectTier={(tierId) => openCheckout(tierId)}
+            onStartFree={() => onNavigate('/?focus=cleanbi')}
+          />
         </section>
 
         {/* Tier Row 1.5: One-Time CLEANBI™ Credit Packs (5-Grade $49 & 15-Grade $119 — Never Expire) */}
@@ -549,103 +458,7 @@ export default function PricingPageView({
           )}
         </section>
 
-        {/* Tier Row 2: Institutional Monthly Subscriptions (Pro $149/mo & Broker / Elite $399/mo) */}
-        <section aria-labelledby="subscription-pricing-heading" className="max-w-6xl mx-auto px-4 sm:px-6 pb-12 space-y-6">
-          <div>
-            <h2 id="subscription-pricing-heading" className="text-xl font-bold text-[#0A1628]">
-              Unlimited Pro &amp; Broker / Elite Subscriptions
-            </h2>
-            <p className="text-xs sm:text-sm text-slate-600 mt-0.5">
-              Built for active buyers comparing multiple stores, multi-unit operators, and commercial laundromat brokers.
-            </p>
-          </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            {subscriptionTiers.map((tierId) => {
-              const tier = PRICING_TIERS[tierId];
-              const isElite = tierId === 'broker_elite';
-              return (
-                <article
-                  key={tier.id}
-                  className={`rounded-lg p-6 sm:p-7 flex flex-col justify-between border ${
-                    isElite
-                      ? 'bg-[#0A1628] text-white border-[#C8A661]/50'
-                      : 'bg-white text-[#0A1628] border-[#1B365D]/30 shadow-xs'
-                  }`}
-                >
-                  <div className="space-y-4">
-                    <div className="flex flex-wrap items-baseline justify-between gap-3">
-                      <div>
-                        {tier.highlightLabel && (
-                          <div
-                            className={`text-[11px] font-bold uppercase tracking-wide ${
-                              isElite ? 'text-[#C8A661]' : 'text-[#2BB5B2]'
-                            }`}
-                          >
-                            {tier.highlightLabel}
-                          </div>
-                        )}
-                        <h3 className="text-xl font-extrabold mt-0.5">{tier.name}</h3>
-                      </div>
-                      <div className="text-right">
-                        <div className="text-3xl font-extrabold font-mono tabular-nums">
-                          {tier.priceDisplay}
-                        </div>
-                        <div
-                          className={`text-xs ${isElite ? 'text-slate-300' : 'text-slate-500'}`}
-                        >
-                          {tier.billingLabel}
-                        </div>
-                      </div>
-                    </div>
-
-                    <p
-                      className={`text-sm leading-relaxed ${
-                        isElite ? 'text-slate-200' : 'text-slate-600'
-                      }`}
-                    >
-                      {tier.summary}
-                    </p>
-
-                    <ul className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-3 border-t border-slate-200/20 text-xs">
-                      {tier.features.map((feat) => (
-                        <li key={feat} className="flex items-start gap-2">
-                          <Check
-                            className={`w-4 h-4 mt-0.5 shrink-0 ${
-                              isElite ? 'text-[#C8A661]' : 'text-[#2BB5B2]'
-                            }`}
-                            aria-hidden="true"
-                          />
-                          <span className={isElite ? 'text-slate-100' : 'text-slate-700'}>
-                            {feat}
-                          </span>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-
-                  <div className="mt-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <button
-                      type="button"
-                      onClick={() => openCheckout(tier.id)}
-                      className={`min-h-[44px] px-6 py-2.5 rounded-md text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors ${
-                        isElite
-                          ? 'bg-[#C8A661] hover:bg-[#b8954d] text-[#0A1628]'
-                          : 'bg-[#1B365D] hover:bg-[#0A1628] text-white'
-                      }`}
-                    >
-                      <span>{tier.ctaLabel}</span>
-                      <ArrowRight className="w-4 h-4" aria-hidden="true" />
-                    </button>
-                    <span className={`text-xs ${isElite ? 'text-slate-300' : 'text-slate-500'}`}>
-                      1-click cancel via Stripe Billing Portal
-                    </span>
-                  </div>
-                </article>
-              );
-            })}
-          </div>
-        </section>
 
         {/* Tier Row 3: Commercial Operator Templates & Workbooks (One-Time PDFs + Vault Bundle) */}
         <section
@@ -1006,7 +819,7 @@ export default function PricingPageView({
                   <ArrowRight className="w-4 h-4" aria-hidden="true" />
                 </button>
                 <p className="text-[11px] text-slate-500 text-center">
-                  30-day money-back guarantee · Server-verified Stripe pricing.
+                  30-day no-questions-asked money-back guarantee · Server-verified Stripe pricing.
                 </p>
               </form>
             )}

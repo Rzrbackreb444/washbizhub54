@@ -8,6 +8,8 @@ import {
   SUPPORT_EMAIL,
   VERIFIED_METRICS,
 } from '../config/brand-constants';
+import { GSE_CONTACT, GSE_CRM_INTAKE_URL } from '../config/grand-stage-exits';
+import PWAInstallButton from './PWAInstallButton';
 
 interface GlobalPublicFooterProps {
   onNavigate: (path: string) => void;
@@ -17,16 +19,20 @@ interface GlobalPublicFooterProps {
 
 const PLATFORM_LINKS = [
   { label: 'CLEANBI™ Grade', href: '/' },
+  { label: 'Due Diligence Auditor', href: '/due-diligence' },
+  { label: 'Deal Simulator Pro', href: '/deal-analyzer' },
+  { label: 'Store Command Center', href: '/store-command' },
+  { label: 'Utility & Water Verifier', href: '/utility-bill-scanner' },
+  { label: 'Service Guy AI & Codes', href: '/error-codes' },
+  { label: 'Operator Superstore', href: '/superstore' },
   { label: 'Valuation Calculator', href: '/laundromat-valuation-calculator' },
   { label: 'Buildout Calculator', href: '/laundromat-buildout-calculator' },
   { label: 'Templates & Workbooks', href: '/templates' },
   { label: 'Funding & Equipment', href: '/funding' },
   { label: 'Pricing', href: '/pricing' },
-  { label: 'Marketplace', href: '/marketplace' },
   { label: 'Sell Your Laundromat', href: '/sell-your-laundromat' },
   { label: 'U.S. Markets', href: '/markets' },
-  { label: 'Error Codes', href: '/error-codes' },
-  { label: 'Insights & Guides', href: '/blog' },
+  { label: 'Insights & Guides', href: '/insights' },
   { label: 'Broker Desk', href: '/broker' },
 ] as const;
 
@@ -102,6 +108,36 @@ export default function GlobalPublicFooter({
                 ·
               </span>
               <span>{VERIFIED_METRICS.laundromatsMapped} laundromats mapped</span>
+            </div>
+
+            {/* Grand Stage Exits Brokerage Desk Contact Block */}
+            <div className="rounded-lg bg-[#0F1E36] border border-[#C8A661]/35 p-3 space-y-1.5 max-w-md">
+              <div className="text-[11px] font-bold text-[#E5C989]">
+                {GSE_CONTACT.brokerName} · {GSE_CONTACT.brokerRoleLine}
+              </div>
+              <div className="text-[11px] text-slate-300 font-mono leading-relaxed tabular-nums">
+                Grand Stage Exits Desk:{' '}
+                <a href={GSE_CONTACT.deskPhoneHref} className="text-white hover:text-[#E5C989]">
+                  {GSE_CONTACT.deskPhoneDisplay}
+                </a>{' '}
+                | Direct Commercial Desk:{' '}
+                <a href={GSE_CONTACT.directPhoneHref} className="text-white hover:text-[#E5C989]">
+                  {GSE_CONTACT.directPhoneDisplay}
+                </a>{' '}
+                | {GSE_CONTACT.tagline}
+              </div>
+              <a
+                href={GSE_CRM_INTAKE_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 text-[11px] font-bold text-[#C8A661] hover:text-white underline underline-offset-4 transition-colors"
+              >
+                Start Official Grand Stage Exits Seller Intake →
+              </a>
+            </div>
+
+            <div className="pt-1">
+              <PWAInstallButton variant="footer" />
             </div>
           </div>
 
@@ -181,7 +217,7 @@ export default function GlobalPublicFooter({
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <p className="font-medium text-slate-300">{LEGAL_COPY.trademarkFooter}</p>
             <p className="text-slate-400">
-              30-day money-back guarantee · Payments secured by Stripe
+              30-day no-questions-asked money-back guarantee · Payments secured by Stripe
             </p>
           </div>
           <p className="leading-relaxed text-slate-400">{LEGAL_COPY.notFinancialAdvice}</p>

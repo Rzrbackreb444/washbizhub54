@@ -14,6 +14,7 @@ import {
   RefreshCw,
   Search,
   Settings2,
+  ShieldCheck,
   Sparkles,
   Trash2,
   Users,
@@ -71,7 +72,10 @@ import {
   type VerifiedBuyer,
 } from '../engines/broker-underwriting';
 import { persistEmailLog, type EmailLogInput } from '../lib/funnel-and-email';
-import { ADMIN_ALERT_EMAIL } from '../config/brand-constants';
+import {
+  ADMIN_ALERT_EMAIL,
+  GRAND_STAGE_COMPLIANCE_NOTICE,
+} from '../config/brand-constants';
 import SystemHealthCard from './SystemHealthCard';
 import WebhookSettingsModal from './WebhookSettingsModal';
 import BlindTeaserPdfModal from './BlindTeaserPdfModal';
@@ -1013,6 +1017,20 @@ export default function BrokerDeskView({
             <span>Add Seller Deal</span>
           </button>
         </div>
+      </div>
+
+      {/* Grand Stage Exits Brokerage Compliance Notice */}
+      <div
+        role="note"
+        aria-label="Brokerage compliance notice"
+        data-testid="broker-desk-compliance-notice"
+        className="rounded-lg border border-amber-200 bg-amber-50/75 px-4 py-3 flex items-start gap-3 text-xs text-[#0A1628]"
+      >
+        <ShieldCheck className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" aria-hidden="true" />
+        <p className="leading-relaxed">
+          <strong className="font-bold text-[#0A1628]">Grand Stage Exits Brokerage Compliance:</strong>{' '}
+          {GRAND_STAGE_COMPLIANCE_NOTICE.replace(/^Brokerage Compliance Notice:\s*/i, '')}
+        </p>
       </div>
 
       {/* KPI Strip */}
@@ -2261,7 +2279,7 @@ export default function BrokerDeskView({
                 </div>
               </div>
 
-              <div className="grid grid-cols-4 gap-3">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 <div>
                   <label htmlFor="deal-rent" className="block text-xs font-medium text-slate-700 mb-1">
                     Rent / Mo ($)

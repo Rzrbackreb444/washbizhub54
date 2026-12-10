@@ -444,7 +444,7 @@ export function buildMaintenanceChecklistPdfBytes(
   return new TextEncoder().encode(pdf);
 }
 
-export type PortfolioCleanbiGrade = 'A' | 'B' | 'C' | 'D';
+export type PortfolioCleanbiGrade = 'A' | 'B' | 'C' | 'Needs Work';
 
 export type LocationPerformanceTier =
   | 'Top Performer'
@@ -669,7 +669,7 @@ export function scoreToPortfolioCleanbiGrade(score: number): PortfolioCleanbiGra
   if (score >= 85) return 'A';
   if (score >= 70) return 'B';
   if (score >= 55) return 'C';
-  return 'D';
+  return 'Needs Work';
 }
 
 export function classifyLocationPerformanceTier(score: number): LocationPerformanceTier {
@@ -1724,4 +1724,457 @@ export function formatSignedPortfolioCurrency(value: number): string {
   const absFormatted = PORTFOLIO_USD_FORMATTER.format(Math.abs(value));
   return value > 0 ? `+${absFormatted}` : `-${absFormatted}`;
 }
+
+export type PortfolioForecastScenario = 'conservative' | 'base' | 'upside';
+export type PortfolioForecastGranularity = 'annual' | 'quarterly' | 'monthly';
+
+export interface PortfolioThreeYearForecastPoint {
+  period: string;
+  fullPeriodLabel: string;
+  yearNumber: 1 | 2 | 3;
+  calendarYear: number;
+  quarterIndex: number; // 1..12
+  monthStep: number; // 1..36 (end month for quarterly/annual buckets)
+  flatBaselineRevenue: number;
+  conservativeRevenue: number;
+  baseRevenue: number;
+  upsideRevenue: number;
+  projectedRent: number;
+  baseNetAfterRent: number;
+  upsideNetAfterRent: number;
+  conservativeNetAfterRent: number;
+  rentToRevenueBasePercent: number;
+  upsideSpreadDollars: number;
+  cumulativeConservativeRevenue: number;
+  cumulativeBaseRevenue: number;
+  cumulativeUpsideRevenue: number;
+  activeStoreCount: number;
+}
+
+export interface PortfolioThreeYearForecastYearSummary {
+  yearNumber: 1 | 2 | 3;
+  period: string;
+  fullPeriodLabel: string;
+  calendarYearLabel: string;
+  flatBaselineRevenue: number;
+  conservativeRevenue: number;
+  baseRevenue: number;
+  upsideRevenue: number;
+  projectedRent: number;
+  baseNetAfterRent: number;
+  rentToRevenueBasePercent: number;
+  yoyBaseGrowthPercent: number;
+  yoyUpsideGrowthPercent: number;
+  yoyConservativeGrowthPercent: number;
+  impliedPortfolioValueConservative: number;
+  impliedPortfolioValueBase: number;
+  impliedPortfolioValueUpside: number;
+}
+
+export interface PortfolioThreeYearForecastOptions {
+  syncedAddress?: string | null;
+  syncedCleanbiScore?: number | null;
+  referenceDate?: Date;
+  projectionAssumptions?: PortfolioProjectionAssumptions;
+  /** Optional user override for Base Case annual organic revenue growth (%) */
+  annualGrowthOverridePercent?: number | null;
+  /** Optional user override for annual lease escalation (%) */
+  leaseEscalationOverridePercent?: number | null;
+}
+
+export interface PortfolioThreeYearForecastResult {
+  summary: PortfolioSummaryMetrics;
+  currentAnnualRunRate: number;
+  currentAnnualRent: number;
+  currentPortfolioValue: number;
+  cleanbiBand: 'A' | 'B' | 'C';
+  conservativeAnnualRatePercent: number;
+  baseAnnualRatePercent: number;
+  upsideAnnualRatePercent: number;
+  leaseEscalationPercent: number;
+  cagrConservativePercent: number;
+  cagrBasePercent: number;
+  cagrUpsidePercent: number;
+  threeYearFlatBaseline: number;
+  threeYearTotalConservative: number;
+  threeYearTotalBase: number;
+  threeYearTotalUpside: number;
+  threeYearTotalRent: number;
+  threeYearBaseVsFlatDollars: number;
+  threeYearUpsideVsBaseDollars: number;
+  year3AnnualConservative: number;
+  year3AnnualBase: number;
+  year3AnnualUpside: number;
+  year3ExitValueConservative: number;
+  year3ExitValueBase: number;
+  year3ExitValueUpside: number;
+  yearSummaries: PortfolioThreeYearForecastYearSummary[];
+  quarterlySeries: PortfolioThreeYearForecastPoint[];
+  monthlySeries: PortfolioThreeYearForecastPoint[];
+  activeDrivers: string[];
+}
+
+function clampForecastRate(value: number, min: number, max: number): number {
+  if (!Number.isFinite(value)) return min;
+  return Math.max(min, Math.min(max, value));
+}
+
+function computeThreeYearCagrPercent(startValue: number, endValue: number): number {
+  if (!Number.isFinite(startValue) || startValue <= 0 || !Number.isFinite(endValue) || endValue <= 0) {
+    return 0;
+  }
+  const cagr = (Math.pow(endValue / startValue, 1 / 3) - 1) * 100;
+  return Math.round(cagr * 10) / 10;
+}
+
+/**
+ * Builds a deterministic 3-year (36-month / 12-quarter / 3-year) portfolio revenue
+ * forecast anchored to the filtered portfolio's live annualized run-rate, CLEANBI grade,
+ * active value-add levers, and lease escalation schedule.
+ */
+export function buildPortfolioThreeYearForecast(
+  locations: LocationRecord[],
+  equipment: EquipmentRecord[],
+  options?: PortfolioThreeYearForecastOptions
+): PortfolioThreeYearForecastResult {
+  const summary = buildPortfolioSummaryMetrics(locations, equipment, {
+    syncedAddress: options?.syncedAddress ?? null,
+    syncedCleanbiScore: options?.syncedCleanbiScore ?? null,
+  });
+
+  const referenceDate = options?.referenceDate ?? new Date();
+  const refYear = referenceDate.getFullYear();
+  const refMonth = referenceDate.getMonth();
+
+  const assumptions = options?.projectionAssumptions;
+  const cleanbiBand: 'A' | 'B' | 'C' =
+    assumptions?.cleanbiBand ??
+    (summary.averageCleanbiGrade === 'A'
+      ? 'A'
+      : summary.averageCleanbiGrade === 'B'
+        ? 'B'
+        : 'C');
+
+  const organicDefaultRate =
+    cleanbiBand === 'A' ? 0.065 : cleanbiBand === 'B' ? 0.045 : 0.028;
+
+  const hasCustomGrowth =
+    typeof options?.annualGrowthOverridePercent === 'number' &&
+    Number.isFinite(options.annualGrowthOverridePercent);
+
+  const baseOrganicRate = hasCustomGrowth
+    ? clampForecastRate((options!.annualGrowthOverridePercent as number) / 100, -0.1, 0.25)
+    : organicDefaultRate;
+
+  const chips = new Set(assumptions?.valueAddChips ?? []);
+  const activeDrivers: string[] = [
+    hasCustomGrowth
+      ? `Custom Base Growth (${(baseOrganicRate * 100).toFixed(1)}%/yr)`
+      : `CLEANBI Grade ${cleanbiBand} baseline (+${(baseOrganicRate * 100).toFixed(1)}%/yr)`,
+  ];
+
+  let chipLiftTarget = 0;
+  if (chips.has('vend_price_lift')) {
+    chipLiftTarget += 0.07;
+    activeDrivers.push('Vend Price Optimization');
+  }
+  if (chips.has('wdf')) {
+    chipLiftTarget += 0.12;
+    activeDrivers.push('Wash-Dry-Fold Expansion');
+  }
+  if (chips.has('pickup_delivery')) {
+    chipLiftTarget += 0.08;
+    activeDrivers.push('Pickup & Delivery Route');
+  }
+  if (chips.has('dexter_retool')) {
+    chipLiftTarget += 0.1;
+    activeDrivers.push('High-Spin Equipment Retool');
+  }
+
+  const extraDealLift =
+    typeof assumptions?.monthlyGrossLiftPercent === 'number' &&
+    Number.isFinite(assumptions.monthlyGrossLiftPercent) &&
+    assumptions.monthlyGrossLiftPercent > 0
+      ? Math.min(0.4, assumptions.monthlyGrossLiftPercent / 100)
+      : 0;
+  if (extraDealLift > 0) {
+    chipLiftTarget = Math.max(chipLiftTarget, extraDealLift);
+    activeDrivers.push(`Deal Simulator Lift (+${Math.round(extraDealLift * 100)}%)`);
+  }
+
+  const realEstateOwned =
+    Boolean(assumptions?.realEstateIncluded) ||
+    chips.has('real_estate_included') ||
+    summary.totalMonthlyRent <= 0;
+
+  const leaseEscalationRate = realEstateOwned
+    ? 0
+    : typeof options?.leaseEscalationOverridePercent === 'number' &&
+        Number.isFinite(options.leaseEscalationOverridePercent)
+      ? clampForecastRate(options.leaseEscalationOverridePercent / 100, 0, 0.1)
+      : typeof assumptions?.leaseEscalationPercent === 'number' &&
+          Number.isFinite(assumptions.leaseEscalationPercent)
+        ? clampForecastRate(assumptions.leaseEscalationPercent / 100, 0, 0.1)
+        : 0.03;
+
+  if (realEstateOwned && summary.locationCount > 0) {
+    activeDrivers.push('Owned RE / Zero Lease Escalation');
+  } else {
+    activeDrivers.push(`Lease Escalation (${(leaseEscalationRate * 100).toFixed(1)}%/yr)`);
+  }
+
+  // Three calibrated scenarios:
+  // - Conservative: modest inflation/vend creep below base organic rate
+  // - Base: organic CLEANBI growth + conservative 35% execution capture on active chips
+  // - Upside: full value-add capture (or standard +12% operational playbook if no chips active) + stronger demand compounding
+  const conservativeAnnualRate = clampForecastRate(
+    baseOrganicRate >= 0.035 ? Math.max(0.015, baseOrganicRate - 0.025) : baseOrganicRate - 0.02,
+    -0.12,
+    baseOrganicRate
+  );
+  const baseLeverLift = Math.min(0.2, chipLiftTarget * 0.35);
+  const upsideLeverLift = Math.min(0.45, Math.max(0.12, chipLiftTarget));
+  const upsideAnnualRate = clampForecastRate(baseOrganicRate + 0.025, baseOrganicRate + 0.015, 0.3);
+
+  const monthlySeries: PortfolioThreeYearForecastPoint[] = [];
+  let runningConservative = 0;
+  let runningBase = 0;
+  let runningUpside = 0;
+
+  for (let step = 1; step <= 36; step += 1) {
+    const absoluteMonth = refYear * 12 + refMonth + step;
+    const calendarYear = Math.floor(absoluteMonth / 12);
+    const monthIndex = ((absoluteMonth % 12) + 12) % 12;
+    const shortYear = String(calendarYear).slice(-2);
+    const weight = PORTFOLIO_SEASONAL_WEIGHTS[monthIndex];
+    const yearNumber = (Math.floor((step - 1) / 12) + 1) as 1 | 2 | 3;
+    const quarterIndex = Math.floor((step - 1) / 3) + 1;
+
+    const flatBaselineRevenue = Math.round(summary.totalMonthlyRevenue * weight);
+
+    // Value-add operational improvements ramp smoothly over the first 18 months
+    const rampProgress = Math.min(1, step / 18);
+
+    const rawConservative = Math.round(
+      summary.totalMonthlyRevenue * weight * Math.pow(1 + conservativeAnnualRate, step / 12)
+    );
+    const rawBase = Math.round(
+      summary.totalMonthlyRevenue *
+        weight *
+        Math.pow(1 + baseOrganicRate, step / 12) *
+        (1 + baseLeverLift * rampProgress)
+    );
+    const rawUpside = Math.round(
+      summary.totalMonthlyRevenue *
+        weight *
+        Math.pow(1 + upsideAnnualRate, step / 12) *
+        (1 + upsideLeverLift * rampProgress)
+    );
+
+    const conservativeRevenue = Math.max(0, rawConservative);
+    const baseRevenue = Math.max(conservativeRevenue, rawBase);
+    const upsideRevenue = Math.max(baseRevenue, rawUpside);
+
+    const projectedRent = Math.round(
+      summary.totalMonthlyRent * Math.pow(1 + leaseEscalationRate, yearNumber - 1)
+    );
+
+    runningConservative += conservativeRevenue;
+    runningBase += baseRevenue;
+    runningUpside += upsideRevenue;
+
+    const rentToRevenueBasePercent =
+      baseRevenue > 0 ? Math.round((projectedRent / baseRevenue) * 1000) / 10 : 0;
+
+    monthlySeries.push({
+      period: `${PORTFOLIO_MONTH_ABBR[monthIndex]} '${shortYear}`,
+      fullPeriodLabel: `${PORTFOLIO_MONTH_ABBR[monthIndex]} ${calendarYear} (Y${yearNumber})`,
+      yearNumber,
+      calendarYear,
+      quarterIndex,
+      monthStep: step,
+      flatBaselineRevenue,
+      conservativeRevenue,
+      baseRevenue,
+      upsideRevenue,
+      projectedRent,
+      baseNetAfterRent: baseRevenue - projectedRent,
+      upsideNetAfterRent: upsideRevenue - projectedRent,
+      conservativeNetAfterRent: conservativeRevenue - projectedRent,
+      rentToRevenueBasePercent,
+      upsideSpreadDollars: upsideRevenue - baseRevenue,
+      cumulativeConservativeRevenue: runningConservative,
+      cumulativeBaseRevenue: runningBase,
+      cumulativeUpsideRevenue: runningUpside,
+      activeStoreCount: summary.activeLocationCount,
+    });
+  }
+
+  // Roll up 12 exact quarterly points so quarterly sums reconcile 100% with monthly series
+  const quarterlySeries: PortfolioThreeYearForecastPoint[] = [];
+  for (let q = 0; q < 12; q += 1) {
+    const slice = monthlySeries.slice(q * 3, q * 3 + 3);
+    const first = slice[0];
+    const last = slice[slice.length - 1];
+    const yearNumber = (Math.floor(q / 4) + 1) as 1 | 2 | 3;
+    const quarterInYear = (q % 4) + 1;
+
+    const flatBaselineRevenue = slice.reduce((acc, pt) => acc + pt.flatBaselineRevenue, 0);
+    const conservativeRevenue = slice.reduce((acc, pt) => acc + pt.conservativeRevenue, 0);
+    const baseRevenue = slice.reduce((acc, pt) => acc + pt.baseRevenue, 0);
+    const upsideRevenue = slice.reduce((acc, pt) => acc + pt.upsideRevenue, 0);
+    const projectedRent = slice.reduce((acc, pt) => acc + pt.projectedRent, 0);
+
+    const rentToRevenueBasePercent =
+      baseRevenue > 0 ? Math.round((projectedRent / baseRevenue) * 1000) / 10 : 0;
+
+    quarterlySeries.push({
+      period: `Y${yearNumber} Q${quarterInYear}`,
+      fullPeriodLabel: `Year ${yearNumber} Q${quarterInYear} (${first.period} – ${last.period})`,
+      yearNumber,
+      calendarYear: last.calendarYear,
+      quarterIndex: q + 1,
+      monthStep: last.monthStep,
+      flatBaselineRevenue,
+      conservativeRevenue,
+      baseRevenue,
+      upsideRevenue,
+      projectedRent,
+      baseNetAfterRent: baseRevenue - projectedRent,
+      upsideNetAfterRent: upsideRevenue - projectedRent,
+      conservativeNetAfterRent: conservativeRevenue - projectedRent,
+      rentToRevenueBasePercent,
+      upsideSpreadDollars: upsideRevenue - baseRevenue,
+      cumulativeConservativeRevenue: last.cumulativeConservativeRevenue,
+      cumulativeBaseRevenue: last.cumulativeBaseRevenue,
+      cumulativeUpsideRevenue: last.cumulativeUpsideRevenue,
+      activeStoreCount: summary.activeLocationCount,
+    });
+  }
+
+  // Valuation scaling anchored to current portfolio valuation (SDE multiple + equipment floor)
+  const currentAnnualRunRate = summary.totalAnnualRevenue;
+  const currentAnnualRent = summary.totalAnnualRent;
+  const currentPortfolioValue = summary.totalPortfolioValue;
+
+  const scaleImpliedPortfolioValue = (projectedAnnualRev: number, projectedAnnualRent: number): number => {
+    if (currentPortfolioValue <= 0 || currentAnnualRunRate <= 0) {
+      return currentPortfolioValue;
+    }
+    const baseNetRatio = Math.max(0.25, (currentAnnualRunRate - currentAnnualRent) / currentAnnualRunRate);
+    const projNetRatio =
+      projectedAnnualRev > 0
+        ? Math.max(0.2, (projectedAnnualRev - projectedAnnualRent) / projectedAnnualRev)
+        : baseNetRatio;
+    const revenueFactor = projectedAnnualRev / currentAnnualRunRate;
+    // Blend 75% revenue expansion + 25% operating leverage (rent ratio improvement)
+    const operatingLeverage = projNetRatio / baseNetRatio;
+    const compositeFactor = 0.75 * revenueFactor + 0.25 * (revenueFactor * operatingLeverage);
+    return Math.max(0, Math.round(currentPortfolioValue * compositeFactor));
+  };
+
+  // Roll up 3 annual year summaries reconciling exactly with the 36 monthly buckets
+  const yearSummaries: PortfolioThreeYearForecastYearSummary[] = [];
+  let prevConservative = currentAnnualRunRate;
+  let prevBase = currentAnnualRunRate;
+  let prevUpside = currentAnnualRunRate;
+
+  for (let y = 0; y < 3; y += 1) {
+    const yearNumber = (y + 1) as 1 | 2 | 3;
+    const slice = monthlySeries.slice(y * 12, y * 12 + 12);
+    const first = slice[0];
+    const last = slice[slice.length - 1];
+
+    const flatBaselineRevenue = slice.reduce((acc, pt) => acc + pt.flatBaselineRevenue, 0);
+    const conservativeRevenue = slice.reduce((acc, pt) => acc + pt.conservativeRevenue, 0);
+    const baseRevenue = slice.reduce((acc, pt) => acc + pt.baseRevenue, 0);
+    const upsideRevenue = slice.reduce((acc, pt) => acc + pt.upsideRevenue, 0);
+    const projectedRent = slice.reduce((acc, pt) => acc + pt.projectedRent, 0);
+
+    const rentToRevenueBasePercent =
+      baseRevenue > 0 ? Math.round((projectedRent / baseRevenue) * 1000) / 10 : 0;
+
+    const yoyConservativeGrowthPercent =
+      prevConservative > 0
+        ? Math.round(((conservativeRevenue - prevConservative) / prevConservative) * 1000) / 10
+        : 0;
+    const yoyBaseGrowthPercent =
+      prevBase > 0 ? Math.round(((baseRevenue - prevBase) / prevBase) * 1000) / 10 : 0;
+    const yoyUpsideGrowthPercent =
+      prevUpside > 0 ? Math.round(((upsideRevenue - prevUpside) / prevUpside) * 1000) / 10 : 0;
+
+    const calendarYearLabel =
+      first.calendarYear === last.calendarYear
+        ? String(first.calendarYear)
+        : `${first.calendarYear}–${String(last.calendarYear).slice(-2)}`;
+
+    yearSummaries.push({
+      yearNumber,
+      period: `Year ${yearNumber}`,
+      fullPeriodLabel: `Year ${yearNumber} (${first.period} – ${last.period})`,
+      calendarYearLabel,
+      flatBaselineRevenue,
+      conservativeRevenue,
+      baseRevenue,
+      upsideRevenue,
+      projectedRent,
+      baseNetAfterRent: baseRevenue - projectedRent,
+      rentToRevenueBasePercent,
+      yoyBaseGrowthPercent,
+      yoyUpsideGrowthPercent,
+      yoyConservativeGrowthPercent,
+      impliedPortfolioValueConservative: scaleImpliedPortfolioValue(conservativeRevenue, projectedRent),
+      impliedPortfolioValueBase: scaleImpliedPortfolioValue(baseRevenue, projectedRent),
+      impliedPortfolioValueUpside: scaleImpliedPortfolioValue(upsideRevenue, projectedRent),
+    });
+
+    prevConservative = conservativeRevenue;
+    prevBase = baseRevenue;
+    prevUpside = upsideRevenue;
+  }
+
+  const threeYearFlatBaseline = yearSummaries.reduce((acc, y) => acc + y.flatBaselineRevenue, 0);
+  const threeYearTotalConservative = yearSummaries.reduce((acc, y) => acc + y.conservativeRevenue, 0);
+  const threeYearTotalBase = yearSummaries.reduce((acc, y) => acc + y.baseRevenue, 0);
+  const threeYearTotalUpside = yearSummaries.reduce((acc, y) => acc + y.upsideRevenue, 0);
+  const threeYearTotalRent = yearSummaries.reduce((acc, y) => acc + y.projectedRent, 0);
+
+  const year3 = yearSummaries[2];
+
+  return {
+    summary,
+    currentAnnualRunRate,
+    currentAnnualRent,
+    currentPortfolioValue,
+    cleanbiBand,
+    conservativeAnnualRatePercent: Math.round(conservativeAnnualRate * 1000) / 10,
+    baseAnnualRatePercent: Math.round(baseOrganicRate * 1000) / 10,
+    upsideAnnualRatePercent: Math.round(upsideAnnualRate * 1000) / 10,
+    leaseEscalationPercent: Math.round(leaseEscalationRate * 1000) / 10,
+    cagrConservativePercent: computeThreeYearCagrPercent(
+      currentAnnualRunRate,
+      year3.conservativeRevenue
+    ),
+    cagrBasePercent: computeThreeYearCagrPercent(currentAnnualRunRate, year3.baseRevenue),
+    cagrUpsidePercent: computeThreeYearCagrPercent(currentAnnualRunRate, year3.upsideRevenue),
+    threeYearFlatBaseline,
+    threeYearTotalConservative,
+    threeYearTotalBase,
+    threeYearTotalUpside,
+    threeYearTotalRent,
+    threeYearBaseVsFlatDollars: threeYearTotalBase - threeYearFlatBaseline,
+    threeYearUpsideVsBaseDollars: threeYearTotalUpside - threeYearTotalBase,
+    year3AnnualConservative: year3.conservativeRevenue,
+    year3AnnualBase: year3.baseRevenue,
+    year3AnnualUpside: year3.upsideRevenue,
+    year3ExitValueConservative: year3.impliedPortfolioValueConservative,
+    year3ExitValueBase: year3.impliedPortfolioValueBase,
+    year3ExitValueUpside: year3.impliedPortfolioValueUpside,
+    yearSummaries,
+    quarterlySeries,
+    monthlySeries,
+    activeDrivers,
+  };
+}
+
 

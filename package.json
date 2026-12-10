@@ -9,7 +9,8 @@
     "build": "vite build",
     "preview": "vite preview --host 0.0.0.0 --port 3000",
     "lint": "tsc --noEmit",
-    "test": "tsx --test $(find server src tests -name '*.test.ts' | sort)"
+    "test": "tsx --test $(find server src tests -name '*.test.ts' | sort)",
+    "test:smoke": "tsx --test tests/route-smoke.test.ts"
   },
   "dependencies": {
     "@google/genai": "^3.6.1",
@@ -17,6 +18,7 @@
     "dotenv": "^18.0.10",
     "drizzle-kit": "^0.31.11",
     "drizzle-orm": "^0.45.4",
+    "exceljs": "^4.4.0",
     "express": "^5.3.0",
     "firebase-admin": "^14.5.1",
     "pg": "^8.23.1",
@@ -39,9 +41,11 @@
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "recharts": "^3.11.2",
+    "sharp": "^0.35.6",
     "tailwindcss": "^4.1.0",
     "tsx": "^4.23.15",
     "typescript": "^5.7.3",
-    "vite": "^6.2.0"
+    "vite": "^6.2.0",
+    "vite-plugin-pwa": "^2.0.0"
   }
 }

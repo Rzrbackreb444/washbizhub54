@@ -91,7 +91,7 @@ export default function SbaGuardrailsPanel({
           </p>
         </div>
         <span className="text-[11px] font-mono text-slate-500 tabular-nums">
-          4 Live Lender Checks
+          6 Live Doctrine &amp; SBA Checks
         </span>
       </div>
 
@@ -377,7 +377,131 @@ export default function SbaGuardrailsPanel({
             {leaseHardStop.detail}
           </p>
         </div>
+
+        {/* 5. SBA SOP 50 10 8.1 (Effective October 1, 2026) */}
+        <div
+          className={`rounded-md border p-3.5 flex flex-col justify-between gap-2.5 ${
+            guardrails.sbaSop501081.tone === 'red'
+              ? 'bg-red-50/80 border-red-300'
+              : guardrails.sbaSop501081.tone === 'yellow'
+                ? 'bg-amber-50/70 border-amber-200'
+                : 'bg-[#F9FBFD] border-slate-200'
+          }`}
+        >
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 text-xs font-bold text-[#1B365D]">
+                {guardrails.sbaSop501081.compliant ? (
+                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700 shrink-0" aria-hidden="true" />
+                ) : (
+                  <AlertTriangle className="w-3.5 h-3.5 text-red-700 shrink-0" aria-hidden="true" />
+                )}
+                <span>SBA SOP 50 10 8.1 (Eff. Oct 1, 2026)</span>
+              </div>
+              <span
+                className={`text-[11px] font-bold px-2 py-0.5 rounded border ${
+                  guardrails.sbaSop501081.tone === 'green'
+                    ? 'text-emerald-800 bg-emerald-50 border-emerald-200'
+                    : guardrails.sbaSop501081.tone === 'yellow'
+                      ? 'text-amber-900 bg-amber-50 border-amber-200'
+                      : 'text-red-900 bg-red-50 border-red-200'
+                }`}
+              >
+                {guardrails.sbaSop501081.badgeLabel}
+              </span>
+            </div>
+
+            <div className="flex flex-wrap items-baseline justify-between gap-2 font-mono tabular-nums">
+              <span className="text-base font-extrabold text-[#0A1628]">
+                {guardrails.sbaSop501081.downPaymentPercent.toFixed(0)}% Equity ·{' '}
+                {guardrails.sbaSop501081.dscr.toFixed(2)}x DSCR
+              </span>
+              <span className="text-[11px] text-slate-500">Floor: 10% · 1.25x</span>
+            </div>
+          </div>
+
+          <p className="text-[11px] text-slate-600 leading-relaxed">
+            {guardrails.sbaSop501081.detail}
+          </p>
+        </div>
+
+        {/* 6. Recast Net & Payback Test */}
+        <div
+          className={`rounded-md border p-3.5 flex flex-col justify-between gap-2.5 ${
+            guardrails.recastPayback.tone === 'red'
+              ? 'bg-red-50/80 border-red-300'
+              : guardrails.recastPayback.tone === 'yellow'
+                ? 'bg-amber-50/70 border-amber-200'
+                : 'bg-[#F9FBFD] border-slate-200'
+          }`}
+        >
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 text-xs font-bold text-[#1B365D]">
+                <Wallet className="w-3.5 h-3.5 text-[#2BB3A3] shrink-0" aria-hidden="true" />
+                <span>Recast Net &amp; Payback Test</span>
+              </div>
+              <span
+                className={`text-[11px] font-bold px-2 py-0.5 rounded border ${
+                  guardrails.recastPayback.tone === 'green'
+                    ? 'text-emerald-800 bg-emerald-50 border-emerald-200'
+                    : guardrails.recastPayback.tone === 'yellow'
+                      ? 'text-amber-900 bg-amber-50 border-amber-200'
+                      : 'text-red-900 bg-red-50 border-red-200'
+                }`}
+              >
+                {guardrails.recastPayback.badgeLabel}
+              </span>
+            </div>
+
+            <div className="flex flex-wrap items-baseline justify-between gap-2 font-mono tabular-nums">
+              <span className="text-base font-extrabold text-[#0A1628]">
+                {guardrails.recastPayback.paybackYears !== null
+                  ? `${guardrails.recastPayback.paybackYears.toFixed(1)} yrs payback`
+                  : 'N/A'}
+              </span>
+              <span className="text-[11px] text-slate-500">
+                {guardrails.recastPayback.realEstateIncluded
+                  ? 'vs. Owned Real Estate'
+                  : `vs. ${guardrails.recastPayback.guaranteedLeaseYears} yrs lease`}
+              </span>
+            </div>
+          </div>
+
+          <p className="text-[11px] text-slate-600 leading-relaxed">
+            {guardrails.recastPayback.detail}
+          </p>
+        </div>
       </div>
+
+      {/* Critical CLEANBI Red-Flag Caps (Laundromat Doctrine Enforcement) */}
+      {guardrails.cleanbiCaps.capsTriggered.length > 0 && (
+        <div
+          role="status"
+          className="rounded-md bg-amber-50/90 border border-amber-300 px-3.5 py-3 space-y-2"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 text-xs font-bold text-amber-950">
+              <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0" aria-hidden="true" />
+              <span>Doctrine CLEANBI™ Red-Flag Cap Active</span>
+            </div>
+            <span className="font-mono text-xs font-extrabold tabular-nums text-amber-950">
+              Effective Score Capped at {guardrails.cleanbiCaps.cappedScore}/100 (Grade{' '}
+              {guardrails.cleanbiCaps.effectiveGrade})
+            </span>
+          </div>
+          <ul className="space-y-1 text-[11px] text-amber-900">
+            {guardrails.cleanbiCaps.capsTriggered.map((cap) => (
+              <li key={cap.id} className="flex flex-wrap items-baseline justify-between gap-2">
+                <span>
+                  <strong className="font-semibold">{cap.ruleLabel}:</strong> {cap.explanation}
+                </span>
+                <span className="font-mono font-bold shrink-0">{cap.actualValueLabel}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
     </section>
   );
 }

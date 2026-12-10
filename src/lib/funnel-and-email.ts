@@ -33,7 +33,12 @@ export interface EmailLogInput {
     | 'funding_inquiry_admin_alert'
     | 'broker_deal_review_alert'
     | 'abandoned_cart_recovery'
-    | 'cleanbi_activity_admin_alert';
+    | 'cleanbi_activity_admin_alert'
+    | 'grand_stage_exits_broker_inquiry'
+    | 'grand_stage_exits_seller_receipt'
+    | 'team_otp_login'
+    | 'bov_client_report'
+    | 'custom_broker_outreach';
   to: string;
   subject: string;
   status: 'sent' | 'failed' | 'queued';

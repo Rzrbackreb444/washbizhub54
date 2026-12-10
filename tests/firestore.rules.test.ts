@@ -90,6 +90,8 @@ const ALL_EXPECTED_COLLECTIONS = [
   'match /site_visits/{visitId}',
   'match /checkout_carts/{cartId}',
   'match /activity_alerts/{alertId}',
+  'match /cleanbi_address_cache/{cacheId}',
+  'match /broker_inquiries/{inquiryId}',
 ] as const;
 
 test('firestore.rules covers every expected collection with zero undocumented match blocks', () => {
@@ -127,6 +129,7 @@ test('every admin-only / PII collection denies unauthenticated get and restricts
     'match /site_visits/{visitId}',
     'match /checkout_carts/{cartId}',
     'match /activity_alerts/{alertId}',
+    'match /broker_inquiries/{inquiryId}',
   ];
 
   for (const header of adminReadCollections) {
@@ -249,4 +252,14 @@ test('analytics, checkout_carts, and activity_alerts enforce append-only visits,
   assert.match(alertBlock, /isValidActivityAlert\(incoming\(\)\)/);
   assert.match(alertBlock, /incoming\(\)\.read\s*==\s*false/);
   assert.match(alertBlock, /affectedKeys\(\)\.hasOnly\(\['read', 'updatedAt'\]\)/);
+});
+
+test('cleanbi_address_cache enforces deterministic SHA-256 hash IDs, forbids listing, requires live_google_maps native map, and restricts delete to admin', () => {
+  const cacheBlock = extractMatchBlock(RULES_TEXT, 'match /cleanbi_address_cache/{cacheId}');
+  assert.match(cacheBlock, /cacheId\.matches\('\^cc_\[a-f0-9\]\{40\}\$'\)/);
+  assert.match(cacheBlock, /allow list:\s*if\s*false;/);
+  assert.match(cacheBlock, /isValidCleanbiAddressCache\(incoming\(\)\)/);
+  assert.match(cacheBlock, /incoming\(\)\.normalizedAddress\s*==\s*existing\(\)\.normalizedAddress/);
+  assert.match(cacheBlock, /allow delete:[\s\S]*?isAdmin\(\)/);
+  assert.match(RULES_TEXT, /data\.payload\.enrichmentMode\s*==\s*'live_google_maps'/);
 });

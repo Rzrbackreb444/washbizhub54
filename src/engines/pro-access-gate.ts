@@ -19,8 +19,20 @@ import { ADMIN_EMAILS, isAdminUser, isVerifiedAdminUser } from '../lib/admin-acc
 
 export const PRO_ADMIN_EMAILS = ADMIN_EMAILS;
 
-export const PRO_SUBSCRIPTION_TIERS = ['pro_monthly', 'broker_elite'] as const;
+export const PRO_SUBSCRIPTION_TIERS = [
+  'pro_monthly',
+  'pro_annual',
+  'broker_elite',
+  'broker_elite_annual',
+] as const;
 export type ProSubscriptionTierId = (typeof PRO_SUBSCRIPTION_TIERS)[number];
+
+export const SERVICE_GUY_SUBSCRIPTION_TIERS = [
+  'service_guy_pro',
+  'service_guy_pro_annual',
+  ...PRO_SUBSCRIPTION_TIERS,
+] as const;
+export type ServiceGuySubscriptionTierId = (typeof SERVICE_GUY_SUBSCRIPTION_TIERS)[number];
 
 export const FREE_HOMEPAGE_ASKING_PRICE_CAP = 750_000;
 export const FREE_SIMULATOR_PRO_PRICE_CAP = FREE_HOMEPAGE_ASKING_PRICE_CAP;
@@ -52,7 +64,7 @@ export interface ProAccessDecision {
   unlocked: boolean;
   isAdmin: boolean;
   reason: 'broker_admin' | 'active_subscription' | 'upgrade_required';
-  tierId: 'broker_admin' | 'pro_monthly' | 'broker_elite' | 'free';
+  tierId: 'broker_admin' | ProSubscriptionTierId | 'free';
   badgeLabel: string;
   maxFreeAskingPrice: number;
   maxHomepageAskingPrice: number;
@@ -72,7 +84,28 @@ export function isActiveProSubscription(
   const normalizedTier = tierId.trim().toLowerCase();
   const normalizedStatus = status.trim().toLowerCase();
   const validTier =
-    normalizedTier === 'pro_monthly' || normalizedTier === 'broker_elite';
+    normalizedTier === 'pro_monthly' ||
+    normalizedTier === 'pro_annual' ||
+    normalizedTier === 'broker_elite' ||
+    normalizedTier === 'broker_elite_annual';
+  const validStatus = normalizedStatus === 'active' || normalizedStatus === 'trialing';
+  return validTier && validStatus;
+}
+
+export function isActiveServiceGuySubscription(
+  tierId?: string | null,
+  status?: string | null
+): tierId is ServiceGuySubscriptionTierId {
+  if (!tierId || !status) return false;
+  const normalizedTier = tierId.trim().toLowerCase();
+  const normalizedStatus = status.trim().toLowerCase();
+  const validTier =
+    normalizedTier === 'service_guy_pro' ||
+    normalizedTier === 'service_guy_pro_annual' ||
+    normalizedTier === 'pro_monthly' ||
+    normalizedTier === 'pro_annual' ||
+    normalizedTier === 'broker_elite' ||
+    normalizedTier === 'broker_elite_annual';
   const validStatus = normalizedStatus === 'active' || normalizedStatus === 'trialing';
   return validTier && validStatus;
 }
@@ -116,12 +149,20 @@ export function evaluateProAccess(input: ProAccessInput): ProAccessDecision {
 
   if (isActiveProSubscription(input.subscriptionTierId, input.subscriptionStatus)) {
     const tier = input.subscriptionTierId.trim().toLowerCase() as ProSubscriptionTierId;
+    const isElite = tier === 'broker_elite' || tier === 'broker_elite_annual';
+    const isAnnual = tier === 'pro_annual' || tier === 'broker_elite_annual';
     return {
       unlocked: true,
       isAdmin: false,
       reason: 'active_subscription',
       tierId: tier,
-      badgeLabel: tier === 'broker_elite' ? 'Broker / Elite Active' : 'Pro Active ($149/mo)',
+      badgeLabel: isElite
+        ? isAnnual
+          ? 'Broker / Elite Annual Active'
+          : 'Broker / Elite Active'
+        : isAnnual
+          ? 'Operator Pro Annual Active'
+          : 'Operator Pro Active ($149/mo)',
       maxFreeAskingPrice: PRO_MAX_ASKING_PRICE,
       maxHomepageAskingPrice: PRO_MAX_ASKING_PRICE,
       homepageProLeversLocked: false,

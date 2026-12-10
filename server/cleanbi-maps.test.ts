@@ -17,18 +17,31 @@ test('haversineMiles calculates accurate statute mile distances', () => {
   assert.equal(haversineMiles(32.7767, -96.797, 32.7767, -96.797), 0);
 });
 
-test('isLikelyLaundromat excludes carpet, gutter, insulation, and janitorial contractors', () => {
+test('isLikelyLaundromat excludes carpet, gutter, insulation, dry-cleaner-only, and janitorial contractors', () => {
   assert.equal(isLikelyLaundromat('Midtown Coin Laundry'), true);
   assert.equal(isLikelyLaundromat('Washateria Express & Wash-Dry-Fold'), true);
+  assert.equal(isLikelyLaundromat('Bluegrass Laundromat & Dry Cleaning'), true);
+  assert.equal(isLikelyLaundromat('Prestige Dry Cleaners'), false);
+  assert.equal(isLikelyLaundromat('Apex Tailors & Alterations'), false);
+  assert.equal(isLikelyLaundromat('Cintas Uniform Rental'), false);
   assert.equal(isLikelyLaundromat('Gold Star Carpet Service'), false);
   assert.equal(isLikelyLaundromat('Sunset Gutter Cleaning Dallas'), false);
   assert.equal(isLikelyLaundromat('Dallas PrairieShield Insulation Contractor'), false);
   assert.equal(isLikelyLaundromat('Texas Cleaning Services'), false);
 });
 
-test('bucketCompetitorsByRadius sorts by distance, excludes closed/non-laundromat/out-of-range, and counts 1/3/5 mi', () => {
+test('bucketCompetitorsByRadius sorts by distance, excludes subject store itself + closed/non-laundromat/out-of-range, and counts 1/3/5 mi', () => {
   const origin = { lat: 32.7767, lng: -96.797 };
   const rawPlaces = [
+    {
+      id: 'p-self',
+      displayName: { text: 'Subject Store Coin Laundry' },
+      formattedAddress: '100 Subject Blvd, Dallas, TX',
+      location: { latitude: 32.7768, longitude: -96.797 }, // ~0.01 mi — subject property itself!
+      rating: 4.8,
+      userRatingCount: 150,
+      businessStatus: 'OPERATIONAL',
+    },
     {
       id: 'p-3mi',
       displayName: { text: 'Midtown Coin Laundry' },
@@ -79,7 +92,9 @@ test('bucketCompetitorsByRadius sorts by distance, excludes closed/non-laundroma
     },
   ];
 
-  const { competitors, radiusCounts } = bucketCompetitorsByRadius(origin, rawPlaces);
+  const { competitors, radiusCounts } = bucketCompetitorsByRadius(origin, rawPlaces, {
+    subjectAddress: '100 Subject Blvd, Dallas, TX',
+  });
   assert.equal(competitors.length, 3);
   assert.equal(competitors[0].placeId, 'p-1mi');
   assert.equal(competitors[1].placeId, 'p-3mi');

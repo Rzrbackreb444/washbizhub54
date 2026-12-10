@@ -11,6 +11,12 @@ import {
   renderBrokerDealReviewAdminAlert,
   type EmailDispatchRecord,
 } from '../services/emailService.ts';
+import {
+  extractStateCodeFromAddress,
+  forwardLeadToGrandStageCrm,
+  type GrandStageLeadInput,
+  type GrandStageWebhookDispatchResult,
+} from '../services/grandStageWebhook.ts';
 
 interface RateBucket {
   count: number;
@@ -31,6 +37,7 @@ export interface BrokerDealReviewRouterDeps {
     lead: BrokerDealReviewInput;
     appBaseUrl: string;
   }) => Promise<EmailDispatchRecord>;
+  forwardToCrm?: (input: GrandStageLeadInput) => Promise<GrandStageWebhookDispatchResult>;
   resolveAppBaseUrl?: (req: Request) => string;
   rateLimitMax?: number;
 }
@@ -92,11 +99,12 @@ async function defaultSendAdminEmail(params: {
 }
 
 /**
- * Inline Pre-LOI Broker Deal Review router.
- * Mounted at `/api/broker/deal-review-lead` (handles `POST /`).
+ * Inline Pre-LOI Broker Deal Review & Broker / Elite Desk Inquiry router.
+ * Mounted at `/api/broker/deal-review-lead` and `/api/broker/elite-inquiry` (handles `POST /`).
  *
- * Strictly validates via Zod (`brokerDealReviewSchema`), writes to Firestore `brokerLeads`
- * (`source: 'deal_analyzer_review'`), and triggers a Resend email alert to `nick@washbizhub.com`.
+ * Strictly validates via Zod (`brokerDealReviewSchema`), writes to Firestore `brokerLeads`,
+ * triggers a Resend email alert to `nick@washbizhub.com`, and forwards structured lead payloads
+ * to `GRAND_STAGE_EXITS_CRM_WEBHOOK_URL` when configured.
  */
 export function createBrokerDealReviewRouter(
   deps: BrokerDealReviewRouterDeps = {}
@@ -106,6 +114,7 @@ export function createBrokerDealReviewRouter(
   const maxRequests = deps.rateLimitMax ?? RATE_MAX_REQUESTS;
   const saveLead = deps.saveLead ?? recordBrokerDealReviewLeadInFirestore;
   const sendAdminEmail = deps.sendAdminEmail ?? defaultSendAdminEmail;
+  const forwardToCrm = deps.forwardToCrm ?? forwardLeadToGrandStageCrm;
   const resolveBaseUrl = deps.resolveAppBaseUrl ?? defaultResolveBaseUrl;
 
   router.post('/', async (req: Request, res: Response) => {
@@ -155,6 +164,32 @@ export function createBrokerDealReviewRouter(
         emailLog,
       });
 
+      const resolvedTargetState =
+        lead.targetState || extractStateCodeFromAddress(lead.address);
+      const budgetFormatted =
+        lead.askingPrice > 0
+          ? `$${Math.round(lead.askingPrice).toLocaleString('en-US')}`
+          : 'TBD';
+
+      const grandStageWebhookResult = await forwardToCrm({
+        leadType: 'broker_elite_inquiry',
+        leadId: saved.ok ? saved.docId : leadId,
+        source: lead.source,
+        name: lead.name,
+        email: lead.email,
+        phone: lead.phone,
+        targetState: resolvedTargetState,
+        budget: budgetFormatted,
+        timeline: lead.timeline || 'Pre-LOI / Broker Review',
+        cleanbiGrade: lead.cleanbiGrade || '',
+        propertyAddress: lead.address,
+        metadata: {
+          askingPrice: lead.askingPrice,
+          cleanbiScore: lead.cleanbiScore,
+          notes: lead.notes,
+        },
+      });
+
       if (!saved.ok) {
         res.status(502).json({
           ok: false,
@@ -170,6 +205,11 @@ export function createBrokerDealReviewRouter(
         leadId: saved.docId,
         source: lead.source,
         emailStatus: emailLog.status,
+        grandStageWebhookResult: {
+          status: grandStageWebhookResult.status,
+          forwarded: grandStageWebhookResult.forwarded,
+          fallbackActive: grandStageWebhookResult.fallbackActive,
+        },
         message:
           'Your Pre-LOI Broker Deal Review request has been logged and sent directly to Nicholas Kremers (nick@washbizhub.com).',
       });

@@ -49,6 +49,7 @@ import type { CleanbiLiveLookupResponse } from '../types/cleanbi-live';
 import type { EquipmentRecord, LocationRecord } from '../types/washbiz';
 import {
   extractUsStateCode,
+  runWaterBillRevenueAudit,
   utilityRatesSourceSchema,
   type CensusDemographicsResult,
   type ConfidenceScoreBreakdown,
@@ -115,27 +116,110 @@ function cloneDefaultEquipmentInput(): EquipmentValuationInput {
   };
 }
 
-function loadPersistedState(): PersistedActiveDealState {
-  const fallback: PersistedActiveDealState = {
-    syncedLocation: null,
-    simProInput: { ...DEFAULT_DEAL_SIMULATOR_PRO_INPUT },
-    levers: { ...DEFAULT_DEAL_LEVERS, valueAddChips: [...DEFAULT_DEAL_LEVERS.valueAddChips] },
+const FORT_SMITH_DEFAULT_ADDRESS = '3113 Phoenix Ave, Fort Smith, AR 72903';
+
+function createFortSmithDefaultState(): PersistedActiveDealState {
+  const baseSim: DealSimulatorProInput = {
+    ...DEFAULT_DEAL_SIMULATOR_PRO_INPUT,
+    propertyLabel: FORT_SMITH_DEFAULT_ADDRESS,
+    askingPrice: 540_000,
+    monthlyGrossRevenue: 29_500,
+    monthlyRent: 4_800,
+    monthlyWaterSewerBill: 2_650,
+    monthlyGasElectricBill: 3_100,
+    monthlyPayroll: 2_400,
+    baseAvgVendPrice: 4.5,
+    gallonsPerWashCycle: 24,
+  };
+
+  const verifiedWaterAudit = runWaterBillRevenueAudit({
+    monthlyWaterSpend: baseSim.monthlyWaterSewerBill,
+    monthlyUsage: 156_000,
+    unit: 'gallons',
+    avgVendPrice: baseSim.baseAvgVendPrice,
+    avgGallonsPerTurn: baseSim.gallonsPerWashCycle,
+    statedMonthlyRevenue: baseSim.monthlyGrossRevenue,
+  });
+
+  const syncedLocation: SyncedCleanbiLocation = {
+    address: FORT_SMITH_DEFAULT_ADDRESS,
+    grade: 'A-',
+    score: 86,
+    renterDensityPercent: 61,
+    medianHouseholdIncome: 51_400,
+    competitorsWithin1_5Miles: 2,
+    estimatedPopulation1Mile: 14_800,
+    marketSignal: 'Strong Renter Core · Low Rival Pressure',
+    regionalBenchmarkMonthlyGross: 29_500,
+    regionalBenchmarkMonthlyRent: 4_800,
+    regionalWaterCostPerKGal: 10.5,
+    coordinates: { lat: 35.3519, lng: -94.3985 },
+    syncedAt: '2026-01-15T12:00:00.000Z',
+  };
+
+  const utilityRates: UtilityRatesResult = {
+    state: 'AR',
+    electricCentsPerKwh: 10.12,
+    gasDollarsPerMcf: 10.85,
+    period: '2025-12',
+    source: 'eia_published_baseline',
+    fetchedAt: '2026-01-15T12:00:00.000Z',
+  };
+
+  const censusDemographics: CensusDemographicsResult = {
+    tractFips: '05131001102',
+    renterOccupiedPct: 61.2,
+    medianHouseholdIncome: 51_400,
+    avgHouseholdSize: 2.52,
+    totalHousingUnits: 2_180,
+    vintage: 'ACS 5-Year 2023',
+    source: 'census_acs_live',
+  };
+
+  return {
+    syncedLocation,
+    simProInput: baseSim,
+    levers: {
+      ...DEFAULT_DEAL_LEVERS,
+      cleanbiBand: 'A',
+      leaseTerm: '10_plus',
+      equipmentAge: '6_10',
+      booksVerification: 'hybrid',
+      valueAddChips: [...DEFAULT_DEAL_LEVERS.valueAddChips],
+    },
     viewPerspective: 'buyer',
     equipmentInput: cloneDefaultEquipmentInput(),
     workingCapitalReserve: DEFAULT_WORKING_CAPITAL_DOLLARS,
-    utilityRates: null,
-    censusDemographics: null,
-    waterAudit: null,
-    financialsVerified: false,
-    machineMixVerified: false,
-    leaseAndTaxConfirmed: false,
+    utilityRates,
+    censusDemographics,
+    waterAudit: verifiedWaterAudit,
+    financialsVerified: true,
+    machineMixVerified: true,
+    leaseAndTaxConfirmed: true,
   };
+}
+
+function loadPersistedState(): PersistedActiveDealState {
+  const fallback = createFortSmithDefaultState();
   if (typeof window === 'undefined') return fallback;
 
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) return fallback;
     const parsed = JSON.parse(raw) as Partial<PersistedActiveDealState>;
+
+    // Upgrade untouched legacy empty default state to the verified 94% Fort Smith showcase
+    const isUntouchedLegacyDefault =
+      !parsed.syncedLocation &&
+      !parsed.financialsVerified &&
+      !parsed.machineMixVerified &&
+      !parsed.waterAudit &&
+      !parsed.leaseAndTaxConfirmed &&
+      (!parsed.simProInput?.propertyLabel ||
+        parsed.simProInput.propertyLabel === DEFAULT_DEAL_SIMULATOR_PRO_INPUT.propertyLabel);
+    if (isUntouchedLegacyDefault) {
+      return fallback;
+    }
 
     const mergedSim: DealSimulatorProInput = {
       ...DEFAULT_DEAL_SIMULATOR_PRO_INPUT,
@@ -506,6 +590,7 @@ export function ActiveDealProvider({ children }: { children: ReactNode }) {
         hasExactMachineMix: state.machineMixVerified,
         waterAudit: state.waterAudit,
         leaseAndTaxConfirmed: state.leaseAndTaxConfirmed,
+        booksVerification: state.levers.booksVerification,
       }),
     [
       state.syncedLocation,
@@ -515,6 +600,7 @@ export function ActiveDealProvider({ children }: { children: ReactNode }) {
       state.machineMixVerified,
       state.waterAudit,
       state.leaseAndTaxConfirmed,
+      state.levers.booksVerification,
     ]
   );
 
@@ -1182,13 +1268,18 @@ export function ActiveDealProvider({ children }: { children: ReactNode }) {
   const hydrateFromUrlSearch = useCallback((search: string) => {
     if (!search || search.length <= 1) return;
     const params = new URLSearchParams(search);
-    const price = Number(params.get('price'));
-    const annualGross = Number(params.get('gross'));
-    const rent = Number(params.get('rent'));
-    const down = Number(params.get('down'));
-    const rate = Number(params.get('rate'));
-    const mgr = Number(params.get('mgr'));
-    const label = params.get('label');
+    const priceRaw = params.get('ask') ?? params.get('price');
+    const grossRaw = params.get('rev') ?? params.get('gross');
+    const labelRaw = params.get('address') ?? params.get('label');
+    const capexRaw = params.get('capex') ?? params.get('ddDeduction');
+
+    const price = priceRaw !== null ? Number(priceRaw) : NaN;
+    const annualGross = grossRaw !== null ? Number(grossRaw) : NaN;
+    const rent = params.get('rent') !== null ? Number(params.get('rent')) : NaN;
+    const down = params.get('down') !== null ? Number(params.get('down')) : NaN;
+    const rate = params.get('rate') !== null ? Number(params.get('rate')) : NaN;
+    const mgr = params.get('mgr') !== null ? Number(params.get('mgr')) : NaN;
+    const capex = capexRaw !== null ? Number(capexRaw) : NaN;
     const mode = params.get('mode');
 
     const patch: Partial<DealSimulatorProInput> = {};
@@ -1207,12 +1298,29 @@ export function ActiveDealProvider({ children }: { children: ReactNode }) {
     if (Number.isFinite(mgr) && mgr >= 0 && mgr <= MAX_MANAGER_SALARY) {
       patch.managerSalaryAnnual = Math.round(mgr);
     }
-    if (label && label.trim()) patch.propertyLabel = label.trim().slice(0, 140);
+    if (labelRaw && labelRaw.trim()) {
+      patch.propertyLabel = labelRaw.replace(/[<>]/g, '').trim().slice(0, 140);
+    }
 
-    if (Object.keys(patch).length > 0 || mode === 'sde' || mode === 'ebitda') {
+    const nextWorkingCapital =
+      Number.isFinite(capex) && capex > 0
+        ? Math.min(
+            MAX_WORKING_CAPITAL_DOLLARS,
+            Math.max(MIN_WORKING_CAPITAL_DOLLARS, Math.round(capex * 0.45))
+          )
+        : null;
+
+    if (
+      Object.keys(patch).length > 0 ||
+      mode === 'sde' ||
+      mode === 'ebitda' ||
+      nextWorkingCapital !== null
+    ) {
       setState((prev) => ({
         ...prev,
         simProInput: { ...prev.simProInput, ...patch },
+        workingCapitalReserve:
+          nextWorkingCapital !== null ? nextWorkingCapital : prev.workingCapitalReserve,
         levers:
           mode === 'sde' || mode === 'ebitda'
             ? {
@@ -1227,32 +1335,28 @@ export function ActiveDealProvider({ children }: { children: ReactNode }) {
 
   const resetActiveDeal = useCallback((keepSyncedLocation = true) => {
     setState((prev) => {
-      const keptLocation = keepSyncedLocation ? prev.syncedLocation : null;
+      const defaults = createFortSmithDefaultState();
+      if (!keepSyncedLocation) {
+        return defaults;
+      }
+      const keptLocation = prev.syncedLocation ?? defaults.syncedLocation;
       return {
-        ...prev,
+        ...defaults,
         syncedLocation: keptLocation,
         simProInput: {
-          ...DEFAULT_DEAL_SIMULATOR_PRO_INPUT,
-          propertyLabel:
-            keptLocation?.address || DEFAULT_DEAL_SIMULATOR_PRO_INPUT.propertyLabel,
+          ...defaults.simProInput,
+          propertyLabel: keptLocation?.address || defaults.simProInput.propertyLabel,
           waterSewerCostPerKGal:
-            keptLocation?.regionalWaterCostPerKGal ||
-            DEFAULT_DEAL_SIMULATOR_PRO_INPUT.waterSewerCostPerKGal,
+            keptLocation?.regionalWaterCostPerKGal || defaults.simProInput.waterSewerCostPerKGal,
         },
         levers: {
-          ...DEFAULT_DEAL_LEVERS,
-          cleanbiBand: keptLocation ? gradeToCleanbiBand(keptLocation.grade) : 'B',
+          ...defaults.levers,
+          cleanbiBand: keptLocation ? gradeToCleanbiBand(keptLocation.grade) : defaults.levers.cleanbiBand,
           cleanbiOverridden: false,
-          valueAddChips: [...DEFAULT_DEAL_LEVERS.valueAddChips],
+          valueAddChips: [...defaults.levers.valueAddChips],
         },
-        equipmentInput: cloneDefaultEquipmentInput(),
-        workingCapitalReserve: DEFAULT_WORKING_CAPITAL_DOLLARS,
-        utilityRates: keepSyncedLocation ? prev.utilityRates : null,
-        censusDemographics: keepSyncedLocation ? prev.censusDemographics : null,
-        waterAudit: null,
-        financialsVerified: false,
-        machineMixVerified: false,
-        leaseAndTaxConfirmed: false,
+        utilityRates: prev.utilityRates ?? defaults.utilityRates,
+        censusDemographics: prev.censusDemographics ?? defaults.censusDemographics,
       };
     });
   }, []);

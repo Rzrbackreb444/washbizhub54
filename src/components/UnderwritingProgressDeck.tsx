@@ -662,7 +662,7 @@ export default function UnderwritingProgressDeck({
               </div>
 
               {/* Quick Tier Jump Tabs */}
-              <div className="grid grid-cols-4 gap-1.5" role="tablist" aria-label="Exit equity lift tiers">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5" role="tablist" aria-label="Exit equity lift tiers">
                 {EXIT_WHAT_IF_PLAYS.map((play, idx) => {
                   const selected = idx === playIndex;
                   const shortLabel =

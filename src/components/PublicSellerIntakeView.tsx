@@ -23,7 +23,10 @@ import {
 } from '../engines/broker-underwriting';
 import { db, WORKSPACE_SCOPE } from '../lib/firebase';
 import { persistEmailLog, type EmailLogInput } from '../lib/funnel-and-email';
-import { ADMIN_ALERT_EMAIL } from '../config/brand-constants';
+import {
+  ADMIN_ALERT_EMAIL,
+  GRAND_STAGE_COMPLIANCE_NOTICE,
+} from '../config/brand-constants';
 import { SEO_METADATA } from '../config/seoMetadata';
 import PlacesAddressInput from './PlacesAddressInput';
 import PublicMegaMenuHeader from './PublicMegaMenuHeader';
@@ -59,6 +62,8 @@ interface SellerIntakeDispatchPayload {
   sellingTimeline: SellerTimeline;
   motivatedSeller: boolean;
   sellerInterests: SellerInterest[];
+  cleanbiGrade?: string;
+  source?: string;
   notes: string;
 }
 
@@ -288,6 +293,8 @@ export default function PublicSellerIntakeView({
         sellingTimeline,
         motivatedSeller,
         sellerInterests,
+        cleanbiGrade: '',
+        source: 'public_seller_intake',
         notes: notes.trim().slice(0, 2000),
       };
 
@@ -920,6 +927,9 @@ export default function PublicSellerIntakeView({
                     <span>Looking to buy instead? Join the free Buyer List →</span>
                   </button>
                 </div>
+                <p className="rounded-lg border border-slate-200 bg-[#F4F7FA] px-3.5 py-2.5 text-[11px] leading-relaxed text-slate-600">
+                  {GRAND_STAGE_COMPLIANCE_NOTICE}
+                </p>
               </div>
             </form>
           </div>

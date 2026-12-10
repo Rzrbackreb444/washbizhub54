@@ -10,6 +10,7 @@ import {
 } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import { auth, isAdminUser } from '../lib/firebase';
+import { useOtpAuth } from './OtpAuthContext';
 import { buildCreditPackPaymentLinkUrl, type CreditPackId } from '../config/pricing';
 import CreditPackModal from '../components/CreditPackModal';
 
@@ -35,6 +36,7 @@ export interface CreditsContextValue {
 const CreditsContext = createContext<CreditsContextValue | null>(null);
 
 export function CreditsProvider({ children }: { children: ReactNode }) {
+  const { otpUser, isOtpAuthenticated } = useOtpAuth();
   const [user, setUser] = useState<User | null>(null);
   const [credits, setCredits] = useState<number>(0);
   const [unlimited, setUnlimited] = useState<boolean>(false);
@@ -249,14 +251,19 @@ export function CreditsProvider({ children }: { children: ReactNode }) {
     [user]
   );
 
+  const effectiveUnlimited = unlimited || isOtpAuthenticated;
+  const effectiveSignedIn = Boolean(user || isOtpAuthenticated);
+  const effectiveUserUid = user?.uid ?? (otpUser ? `otp:${otpUser.email}` : null);
+  const effectiveUserEmail = otpUser?.email ?? user?.email ?? null;
+
   const value = useMemo<CreditsContextValue>(
     () => ({
       credits,
-      unlimited,
+      unlimited: effectiveUnlimited,
       loading,
-      isSignedIn: Boolean(user),
-      userUid: user?.uid ?? null,
-      userEmail: user?.email ?? null,
+      isSignedIn: effectiveSignedIn,
+      userUid: effectiveUserUid,
+      userEmail: effectiveUserEmail,
       modalOpen,
       creditSyncNotice,
       clearCreditSyncNotice,
@@ -270,9 +277,11 @@ export function CreditsProvider({ children }: { children: ReactNode }) {
     }),
     [
       credits,
-      unlimited,
+      effectiveUnlimited,
       loading,
-      user,
+      effectiveSignedIn,
+      effectiveUserUid,
+      effectiveUserEmail,
       modalOpen,
       creditSyncNotice,
       clearCreditSyncNotice,
@@ -293,10 +302,10 @@ export function CreditsProvider({ children }: { children: ReactNode }) {
         open={modalOpen}
         onClose={closeCreditPackModal}
         credits={credits}
-        unlimited={unlimited}
-        isSignedIn={Boolean(user)}
-        userUid={user?.uid ?? null}
-        userEmail={user?.email ?? null}
+        unlimited={effectiveUnlimited}
+        isSignedIn={effectiveSignedIn}
+        userUid={effectiveUserUid}
+        userEmail={effectiveUserEmail}
         contextNote={modalContextNote}
         checkoutLoadingPackId={checkoutLoadingPackId}
         checkoutError={checkoutError}

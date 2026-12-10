@@ -233,7 +233,7 @@ export default function ListingBillboardShowcase({
               </div>
 
               {/* 4 Clickable Photo Slot Examples */}
-              <div className="grid grid-cols-4 gap-2.5">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                 {photoExamples.map((photo, idx) => {
                   const selected = idx === photoIndex;
                   return (

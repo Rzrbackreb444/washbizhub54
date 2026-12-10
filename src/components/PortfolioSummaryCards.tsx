@@ -71,8 +71,8 @@ function cleanbiGradeDescriptor(grade: PortfolioCleanbiGrade | null): {
   if (grade === 'C') {
     return { label: 'Grade C — Moderate', toneClass: 'text-amber-700' };
   }
-  if (grade === 'D') {
-    return { label: 'Grade D — Caution', toneClass: 'text-red-700' };
+  if (grade === 'Needs Work') {
+    return { label: 'Needs Work — Turnaround', toneClass: 'text-amber-700' };
   }
   return { label: 'Add a location to score', toneClass: 'text-slate-500' };
 }

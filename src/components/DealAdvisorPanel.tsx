@@ -19,6 +19,7 @@ import type {
   DealAdvisorMode,
 } from '../../shared/schemas/dealAdvisor';
 import type { LeaseTermBand } from '../engines/active-deal-pricing';
+import { GRAND_STAGE_COMPLIANCE_NOTICE } from '../config/brand-constants';
 
 export interface DealAdvisorPanelProps {
   /** Optional partial overrides (e.g. freshly graded CLEANBI location preview) */
@@ -724,6 +725,10 @@ export default function DealAdvisorPanel({
             )}
           </div>
         </div>
+
+        <p className="rounded-lg border border-slate-800 bg-[#0F172A] px-3.5 py-2.5 text-[11px] leading-relaxed text-slate-400">
+          {GRAND_STAGE_COMPLIANCE_NOTICE}
+        </p>
       </div>
     </section>
   );

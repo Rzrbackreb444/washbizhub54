@@ -113,6 +113,8 @@ test('generateUnderwritingPacketPdfBytes outputs a valid 3-page PDF 1.4 binary w
   assert.ok(text.includes('Page 2 of 3'), 'Must include Page 2');
   assert.ok(text.includes('Page 3 of 3'), 'Must include Page 3');
   assert.ok(text.includes('Informational-Only Underwriting Notice'), 'Must include disclaimer');
+  assert.ok(text.includes('Grand Stage Exits'), 'Must include Grand Stage Exits brokerage compliance notice');
+  assert.ok(text.includes('managing principal review and signature'), 'Must require managing principal review and signature');
   assert.ok(text.includes('2100 Ross Ave, Dallas, TX 75201'), 'Must include subject address');
   assert.ok(text.includes('Metro Wash & Fold'), 'Must include competitor row');
   assert.ok(text.trimEnd().endsWith('%%EOF'), 'Must terminate with %%EOF');

@@ -15,6 +15,123 @@ import {
   fetchTractDemographics,
   type FetchCensusDemographicsOptions,
 } from '../services/censusService.ts';
+import {
+  extractUtilityBillWithGemini,
+  UtilityBillOcrError,
+  utilityBillOcrRequestSchema,
+} from '../services/utilityBillOcrService.ts';
+import {
+  getMetroMarketBySlug,
+} from '../../src/config/metro-markets.ts';
+import { STATE_DATA } from '../../src/data/state-laundromat-data.ts';
+import {
+  computeDynamicMarketBenchmark,
+  type DynamicMarketBenchmark,
+} from '../../src/engines/market-benchmarks.ts';
+import type { UsStateCode } from '../../shared/schemas/underwritingIntel.ts';
+
+const STATE_FIPS_BY_CODE: Record<string, string> = {
+  AL: '01', AK: '02', AZ: '04', AR: '05', CA: '06', CO: '08', CT: '09', DE: '10', DC: '11',
+  FL: '12', GA: '13', HI: '15', ID: '16', IL: '17', IN: '18', IA: '19', KS: '20', KY: '21',
+  LA: '22', ME: '23', MD: '24', MA: '25', MI: '26', MN: '27', MS: '28', MO: '29', MT: '30',
+  NE: '31', NV: '32', NH: '33', NJ: '34', NM: '35', NY: '36', NC: '37', ND: '38', OH: '39',
+  OK: '40', OR: '41', PA: '42', RI: '44', SC: '45', SD: '46', TN: '47', TX: '48', UT: '49',
+  VT: '50', VA: '51', WA: '53', WV: '54', WI: '55', WY: '56',
+};
+
+const MARKET_BENCHMARK_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
+const marketBenchmarkCache = new Map<string, { data: DynamicMarketBenchmark; expiresAt: number }>();
+
+async function fetchLiveStateCensusAcs(stateCode: string): Promise<{
+  renterSharePct: number;
+  medianHouseholdIncomeUsd: number;
+  medianGrossRentUsd: number;
+} | null> {
+  const fips = STATE_FIPS_BY_CODE[stateCode.toUpperCase()];
+  if (!fips) return null;
+  try {
+    const url = new URL('https://api.census.gov/data/2023/acs/acs5');
+    url.searchParams.set('get', 'B25003_001E,B25003_003E,B19013_001E,B25064_001E');
+    url.searchParams.set('for', `state:${fips}`);
+    const censusKey = process.env.CENSUS_API_KEY?.trim();
+    if (censusKey) url.searchParams.set('key', censusKey);
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 5_500);
+    const resp = await fetch(url.toString(), { signal: controller.signal });
+    clearTimeout(timer);
+    if (!resp.ok) return null;
+    const rows = (await resp.json()) as string[][];
+    if (!Array.isArray(rows) || rows.length < 2) return null;
+    const [, dataRow] = rows;
+    const totalOccupied = Number(dataRow[0]) || 0;
+    const renterOccupied = Number(dataRow[1]) || 0;
+    const medianIncome = Number(dataRow[2]) || 0;
+    const medianRent = Number(dataRow[3]) || 0;
+    if (totalOccupied <= 0 || medianIncome <= 0) return null;
+    return {
+      renterSharePct: Number(((renterOccupied / totalOccupied) * 100).toFixed(1)),
+      medianHouseholdIncomeUsd: Math.round(medianIncome),
+      medianGrossRentUsd: medianRent > 400 ? Math.round(medianRent) : 0,
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function fetchLiveHudStateFmr(
+  stateCode: string,
+  cityHint?: string
+): Promise<{ oneBr: number; twoBr: number } | null> {
+  const hudKey = process.env.HUD_API_KEY?.trim();
+  if (!hudKey) return null;
+  try {
+    const url = `https://www.huduser.gov/hudapi/public/fmr/statedata/${encodeURIComponent(stateCode.toUpperCase())}`;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 5_500);
+    const resp = await fetch(url, {
+      headers: { Authorization: `Bearer ${hudKey}` },
+      signal: controller.signal,
+    });
+    clearTimeout(timer);
+    if (!resp.ok) return null;
+    const json = (await resp.json()) as {
+      data?: {
+        metroareas?: Array<Record<string, unknown>>;
+        counties?: Array<Record<string, unknown>>;
+      };
+    };
+    const areas = [...(json.data?.metroareas ?? []), ...(json.data?.counties ?? [])];
+    if (areas.length === 0) return null;
+    let selected: Record<string, unknown> | undefined;
+    if (cityHint) {
+      const needle = cityHint.toLowerCase();
+      selected = areas.find((a) =>
+        String(a.metro_name ?? a.area_name ?? a.county_name ?? '')
+          .toLowerCase()
+          .includes(needle)
+      );
+    }
+    if (!selected) {
+      // Median across returned state metro areas for state-level benchmark
+      const sorted = areas
+        .map((a) => ({
+          oneBr: Number(a['One-Bedroom'] ?? a['one_br'] ?? 0) || 0,
+          twoBr: Number(a['Two-Bedroom'] ?? a['two_br'] ?? 0) || 0,
+        }))
+        .filter((x) => x.twoBr > 400)
+        .sort((a, b) => a.twoBr - b.twoBr);
+      if (sorted.length === 0) return null;
+      const mid = sorted[Math.floor(sorted.length / 2)];
+      return { oneBr: mid.oneBr || Math.round(mid.twoBr * 0.82), twoBr: mid.twoBr };
+    }
+    const twoBr = Number(selected['Two-Bedroom'] ?? selected['two_br'] ?? 0) || 0;
+    const oneBr = Number(selected['One-Bedroom'] ?? selected['one_br'] ?? 0) || Math.round(twoBr * 0.82);
+    return twoBr > 400 ? { oneBr, twoBr } : null;
+  } catch {
+    return null;
+  }
+}
 
 interface RateLimitBucket {
   count: number;
@@ -169,6 +286,272 @@ export function createUnderwritingIntelRouter(
 
     const audit = runWaterBillRevenueAudit(parsedBody.data);
     res.json({ ok: true, data: audit });
+  });
+
+  /**
+   * POST /api/intel/utility-bill-ocr
+   * Extracts electric kWh, water gallons, and gas therms from uploaded utility bill images/PDFs.
+   */
+  router.post(
+    '/utility-bill-ocr',
+    express.json({ limit: '7mb' }),
+    async (req: Request, res: Response) => {
+      const parsedBody = utilityBillOcrRequestSchema.safeParse(req.body);
+      if (!parsedBody.success) {
+        res.status(400).json({
+          ok: false,
+          error:
+            parsedBody.error.issues[0]?.message ||
+            'Invalid utility bill OCR payload.',
+        });
+        return;
+      }
+
+      try {
+        const extracted = await extractUtilityBillWithGemini(parsedBody.data);
+        res.json({ ok: true, data: extracted });
+      } catch (err) {
+        if (err instanceof UtilityBillOcrError) {
+          res.status(err.statusCode).json({ ok: false, error: err.message });
+          return;
+        }
+        const message =
+          err instanceof Error ? err.message : 'Failed to analyze utility bill via OCR.';
+        res.status(502).json({ ok: false, error: message });
+      }
+    }
+  );
+
+  /**
+   * POST /api/intel/route-distance
+   * Server-side Google Distance Matrix loop calculator for Pickup & Delivery (P&D) route economics.
+   */
+  router.post('/route-distance', express.json({ limit: '64kb' }), async (req: Request, res: Response) => {
+    const rawOrigin = typeof req.body?.originAddress === 'string' ? req.body.originAddress.trim() : '';
+    const rawStops = Array.isArray(req.body?.stopAddresses) ? req.body.stopAddresses : [];
+    const stops = rawStops
+      .filter((s: unknown): s is string => typeof s === 'string' && s.trim().length >= 3)
+      .map((s: string) => s.trim().slice(0, 180))
+      .slice(0, 15);
+
+    if (rawOrigin.length < 3 || rawOrigin.length > 180 || stops.length === 0) {
+      res.status(400).json({
+        ok: false,
+        error: 'Provide a store originAddress and 1 to 15 stopAddresses.',
+      });
+      return;
+    }
+
+    const mapsApiKey =
+      process.env.GOOGLE_MAPS_API_KEY || process.env.VITE_GOOGLE_MAPS_API_KEY || '';
+    if (!mapsApiKey) {
+      res.status(503).json({
+        ok: false,
+        liveDistanceMatrix: false,
+        error: 'Google Distance Matrix API key is not configured on the server.',
+      });
+      return;
+    }
+
+    // Sequential delivery loop: origin -> stop[0] -> stop[1] -> ... -> stop[n-1] -> origin
+    const loopNodes = [rawOrigin, ...stops, rawOrigin];
+    const legs: Array<{
+      from: string;
+      to: string;
+      miles: number;
+      minutes: number;
+    }> = [];
+
+    try {
+      const uniqueOrigins = loopNodes.slice(0, -1);
+      const uniqueDestinations = loopNodes.slice(1);
+      const url = new URL('https://maps.googleapis.com/maps/api/distancematrix/json');
+      url.searchParams.set('origins', uniqueOrigins.join('|'));
+      url.searchParams.set('destinations', uniqueDestinations.join('|'));
+      url.searchParams.set('units', 'imperial');
+      url.searchParams.set('mode', 'driving');
+      url.searchParams.set('key', mapsApiKey);
+
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 8_000);
+      const upstream = await fetch(url.toString(), { signal: controller.signal });
+      clearTimeout(timer);
+
+      if (!upstream.ok) {
+        res.status(502).json({
+          ok: false,
+          liveDistanceMatrix: false,
+          error: `Google Distance Matrix returned HTTP ${upstream.status}.`,
+        });
+        return;
+      }
+
+      const data = (await upstream.json()) as {
+        status?: string;
+        error_message?: string;
+        rows?: Array<{
+          elements?: Array<{
+            status?: string;
+            distance?: { value?: number };
+            duration?: { value?: number };
+          }>;
+        }>;
+      };
+
+      if (data.status !== 'OK' || !Array.isArray(data.rows)) {
+        res.status(502).json({
+          ok: false,
+          liveDistanceMatrix: false,
+          error: data.error_message || `Distance Matrix status: ${data.status || 'UNKNOWN'}`,
+        });
+        return;
+      }
+
+      let totalMeters = 0;
+      let totalSeconds = 0;
+      for (let i = 0; i < uniqueOrigins.length; i += 1) {
+        // Diagonal element [i][i] corresponds to sequential leg loopNodes[i] -> loopNodes[i + 1]
+        const elem = data.rows[i]?.elements?.[i];
+        if (!elem || elem.status !== 'OK' || !elem.distance?.value || !elem.duration?.value) {
+          res.status(422).json({
+            ok: false,
+            liveDistanceMatrix: false,
+            error: `Could not route leg from "${uniqueOrigins[i]}" to "${uniqueDestinations[i]}". Verify street addresses.`,
+          });
+          return;
+        }
+        totalMeters += elem.distance.value;
+        totalSeconds += elem.duration.value;
+        legs.push({
+          from: uniqueOrigins[i],
+          to: uniqueDestinations[i],
+          miles: Number((elem.distance.value / 1609.344).toFixed(2)),
+          minutes: Number((elem.duration.value / 60).toFixed(1)),
+        });
+      }
+
+      const totalRouteMiles = Number((totalMeters / 1609.344).toFixed(1));
+      const drivingMinutes = Math.round(totalSeconds / 60);
+      // Include standard 5-minute curbside pickup/dropoff dwell time per stop
+      const dwellMinutes = stops.length * 5;
+      const totalDriverHoursPerRouteDay = Number(((drivingMinutes + dwellMinutes) / 60).toFixed(2));
+      const avgMilesPerStop = Number((totalRouteMiles / stops.length).toFixed(2));
+
+      res.json({
+        ok: true,
+        liveDistanceMatrix: true,
+        data: {
+          stopCount: stops.length,
+          totalRouteMiles,
+          drivingMinutes,
+          dwellMinutes,
+          totalDriverHoursPerRouteDay,
+          avgMilesPerStop,
+          legs,
+        },
+      });
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : 'Failed to compute driving distances via Google Distance Matrix.';
+      res.status(502).json({ ok: false, liveDistanceMatrix: false, error: message });
+    }
+  });
+
+  /**
+   * GET /api/intel/market-benchmark?slug=<metro-or-state-slug>
+   * Dynamically hydrates live U.S. Census ACS, HUD SAFMR, and NREL/EIA commercial utility tariffs
+   * for any of the 25 U.S. Metros or 50 U.S. States.
+   */
+  router.get('/market-benchmark', async (req: Request, res: Response) => {
+    const rawSlug = typeof req.query.slug === 'string' ? req.query.slug.trim().toLowerCase() : '';
+    if (!rawSlug || !/^[a-z0-9-]{2,64}$/.test(rawSlug)) {
+      res.status(400).json({ ok: false, error: 'Valid market slug is required (e.g., ?slug=dallas-tx or ?slug=texas).' });
+      return;
+    }
+
+    const forceRefresh = req.query.refresh === '1';
+    const cachedEntry = marketBenchmarkCache.get(rawSlug);
+    if (!forceRefresh && cachedEntry && cachedEntry.expiresAt > Date.now()) {
+      res.setHeader('X-Cache', 'HIT');
+      res.json({ ok: true, cached: true, data: cachedEntry.data });
+      return;
+    }
+
+    const metro = getMetroMarketBySlug(rawSlug);
+    const stateRecord = STATE_DATA[rawSlug];
+    if (!metro && !stateRecord) {
+      res.status(404).json({ ok: false, error: `Unknown U.S. market slug "${rawSlug}".` });
+      return;
+    }
+
+    const stateCode = (metro ? metro.state : stateRecord.abbr).toUpperCase() as UsStateCode;
+    const label = metro ? `${metro.city}, ${metro.state}` : stateRecord.name;
+    const kind: 'metro' | 'state' = metro ? 'metro' : 'state';
+
+    const baseRenterPct = metro
+      ? metro.renterSharePct
+      : Number(stateRecord.demographics.renterPercentage.replace(/[^0-9.]/g, '')) || 34;
+    const baseIncomeUsd = metro
+      ? metro.medianHouseholdIncome
+      : Number(stateRecord.demographics.medianIncome.replace(/[^0-9.]/g, '')) || 68_000;
+
+    const [eiaResult, censusResult, hudResult] = await Promise.all([
+      fetchCommercialUtilityRates(stateCode, deps.eiaOptions ? deps.eiaOptions() : {}).catch(
+        () => null
+      ),
+      fetchLiveStateCensusAcs(stateCode),
+      fetchLiveHudStateFmr(stateCode, metro?.city),
+    ]);
+
+    const electricCentsPerKwh =
+      eiaResult?.data.electricCentsPerKwh ?? metro?.commercialElectricCentsKwh ?? 13.5;
+    const gasDollarsPerMcf =
+      eiaResult?.data.gasDollarsPerMcf ?? metro?.commercialGasPerMcf ?? 11.4;
+
+    // For metros, preserve metro-core renter density while blending live state Census ACS trend
+    const renterSharePct = metro
+      ? metro.renterSharePct
+      : censusResult?.renterSharePct ?? baseRenterPct;
+    const medianHouseholdIncomeUsd = metro
+      ? metro.medianHouseholdIncome
+      : censusResult?.medianHouseholdIncomeUsd ?? baseIncomeUsd;
+
+    const hudTwoBrFmrUsd =
+      hudResult?.twoBr ??
+      (censusResult?.medianGrossRentUsd && censusResult.medianGrossRentUsd > 500
+        ? Math.round(censusResult.medianGrossRentUsd * (metro ? 1.12 : 1.05))
+        : null);
+    const hudOneBrFmrUsd =
+      hudResult?.oneBr ?? (hudTwoBrFmrUsd ? Math.round(hudTwoBrFmrUsd * 0.82) : null);
+
+    const benchmark = computeDynamicMarketBenchmark({
+      slug: rawSlug,
+      label,
+      stateCode,
+      kind,
+      renterSharePct,
+      medianHouseholdIncomeUsd,
+      hudOneBrFmrUsd,
+      hudTwoBrFmrUsd,
+      electricCentsPerKwh,
+      gasDollarsPerMcf,
+      censusLive: Boolean(censusResult),
+      hudLive: Boolean(hudResult),
+      eiaLive: Boolean(
+        eiaResult &&
+          (eiaResult.data.source === 'eia_live' || eiaResult.data.source === 'eia_partial_live')
+      ),
+      utilityPeriod: eiaResult?.data.period || '2026',
+      fetchedAt: new Date().toISOString(),
+    });
+
+    marketBenchmarkCache.set(rawSlug, {
+      data: benchmark,
+      expiresAt: Date.now() + MARKET_BENCHMARK_CACHE_TTL_MS,
+    });
+
+    res.setHeader('X-Cache', 'MISS');
+    res.json({ ok: true, cached: false, data: benchmark });
   });
 
   return router;

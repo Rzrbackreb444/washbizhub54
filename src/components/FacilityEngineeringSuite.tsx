@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import {
   calculateDryerVentAndGasSizing,
+  calculateFacilityBalanceAndUtilities,
   calculateFoundationAndComplianceSpecs,
   calculateWaterHeaterSizing,
   DEFAULT_DRYER_FLEET,
@@ -220,6 +221,16 @@ export default function FacilityEngineeringSuite({
       agitatorVendPrice,
       frontLoadVendPrice,
     ]
+  );
+
+  const facilityBalance = useMemo(
+    () =>
+      calculateFacilityBalanceAndUtilities({
+        washerFleet,
+        dryerFleet,
+        waterHeaterInputBtuHr: waterResult.requiredInputBtuHr,
+      }),
+    [washerFleet, dryerFleet, waterResult.requiredInputBtuHr]
   );
 
   const activeDealTotalWashers = useMemo(
@@ -461,6 +472,78 @@ export default function FacilityEngineeringSuite({
           <span>{syncNotice}</span>
         </div>
       )}
+
+      {/* Institutional Mechanical Balance Bar (1.5x-2.0x Ratio, Make-Up Air CFM, Sanitary Drain GPM & 3-Phase Electrical) */}
+      <div
+        data-testid="eng-facility-balance-strip"
+        className="px-5 sm:px-7 py-3.5 bg-[#0B172B] border-b border-slate-800 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3"
+      >
+        <div
+          className={`rounded-lg p-3 border ${
+            facilityBalance.ratioStatus === 'optimal_1_5_to_2_0'
+              ? 'bg-emerald-950/30 border-emerald-500/40'
+              : 'bg-amber-950/30 border-amber-500/45'
+          }`}
+        >
+          <div className="flex items-center justify-between text-[10px] font-mono uppercase tracking-wider text-slate-400">
+            <span>Dryer : Washer Ratio</span>
+            <span
+              className={
+                facilityBalance.ratioStatus === 'optimal_1_5_to_2_0'
+                  ? 'text-emerald-300 font-bold'
+                  : 'text-amber-300 font-bold'
+              }
+            >
+              Target 1.5×–2.0×
+            </span>
+          </div>
+          <div className="mt-1 text-lg font-extrabold font-mono tabular-nums text-white">
+            {facilityBalance.dryerToWasherRatio.toFixed(2)}×
+            <span className="ml-1.5 text-[11px] font-normal text-slate-400">
+              ({fmtInt(facilityBalance.totalDryerCapacityLbs)} lb / {fmtInt(facilityBalance.totalWasherCapacityLbs)} lb)
+            </span>
+          </div>
+          <div className="mt-0.5 text-[11px] text-slate-300 leading-snug">
+            {facilityBalance.ratioGuidance}
+          </div>
+        </div>
+
+        <div className="rounded-lg p-3 bg-[#0F172A] border border-slate-800">
+          <div className="text-[10px] font-mono uppercase tracking-wider text-slate-400">
+            Make-Up Air Demand
+          </div>
+          <div className="mt-1 text-lg font-extrabold font-mono tabular-nums text-[#E5C989]">
+            {fmtInt(facilityBalance.totalMakeupAirCfm)} CFM
+          </div>
+          <div className="mt-0.5 text-[11px] font-mono text-slate-400">
+            {fmtInt(facilityBalance.dryerExhaustCfm)} exhaust + {fmtInt(facilityBalance.combustionAirCfm)} comb. CFM
+          </div>
+        </div>
+
+        <div className="rounded-lg p-3 bg-[#0F172A] border border-slate-800">
+          <div className="text-[10px] font-mono uppercase tracking-wider text-slate-400">
+            Sanitary Drain Peak
+          </div>
+          <div className="mt-1 text-lg font-extrabold font-mono tabular-nums text-[#2BB5B2]">
+            {facilityBalance.peakSanitaryDrainGpm.toFixed(1)} GPM
+          </div>
+          <div className="mt-0.5 text-[11px] font-mono text-slate-400">
+            {facilityBalance.recommendedSewerMainIn}" sewer main · {facilityBalance.minLintInterceptorGal} gal lint trap
+          </div>
+        </div>
+
+        <div className="rounded-lg p-3 bg-[#0F172A] border border-slate-800">
+          <div className="text-[10px] font-mono uppercase tracking-wider text-slate-400">
+            3-Phase Electrical Panel
+          </div>
+          <div className="mt-1 text-lg font-extrabold font-mono tabular-nums text-white">
+            {facilityBalance.recommendedMainPanelAmps}A · 3Φ
+          </div>
+          <div className="mt-0.5 text-[11px] font-mono text-slate-400">
+            {facilityBalance.threePhase208vAmps}A @ 208V · {facilityBalance.threePhase240vAmps}A @ 240V (125% NEC)
+          </div>
+        </div>
+      </div>
 
       {/* Segmented Engineering Tabs */}
       <div className="px-4 sm:px-7 pt-3 sm:pt-4 border-b border-slate-800 bg-[#0A1628] overflow-x-auto no-scrollbar">
@@ -1390,7 +1473,7 @@ export default function FacilityEngineeringSuite({
                     Never Sign a Lease or Retool Order on Verbal Assurances
                   </h3>
                   <p className="text-xs text-slate-300 leading-relaxed">
-                    Commission-driven parties routinely underestimate slab thickness, gas meter capacity, exhaust make-up air, and utility costs. Always verify 12 months of municipal water bills, core-test existing concrete before ordering 200G washers, and run independent SBA DSCR underwriting.
+                    Unverified buildout estimates routinely underestimate slab thickness, gas meter capacity, exhaust make-up air, and utility costs. Always verify 12 months of municipal water bills, core-test existing concrete before ordering 200G washers, and run independent SBA DSCR underwriting.
                   </p>
                   <div className="flex flex-wrap items-center gap-2.5 pt-1">
                     {onRequestEquipmentQuote && (

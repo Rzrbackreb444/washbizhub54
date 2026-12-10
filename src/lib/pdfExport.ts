@@ -142,7 +142,7 @@ export const BRANDING_FOOTER =
   'WashBizHub.com · Underwriting & Funding · Prepared by Nick Kremers / WashBizHub Intelligence';
 
 export const PDF_DISCLAIMER =
-  'Informational-Only Underwriting Notice: Estimates rely on operator inputs, U.S. Census ACS, U.S. EIA tariffs, and public map data. Not an appraisal, legal, tax, or lending commitment. Independently verify 24 months of IRS Form 4506-C tax returns, municipal water bills, and landlord lease assignments prior to closing.';
+  'Informational-Only Underwriting Notice: Estimates rely on operator inputs, U.S. Census ACS, U.S. EIA tariffs, and public map data. Independently verify 24 mos IRS Form 4506-C tax returns, municipal water bills, and lease terms. Formal listing agreements, LOIs, and final offers routed through Grand Stage Exits require managing principal review and signature.';
 
 /**
  * Institutional 45-point commercial laundromat acquisition due-diligence checklist
@@ -841,11 +841,11 @@ function drawPageChrome(
     size: 7.5,
     rgb: NAVY_MID,
   });
-  const disclaimerLines = wrapText(payload.disclaimer, 108).slice(0, 3);
+  const disclaimerLines = wrapText(payload.disclaimer, 108).slice(0, 4);
   disclaimerLines.forEach((line, idx) => {
-    page.text(36, 39 - idx * 8.5, line, {
+    page.text(36, 40 - idx * 7.8, line, {
       font: 'F1',
-      size: 6.8,
+      size: 6.5,
       rgb: SLATE_MUTED,
     });
   });
@@ -948,6 +948,12 @@ function buildPage1(payload: UnderwritingPdfPayload): string {
     p.text(x + 12, 492, card.amount, { font: 'F2', size: 16, rgb: NAVY });
     p.text(x + 12, 476, card.sub, { font: 'F1', size: 7.5, rgb: SLATE_MUTED });
   });
+  p.text(
+    36,
+    454,
+    'Compliance: Formal listing agreements, LOIs, and final offers routed through Grand Stage Exits require managing principal review and signature.',
+    { font: 'F1', size: 7.0, rgb: SLATE_MUTED }
+  );
 
   // 7-Factor 100-Point CLEANBI Scorecard Breakdown Table
   p.text(36, 440, '7-FACTOR CLEANBI(TM) 100-POINT SCORECARD BREAKDOWN', {

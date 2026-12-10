@@ -272,7 +272,12 @@ service cloud.firestore {
         'funding_inquiry_admin_alert',
         'broker_deal_review_alert',
         'abandoned_cart_recovery',
-        'cleanbi_activity_admin_alert'
+        'cleanbi_activity_admin_alert',
+        'grand_stage_exits_broker_inquiry',
+        'grand_stage_exits_seller_receipt',
+        'team_otp_login',
+        'bov_client_report',
+        'custom_broker_outreach'
       ] &&
       data.to is string && data.to.size() >= 3 && data.to.size() <= 160 &&
       data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 220 &&
@@ -1493,6 +1498,259 @@ service cloud.firestore {
         isAdmin();
       allow delete: if isVerifiedUser() && isValidId(alertId) && isAdmin();
     }
+
+    // Persistent 14-Day CLEANBI™ Address Cache Validator (Zero PII; native Firestore Map payload; no JSON strings)
+    function isValidCleanbiAddressCache(data) {
+      return data.keys().hasAll([
+        'id', 'normalizedAddress', 'formattedAddress', 'cachedAtMs', 'expiresAtMs', 'payload', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'id', 'normalizedAddress', 'formattedAddress', 'cachedAtMs', 'expiresAtMs', 'payload', 'updatedAt'
+      ]) &&
+      isValidId(data.id) &&
+      data.id.matches('^cc_[a-f0-9]{40}$') &&
+      data.normalizedAddress is string && data.normalizedAddress.size() >= 2 && data.normalizedAddress.size() <= 240 &&
+      data.formattedAddress is string && data.formattedAddress.size() >= 2 && data.formattedAddress.size() <= 240 &&
+      data.cachedAtMs is int && data.cachedAtMs > 0 &&
+      data.expiresAtMs is int && data.expiresAtMs > data.cachedAtMs &&
+      (data.expiresAtMs - data.cachedAtMs) <= 2678400000 &&
+      data.payload is map &&
+      data.payload.keys().hasAll(['enrichmentMode', 'formattedAddress', 'gradeResult']) &&
+      data.payload.enrichmentMode == 'live_google_maps' &&
+      data.updatedAt is timestamp;
+    }
+
+    // 30. Persistent CLEANBI™ Address Lookup Cache (Point-Get by deterministic hash; list forbidden; admin-only delete)
+    match /cleanbi_address_cache/{cacheId} {
+      allow get: if isValidId(cacheId) && cacheId.matches('^cc_[a-f0-9]{40}$');
+      allow list: if false;
+      allow create: if isValidId(cacheId) &&
+        isValidCleanbiAddressCache(incoming()) &&
+        incoming().id == cacheId &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(cacheId) &&
+        isValidCleanbiAddressCache(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().normalizedAddress == existing().normalizedAddress &&
+        incoming().cachedAtMs >= existing().cachedAtMs &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'formattedAddress', 'cachedAtMs', 'expiresAtMs', 'payload', 'updatedAt'
+        ]);
+      allow delete: if isVerifiedUser() && isValidId(cacheId) && isAdmin();
+    }
+
+    // Grand Stage Exits Confidential Seller & Broker Inquiry Validator
+    function isValidBrokerInquiry(data) {
+      return data.keys().hasAll([
+        'id', 'workspaceScope', 'ownerName', 'phone', 'email', 'storeLocation',
+        'annualGross', 'annualCashFlow', 'propertyType', 'exitTimeline',
+        'notes', 'sourceRoute', 'createdAt'
+      ]) && data.keys().hasOnly([
+        'id', 'workspaceScope', 'ownerName', 'phone', 'email', 'storeLocation',
+        'annualGross', 'annualCashFlow', 'propertyType', 'exitTimeline',
+        'notes', 'sourceRoute', 'bovSnapshot', 'createdAt'
+      ]) &&
+      isValidId(data.id) &&
+      data.id.size() >= 4 &&
+      data.workspaceScope == 'broker_admin' &&
+      data.ownerName is string && data.ownerName.size() >= 2 && data.ownerName.size() <= 120 &&
+      data.phone is string && data.phone.size() >= 7 && data.phone.size() <= 40 &&
+      data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+      data.storeLocation is string && data.storeLocation.size() >= 2 && data.storeLocation.size() <= 220 &&
+      data.annualGross is number && data.annualGross >= 0 && data.annualGross <= 100000000 &&
+      data.annualCashFlow is number && data.annualCashFlow >= 0 && data.annualCashFlow <= 100000000 &&
+      data.propertyType in ['leased_store', 'store_plus_real_estate'] &&
+      data.exitTimeline in ['ready_now', '3_6_months', '6_12_plus_months', 'confidential_valuation'] &&
+      data.notes is string && data.notes.size() <= 2000 &&
+      data.sourceRoute is string && data.sourceRoute.size() >= 1 && data.sourceRoute.size() <= 120 &&
+      (!('bovSnapshot' in data) || (
+        data.bovSnapshot is map &&
+        data.bovSnapshot.keys().hasOnly([
+          'asIsLow', 'asIsTarget', 'asIsHigh', 'exitOptimizedTarget',
+          'impliedMultiple', 'sbaBankabilityScore', 'sbaBankabilityStatus',
+          'cleanbiGrade', 'cleanbiScore', 'leaseTermBand', 'verifiedSignalsSummary',
+          'redFlags', 'topMoves', 'liveProvidersCount', 'totalProvidersChecked',
+          'demandIndex', 'rivalIndex', 'utilitySolarIndex', 'buildingLeaseIndex',
+          'hudTwoBrFmr', 'walkScore', 'electricCentsKwh', 'solarOffsetAnnualUsd',
+          'buildingSqFt', 'benchmarkRentPerSqFt', 'perplexityRentRange'
+        ]) &&
+        (!('redFlags' in data.bovSnapshot) || (data.bovSnapshot.redFlags is list && data.bovSnapshot.redFlags.size() <= 8)) &&
+        (!('topMoves' in data.bovSnapshot) || (data.bovSnapshot.topMoves is list && data.bovSnapshot.topMoves.size() <= 3))
+      )) &&
+      data.createdAt is timestamp;
+    }
+
+    // 31. Confidential Grand Stage Exits Broker Inquiries (Public Write-Only Intake + Admin-Only Read/Manage)
+    match /broker_inquiries/{inquiryId} {
+      allow get: if isVerifiedUser() && isValidId(inquiryId) && isAdmin();
+      allow list: if isAdmin() && existing().workspaceScope == 'broker_admin';
+      allow create: if isValidId(inquiryId) &&
+        isValidBrokerInquiry(incoming()) &&
+        incoming().id == inquiryId &&
+        incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isVerifiedUser() && isValidId(inquiryId) && isAdmin();
+    }
+
+    // Immutable Shared Private BOV Dossier Validators (Zero PII; 144-bit token; native Firestore Maps/Lists)
+    function isValidSharedBovHeader(data) {
+      return isValidId(data.token) &&
+        data.token.matches('^bov_[a-f0-9]{36}$') &&
+        data.schemaVersion is int && data.schemaVersion == 1 &&
+        data.locationLabel is string && data.locationLabel.size() >= 1 && data.locationLabel.size() <= 200 &&
+        data.dealStructure in ['business_only', 'business_and_real_estate'] &&
+        data.leaseTermBand in ['under_7', '7_10', '10_15', '15_plus'] &&
+        data.leaseTermLabel is string && data.leaseTermLabel.size() >= 1 && data.leaseTermLabel.size() <= 40 &&
+        data.equipmentAgeBand in ['0_4', '5_9', '10_14', '15_plus'] &&
+        data.revenueVerification in ['utility_card_verified', 'hybrid_partial', 'unverified_cash'] &&
+        data.cleanbiGrade is string && data.cleanbiGrade.size() >= 1 && data.cleanbiGrade.size() <= 16 &&
+        data.cleanbiScore is number && data.cleanbiScore >= 0 && data.cleanbiScore <= 100 &&
+        data.sbaBankabilityStatus is string && data.sbaBankabilityStatus.size() <= 60 &&
+        data.sbaBankabilityHeadline is string && data.sbaBankabilityHeadline.size() <= 280 &&
+        data.worthRightNowSummary is string && data.worthRightNowSummary.size() <= 700 &&
+        data.afterFixesSummary is string && data.afterFixesSummary.size() <= 700 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidSharedBovFinancials(data) {
+      return data.annualGrossRevenue is number && data.annualGrossRevenue >= 0 && data.annualGrossRevenue <= 100000000 &&
+        data.sellerReportedSde is number && data.sellerReportedSde >= 0 && data.sellerReportedSde <= 100000000 &&
+        data.recastSde is number && data.recastSde >= 0 && data.recastSde <= 100000000 &&
+        data.annualRent is number && data.annualRent >= 0 && data.annualRent <= 10000000 &&
+        data.annualUtilities is number && data.annualUtilities >= 0 && data.annualUtilities <= 10000000 &&
+        data.rentToRevenuePct is number && data.rentToRevenuePct >= 0 && data.rentToRevenuePct <= 200 &&
+        data.utilityToRevenuePct is number && data.utilityToRevenuePct >= 0 && data.utilityToRevenuePct <= 200 &&
+        data.totalMachines is number && data.totalMachines >= 0 && data.totalMachines <= 1000 &&
+        data.baseMultiple is number && data.baseMultiple >= 0 && data.baseMultiple <= 20 &&
+        data.impliedMultiple is number && data.impliedMultiple >= 0 && data.impliedMultiple <= 20 &&
+        data.exitOptimizedMultiple is number && data.exitOptimizedMultiple >= 0 && data.exitOptimizedMultiple <= 20 &&
+        data.retoolCapexDeduction is number && data.retoolCapexDeduction >= 0 && data.retoolCapexDeduction <= 50000000 &&
+        data.realEstateValue is number && data.realEstateValue >= 0 && data.realEstateValue <= 100000000;
+    }
+
+    function isValidSharedBovValuation(data) {
+      return data.asIsLow is number && data.asIsLow >= 0 && data.asIsLow <= 100000000 &&
+        data.asIsTarget is number && data.asIsTarget >= 0 && data.asIsTarget <= 100000000 &&
+        data.asIsHigh is number && data.asIsHigh >= 0 && data.asIsHigh <= 100000000 &&
+        data.exitOptimizedLow is number && data.exitOptimizedLow >= 0 && data.exitOptimizedLow <= 100000000 &&
+        data.exitOptimizedTarget is number && data.exitOptimizedTarget >= 0 && data.exitOptimizedTarget <= 100000000 &&
+        data.exitOptimizedHigh is number && data.exitOptimizedHigh >= 0 && data.exitOptimizedHigh <= 100000000 &&
+        data.totalEquityUplift is number && data.totalEquityUplift >= 0 && data.totalEquityUplift <= 100000000 &&
+        data.maxSbaSupportableLoan is number && data.maxSbaSupportableLoan >= 0 && data.maxSbaSupportableLoan <= 100000000 &&
+        data.maxSbaSupportablePurchasePrice is number && data.maxSbaSupportablePurchasePrice >= 0 && data.maxSbaSupportablePurchasePrice <= 100000000 &&
+        data.dscrAtTargetPrice is number && data.dscrAtTargetPrice >= 0 && data.dscrAtTargetPrice <= 50 &&
+        data.sbaBankabilityScore is number && data.sbaBankabilityScore >= 0 && data.sbaBankabilityScore <= 100 &&
+        data.asIsBuyerPoolPct is number && data.asIsBuyerPoolPct >= 0 && data.asIsBuyerPoolPct <= 100 &&
+        data.exitOptimizedBuyerPoolPct is number && data.exitOptimizedBuyerPoolPct >= 0 && data.exitOptimizedBuyerPoolPct <= 100 &&
+        data.alerts is list && data.alerts.size() <= 6 &&
+        (data.alerts.size() == 0 || data.alerts[0] is map) &&
+        data.threeYearForecast is list && data.threeYearForecast.size() == 3 &&
+        data.threeYearForecast[0] is map &&
+        data.exitPlaybook is list && data.exitPlaybook.size() >= 1 && data.exitPlaybook.size() <= 3 &&
+        data.exitPlaybook[0] is map;
+    }
+
+    function isValidSharedBov(data) {
+      return data.keys().hasAll([
+        'token', 'schemaVersion', 'locationLabel', 'dealStructure', 'leaseTermBand',
+        'leaseTermLabel', 'equipmentAgeBand', 'revenueVerification', 'annualGrossRevenue',
+        'sellerReportedSde', 'recastSde', 'annualRent', 'annualUtilities', 'rentToRevenuePct',
+        'utilityToRevenuePct', 'totalMachines', 'cleanbiGrade', 'cleanbiScore', 'baseMultiple',
+        'impliedMultiple', 'exitOptimizedMultiple', 'retoolCapexDeduction', 'realEstateValue',
+        'asIsLow', 'asIsTarget', 'asIsHigh', 'exitOptimizedLow', 'exitOptimizedTarget',
+        'exitOptimizedHigh', 'totalEquityUplift', 'maxSbaSupportableLoan',
+        'maxSbaSupportablePurchasePrice', 'dscrAtTargetPrice', 'sbaBankabilityScore',
+        'sbaBankabilityStatus', 'sbaBankabilityHeadline', 'asIsBuyerPoolPct',
+        'exitOptimizedBuyerPoolPct', 'worthRightNowSummary', 'afterFixesSummary',
+        'alerts', 'threeYearForecast', 'exitPlaybook', 'createdAt'
+      ]) && data.keys().hasOnly([
+        'token', 'schemaVersion', 'locationLabel', 'dealStructure', 'leaseTermBand',
+        'leaseTermLabel', 'equipmentAgeBand', 'revenueVerification', 'annualGrossRevenue',
+        'sellerReportedSde', 'recastSde', 'annualRent', 'annualUtilities', 'rentToRevenuePct',
+        'utilityToRevenuePct', 'totalMachines', 'cleanbiGrade', 'cleanbiScore', 'baseMultiple',
+        'impliedMultiple', 'exitOptimizedMultiple', 'retoolCapexDeduction', 'realEstateValue',
+        'asIsLow', 'asIsTarget', 'asIsHigh', 'exitOptimizedLow', 'exitOptimizedTarget',
+        'exitOptimizedHigh', 'totalEquityUplift', 'maxSbaSupportableLoan',
+        'maxSbaSupportablePurchasePrice', 'dscrAtTargetPrice', 'sbaBankabilityScore',
+        'sbaBankabilityStatus', 'sbaBankabilityHeadline', 'asIsBuyerPoolPct',
+        'exitOptimizedBuyerPoolPct', 'worthRightNowSummary', 'afterFixesSummary',
+        'alerts', 'threeYearForecast', 'exitPlaybook', 'createdAt'
+      ]) &&
+      isValidSharedBovHeader(data) &&
+      isValidSharedBovFinancials(data) &&
+      isValidSharedBovValuation(data);
+    }
+
+    // 32. Shareable Private BOV Dossiers (Public Validated Create + Single-Doc Get by Token; List/Update/Delete Blocked)
+    match /shared_bovs/{token} {
+      allow get: if isValidId(token) && token.matches('^bov_[a-f0-9]{36}$');
+      allow list: if false;
+      allow create: if isValidId(token) &&
+        token.matches('^bov_[a-f0-9]{36}$') &&
+        isValidSharedBov(incoming()) &&
+        incoming().token == token &&
+        incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    // Anonymized Verified Closed Laundromat Comps Validator
+    function isValidClosedComp(data) {
+      return data.keys().hasAll([
+        'id', 'isPublic', 'regionLabel', 'metroName', 'stateCode', 'marketArchetype',
+        'dealStructure', 'annualGross', 'annualSde', 'salePrice', 'multiplePaid',
+        'leaseYearsAtSale', 'machineCount', 'equipmentAgeYears', 'closedQuarter',
+        'verificationType', 'notes', 'source', 'createdAt', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'id', 'isPublic', 'regionLabel', 'metroName', 'stateCode', 'marketArchetype',
+        'dealStructure', 'annualGross', 'annualSde', 'salePrice', 'multiplePaid',
+        'leaseYearsAtSale', 'machineCount', 'equipmentAgeYears', 'closedQuarter',
+        'verificationType', 'notes', 'source', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.id) &&
+      data.id.size() <= 64 &&
+      data.isPublic is bool &&
+      data.regionLabel is string && data.regionLabel.size() >= 2 && data.regionLabel.size() <= 80 &&
+      data.metroName is string && data.metroName.size() >= 2 && data.metroName.size() <= 60 &&
+      data.stateCode is string && data.stateCode.matches('^[A-Z]{2}$') &&
+      data.marketArchetype in ['urban_coastal', 'sunbelt_growth', 'midwest_suburban', 'mountain_west', 'rural_regional'] &&
+      data.dealStructure in ['business_only', 'business_and_real_estate'] &&
+      data.annualGross is number && data.annualGross >= 10000 && data.annualGross <= 25000000 &&
+      data.annualSde is number && data.annualSde >= 5000 && data.annualSde <= 10000000 &&
+      data.salePrice is number && data.salePrice >= 20000 && data.salePrice <= 50000000 &&
+      data.multiplePaid is number && data.multiplePaid >= 0.5 && data.multiplePaid <= 12 &&
+      data.leaseYearsAtSale is int && data.leaseYearsAtSale >= 0 && data.leaseYearsAtSale <= 99 &&
+      data.machineCount is int && data.machineCount >= 1 && data.machineCount <= 500 &&
+      data.equipmentAgeYears is int && data.equipmentAgeYears >= 0 && data.equipmentAgeYears <= 40 &&
+      data.closedQuarter is string && data.closedQuarter.size() >= 4 && data.closedQuarter.size() <= 12 &&
+      data.verificationType in ['utility_card_verified', 'tax_return_verified', 'hybrid_partial'] &&
+      data.notes is string && data.notes.size() >= 1 && data.notes.size() <= 280 &&
+      data.source in ['gse_verified', 'market_benchmark'] &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    // 33. Anonymized Verified Closed Laundromat Comps (Public Read/List when isPublic == true; Admin-Only Writes)
+    match /closed_comps/{compId} {
+      allow get: if isValidId(compId) && (existing().isPublic == true || isAdmin());
+      allow list: if existing().isPublic == true || isAdmin();
+      allow create: if isVerifiedUser() &&
+        isValidId(compId) &&
+        isAdmin() &&
+        isValidClosedComp(incoming()) &&
+        incoming().id == compId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser() &&
+        isValidId(compId) &&
+        isAdmin() &&
+        isValidClosedComp(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+      allow delete: if isVerifiedUser() && isValidId(compId) && isAdmin();
+    }
   }
 }
+
 

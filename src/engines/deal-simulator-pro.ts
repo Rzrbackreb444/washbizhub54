@@ -10,6 +10,21 @@
  * 5. Side-by-Side 3-Scenario Comparison (As-Is, Value-Add / Retool, Seller-Financed) + 5-Year Equity Curve
  */
 
+import {
+  calculateMonthlyPaymentByMonths,
+  calculateSba7aGuarantyFee,
+  resolveBlendedSbaAmortizationMonths,
+  SBA_7A_DEFAULT_RATE_PCT,
+  SBA_MIN_EQUITY_INJECTION_PCT,
+} from './sba-amortization';
+import {
+  DRYER_CYCLES_PER_WASH_LOAD,
+  GALLONS_PER_CCF,
+  THERMS_PER_DRYER_CYCLE,
+  computeFleetGallonsPerLoad,
+  gallonsToCcf,
+} from './utility-verifier';
+
 export const MAX_ASKING_PRICE = 3_500_000;
 export const MAX_ANNUAL_GROSS_REVENUE = 2_500_000;
 export const MAX_MONTHLY_GROSS_REVENUE = Math.round(MAX_ANNUAL_GROSS_REVENUE / 12);
@@ -20,6 +35,7 @@ export const DEFAULT_MANAGER_SALARY = 65_000;
 export const MAX_MANAGER_SALARY = 150_000;
 export const BUSINESS_ONLY_SBA_TERM_YEARS = 10;
 export const REAL_ESTATE_SBA_TERM_YEARS = 25;
+export { SBA_7A_DEFAULT_RATE_PCT, GALLONS_PER_CCF, THERMS_PER_DRYER_CYCLE };
 
 export interface DealSimulatorProInput {
   propertyLabel?: string;
@@ -58,6 +74,12 @@ export interface DealSimulatorProInput {
   // Water-Bill Reality Check
   waterSewerCostPerKGal: number; // combined water+sewer $/1,000 gal (e.g. 14.50)
   gallonsPerWashCycle: number; // e.g., 24 gal
+  /** Optional real estate allocation ($0 for leased business-only deals) for exact blended 120–300 mo SBA amortization */
+  realEstateValue?: number;
+  /** Optional monthly gas therms for dryer-cycle physics cross-check (~0.20 therms/cycle) */
+  monthlyGasTherms?: number;
+  /** Optional 200G+ commercial front-load washer fleet share (0–100%) */
+  frontLoad200GSharePct?: number;
 }
 
 export const DEFAULT_DEAL_SIMULATOR_PRO_INPUT: DealSimulatorProInput = {
@@ -116,6 +138,14 @@ export interface CapitalStackBreakdown {
   retoolAnnualDebtService: number;
   totalYear1AnnualDebtService: number;
   totalStabilizedAnnualDebtService: number;
+  /** Exact SBA 7(a) upfront guaranty fee on guaranteed portion */
+  sbaGuarantyFeeUsd: number;
+  /** Financed SBA principal including rolled guaranty fee */
+  sbaFinancedPrincipalWithFee: number;
+  /** Exact SBA amortization term in months (120m business, 300m RE >=51%, or blended) */
+  sbaAmortizationMonths: number;
+  sbaAmortizationMode: 'business_120m' | 'real_estate_300m' | 'blended_120_300m';
+  meetsSba10PctEquityInjection: boolean;
 }
 
 export interface VendTpdLeverResult {
@@ -154,6 +184,13 @@ export interface WaterBillRealityResult {
   verdict: WaterRealityVerdict;
   verdictLabel: string;
   guidance: string;
+  /** Exact CCF equivalent (1 CCF = 748.052 gal) */
+  impliedMonthlyWaterCcf: number;
+  /** Reverse-engineered Turns Per Day across active washers */
+  impliedWaterTpd: number | null;
+  /** Gas dryer physics cross-check (~0.20 therms/dryer cycle) */
+  gasImpliedMonthlyDryerCycles: number | null;
+  waterVsGasLeakWarning: boolean;
 }
 
 export interface ExpenseWaterfallSegment {
@@ -282,6 +319,7 @@ export function evaluateCapitalStack(
     | 'retoolDownPercent'
     | 'retoolRatePercent'
     | 'retoolTermYears'
+    | 'realEstateValue'
   >
 ): CapitalStackBreakdown {
   const askingPrice = Math.max(0, input.askingPrice);
@@ -296,15 +334,32 @@ export function evaluateCapitalStack(
   const sellerNotePrincipal = Math.round(askingPrice * (sellerNotePercent / 100));
   const sbaLoanPrincipal = Math.max(0, askingPrice - buyerDownPayment - sellerNotePrincipal);
 
+  // Exact SBA 7(a) upfront guaranty fee & blended 120m/300m amortization
+  const guarantyFeeBreakdown = calculateSba7aGuarantyFee(sbaLoanPrincipal);
+  const sbaGuarantyFeeUsd = guarantyFeeBreakdown.guarantyFeeUsd;
+  const sbaFinancedPrincipalWithFee = guarantyFeeBreakdown.financedTotalLoanUsd;
+
+  const hasExplicitReValue = typeof input.realEstateValue === 'number' && input.realEstateValue > 0;
+  const blendedAmort = hasExplicitReValue
+    ? resolveBlendedSbaAmortizationMonths(askingPrice, input.realEstateValue ?? 0)
+    : {
+        months: Math.max(12, Math.round(Math.max(1, input.sbaTermYears) * 12)),
+        mode:
+          input.sbaTermYears >= 25
+            ? ('real_estate_300m' as const)
+            : ('business_120m' as const),
+      };
+  const sbaAmortizationMonths = blendedAmort.months;
+
   const retoolGross = input.retoolEnabled ? Math.max(0, input.retoolAmount) : 0;
   const retoolDownPct = Math.min(100, Math.max(0, input.retoolDownPercent));
   const retoolCashDown = Math.round(retoolGross * (retoolDownPct / 100));
   const retoolLoanPrincipal = Math.max(0, retoolGross - retoolCashDown);
 
-  const sbaMonthlyPayment = calculateMonthlyPayment(
-    sbaLoanPrincipal,
+  const sbaMonthlyPayment = calculateMonthlyPaymentByMonths(
+    sbaFinancedPrincipalWithFee,
     input.sbaRatePercent,
-    Math.max(1, input.sbaTermYears)
+    sbaAmortizationMonths
   );
   const sbaAnnualDebtService = Math.round(sbaMonthlyPayment * 12);
 
@@ -354,6 +409,11 @@ export function evaluateCapitalStack(
     retoolAnnualDebtService,
     totalYear1AnnualDebtService,
     totalStabilizedAnnualDebtService,
+    sbaGuarantyFeeUsd,
+    sbaFinancedPrincipalWithFee,
+    sbaAmortizationMonths,
+    sbaAmortizationMode: blendedAmort.mode,
+    meetsSba10PctEquityInjection: buyerDownPercent >= SBA_MIN_EQUITY_INJECTION_PCT,
   };
 }
 
@@ -438,16 +498,41 @@ export function evaluateWaterBillReality(input: {
   avgWashVendPrice: number;
   wdfMonthlyRevenue: number;
   sellerClaimedMonthlyGross: number;
+  washerCount?: number;
+  monthlyGasTherms?: number;
+  frontLoad200GSharePct?: number;
 }): WaterBillRealityResult {
   const bill = Math.max(0, input.monthlyWaterSewerBill);
   const costPerKGal = Math.max(2, input.waterSewerCostPerKGal);
-  const galPerCycle = Math.max(12, input.gallonsPerWashCycle);
+  const galPerCycle =
+    typeof input.frontLoad200GSharePct === 'number' && Number.isFinite(input.frontLoad200GSharePct)
+      ? computeFleetGallonsPerLoad(input.frontLoad200GSharePct)
+      : Math.max(12, input.gallonsPerWashCycle);
   const avgVend = Math.max(1.5, input.avgWashVendPrice);
   const wdf = Math.max(0, input.wdfMonthlyRevenue);
   const claimed = Math.max(0, input.sellerClaimedMonthlyGross);
 
   const impliedMonthlyGallons = Math.round((bill / costPerKGal) * 1000);
+  const impliedMonthlyWaterCcf = gallonsToCcf(impliedMonthlyGallons);
   const impliedMonthlyWashCycles = Math.round(impliedMonthlyGallons / galPerCycle);
+  const impliedWaterTpd =
+    typeof input.washerCount === 'number' && input.washerCount > 0 && impliedMonthlyWashCycles > 0
+      ? Number((impliedMonthlyWashCycles / (input.washerCount * 30.4)).toFixed(2))
+      : null;
+
+  const gasImpliedMonthlyDryerCycles =
+    typeof input.monthlyGasTherms === 'number' && input.monthlyGasTherms > 0
+      ? Math.round(input.monthlyGasTherms / THERMS_PER_DRYER_CYCLE)
+      : null;
+  const gasBackedWashCycles =
+    gasImpliedMonthlyDryerCycles !== null
+      ? Math.round(gasImpliedMonthlyDryerCycles / DRYER_CYCLES_PER_WASH_LOAD)
+      : null;
+  const waterVsGasLeakWarning =
+    gasBackedWashCycles !== null &&
+    gasBackedWashCycles > 0 &&
+    impliedMonthlyWashCycles > gasBackedWashCycles * 1.25;
+
   // 1.40x accounts for ~40% dryer revenue alongside washer vends
   const impliedSelfServe = Math.round(impliedMonthlyWashCycles * avgVend * 1.4);
   const impliedMonthlyGrossRevenue = bill > 0 ? impliedSelfServe + wdf : 0;
@@ -466,14 +551,18 @@ export function evaluateWaterBillReality(input: {
     verdictLabel = 'Inflated / Verify Card & Tax Returns';
     guidance =
       'Enter both monthly water/sewer bill and claimed gross revenue to validate actual wash cycles.';
+  } else if (waterVsGasLeakWarning) {
+    verdict = 'verified_conservative';
+    verdictLabel = 'Leak Alert — Water Exceeds Gas Physics';
+    guidance = `Metered water (${impliedMonthlyWaterCcf} CCF = ${impliedMonthlyWashCycles.toLocaleString()} loads) exceeds gas-dryer cycles (${gasImpliedMonthlyDryerCycles?.toLocaleString()} cycles @ ${THERMS_PER_DRYER_CYCLE} therms/cycle) by >25%. Inspect dump valves and sub-meters immediately.`;
   } else if (variancePercent >= 10) {
     verdict = 'verified_conservative';
     verdictLabel = 'Verified / Conservative';
-    guidance = `Water consumption supports +${variancePercent}% above claimed gross — seller books look conservative (or check for minor dump-valve leaks / underpriced vends).`;
+    guidance = `Water consumption (${impliedMonthlyWaterCcf} CCF) supports +${variancePercent}% above claimed gross — seller books look conservative (or check for minor dump-valve leaks / underpriced vends).`;
   } else if (variancePercent <= -10) {
     verdict = 'inflated_verify';
     verdictLabel = 'Inflated / Verify Card & Tax Returns';
-    guidance = `Water usage implies ${Math.abs(variancePercent)}% less revenue than claimed ($${impliedMonthlyGrossRevenue.toLocaleString()}/mo vs. $${claimed.toLocaleString()}/mo). Demand card processor statements, Schedule C / 1120S tax returns, and 24-month water bills.`;
+    guidance = `Water usage (${impliedMonthlyWaterCcf} CCF) implies ${Math.abs(variancePercent)}% less revenue than claimed ($${impliedMonthlyGrossRevenue.toLocaleString()}/mo vs. $${claimed.toLocaleString()}/mo). Demand card processor statements, Schedule C / 1120S tax returns, and 24-month water bills.`;
   }
 
   return {
@@ -488,6 +577,10 @@ export function evaluateWaterBillReality(input: {
     verdict,
     verdictLabel,
     guidance,
+    impliedMonthlyWaterCcf,
+    impliedWaterTpd,
+    gasImpliedMonthlyDryerCycles,
+    waterVsGasLeakWarning,
   };
 }
 
@@ -507,6 +600,9 @@ export function evaluateDealSimulatorPro(
     avgWashVendPrice: input.baseAvgVendPrice,
     wdfMonthlyRevenue: input.wdfMonthlyRevenue,
     sellerClaimedMonthlyGross: input.monthlyGrossRevenue,
+    washerCount: input.washerCount,
+    monthlyGasTherms: input.monthlyGasTherms,
+    frontLoad200GSharePct: input.frontLoad200GSharePct,
   });
 
   const monthlyGross = Math.max(0, input.monthlyGrossRevenue);

@@ -7,11 +7,12 @@ import {
   type MarketplaceListing,
 } from '../../engines/marketplace-matching';
 import { publishMarketplaceListingAsAdmin } from '../../lib/marketplace-firestore';
-import fallbackImg from '../../assets/images/marketplace_modern_flagship_1796099168784.jpg';
+import { auth } from '../../lib/firebase';
+import fallbackImg from '../../assets/images/marketplace_modern_flagship_1796099168784.webp';
 
 export interface PublishListingModalProps {
   onClose: () => void;
-  onPublished: (listing: MarketplaceListing) => void;
+  onPublished: (listing: MarketplaceListing, dealScoutSummary?: string | null) => void;
 }
 
 export default function PublishListingModal({
@@ -44,6 +45,7 @@ export default function PublishListingModal({
   const [leaseAbstract, setLeaseAbstract] = useState('');
   const [verifiedPnlSummary, setVerifiedPnlSummary] = useState('');
 
+  const [notifyDealScoutSubscribers, setNotifyDealScoutSubscribers] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -144,7 +146,60 @@ export default function PublishListingModal({
 
     try {
       await publishMarketplaceListingAsAdmin({ listing: newListing });
-      onPublished(newListing);
+
+      let dealScoutSummary: string | null = null;
+      if (notifyDealScoutSubscribers && auth.currentUser) {
+        try {
+          const idToken = await auth.currentUser.getIdToken();
+          const alertResp = await fetch('/api/marketplace/deal-scout/notify-new-listing', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${idToken}`,
+            },
+            body: JSON.stringify({
+              id: newListing.id,
+              codeName: newListing.codeName,
+              headline: newListing.headline,
+              city: newListing.city,
+              state: newListing.state,
+              metroArea: newListing.metroArea,
+              corridorType: newListing.corridorType,
+              archetype: newListing.archetype,
+              askingPrice: newListing.askingPrice,
+              annualGross: newListing.annualGross,
+              annualSde: newListing.annualSde,
+              monthlyRent: newListing.monthlyRent,
+              leaseYearsRemaining: newListing.leaseYearsRemaining,
+              realEstateIncluded: newListing.realEstateIncluded,
+              estimatedRealEstateValue: newListing.estimatedRealEstateValue,
+              sbaEligible: newListing.sbaEligible,
+              sellerFinancingAvailable: newListing.sellerFinancingAvailable,
+              washerCount: newListing.washerCount,
+              dryerCount: newListing.dryerCount,
+              sqFt: newListing.sqFt,
+              avgEquipmentAgeYears: newListing.avgEquipmentAgeYears,
+              paymentSystem: newListing.paymentSystem,
+              wdfMonthlyRevenue: newListing.wdfMonthlyRevenue,
+              hoursWeeklyOwner: newListing.hoursWeeklyOwner,
+              ndaRequired: newListing.ndaRequired,
+              listedAtIso: newListing.listedAtIso,
+            }),
+          });
+          const alertJson = (await alertResp.json().catch(() => ({}))) as {
+            ok?: boolean;
+            matchedBuyers?: number;
+            emailsSent?: number;
+          };
+          if (alertResp.ok && alertJson.ok) {
+            dealScoutSummary = `Published live · Deal Scout alerted ${alertJson.emailsSent ?? 0} of ${alertJson.matchedBuyers ?? 0} matching buyer mandates.`;
+          }
+        } catch (notifyErr) {
+          console.warn('[PublishListing] Deal Scout broadcast warning:', notifyErr);
+        }
+      }
+
+      onPublished(newListing, dealScoutSummary);
       onClose();
     } catch (err) {
       setErrorMsg(
@@ -335,6 +390,7 @@ export default function PublishListingModal({
               ['Real Estate Included', realEstateIncluded, setRealEstateIncluded],
               ['SBA Eligible', sbaEligible, setSbaEligible],
               ['Seller Financing', sellerFinancingAvailable, setSellerFinancingAvailable],
+              ['Email Matching Deal Scout Subscribers', notifyDealScoutSubscribers, setNotifyDealScoutSubscribers],
             ].map(([label, checked, setter]) => (
               <label key={label as string} className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
                 <input

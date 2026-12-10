@@ -374,6 +374,7 @@ function buildStandaloneHtmlDossier(
     <footer style="margin-top:26px;border-top:1px solid #cbd5e1;padding-top:10px;font-size:10px;color:#64748b;">
       <div>${escapeHtml(LEGAL_COPY.trademarkFooter)}</div>
       <div style="margin-top:3px;">${escapeHtml(LEGAL_COPY.notFinancialAdvice)}</div>
+      <div style="margin-top:4px;font-weight:600;color:#1B365D;">${escapeHtml(LEGAL_COPY.grandStageComplianceNotice)}</div>
     </footer>
   </div>
 </body>
@@ -1044,6 +1045,7 @@ export default function DossierPdfPreviewModal(props: DossierPdfPreviewModalProp
           <footer className="border-t border-slate-200 pt-4 text-[11px] text-slate-500 space-y-1">
             <p>{LEGAL_COPY.trademarkFooter}</p>
             <p>{LEGAL_COPY.notFinancialAdvice}</p>
+            <p className="font-semibold text-[#1B365D]">{LEGAL_COPY.grandStageComplianceNotice}</p>
           </footer>
         </div>
       </div>

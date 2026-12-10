@@ -10,26 +10,24 @@ import {
   Loader2,
   LogIn,
   LogOut,
+  Mail,
   Menu,
   Plus,
-  Store,
-  Users,
   X,
 } from 'lucide-react';
 import { BRAND_NAME, LOGO_ASSETS } from '../config/brand-constants';
 import { useCredits } from '../context/CreditsContext';
+import { useOtpAuth } from '../context/OtpAuthContext';
 import {
   auth,
   fetchFirestoreUserRole,
   isAuthorizedAdminUser,
-  signInWithGoogle,
   signOutAdmin,
 } from '../lib/firebase';
 
-export const AADVANTAGE_QUOTE_URL =
-  'https://go.laundry.equipment/laundromat-fb-group-aadvantage-laundry';
+export const AADVANTAGE_QUOTE_URL = '/funding';
 
-export type AccountPlanBadge = 'Free' | 'Pro' | 'Broker';
+export type AccountPlanBadge = 'Free' | 'Pro' | 'Broker' | 'Master' | 'Verified';
 
 export interface HeaderProps {
   activePath?: string;
@@ -54,10 +52,10 @@ function getInitials(email: string | null | undefined, displayName?: string | nu
 }
 
 function planBadgeClasses(plan: AccountPlanBadge): string {
-  if (plan === 'Broker') {
+  if (plan === 'Master' || plan === 'Broker') {
     return 'border-[#C8A661]/60 bg-[#C8A661]/20 text-[#E5C989]';
   }
-  if (plan === 'Pro') {
+  if (plan === 'Verified' || plan === 'Pro') {
     return 'border-emerald-500/50 bg-emerald-500/15 text-emerald-300';
   }
   return 'border-slate-600 bg-slate-800 text-slate-300';
@@ -69,17 +67,22 @@ export default function Header({
   isAdmin: isAdminProp,
   userEmail: userEmailProp,
 }: HeaderProps) {
-  const [buySellOpen, setBuySellOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
+  const [dealToolsOpen, setDealToolsOpen] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
 
   const [firebaseUser, setFirebaseUser] = useState<User | null>(() => auth.currentUser);
   const [firestoreRole, setFirestoreRole] = useState<string | null>(null);
   const [stripePlan, setStripePlan] = useState<'pro_monthly' | 'broker_elite' | null>(null);
 
-  const [signingIn, setSigningIn] = useState(false);
   const [portalLoading, setPortalLoading] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+  const {
+    otpUser,
+    isOtpAuthenticated,
+    openAuthModal,
+    logoutOtp,
+  } = useOtpAuth();
   const {
     credits: cleanbiCredits,
     unlimited: hasUnlimitedCredits,
@@ -87,8 +90,6 @@ export default function Header({
   } = useCredits();
 
   const headerRef = useRef<HTMLElement | null>(null);
-  const hoverCloseTimerRef = useRef<number | null>(null);
-  const hoverOpenedAtRef = useRef<number>(0);
 
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, (u) => {
@@ -144,14 +145,14 @@ export default function Header({
   useEffect(() => {
     function handleOutsideClick(event: MouseEvent) {
       if (headerRef.current && !headerRef.current.contains(event.target as Node)) {
-        setBuySellOpen(false);
         setAccountOpen(false);
+        setDealToolsOpen(false);
       }
     }
     function handleKeyDown(event: KeyboardEvent) {
       if (event.key === 'Escape') {
-        setBuySellOpen(false);
         setAccountOpen(false);
+        setDealToolsOpen(false);
         setMobileOpen(false);
       }
     }
@@ -160,9 +161,6 @@ export default function Header({
     return () => {
       document.removeEventListener('mousedown', handleOutsideClick);
       document.removeEventListener('keydown', handleKeyDown);
-      if (hoverCloseTimerRef.current) {
-        window.clearTimeout(hoverCloseTimerRef.current);
-      }
     };
   }, []);
 
@@ -176,42 +174,123 @@ export default function Header({
     };
   }, [mobileOpen]);
 
-  const effectiveEmail = firebaseUser?.email ?? userEmailProp ?? null;
-  const isAuthenticated = Boolean(firebaseUser || userEmailProp);
+  const effectiveEmail = otpUser?.email ?? firebaseUser?.email ?? userEmailProp ?? null;
+  const isAuthenticated = Boolean(isOtpAuthenticated || firebaseUser || userEmailProp);
 
   const isAdmin = useMemo(() => {
+    if (isOtpAuthenticated) return true;
     if (firebaseUser) {
       return isAuthorizedAdminUser(firebaseUser, firestoreRole) || Boolean(isAdminProp);
     }
     return Boolean(isAdminProp);
-  }, [firebaseUser, firestoreRole, isAdminProp]);
+  }, [isOtpAuthenticated, firebaseUser, firestoreRole, isAdminProp]);
 
   const planBadge: AccountPlanBadge = useMemo(() => {
+    if (otpUser?.role === 'master') return 'Master';
+    if (otpUser?.role === 'verified_user') return 'Verified';
     if (isAdmin || stripePlan === 'broker_elite') return 'Broker';
     if (firestoreRole === 'pro' || stripePlan === 'pro_monthly') return 'Pro';
     return 'Free';
-  }, [isAdmin, firestoreRole, stripePlan]);
+  }, [otpUser, isAdmin, firestoreRole, stripePlan]);
 
   const cleanPath = (activePath || '/').split('?')[0].replace(/\/+$/, '') || '/';
-  const isDealAnalyzerActive =
+  const isSellAdvisoryActive =
+    cleanPath === '/sell' ||
+    cleanPath === '/sell-your-laundromat' ||
+    cleanPath === '/sellers' ||
+    cleanPath === '/broker';
+  const isValuationActive =
     cleanPath === '/laundromat-valuation-calculator' ||
+    cleanPath === '/valuation' ||
+    cleanPath === '/valuation-calculator' ||
     cleanPath === '/calculators' ||
     cleanPath === '/simulator';
-  const isMarketplaceActive =
-    cleanPath === '/marketplace' ||
-    cleanPath === '/buy-a-laundromat' ||
-    cleanPath === '/buyers';
-  const isBuySellActive =
-    cleanPath === '/sell-your-laundromat' || cleanPath === '/sellers';
+  const isDueDiligenceActive = cleanPath === '/due-diligence';
+  const isDealAnalyzerActive = cleanPath === '/deal-analyzer';
+  const isOperationsActive =
+    cleanPath === '/store-command' ||
+    cleanPath === '/operations' ||
+    cleanPath === '/utility-bill-scanner' ||
+    cleanPath === '/utility-bill-auditor';
+  const isDiagnosticsActive =
+    cleanPath === '/error-codes' || cleanPath.startsWith('/error-codes/');
   const isTemplatesActive = cleanPath === '/templates' || cleanPath === '/workbooks';
+  const isSuperstoreActive =
+    cleanPath === '/superstore' || cleanPath === '/supplies' || cleanPath === '/parts-store';
   const isBuildoutActive = cleanPath === '/laundromat-buildout-calculator';
   const isFundingActive = cleanPath === '/funding';
   const isPricingActive = cleanPath === '/pricing';
   const isBlogActive = cleanPath === '/blog' || cleanPath.startsWith('/blog/');
 
+  const isMarketsActive = cleanPath === '/markets' || cleanPath.startsWith('/markets/');
+
+  const isDealToolsActive =
+    isDealAnalyzerActive ||
+    isDueDiligenceActive ||
+    isOperationsActive ||
+    isDiagnosticsActive ||
+    isSuperstoreActive ||
+    isTemplatesActive ||
+    isPricingActive ||
+    isMarketsActive ||
+    isFundingActive ||
+    isBuildoutActive ||
+    isBlogActive;
+
+  const dealToolsItems = [
+    {
+      label: 'Deal Analyzer',
+      desc: 'SBA 7(a) DSCR & capital stack simulator',
+      path: '/deal-analyzer',
+      active: isDealAnalyzerActive,
+    },
+    {
+      label: '19-Point Due Diligence',
+      desc: 'Red-flag auditor & retrade calculator',
+      path: '/due-diligence',
+      active: isDueDiligenceActive,
+    },
+    {
+      label: 'Store Command & Utility OCR',
+      desc: 'Operations telemetry & water-bill audit',
+      path: '/store-command',
+      active: isOperationsActive,
+    },
+    {
+      label: 'Service Guy AI',
+      desc: 'Commercial washer/dryer error diagnostics',
+      path: '/error-codes',
+      active: isDiagnosticsActive,
+    },
+    {
+      label: 'Operator Superstore',
+      desc: 'Commercial parts, carts & supplies',
+      path: '/superstore',
+      active: isSuperstoreActive,
+    },
+    {
+      label: 'Templates & Workbooks',
+      desc: 'SBA spreadsheets & operator SOPs',
+      path: '/templates',
+      active: isTemplatesActive,
+    },
+    {
+      label: 'Pricing',
+      desc: 'Credit packs, Pro & Broker plans',
+      path: '/pricing',
+      active: isPricingActive,
+    },
+    {
+      label: 'U.S. Markets',
+      desc: 'Metro renter density & vend benchmarks',
+      path: '/markets',
+      active: isMarketsActive,
+    },
+  ] as const;
+
   function closeMenus() {
-    setBuySellOpen(false);
     setAccountOpen(false);
+    setDealToolsOpen(false);
     setMobileOpen(false);
     setActionError(null);
   }
@@ -221,38 +300,10 @@ export default function Header({
     onNavigate(target);
   }
 
-  function handleBuySellMouseEnter() {
-    if (hoverCloseTimerRef.current) {
-      window.clearTimeout(hoverCloseTimerRef.current);
-      hoverCloseTimerRef.current = null;
-    }
-    if (!buySellOpen) {
-      hoverOpenedAtRef.current = Date.now();
-    }
-    setBuySellOpen(true);
-  }
-
-  function handleBuySellMouseLeave() {
-    hoverCloseTimerRef.current = window.setTimeout(() => {
-      setBuySellOpen(false);
-    }, 140);
-  }
-
-  async function handleSignIn() {
-    if (signingIn) return;
+  function handleSignIn() {
     setActionError(null);
-    setSigningIn(true);
-    try {
-      await signInWithGoogle();
-      setMobileOpen(false);
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Google Sign-In failed.';
-      if (!msg.includes('popup-closed-by-user') && !msg.includes('cancelled-popup-request')) {
-        setActionError(msg);
-      }
-    } finally {
-      setSigningIn(false);
-    }
+    setMobileOpen(false);
+    openAuthModal();
   }
 
   async function handleManageBilling() {
@@ -301,7 +352,7 @@ export default function Header({
   async function handleSignOut() {
     setActionError(null);
     try {
-      await signOutAdmin();
+      await Promise.allSettled([logoutOtp(), signOutAdmin()]);
     } finally {
       setFirestoreRole(null);
       setStripePlan(null);
@@ -334,12 +385,12 @@ export default function Header({
         className="sticky top-0 z-40 h-16 bg-[#0A1628]/95 backdrop-blur-md border-b border-slate-800/90 text-white"
       >
         <div className="max-w-7xl mx-auto h-full px-3 sm:px-5 lg:px-6 flex items-center justify-between gap-2 lg:gap-4">
-          {/* Left: Brand Mark + Wordmark */}
+          {/* Left: Single-Line Brand Mark + Wordmark */}
           <button
             type="button"
             onClick={() => handleNav('/')}
             aria-label={`${BRAND_NAME} Home`}
-            className="flex items-center gap-2.5 shrink-0 py-1 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C8A661] group"
+            className="flex items-center gap-2.5 shrink-0 py-1 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C8A661] group cursor-pointer"
           >
             <span className="w-8 h-8 rounded-md bg-white/95 border border-[#C8A661]/40 overflow-hidden flex items-center justify-center shrink-0 shadow-sm">
               <img
@@ -350,378 +401,293 @@ export default function Header({
                 className="w-full h-full object-contain scale-125"
               />
             </span>
-            <span className="flex flex-col text-left leading-none">
-              <span className="text-sm sm:text-[15px] font-extrabold tracking-tight text-white group-hover:text-[#E5C989] transition-colors whitespace-nowrap">
-                WASHBIZHUB
-              </span>
-              <span className="hidden sm:block text-[9px] font-mono uppercase tracking-[0.16em] text-[#C8A661] mt-0.5 whitespace-nowrap">
-                Underwriting · Funding
-              </span>
+            <span className="text-sm sm:text-[15px] font-extrabold tracking-tight text-white group-hover:text-[#E5C989] transition-colors whitespace-nowrap shrink-0">
+              WASHBIZHUB
             </span>
           </button>
 
-          {/* Center: Balanced Single-Line Desktop Navigation Items (1024px–1440px zero-wrap) */}
+          {/* Center: 3 Focused BOV & Grand Stage Exits Destinations */}
           <nav
             aria-label="Primary navigation"
-            className="hidden lg:flex items-center justify-center gap-0.5 xl:gap-1 min-w-0 shrink-0"
+            className="hidden lg:flex items-center justify-center gap-2 xl:gap-4 min-w-0 shrink-0"
           >
-            {/* 1. Marketplace (Flagship Exchange) */}
             <button
               type="button"
-              data-testid="nav-marketplace-link"
-              onClick={() => handleNav('/marketplace')}
-              className={navItemClass(isMarketplaceActive)}
-            >
-              <span>Marketplace</span>
-            </button>
-
-            {/* 2. Deal Analyzer */}
-            <button
-              type="button"
+              data-testid="nav-valuation-link"
               onClick={() => handleNav('/laundromat-valuation-calculator')}
-              className={navItemClass(isDealAnalyzerActive)}
+              className={navItemClass(isValuationActive)}
             >
-              Deal Analyzer
+              Valuation &amp; BOV
             </button>
 
-            {/* 3. Buy / Sell Dropdown */}
-            <div
-              className="relative shrink-0"
-              onMouseEnter={handleBuySellMouseEnter}
-              onMouseLeave={handleBuySellMouseLeave}
+            <button
+              type="button"
+              data-testid="nav-sell-bov-link"
+              onClick={() => handleNav('/sell')}
+              className={navItemClass(isSellAdvisoryActive)}
             >
+              Sell / Grand Stage Exits
+            </button>
+
+            {/* Single Organized Deal Tools Dropdown */}
+            <div className="relative">
               <button
                 type="button"
-                aria-expanded={buySellOpen}
+                aria-expanded={dealToolsOpen}
                 aria-haspopup="menu"
-                data-testid="nav-buy-sell-trigger"
+                data-testid="nav-deal-tools-trigger"
                 onClick={() => {
                   setAccountOpen(false);
-                  if (Date.now() - hoverOpenedAtRef.current < 400) {
-                    hoverOpenedAtRef.current = 0;
-                    setBuySellOpen(true);
-                    return;
-                  }
-                  setBuySellOpen((prev) => !prev);
+                  setDealToolsOpen((prev) => !prev);
                 }}
-                className={navItemClass(isBuySellActive || buySellOpen)}
+                className={navItemClass(isDealToolsActive || dealToolsOpen)}
               >
-                <span>Buy / Sell</span>
+                <span>Deal Tools</span>
                 <ChevronDown
-                  className={`w-3.5 h-3.5 text-[#C8A661] transition-transform ${
-                    buySellOpen ? 'rotate-180' : ''
+                  className={`w-3.5 h-3.5 text-slate-400 transition-transform ${
+                    dealToolsOpen ? 'rotate-180 text-[#C8A661]' : ''
                   }`}
                   aria-hidden="true"
                 />
               </button>
 
-              {buySellOpen && (
+              {dealToolsOpen && (
                 <div
                   role="menu"
-                  aria-label="Buy or Sell a Laundromat"
-                  className="absolute left-0 top-full pt-1.5 w-72 z-50"
+                  aria-label="Deal Tools destinations"
+                  data-testid="nav-deal-tools-menu"
+                  className="absolute left-0 top-full mt-1.5 w-72 max-w-[calc(100vw-2rem)] rounded-lg bg-[#0F172A] border border-slate-700/90 shadow-2xl p-2 z-50 space-y-0.5"
                 >
-                  <div className="rounded-lg bg-[#0F172A] border border-slate-700/90 shadow-2xl p-2 space-y-1">
+                  {dealToolsItems.map((item) => (
                     <button
+                      key={item.path}
                       type="button"
                       role="menuitem"
-                      onClick={() => handleNav('/marketplace')}
-                      className={`w-full text-left p-2.5 rounded-md flex items-start gap-3 transition-colors ${
-                        isMarketplaceActive
-                          ? 'bg-[#C8A661]/15 border border-[#C8A661]/40'
-                          : 'hover:bg-slate-800/80 border border-transparent'
+                      onClick={() => handleNav(item.path)}
+                      className={`w-full text-left px-3 py-2 rounded-md flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                        item.active
+                          ? 'bg-[#C8A661]/15 text-[#E5C989]'
+                          : 'text-slate-200 hover:text-white hover:bg-slate-800/80'
                       }`}
                     >
-                      <Users className="w-4 h-4 text-[#C8A661] mt-0.5 shrink-0" aria-hidden="true" />
-                      <div className="min-w-0">
-                        <div className="text-xs font-bold text-white whitespace-nowrap">
-                          Laundromat Marketplace
-                        </div>
-                        <div className="text-[11px] text-slate-400 leading-snug mt-0.5">
-                          Browse listings, sign instant Mutual NDAs &amp; set Smart Match alerts.
-                        </div>
-                      </div>
+                      <span className="min-w-0">
+                        <span className="block text-xs font-semibold leading-tight">
+                          {item.label}
+                        </span>
+                        <span className="block text-[11px] text-slate-400 truncate mt-0.5">
+                          {item.desc}
+                        </span>
+                      </span>
+                      <ArrowRight className="w-3.5 h-3.5 text-slate-500 shrink-0" aria-hidden="true" />
                     </button>
-
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => handleNav('/sell-your-laundromat')}
-                      className={`w-full text-left p-2.5 rounded-md flex items-start gap-3 transition-colors ${
-                        cleanPath === '/sell-your-laundromat'
-                          ? 'bg-[#C8A661]/15 border border-[#C8A661]/40'
-                          : 'hover:bg-slate-800/80 border border-transparent'
-                      }`}
-                    >
-                      <Store className="w-4 h-4 text-[#2BB5B2] mt-0.5 shrink-0" aria-hidden="true" />
-                      <div className="min-w-0">
-                        <div className="text-xs font-bold text-white whitespace-nowrap">
-                          Sell Your Laundromat
-                        </div>
-                        <div className="text-[11px] text-slate-400 leading-snug mt-0.5">
-                          Confidential valuation &amp; direct proof-of-funds buyer match.
-                        </div>
-                      </div>
-                    </button>
-                  </div>
+                  ))}
                 </div>
               )}
             </div>
-
-            {/* 4. Templates */}
-            <button
-              type="button"
-              onClick={() => handleNav('/templates')}
-              className={navItemClass(isTemplatesActive)}
-            >
-              Templates
-            </button>
-
-            {/* 5. Funding */}
-            <button
-              type="button"
-              onClick={() => handleNav('/funding')}
-              className={navItemClass(isFundingActive)}
-            >
-              Funding
-            </button>
-
-            {/* 5. Pricing */}
-            <button
-              type="button"
-              onClick={() => handleNav('/pricing')}
-              className={navItemClass(isPricingActive)}
-            >
-              Pricing
-            </button>
-
-            {/* 6. Blog */}
-            <button
-              type="button"
-              onClick={() => handleNav('/blog')}
-              className={navItemClass(isBlogActive)}
-            >
-              Blog
-            </button>
           </nav>
 
-          {/* Right: Auth / Account Dropdown + Primary CTA + Mobile Hamburger */}
-          <div className="flex items-center gap-2 shrink-0">
+          {/* Right: Minimal Utility Area (Account Dropdown with Consolidated Credits OR Sign In + Get Free BOV) */}
+          <div className="flex items-center gap-2.5 shrink-0">
             {isAuthenticated ? (
-              <div className="hidden lg:flex items-center gap-2 shrink-0">
-                <button
-                  type="button"
-                  data-testid="header-credits-pill"
-                  onClick={() => openCreditPackModal()}
-                  title="CLEANBI™ Credit Balance — Buy 5-Grade ($49) or 15-Grade ($119) Packs"
-                  className="h-9 px-2.5 rounded-md bg-[#0F172A] hover:bg-[#16233B] border border-[#C8A661]/45 hover:border-[#C8A661] inline-flex items-center gap-1.5 text-xs font-semibold text-slate-100 whitespace-nowrap shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C8A661]"
-                >
-                  <Coins className="w-3.5 h-3.5 text-[#C8A661] shrink-0" aria-hidden="true" />
-                  <span className="font-mono tabular-nums">
-                    Credits: {hasUnlimitedCredits ? '∞' : cleanbiCredits}
-                  </span>
-                  <span className="text-[10px] font-bold text-[#C8A661] pl-1 border-l border-slate-700">
-                    + Buy Pack
-                  </span>
-                </button>
+              <div className="hidden lg:flex items-center gap-2.5 shrink-0">
                 <div className="relative">
-                <button
-                  type="button"
-                  aria-expanded={accountOpen}
-                  aria-haspopup="menu"
-                  data-testid="header-account-trigger"
-                  onClick={() => {
-                    setBuySellOpen(false);
-                    setAccountOpen((prev) => !prev);
-                  }}
-                  className="h-9 pl-1.5 pr-2.5 rounded-full bg-[#0F172A] hover:bg-[#16233B] border border-slate-700 hover:border-[#C8A661]/70 inline-flex items-center gap-2 text-xs font-semibold text-white whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C8A661]"
-                >
-                  {firebaseUser?.photoURL ? (
-                    <img
-                      src={firebaseUser.photoURL}
-                      alt=""
-                      referrerPolicy="no-referrer"
-                      className="w-6 h-6 rounded-full object-cover border border-[#C8A661]/50 shrink-0"
-                    />
-                  ) : (
-                    <span className="w-6 h-6 rounded-full bg-[#C8A661]/20 border border-[#C8A661]/60 text-[#E5C989] text-[10px] font-bold flex items-center justify-center shrink-0">
-                      {userInitials}
-                    </span>
-                  )}
-                  <span className="max-w-[110px] truncate">{shortAccountLabel}</span>
-                  <span
-                    className={`px-1.5 py-0.5 rounded border text-[10px] font-mono font-bold uppercase leading-none ${planBadgeClasses(
-                      planBadge
-                    )}`}
+                  <button
+                    type="button"
+                    aria-expanded={accountOpen}
+                    aria-haspopup="menu"
+                    data-testid="header-account-trigger"
+                    onClick={() => {
+                      setDealToolsOpen(false);
+                      setAccountOpen((prev) => !prev);
+                    }}
+                    className="h-9 pl-1.5 pr-2.5 rounded-full bg-[#0F172A] hover:bg-[#16233B] border border-slate-700 hover:border-[#C8A661]/70 inline-flex items-center gap-2 text-xs font-semibold text-white whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C8A661] cursor-pointer"
                   >
-                    {planBadge}
-                  </span>
-                  <ChevronDown
-                    className={`w-3.5 h-3.5 text-slate-400 transition-transform ${
-                      accountOpen ? 'rotate-180' : ''
-                    }`}
-                    aria-hidden="true"
-                  />
-                </button>
-
-                {accountOpen && (
-                  <div
-                    role="menu"
-                    aria-label="Account menu"
-                    data-testid="header-account-menu"
-                    className="absolute right-0 top-full mt-2 w-72 rounded-lg bg-[#0F172A] border border-slate-700/90 shadow-2xl overflow-hidden z-50"
-                  >
-                    <div className="px-3.5 py-3 bg-[#0A1628] border-b border-slate-800 space-y-1.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-[10px] font-mono uppercase tracking-wider text-slate-400">
-                          Signed In Account
-                        </span>
-                        <span
-                          data-testid="header-plan-badge"
-                          className={`px-2 py-0.5 rounded border text-[10px] font-mono font-bold uppercase ${planBadgeClasses(
-                            planBadge
-                          )}`}
-                        >
-                          {planBadge} Plan
-                        </span>
-                      </div>
-                      <div className="text-xs font-mono text-white truncate" title={effectiveEmail || ''}>
-                        {effectiveEmail}
-                      </div>
-                    </div>
-
-                    {actionError && (
-                      <div
-                        role="alert"
-                        className="mx-2.5 mt-2.5 p-2.5 rounded-md bg-red-950/60 border border-red-500/45 text-[11px] text-red-200 flex items-start gap-2"
-                      >
-                        <AlertCircle className="w-3.5 h-3.5 text-red-400 shrink-0 mt-0.5" aria-hidden="true" />
-                        <span>{actionError}</span>
-                      </div>
+                    {firebaseUser?.photoURL ? (
+                      <img
+                        src={firebaseUser.photoURL}
+                        alt=""
+                        referrerPolicy="no-referrer"
+                        className="w-6 h-6 rounded-full object-cover border border-[#C8A661]/50 shrink-0"
+                      />
+                    ) : (
+                      <span className="w-6 h-6 rounded-full bg-[#C8A661]/20 border border-[#C8A661]/60 text-[#E5C989] text-[10px] font-bold flex items-center justify-center shrink-0">
+                        {userInitials}
+                      </span>
                     )}
+                    <span className="max-w-[120px] truncate">{shortAccountLabel}</span>
+                    <span
+                      className={`px-1.5 py-0.5 rounded border text-[10px] font-mono font-bold uppercase leading-none ${planBadgeClasses(
+                        planBadge
+                      )}`}
+                    >
+                      {planBadge}
+                    </span>
+                    <ChevronDown
+                      className={`w-3.5 h-3.5 text-slate-400 transition-transform ${
+                        accountOpen ? 'rotate-180' : ''
+                      }`}
+                      aria-hidden="true"
+                    />
+                  </button>
 
-                    <div className="p-1.5 space-y-1">
-                      <button
-                        type="button"
-                        role="menuitem"
-                        data-testid="header-buy-credits-menuitem"
-                        onClick={() => {
-                          setAccountOpen(false);
-                          openCreditPackModal();
-                        }}
-                        className="w-full text-left px-3 py-2 rounded-md text-xs font-semibold text-[#E5C989] hover:text-white hover:bg-slate-800/80 flex items-center justify-between gap-2 transition-colors"
-                      >
-                        <span className="inline-flex items-center gap-2">
-                          <Coins className="w-3.5 h-3.5 text-[#C8A661]" aria-hidden="true" />
-                          <span>CLEANBI™ Credits ({hasUnlimitedCredits ? '∞' : cleanbiCredits})</span>
-                        </span>
-                        <span className="inline-flex items-center gap-0.5 text-[10px] font-bold uppercase text-[#C8A661]">
-                          <Plus className="w-3 h-3" aria-hidden="true" />
-                          <span>Buy Pack</span>
-                        </span>
-                      </button>
+                  {accountOpen && (
+                    <div
+                      role="menu"
+                      aria-label="Account menu"
+                      data-testid="header-account-menu"
+                      className="absolute right-0 top-full mt-2 w-72 max-w-[calc(100vw-2rem)] rounded-lg bg-[#0F172A] border border-slate-700/90 shadow-2xl overflow-hidden z-50"
+                    >
+                      <div className="px-3.5 py-3 bg-[#0A1628] border-b border-slate-800 space-y-1.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[10px] font-mono uppercase tracking-wider text-slate-400">
+                            Signed In Account
+                          </span>
+                          <span
+                            data-testid="header-plan-badge"
+                            className={`px-2 py-0.5 rounded border text-[10px] font-mono font-bold uppercase ${planBadgeClasses(
+                              planBadge
+                            )}`}
+                          >
+                            {planBadge} Plan
+                          </span>
+                        </div>
+                        <div className="text-xs font-mono text-white truncate" title={effectiveEmail || ''}>
+                          {effectiveEmail}
+                        </div>
+                      </div>
 
-                      <button
-                        type="button"
-                        role="menuitem"
-                        data-testid="header-manage-billing"
-                        onClick={() => void handleManageBilling()}
-                        disabled={portalLoading}
-                        className="w-full text-left px-3 py-2 rounded-md text-xs font-semibold text-slate-200 hover:text-white hover:bg-slate-800/80 disabled:opacity-60 flex items-center justify-between gap-2 transition-colors"
-                      >
-                        <span className="inline-flex items-center gap-2">
-                          {portalLoading ? (
-                            <Loader2 className="w-3.5 h-3.5 text-[#C8A661] animate-spin" aria-hidden="true" />
-                          ) : (
-                            <CreditCard className="w-3.5 h-3.5 text-[#C8A661]" aria-hidden="true" />
-                          )}
-                          <span>{portalLoading ? 'Opening Billing Portal...' : 'Manage Billing'}</span>
-                        </span>
-                      </button>
+                      {actionError && (
+                        <div
+                          role="alert"
+                          className="mx-2.5 mt-2.5 p-2.5 rounded-md bg-red-950/60 border border-red-500/45 text-[11px] text-red-200 flex items-start gap-2"
+                        >
+                          <AlertCircle className="w-3.5 h-3.5 text-red-400 shrink-0 mt-0.5" aria-hidden="true" />
+                          <span>{actionError}</span>
+                        </div>
+                      )}
 
-                      {isAdmin && (
+                      <div className="p-2 space-y-1">
+                        {/* Consolidated Credits / Buy Pack Pill inside Account Dropdown */}
                         <button
                           type="button"
                           role="menuitem"
-                          data-testid="header-broker-crm"
-                          onClick={() => handleNav('/broker')}
-                          className="w-full text-left px-3 py-2 rounded-md text-xs font-semibold text-[#E5C989] hover:text-white hover:bg-slate-800/80 flex items-center gap-2 transition-colors"
+                          data-testid="header-buy-credits-menuitem"
+                          onClick={() => {
+                            setAccountOpen(false);
+                            openCreditPackModal();
+                          }}
+                          className="w-full text-left px-3 py-2.5 rounded-md bg-[#0A1628] border border-[#C8A661]/45 hover:border-[#C8A661] text-xs font-semibold text-[#E5C989] hover:text-white flex items-center justify-between gap-2 transition-colors cursor-pointer"
                         >
-                          <Building2 className="w-3.5 h-3.5 text-[#C8A661]" aria-hidden="true" />
-                          <span>Broker CRM</span>
+                          <span className="inline-flex items-center gap-2 font-mono tabular-nums">
+                            <Coins className="w-3.5 h-3.5 text-[#C8A661] shrink-0" aria-hidden="true" />
+                            <span>Credits: {hasUnlimitedCredits ? '∞' : cleanbiCredits}</span>
+                          </span>
+                          <span className="inline-flex items-center gap-0.5 text-[10px] font-bold uppercase text-[#C8A661]">
+                            <Plus className="w-3 h-3" aria-hidden="true" />
+                            <span>Buy Pack</span>
+                          </span>
                         </button>
-                      )}
 
-                      <div className="my-1 border-t border-slate-800" />
+                        <button
+                          type="button"
+                          role="menuitem"
+                          data-testid="header-manage-billing"
+                          onClick={() => void handleManageBilling()}
+                          disabled={portalLoading}
+                          className="w-full text-left px-3 py-2 rounded-md text-xs font-semibold text-slate-200 hover:text-white hover:bg-slate-800/80 disabled:opacity-60 flex items-center justify-between gap-2 transition-colors cursor-pointer"
+                        >
+                          <span className="inline-flex items-center gap-2">
+                            {portalLoading ? (
+                              <Loader2 className="w-3.5 h-3.5 text-[#C8A661] animate-spin" aria-hidden="true" />
+                            ) : (
+                              <CreditCard className="w-3.5 h-3.5 text-[#C8A661]" aria-hidden="true" />
+                            )}
+                            <span>{portalLoading ? 'Opening Billing Portal...' : 'Manage Billing'}</span>
+                          </span>
+                        </button>
 
-                      <button
-                        type="button"
-                        role="menuitem"
-                        data-testid="header-sign-out"
-                        onClick={() => void handleSignOut()}
-                        className="w-full text-left px-3 py-2 rounded-md text-xs font-semibold text-slate-300 hover:text-red-300 hover:bg-red-950/35 flex items-center gap-2 transition-colors"
-                      >
-                        <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
-                        <span>Sign Out</span>
-                      </button>
+                        {isAdmin && (
+                          <>
+                            <button
+                              type="button"
+                              role="menuitem"
+                              data-testid="header-email-desk"
+                              onClick={() => handleNav('/broker/crm?tab=email-automation')}
+                              className="w-full text-left px-3 py-2 rounded-md text-xs font-semibold text-emerald-300 hover:text-white hover:bg-slate-800/80 flex items-center gap-2 transition-colors cursor-pointer"
+                            >
+                              <Mail className="w-3.5 h-3.5 text-emerald-400" aria-hidden="true" />
+                              <span>Email Desk &amp; Team OTP</span>
+                            </button>
+                            <button
+                              type="button"
+                              role="menuitem"
+                              data-testid="header-broker-crm"
+                              onClick={() => handleNav('/broker/crm')}
+                              className="w-full text-left px-3 py-2 rounded-md text-xs font-semibold text-[#E5C989] hover:text-white hover:bg-slate-800/80 flex items-center gap-2 transition-colors cursor-pointer"
+                            >
+                              <Building2 className="w-3.5 h-3.5 text-[#C8A661]" aria-hidden="true" />
+                              <span>Broker CRM</span>
+                            </button>
+                          </>
+                        )}
+
+                        <div className="my-1 border-t border-slate-800" />
+
+                        <button
+                          type="button"
+                          role="menuitem"
+                          data-testid="header-sign-out"
+                          onClick={() => void handleSignOut()}
+                          className="w-full text-left px-3 py-2 rounded-md text-xs font-semibold text-slate-300 hover:text-red-300 hover:bg-red-950/35 flex items-center gap-2 transition-colors cursor-pointer"
+                        >
+                          <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>Sign Out</span>
+                        </button>
+                      </div>
                     </div>
-                  </div>
-                )}
+                  )}
                 </div>
               </div>
             ) : (
-              <div className="hidden lg:flex items-center gap-2 shrink-0">
-                <button
-                  type="button"
-                  data-testid="header-credits-guest-pill"
-                  onClick={() => openCreditPackModal()}
-                  title="Buy CLEANBI™ 5-Grade ($49) or 15-Grade ($119) Credit Packs"
-                  className="h-9 px-2.5 rounded-md bg-[#0F172A] hover:bg-[#16233B] border border-[#C8A661]/45 hover:border-[#C8A661] inline-flex items-center gap-1.5 text-xs font-semibold text-[#E5C989] whitespace-nowrap shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C8A661]"
-                >
-                  <Coins className="w-3.5 h-3.5 text-[#C8A661] shrink-0" aria-hidden="true" />
-                  <span>+ Buy Pack</span>
-                </button>
+              <div className="hidden lg:flex items-center gap-2.5 shrink-0">
                 <button
                   type="button"
                   data-testid="header-sign-in"
-                  onClick={() => void handleSignIn()}
-                  disabled={signingIn}
-                  className="h-9 px-3 rounded-md text-xs xl:text-[13px] font-semibold text-slate-300 hover:text-white hover:bg-white/5 border border-transparent hover:border-slate-700 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C8A661]"
+                  onClick={handleSignIn}
+                  className="h-9 px-3 rounded-md text-[13px] font-semibold text-slate-300 hover:text-white hover:bg-white/5 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C8A661] cursor-pointer"
                 >
-                  {signingIn ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin text-[#C8A661]" aria-hidden="true" />
-                  ) : (
-                    <LogIn className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" />
-                  )}
-                  <span>{signingIn ? 'Signing In...' : 'Sign In'}</span>
+                  <LogIn className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" />
+                  <span>Sign In</span>
                 </button>
                 <button
                   type="button"
-                  data-testid="header-analyze-cta"
+                  data-testid="header-free-bov-cta"
                   onClick={() => handleNav('/laundromat-valuation-calculator')}
-                  className="h-9 px-3.5 xl:px-4 rounded-md bg-[#C8A661] hover:bg-[#d8b873] text-[#0A1628] text-xs xl:text-[13px] font-extrabold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+                  className="h-9 px-4 rounded-md bg-[#C8A661] hover:bg-[#d8b873] text-[#0A1628] text-[13px] font-extrabold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white cursor-pointer"
                 >
-                  <span>Analyze a Deal</span>
+                  <span>Get Free BOV</span>
                   <ArrowRight className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                 </button>
               </div>
             )}
 
-            {/* Mobile Primary CTA + Hamburger */}
-            <button
-              type="button"
-              onClick={() => handleNav('/laundromat-valuation-calculator')}
-              className="lg:hidden min-h-[42px] px-3 py-1.5 rounded-md bg-[#C8A661] hover:bg-[#d8b873] text-[#0A1628] text-xs font-extrabold whitespace-nowrap shrink-0 transition-colors"
-            >
-              Analyze Deal
-            </button>
+            {/* Mobile Primary CTA (Logged-Out Only) + Minimal Hamburger */}
+            {!isAuthenticated && (
+              <button
+                type="button"
+                onClick={() => handleNav('/laundromat-valuation-calculator')}
+                className="lg:hidden min-h-[40px] px-3 py-1.5 rounded-md bg-[#C8A661] hover:bg-[#d8b873] text-[#0A1628] text-xs font-extrabold whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+              >
+                Get Free BOV
+              </button>
+            )}
             <button
               type="button"
               data-testid="header-mobile-menu-toggle"
               onClick={() => setMobileOpen((prev) => !prev)}
               aria-label={mobileOpen ? 'Close navigation menu' : 'Open navigation menu'}
               aria-expanded={mobileOpen}
-              className="lg:hidden min-h-[44px] min-w-[44px] p-2 rounded-md border border-slate-700 bg-[#0F172A] text-white hover:border-[#C8A661] flex items-center justify-center shrink-0 transition-colors"
+              className="lg:hidden min-h-[44px] min-w-[44px] p-2 rounded-md border border-slate-700 bg-[#0F172A] text-white hover:border-[#C8A661] flex items-center justify-center shrink-0 transition-colors cursor-pointer"
             >
               {mobileOpen ? (
                 <X className="w-5 h-5" aria-hidden="true" />
@@ -797,129 +763,64 @@ export default function Header({
 
             {/* Drawer Nav Links */}
             <nav aria-label="Mobile primary navigation" className="flex-1 px-4 py-5 space-y-5">
+              {/* Primary BOV & Exit Funnel */}
               <div className="space-y-1">
-                <div className="px-2.5 pb-1 text-[10px] font-mono uppercase tracking-widest text-slate-400">
-                  Platform
+                <div className="px-2.5 pb-1 text-[10px] font-mono uppercase tracking-widest text-[#C8A661]">
+                  Valuation &amp; Exit Advisory
                 </div>
                 <button
                   type="button"
                   onClick={() => handleNav('/laundromat-valuation-calculator')}
                   className={`w-full min-h-[44px] text-left px-3 py-2.5 rounded-lg text-sm font-semibold flex items-center justify-between transition-colors ${
-                    isDealAnalyzerActive
+                    isValuationActive
                       ? 'bg-[#C8A661]/15 text-[#E5C989] border border-[#C8A661]/45'
                       : 'text-slate-200 hover:bg-slate-800/80 border border-transparent'
                   }`}
                 >
-                  <span>Deal Analyzer</span>
-                  {isDealAnalyzerActive && (
+                  <span>Valuation &amp; BOV</span>
+                  {isValuationActive && (
                     <span className="w-1.5 h-1.5 rounded-full bg-[#C8A661]" aria-hidden="true" />
                   )}
                 </button>
 
                 <button
                   type="button"
-                  onClick={() => handleNav('/laundromat-buildout-calculator')}
+                  onClick={() => handleNav('/sell')}
                   className={`w-full min-h-[44px] text-left px-3 py-2.5 rounded-lg text-sm font-semibold flex items-center justify-between transition-colors ${
-                    isBuildoutActive
+                    isSellAdvisoryActive
                       ? 'bg-[#C8A661]/15 text-[#E5C989] border border-[#C8A661]/45'
                       : 'text-slate-200 hover:bg-slate-800/80 border border-transparent'
                   }`}
                 >
-                  <span>Buildout Calculator</span>
-                  {isBuildoutActive && (
+                  <span>Sell / Grand Stage Exits</span>
+                  {isSellAdvisoryActive && (
                     <span className="w-1.5 h-1.5 rounded-full bg-[#C8A661]" aria-hidden="true" />
                   )}
                 </button>
+              </div>
 
-                <button
-                  type="button"
-                  onClick={() => handleNav('/marketplace')}
-                  className={`w-full min-h-[44px] text-left px-3 py-2.5 rounded-lg text-sm font-semibold flex items-center justify-between transition-colors ${
-                    isMarketplaceActive
-                      ? 'bg-[#C8A661]/15 text-[#E5C989] border border-[#C8A661]/45'
-                      : 'text-slate-200 hover:bg-slate-800/80 border border-transparent'
-                  }`}
-                >
-                  <span>Laundromat Marketplace</span>
-                  {isMarketplaceActive && (
-                    <span className="w-1.5 h-1.5 rounded-full bg-[#C8A661]" aria-hidden="true" />
-                  )}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => handleNav('/sell-your-laundromat')}
-                  className={`w-full min-h-[44px] text-left px-3 py-2.5 rounded-lg text-sm font-semibold flex items-center justify-between transition-colors ${
-                    cleanPath === '/sell-your-laundromat'
-                      ? 'bg-[#C8A661]/15 text-[#E5C989] border border-[#C8A661]/45'
-                      : 'text-slate-200 hover:bg-slate-800/80 border border-transparent'
-                  }`}
-                >
-                  <span>Sell Your Laundromat</span>
-                  {cleanPath === '/sell-your-laundromat' && (
-                    <span className="w-1.5 h-1.5 rounded-full bg-[#C8A661]" aria-hidden="true" />
-                  )}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => handleNav('/templates')}
-                  className={`w-full min-h-[44px] text-left px-3 py-2.5 rounded-lg text-sm font-semibold flex items-center justify-between transition-colors ${
-                    isTemplatesActive
-                      ? 'bg-[#C8A661]/15 text-[#E5C989] border border-[#C8A661]/45'
-                      : 'text-slate-200 hover:bg-slate-800/80 border border-transparent'
-                  }`}
-                >
-                  <span>Templates &amp; Workbooks</span>
-                  {isTemplatesActive && (
-                    <span className="w-1.5 h-1.5 rounded-full bg-[#C8A661]" aria-hidden="true" />
-                  )}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => handleNav('/funding')}
-                  className={`w-full min-h-[44px] text-left px-3 py-2.5 rounded-lg text-sm font-semibold flex items-center justify-between transition-colors ${
-                    isFundingActive
-                      ? 'bg-[#C8A661]/15 text-[#E5C989] border border-[#C8A661]/45'
-                      : 'text-slate-200 hover:bg-slate-800/80 border border-transparent'
-                  }`}
-                >
-                  <span>Funding &amp; Equipment</span>
-                  {isFundingActive && (
-                    <span className="w-1.5 h-1.5 rounded-full bg-[#C8A661]" aria-hidden="true" />
-                  )}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => handleNav('/pricing')}
-                  className={`w-full min-h-[44px] text-left px-3 py-2.5 rounded-lg text-sm font-semibold flex items-center justify-between transition-colors ${
-                    isPricingActive
-                      ? 'bg-[#C8A661]/15 text-[#E5C989] border border-[#C8A661]/45'
-                      : 'text-slate-200 hover:bg-slate-800/80 border border-transparent'
-                  }`}
-                >
-                  <span>Pricing</span>
-                  {isPricingActive && (
-                    <span className="w-1.5 h-1.5 rounded-full bg-[#C8A661]" aria-hidden="true" />
-                  )}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => handleNav('/blog')}
-                  className={`w-full min-h-[44px] text-left px-3 py-2.5 rounded-lg text-sm font-semibold flex items-center justify-between transition-colors ${
-                    isBlogActive
-                      ? 'bg-[#C8A661]/15 text-[#E5C989] border border-[#C8A661]/45'
-                      : 'text-slate-200 hover:bg-slate-800/80 border border-transparent'
-                  }`}
-                >
-                  <span>Blog</span>
-                  {isBlogActive && (
-                    <span className="w-1.5 h-1.5 rounded-full bg-[#C8A661]" aria-hidden="true" />
-                  )}
-                </button>
+              {/* Deal Tools Group */}
+              <div className="pt-4 border-t border-slate-800 space-y-1">
+                <div className="px-2.5 pb-1 text-[10px] font-mono uppercase tracking-widest text-slate-400">
+                  Deal Tools
+                </div>
+                {dealToolsItems.map((item) => (
+                  <button
+                    key={item.path}
+                    type="button"
+                    onClick={() => handleNav(item.path)}
+                    className={`w-full min-h-[42px] text-left px-3 py-2 rounded-lg text-sm font-semibold flex items-center justify-between transition-colors ${
+                      item.active
+                        ? 'bg-[#C8A661]/15 text-[#E5C989] border border-[#C8A661]/45'
+                        : 'text-slate-200 hover:bg-slate-800/80 border border-transparent'
+                    }`}
+                  >
+                    <span>{item.label}</span>
+                    {item.active && (
+                      <span className="w-1.5 h-1.5 rounded-full bg-[#C8A661]" aria-hidden="true" />
+                    )}
+                  </button>
+                ))}
               </div>
 
               {/* Account / Auth Section */}
@@ -988,14 +889,24 @@ export default function Header({
                       </button>
 
                       {isAdmin && (
-                        <button
-                          type="button"
-                          onClick={() => handleNav('/broker')}
-                          className="w-full min-h-[42px] px-3 py-2 rounded-md bg-[#C8A661]/15 border border-[#C8A661]/45 text-xs font-bold text-[#E5C989] flex items-center gap-2"
-                        >
-                          <Building2 className="w-4 h-4 text-[#C8A661]" aria-hidden="true" />
-                          <span>Broker CRM</span>
-                        </button>
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => handleNav('/broker/crm?tab=email-automation')}
+                            className="w-full min-h-[42px] px-3 py-2 rounded-md bg-emerald-500/15 border border-emerald-500/45 text-xs font-bold text-emerald-300 flex items-center gap-2"
+                          >
+                            <Mail className="w-4 h-4 text-emerald-400" aria-hidden="true" />
+                            <span>Email Desk &amp; Team OTP</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleNav('/broker/crm')}
+                            className="w-full min-h-[42px] px-3 py-2 rounded-md bg-[#C8A661]/15 border border-[#C8A661]/45 text-xs font-bold text-[#E5C989] flex items-center gap-2"
+                          >
+                            <Building2 className="w-4 h-4 text-[#C8A661]" aria-hidden="true" />
+                            <span>Broker CRM</span>
+                          </button>
+                        </>
                       )}
 
                       <button
@@ -1015,32 +926,16 @@ export default function Header({
                       onClick={() => handleNav('/laundromat-valuation-calculator')}
                       className="w-full min-h-[44px] px-4 py-2.5 rounded-lg bg-[#C8A661] hover:bg-[#d8b873] text-[#0A1628] text-sm font-extrabold flex items-center justify-center gap-2 transition-colors"
                     >
-                      <span>Analyze a Deal</span>
+                      <span>Get Free BOV</span>
                       <ArrowRight className="w-4 h-4" aria-hidden="true" />
                     </button>
                     <button
                       type="button"
-                      onClick={() => {
-                        setMobileOpen(false);
-                        openCreditPackModal();
-                      }}
-                      className="w-full min-h-[44px] px-4 py-2.5 rounded-lg bg-[#0F172A] border border-[#C8A661]/45 hover:border-[#C8A661] text-[#E5C989] text-sm font-semibold flex items-center justify-center gap-2 transition-colors"
-                    >
-                      <Coins className="w-4 h-4 text-[#C8A661]" aria-hidden="true" />
-                      <span>Buy CLEANBI™ Credit Pack</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void handleSignIn()}
-                      disabled={signingIn}
+                      onClick={handleSignIn}
                       className="w-full min-h-[44px] px-4 py-2.5 rounded-lg bg-[#0F172A] border border-slate-700 hover:border-[#C8A661] text-white text-sm font-semibold flex items-center justify-center gap-2 transition-colors"
                     >
-                      {signingIn ? (
-                        <Loader2 className="w-4 h-4 animate-spin text-[#C8A661]" aria-hidden="true" />
-                      ) : (
-                        <LogIn className="w-4 h-4 text-[#C8A661]" aria-hidden="true" />
-                      )}
-                      <span>{signingIn ? 'Signing In...' : 'Sign In'}</span>
+                      <LogIn className="w-4 h-4 text-[#C8A661]" aria-hidden="true" />
+                      <span>Sign In</span>
                     </button>
                   </div>
                 )}

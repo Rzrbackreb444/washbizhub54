@@ -9,11 +9,11 @@
  * CRITICAL PRODUCT RULE: Zero CLEANBI™ grades or scores appear on Marketplace listings.
  */
 
-import imgModernFlagship from '../assets/images/marketplace_modern_flagship_1796099168784.jpg';
-import imgRealEstatePlaza from '../assets/images/marketplace_real_estate_plaza_1796099169313.jpg';
-import imgWdfCommercial from '../assets/images/marketplace_wdf_commercial_1796099170231.jpg';
-import imgCardSystemInterior from '../assets/images/marketplace_card_system_interior_1796099172155.jpg';
-import imgSuburbanAnchor from '../assets/images/marketplace_suburban_anchor_1796099173413.jpg';
+import imgModernFlagship from '../assets/images/marketplace_modern_flagship_1796099168784.webp';
+import imgRealEstatePlaza from '../assets/images/marketplace_real_estate_plaza_1796099169313.webp';
+import imgWdfCommercial from '../assets/images/marketplace_wdf_commercial_1796099170231.webp';
+import imgCardSystemInterior from '../assets/images/marketplace_card_system_interior_1796099172155.webp';
+import imgSuburbanAnchor from '../assets/images/marketplace_suburban_anchor_1796099173413.webp';
 import type { MarketplaceListing } from '../engines/marketplace-matching';
 
 export const BILLBOARD_EXAMPLE_ID_PREFIX = 'wbh-example-billboard';

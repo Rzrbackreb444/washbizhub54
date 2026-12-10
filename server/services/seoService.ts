@@ -15,6 +15,7 @@ import {
   resolveBlogFeaturedImage,
   type BlogPostRecord,
 } from '../../src/config/blog-seed.ts';
+import { getArticleCanonicalPath } from '../../src/config/grand-stage-exits.ts';
 import {
   clampMetaDescription,
   clampSeoTitle,
@@ -30,6 +31,7 @@ import {
   buildBrokeragePageJsonLd,
   buildBuildoutCalculatorJsonLd,
   buildCalculatorJsonLd,
+  buildDueDiligenceJsonLd,
   buildEquipmentComparisonJsonLd,
   buildErrorCodeDetailJsonLd,
   buildErrorCodesHubJsonLd,
@@ -63,15 +65,21 @@ export interface StaticSitemapRoute {
 
 export const STATIC_SITEMAP_ROUTES: readonly StaticSitemapRoute[] = [
   { path: '/', changefreq: 'weekly', priority: '1.0', lastmod: '2026-12-01' },
+  { path: '/due-diligence', changefreq: 'weekly', priority: '0.95', lastmod: '2026-12-05' },
+  { path: '/deal-analyzer', changefreq: 'weekly', priority: '0.95', lastmod: '2026-12-05' },
+  { path: '/store-command', changefreq: 'weekly', priority: '0.95', lastmod: '2026-12-05' },
+  { path: '/utility-bill-scanner', changefreq: 'weekly', priority: '0.95', lastmod: '2026-12-05' },
   { path: '/laundromat-valuation-calculator', changefreq: 'weekly', priority: '0.95', lastmod: '2026-11-28' },
   { path: '/laundromat-buildout-calculator', changefreq: 'weekly', priority: '0.95', lastmod: '2026-11-28' },
   { path: '/templates', changefreq: 'weekly', priority: '0.95', lastmod: '2026-12-01' },
+  { path: '/superstore', changefreq: 'daily', priority: '0.92', lastmod: '2026-12-06' },
   { path: '/marketplace', changefreq: 'daily', priority: '0.95', lastmod: '2026-12-01' },
   { path: '/buy-a-laundromat', changefreq: 'weekly', priority: '0.9', lastmod: '2026-11-28' },
   { path: '/sell-your-laundromat', changefreq: 'weekly', priority: '0.9', lastmod: '2026-11-28' },
   { path: '/funding', changefreq: 'weekly', priority: '0.9', lastmod: '2026-11-20' },
   { path: '/pricing', changefreq: 'weekly', priority: '0.9', lastmod: '2026-11-30' },
-  { path: '/blog', changefreq: 'daily', priority: '0.9', lastmod: '2026-12-01' },
+  { path: '/insights', changefreq: 'daily', priority: '0.92', lastmod: '2026-12-08' },
+  { path: '/blog', changefreq: 'daily', priority: '0.9', lastmod: '2026-12-08' },
   { path: '/markets', changefreq: 'weekly', priority: '0.9', lastmod: '2026-12-01' },
   { path: '/error-codes', changefreq: 'weekly', priority: '0.9', lastmod: '2026-12-01' },
   { path: '/machine-scanner', changefreq: 'weekly', priority: '0.88', lastmod: '2026-12-01' },
@@ -149,7 +157,7 @@ export function buildSitemapXml(
   for (const route of STATIC_SITEMAP_ROUTES) {
     const loc = route.path === '/' ? `${CANONICAL_ORIGIN}/` : `${CANONICAL_ORIGIN}${route.path}`;
     const routeLastMod =
-      route.path === '/blog' && newestPostDate
+      (route.path === '/blog' || route.path === '/insights') && newestPostDate
         ? newestPostDate
         : route.lastmod || defaultLastMod;
     lines.push('  <url>');
@@ -164,7 +172,7 @@ export function buildSitemapXml(
   for (const post of publishedPosts) {
     if (post.status !== 'published' || !post.slug || seenSlugs.has(post.slug)) continue;
     seenSlugs.add(post.slug);
-    const loc = `${CANONICAL_ORIGIN}/blog/${encodeURIComponent(post.slug)}`;
+    const loc = `${CANONICAL_ORIGIN}${getArticleCanonicalPath(encodeURIComponent(post.slug))}`;
     const lastmod = toIsoDate(post.updatedAt || post.publishedAt || nowIso);
     const imageUrl = resolveBlogSocialImageUrl(post);
     const imageMeta = resolveBlogFeaturedImage(post);
@@ -215,7 +223,7 @@ export function buildIndexNowUrlList(publishedPosts: readonly BlogPostRecord[]):
   }
   for (const post of publishedPosts) {
     if (post.status === 'published' && post.slug) {
-      urls.add(`${CANONICAL_ORIGIN}/blog/${encodeURIComponent(post.slug)}`);
+      urls.add(`${CANONICAL_ORIGIN}${getArticleCanonicalPath(encodeURIComponent(post.slug))}`);
     }
   }
   for (const metro of METRO_MARKET_GUIDES) {
@@ -246,7 +254,7 @@ export function buildRssXml(
 
   const lastBuildDate = new Date(nowIso).toUTCString();
   const items = published.map((post) => {
-    const link = `${CANONICAL_ORIGIN}/blog/${encodeURIComponent(post.slug)}`;
+    const link = `${CANONICAL_ORIGIN}${getArticleCanonicalPath(encodeURIComponent(post.slug))}`;
     const pubDate = new Date(post.publishedAt || nowIso).toUTCString();
     const title = post.seoTitle || post.title;
     const desc = post.directAnswer || post.metaDescription || post.excerpt;
@@ -293,11 +301,15 @@ export function buildRobotsTxt(): string {
   ];
 
   const blocks: string[] = [
-    ['User-agent: *', 'Allow: /', 'Allow: /blog/', ...disallowed].join('\n'),
+    ['User-agent: *', 'Allow: /', 'Allow: /blog/', 'Allow: /insights/', ...disallowed].join('\n'),
   ];
 
   for (const bot of AI_CRAWLER_USER_AGENTS) {
-    blocks.push([`User-agent: ${bot}`, 'Allow: /', 'Allow: /blog/', ...disallowed].join('\n'));
+    blocks.push(
+      [`User-agent: ${bot}`, 'Allow: /', 'Allow: /blog/', 'Allow: /insights/', ...disallowed].join(
+        '\n'
+      )
+    );
   }
 
   blocks.push(`Sitemap: ${CANONICAL_ORIGIN}/sitemap.xml`);
@@ -314,7 +326,7 @@ export function buildLlmsTxt(publishedPosts: readonly BlogPostRecord[]): string 
     .slice(0, 25)
     .map(
       (post) =>
-        `- [${post.seoTitle || post.title}](${CANONICAL_ORIGIN}/blog/${post.slug}): ${post.metaDescription || post.excerpt}`
+        `- [${post.seoTitle || post.title}](${CANONICAL_ORIGIN}${getArticleCanonicalPath(post.slug)}): ${post.metaDescription || post.excerpt}`
     );
 
   return [
@@ -326,25 +338,29 @@ export function buildLlmsTxt(publishedPosts: readonly BlogPostRecord[]): string 
     '',
     '## Core Tools & Canonical Routes',
     `- [CLEANBI™ Address Grader (0-100)](${CANONICAL_ORIGIN}/): Instant A-C location grade scoring 1-to-1.5 mile renter density, median household income, and 35,000+ mapped U.S. laundromats.`,
-    `- [Laundromat Valuation Calculator & SBA 7(a) Deal Simulator](${CANONICAL_ORIGIN}/laundromat-valuation-calculator): Live Max SBA-Bankable Offer at 1.25x DSCR, 11-brand commercial equipment depreciation, Asset Floor valuation, and 4 SBA underwriting guardrails.`,
+    `- [Before You Sign Field & Lease Due-Diligence Auditor](${CANONICAL_ORIGIN}/due-diligence): Interactive 5-category printable audit covering lease traps, building mechanicals, serial-plate equipment age, silent local competition, and water-bill vs. P&L variance with live CapEx deduction and adjusted offer pricing.`,
+    `- [Deal Simulator Pro & SBA 7(a) Analyzer](${CANONICAL_ORIGIN}/deal-analyzer): Full institutional deal inputs, 6 live Doctrine & SBA SOP 50 10 8.1 guardrails, Recast Net Payback Test, 5-tier 11-brand equipment depreciation & Asset Floor valuation, and 1.25x DSCR debt coverage modeling.`,
+    `- [Store Command Center & Operations Suite](${CANONICAL_ORIGIN}/store-command): Door 2 owner operations hub uniting the Utility & Water-Bill Verifier, TPD & CLA $160/sq ft tracker, 10-variable What-If Sensitivity Engine (115 lbs/shift WDF break-even & 15–20% summer dip), and Pickup & Delivery Route Profit Optimizer.`,
+    `- [Unified Utility & Water-Bill Verifier](${CANONICAL_ORIGIN}/utility-bill-scanner): OCR extraction of electric kWh, water gallons, and gas therms with cost per load, UPG ratio (Doctrine >30% Grade C cap), leak detection, and 1-click underwriting sync.`,
+    `- [Laundromat Valuation Calculator & SBA 7(a) Deal Simulator](${CANONICAL_ORIGIN}/laundromat-valuation-calculator): Live Max SBA-Bankable Offer at 1.25x DSCR, 11-brand commercial equipment depreciation, Asset Floor valuation, and SBA SOP 50 10 8.1 guardrails.`,
     `- [Laundromat Mechanical & Buildout Sizing Suite](${CANONICAL_ORIGIN}/laundromat-buildout-calculator): Commercial 199,000 BTU tankless water heater sizing, dryer exhaust manifolds, make-up air free area, natural gas NPT piping, 200G concrete slab & Grade 5 anchor bolt specs, ADA clearances, and agitator replacement ROI.`,
     `- [Lender-Ready Laundromat Templates & PDF Workbooks](${CANONICAL_ORIGIN}/templates): Business Plan & Loan Proposal Master ($49), Startup Budget Calculator ($39), Equipment Planning Worksheet ($39), and Complete Operator Template Vault ($99 — Save $28).`,
     `- [Buy a Laundromat (Verified Buyer Intake)](${CANONICAL_ORIGIN}/buy-a-laundromat): Off-market and vetted laundromat acquisition matching backed by CLEANBI™ and SBA pre-underwriting.`,
     `- [Sell Your Laundromat (Confidential Valuation & Exit)](${CANONICAL_ORIGIN}/sell-your-laundromat): Confidential Broker Opinion of Value (BOV), verified SDE multiple defense, and qualified buyer matching.`,
-    `- [Commercial Funding & Equipment Hub](${CANONICAL_ORIGIN}/funding): SBA 7(a) acquisition lenders, working capital partners, nationwide Dexter/Continental equipment quotes (AAdvantage Laundry Systems), and turnkey ATM placement.`,
+    `- [Commercial Funding & Equipment Hub](${CANONICAL_ORIGIN}/funding): SBA 7(a) acquisition lenders, working capital partners, multi-brand commercial equipment financing, and turnkey store upgrade capital.`,
     `- [Pricing & Underwriting Plans](${CANONICAL_ORIGIN}/pricing): $0 Free Grade, $49 Full CLEANBI™ Report, $129 Acquisition Memo, $249 Buyer Bundle, $149/mo Pro, and $399/mo Broker/Elite.`,
     `- [Underwriting Guides & Playbooks](${CANONICAL_ORIGIN}/blog): Institutional laundromat valuation, SBA 7(a) DSCR, equipment retool, and due diligence guides.`,
     `- [U.S. Metro Laundromat Market Guides (${METRO_MARKET_GUIDES.length} Metros)](${CANONICAL_ORIGIN}/markets): Local renter density, NNN rent bands, electricity/gas tariffs, groundwater temps, and SBA 7(a) deal benchmarks.`,
-    `- [Commercial Laundry Error Code Directory (${PUBLIC_ERROR_CODES.length} Fault Codes)](${CANONICAL_ORIGIN}/error-codes): Free troubleshooting steps, OEM part numbers, and service test-mode entry for Speed Queen, Dexter, Huebsch, Continental Girbau, Electrolux, Wascomat, Maytag, LG, ADC, Nayax, and PayRange.`,
+    `- [Service Guy AI Diagnostics & Error Code Hub (${PUBLIC_ERROR_CODES.length} Verified Fault Codes)](${CANONICAL_ORIGIN}/error-codes): 2,000+ fault code coverage across 15 brands, Vision OCR error-code reader, voice symptom triage, Predictive Maintenance health score (>$500/30d parts spend & 25% FMV threshold), and neutral OEM parts lookup.`,
     `- [Commercial Laundry Machine Scanner & Residual Value Lookup](${CANONICAL_ORIGIN}/machine-scanner): Model-level fair-market residual value, G-force extraction specs, and 5-year SBA retool CapEx reserves across 11 commercial brands.`,
     `- [Speed Queen vs. Maytag Commercial Washer Comparison](${CANONICAL_ORIGIN}/equipment/compare/speed-queen-vs-maytag-commercial): 5- and 10-year depreciation curves, Texas municipal water/sewer TCO simulator, and SBA exit multiple benchmarks.`,
     `- [RSS 2.0 Syndication Feed](${CANONICAL_ORIGIN}/rss.xml): Live feed of published WashBizHub underwriting guides.`,
     '',
     '## Key Underwriting Benchmarks',
     '- **Stabilized Multiple:** 3.5x-4.5x verified annual SDE (2.5x-3.4x for aging zombie fleets; 4.4x-5.2x for modern high-spin stores; shifts to EBITDA above $1,000,000).',
-    '- **SBA 7(a) Coverage (SOP 50 10 8.1):** Minimum 1.25x DSCR on IRS Form 4506-C tax-verified earnings; 10% equity injection; 10-year amortization business-only or 25-year blended amortization with owner-occupied real estate (51%+ sq ft).',
-    '- **4 SBA Underwriting Guardrails:** Rent-to-Revenue <=20% (<15% target, >25% danger), Utility-to-Revenue 18%-25%, Lease Control >=10 years with transferable options, and Asset Floor vs. SDE Multiple check.',
-    '- **The Laundromat Doctrine (2026 Revised & Expanded Edition, 312 pp):** Co-authored by Nicholas Kremers & Lawrence "Laundromat Larry" Larsen — 100-point CLEANBI™ scoring (A 85-100, B 70-84, C 55-69, Pass <55), 50 Lease Red Flags, and 2026 industry data ($7.3B U.S. revenue, ~29,500 stores, 93% profitable, 24% avg net profit).',
+    '- **SBA 7(a) Coverage (SOP 50 10 8.1, effective October 1, 2026):** Minimum 1.25x DSCR on IRS Form 4506-C tax-verified earnings; 10% minimum equity injection floor; 10-year amortization business-only or 25-year blended amortization with owner-occupied real estate (51%+ sq ft).',
+    '- **Doctrine Red-Flag Caps & Guardrails:** Rent >25% caps CLEANBI™ at Grade B (84 max); UPG >30% caps at Grade C (69 max); DSCR <1.0x caps at 60; lease <1 yr caps at 70.',
+    '- **The Laundromat Doctrine (2026 Revised & Expanded Edition, 312 pp):** Co-authored by Nicholas Kremers & Lawrence "Laundromat Larry" Larsen — 100-point CLEANBI™ scoring (A 85-100, B 70-84, C 55-69, Needs Work <55), 50 Lease Red Flags, and 2026 industry data ($7.3B U.S. revenue, ~29,500 stores, 93% profitable, 24% avg net profit).',
     `- **Free Chapter 4 Field Scorecard PDF:** ${CANONICAL_ORIGIN}/assets/aistudio/CLEANBI_Location_Scorecard_Free_c62fe7da.pdf`,
     '- **Deep Reference:** See `/llms-full.txt` for complete CLEANBI™ scoring factors, SBA guardrails, and the 11-brand equipment depreciation hierarchy.',
     '',
@@ -371,7 +387,7 @@ export function buildLlmsFullTxt(publishedPosts: readonly BlogPostRecord[]): str
     const takeaway = post.directAnswer || post.metaDescription || post.excerpt;
     return [
       `### ${post.seoTitle || post.title}`,
-      `- Canonical URL: ${CANONICAL_ORIGIN}/blog/${post.slug}`,
+      `- Canonical URL: ${CANONICAL_ORIGIN}${getArticleCanonicalPath(post.slug)}`,
       `- Category: ${post.category} | Geography: ${post.cityState}`,
       `- Direct Answer: ${takeaway}`,
     ].join('\n');
@@ -553,7 +569,8 @@ export const LEGACY_INDEXED_301_REDIRECTS: Readonly<Record<string, string>> = {
   // Legacy indexed calculator, feature, partner, community & doctrine URLs
   '/downtime-cost-calculator': '/laundromat-valuation-calculator',
   '/laundromat-startup-cost-calculator': '/laundromat-valuation-calculator',
-  '/utility-bill-auditor': '/laundromat-valuation-calculator',
+  '/utility-bill-auditor': '/utility-bill-scanner',
+  '/operations': '/store-command',
   '/all-features': '/pricing',
   '/aadvantage-equipment': '/funding',
   '/facebook-group': '/buy-a-laundromat',
@@ -563,8 +580,6 @@ export const LEGACY_INDEXED_301_REDIRECTS: Readonly<Record<string, string>> = {
   '/blog/15000-sq-ft-laundromat-startup-guide': '/templates',
   '/blog/maytag-commercial-vs-competitors-the-best-washer-in-texas':
     '/equipment/compare/speed-queen-vs-maytag-commercial',
-  '/bluewhaleusa': '/funding',
-  '/blue-whale-usa': '/funding',
   '/unity-laundry': '/funding',
   '/unitylaundry': '/funding',
   '/machinescanner': '/machine-scanner',
@@ -572,7 +587,6 @@ export const LEGACY_INDEXED_301_REDIRECTS: Readonly<Record<string, string>> = {
   '/blog/laundromat-valuation-calculator': '/laundromat-valuation-calculator',
   '/laundromat-valuation-calculators': '/laundromat-valuation-calculator',
   '/blogs': '/blog',
-  '/insights': '/blog',
 };
 
 /**
@@ -651,6 +665,10 @@ export interface ServerRouteSeoPayload {
  */
 export const VALID_SPA_ROUTES: ReadonlySet<string> = new Set([
   '/',
+  '/due-diligence',
+  '/deal-analyzer',
+  '/store-command',
+  '/utility-bill-scanner',
   '/laundromat-valuation-calculator',
   '/laundromat-buildout-calculator',
   '/marketplace',
@@ -658,8 +676,12 @@ export const VALID_SPA_ROUTES: ReadonlySet<string> = new Set([
   '/sell-your-laundromat',
   '/funding',
   '/templates',
+  '/superstore',
+  '/supplies',
+  '/parts-store',
   '/pricing',
   '/blog',
+  '/insights',
   '/error-codes',
   '/markets',
   '/machine-scanner',
@@ -675,7 +697,7 @@ export const VALID_SPA_ROUTES: ReadonlySet<string> = new Set([
 
 /**
  * Returns true if the requested frontend pathname matches a real live SPA route
- * (or a published `/blog/:slug`, `/error-codes/:slug`, or `/markets/:slug` route).
+ * (or a published `/blog/:slug`, `/insights/:slug`, `/error-codes/:slug`, or `/markets/:slug` route).
  */
 export function isValidSpaRoute(
   pathname: string,
@@ -685,8 +707,14 @@ export function isValidSpaRoute(
   if (VALID_SPA_ROUTES.has(clean)) return true;
   if (clean.startsWith('/broker/')) return true;
 
-  if (clean.startsWith('/blog/') && clean.length > '/blog/'.length) {
-    const remainder = clean.slice('/blog/'.length);
+  const articlePrefix = clean.startsWith('/blog/')
+    ? '/blog/'
+    : clean.startsWith('/insights/')
+      ? '/insights/'
+      : null;
+
+  if (articlePrefix && clean.length > articlePrefix.length) {
+    const remainder = clean.slice(articlePrefix.length);
     if (!remainder || remainder.includes('/')) return false;
     let decodedSlug = remainder;
     try {
@@ -747,9 +775,33 @@ export function resolveServerRouteSeo(
   const clean = pathname.split('?')[0].replace(/\/+$/, '') || '/';
   const normalizedLower = clean.toLowerCase();
 
-  // Dynamic `/blog/:slug` resolution (single segment only)
-  if (normalizedLower.startsWith('/blog/') && normalizedLower.length > '/blog/'.length) {
-    const remainder = clean.slice('/blog/'.length);
+  // Dynamic `/bov/shared/:token` private read-only BOV dossiers (HTTP 200 + strict noindex)
+  if (normalizedLower.startsWith('/bov/shared/') && clean.length > '/bov/shared/'.length) {
+    const tokenSegment = clean.slice('/bov/shared/'.length);
+    if (!tokenSegment.includes('/') && /^bov_[a-f0-9]{36}$/.test(tokenSegment)) {
+      return {
+        title: 'Private Broker Opinion of Value Dossier | WashBizHub × Grand Stage Exits',
+        description:
+          'Confidential read-only laundromat Broker Opinion of Value (BOV) dossier prepared via WashBizHub × Grand Stage Exits.',
+        canonicalUrl: `${CANONICAL_ORIGIN}/laundromat-valuation-calculator`,
+        ogType: 'website',
+        ogImage: DEFAULT_OG_IMAGE_URL,
+        robots: 'noindex, nofollow',
+        isNotFound: false,
+        jsonLd: null,
+      };
+    }
+  }
+
+  // Dynamic `/blog/:slug` and `/insights/:slug` resolution (single segment only)
+  const articlePrefix = normalizedLower.startsWith('/blog/')
+    ? '/blog/'
+    : normalizedLower.startsWith('/insights/')
+      ? '/insights/'
+      : null;
+
+  if (articlePrefix && normalizedLower.length > articlePrefix.length) {
+    const remainder = clean.slice(articlePrefix.length);
     if (!remainder.includes('/')) {
       let decodedSlug = remainder;
       try {
@@ -767,7 +819,7 @@ export function resolveServerRouteSeo(
         return {
           title,
           description,
-          canonicalUrl: `${CANONICAL_ORIGIN}/blog/${encodeURIComponent(post.slug)}`,
+          canonicalUrl: `${CANONICAL_ORIGIN}${getArticleCanonicalPath(encodeURIComponent(post.slug))}`,
           ogType: 'article',
           ogImage: resolveBlogSocialImageUrl(post),
           ogImageAlt: imageMeta.alt,
@@ -783,12 +835,12 @@ export function resolveServerRouteSeo(
       }
     }
 
-    // Unknown or unpublished `/blog/:slug` -> real HTTP 404 + noindex
+    // Unknown or unpublished `/blog/:slug` or `/insights/:slug` -> real HTTP 404 + noindex
     return {
       title: 'Page Not Found (404) | WashBizHub',
       description:
         'The requested WashBizHub article could not be found. Browse our published laundromat valuation and SBA due-diligence guides.',
-      canonicalUrl: `${CANONICAL_ORIGIN}/blog`,
+      canonicalUrl: `${CANONICAL_ORIGIN}${articlePrefix === '/insights/' ? '/insights' : '/blog'}`,
       ogType: 'website',
       ogImage: DEFAULT_OG_IMAGE_URL,
       robots: 'noindex, nofollow',
@@ -930,9 +982,11 @@ export function resolveServerRouteSeo(
 
   const meta = getRouteSeoMetadataByPath(normalizedLower);
   const canonicalUrl =
-    meta.canonicalPath === '/'
-      ? `${CANONICAL_ORIGIN}/`
-      : `${CANONICAL_ORIGIN}${meta.canonicalPath}`;
+    normalizedLower === '/insights'
+      ? `${CANONICAL_ORIGIN}/insights`
+      : meta.canonicalPath === '/'
+        ? `${CANONICAL_ORIGIN}/`
+        : `${CANONICAL_ORIGIN}${meta.canonicalPath}`;
 
   let jsonLd: Record<string, unknown> | null = null;
   switch (meta.key) {
@@ -940,7 +994,13 @@ export function resolveServerRouteSeo(
       jsonLd = buildHomepageJsonLd();
       break;
     case 'calculator':
-      jsonLd = buildCalculatorJsonLd();
+      jsonLd = buildCalculatorJsonLd('/laundromat-valuation-calculator');
+      break;
+    case 'dealAnalyzer':
+      jsonLd = buildCalculatorJsonLd('/deal-analyzer');
+      break;
+    case 'dueDiligence':
+      jsonLd = buildDueDiligenceJsonLd();
       break;
     case 'buildout':
       jsonLd = buildBuildoutCalculatorJsonLd();

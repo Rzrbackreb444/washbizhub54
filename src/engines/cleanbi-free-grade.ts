@@ -3,6 +3,8 @@
  * Pure logic decoupled from React UI for repeatable underwriting and unit tests.
  */
 
+import { getStateMarketCalibration } from '../../shared/data/usMarketCalibration.ts';
+
 export type FreeLetterGrade = 'A' | 'A-' | 'B+' | 'B' | 'B-' | 'C+' | 'C';
 
 export interface FreeGradeResult {
@@ -39,29 +41,56 @@ export function scoreToFreeGrade(score: number): FreeLetterGrade {
 export function evaluateAddressFreeGrade(rawAddress: string): FreeGradeResult {
   const normalizedAddress = rawAddress.trim().replace(/\s+/g, ' ');
   const seed = hashAddress(normalizedAddress.toLowerCase());
+  const stateCal = getStateMarketCalibration(normalizedAddress);
 
-  // Deterministic, realistic U.S. laundromat trade-area profile
-  const renterDensityPercent = 36 + (seed % 42); // 36%–77%
-  const medianHouseholdIncome = 38000 + (((seed >>> 6) % 52) * 1000); // $38k–$89k
+  // State-anchored deterministic U.S. laundromat trade-area profile (all 50 states + DC)
+  const renterBase = stateCal?.baselineRenterPct ?? 44;
+  const renterOffset = (seed % 29) - 8; // -8% to +20% around state baseline
+  const renterDensityPercent = Math.max(24, Math.min(78, Math.round(renterBase + renterOffset)));
+
+  const incomeBase = stateCal?.baselineMedianIncome ?? 66_000;
+  const incomeFactor = 0.78 + (((seed >>> 6) % 45) / 100); // 0.78x–1.22x state median
+  const medianHouseholdIncome = Math.max(
+    36_000,
+    Math.min(125_000, Math.round((incomeBase * incomeFactor) / 1000) * 1000)
+  );
+
   const competitorsWithin1_5Miles = 1 + ((seed >>> 12) % 6); // 1–6 stores
-  const estimatedPopulation1Mile = 12500 + (((seed >>> 16) % 34) * 1000); // 12.5k–45.5k
+  const popBase =
+    stateCal?.marketArchetype === 'urban_coastal'
+      ? 22_000
+      : stateCal?.marketArchetype === 'rural_regional'
+        ? 9_500
+        : 14_500;
+  const estimatedPopulation1Mile = popBase + (((seed >>> 16) % 26) * 1000);
 
-  // Weighted CLEANBI™ location score (renter share sweet spot, modest income, lower competition)
+  // Weighted CLEANBI™ location score calibrated relative to state renter & income norms
   let score = 56;
-  if (renterDensityPercent >= 60) score += 20;
-  else if (renterDensityPercent >= 48) score += 14;
+  const renterDeltaVsState = renterDensityPercent - renterBase;
+  if (renterDensityPercent >= 60 || renterDeltaVsState >= 10) score += 20;
+  else if (renterDensityPercent >= 46 || renterDeltaVsState >= 2) score += 14;
+  else if (renterDeltaVsState >= -4) score += 10;
   else score += 7;
 
-  if (medianHouseholdIncome >= 42000 && medianHouseholdIncome <= 72000) score += 12;
-  else if (medianHouseholdIncome < 42000) score += 8;
-  else score += 5;
+  const incomeRatioVsState = medianHouseholdIncome / incomeBase;
+  if (
+    (medianHouseholdIncome >= 42_000 && medianHouseholdIncome <= 75_000) ||
+    (incomeRatioVsState >= 0.72 && incomeRatioVsState <= 1.15)
+  ) {
+    score += 12;
+  } else if (incomeRatioVsState < 0.72) {
+    score += 8;
+  } else {
+    score += 5;
+  }
 
   if (competitorsWithin1_5Miles <= 2) score += 10;
   else if (competitorsWithin1_5Miles <= 4) score += 5;
   else score -= 2;
 
-  if (estimatedPopulation1Mile >= 24000) score += 4;
-  else if (estimatedPopulation1Mile >= 18000) score += 2;
+  const popTarget = stateCal?.marketArchetype === 'rural_regional' ? 14_000 : 24_000;
+  if (estimatedPopulation1Mile >= popTarget) score += 4;
+  else if (estimatedPopulation1Mile >= Math.round(popTarget * 0.75)) score += 2;
 
   const clampedScore = Math.max(58, Math.min(94, score));
   const grade = scoreToFreeGrade(clampedScore);

@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   clearStripeCatalogCache,
+  COMEBACK_PROMO_CODE,
   detectStripeMode,
+  ensureStripeComebackPromoCode,
   ensureStripeCreditPackCatalog,
   getCachedCreditPackCatalogSnapshot,
   RECOMMENDED_STRIPE_WEBHOOK_EVENTS,
@@ -147,4 +149,86 @@ test('ensureStripeCreditPackCatalog honors explicit STRIPE_PRICE_PACK overrides 
   assert.ok(RECOMMENDED_STRIPE_WEBHOOK_EVENTS.includes('checkout.session.completed'));
   assert.ok(RECOMMENDED_STRIPE_WEBHOOK_EVENTS.includes('checkout.session.async_payment_succeeded'));
   assert.ok(RECOMMENDED_STRIPE_WEBHOOK_EVENTS.includes('charge.refunded'));
+});
+
+test('ensureStripeComebackPromoCode creates COMEBACK15 15% coupon and promo code once and reuses idempotently', async () => {
+  clearStripeCatalogCache();
+  const coupons: Array<{
+    id: string;
+    name?: string | null;
+    percent_off?: number | null;
+    valid?: boolean;
+    metadata?: Record<string, string>;
+  }> = [];
+  const promoCodes: Array<{ id: string; code: string; active?: boolean; coupon?: string }> = [];
+  let couponCreateCount = 0;
+  let promoCreateCount = 0;
+
+  const client: StripeCatalogClientLike = {
+    coupons: {
+      list: async () => ({ data: coupons }),
+      create: async (params) => {
+        couponCreateCount += 1;
+        const created = {
+          id: `coup_comeback_${couponCreateCount}`,
+          name: params.name,
+          percent_off: params.percent_off,
+          valid: true,
+          metadata: params.metadata,
+        };
+        coupons.push(created);
+        return created;
+      },
+    },
+    promotionCodes: {
+      list: async (params) => ({
+        data: promoCodes.filter((p) =>
+          params?.code ? p.code.toUpperCase() === params.code.toUpperCase() : true
+        ),
+      }),
+      create: async (params) => {
+        promoCreateCount += 1;
+        const created = {
+          id: `promo_comeback_${promoCreateCount}`,
+          code: String(params.code || COMEBACK_PROMO_CODE),
+          active: true,
+          coupon: String(params.coupon || ''),
+        };
+        promoCodes.push(created);
+        return created;
+      },
+    },
+  };
+
+  const first = await ensureStripeComebackPromoCode(client, {
+    secretKey: 'sk_test_promo_sync',
+    env: {},
+  });
+  assert.equal(first.status, 'synced');
+  assert.equal(first.code, 'COMEBACK15');
+  assert.equal(first.percentOff, 15);
+  assert.equal(first.createdCoupon, true);
+  assert.equal(first.createdPromotionCode, true);
+  assert.equal(couponCreateCount, 1);
+  assert.equal(promoCreateCount, 1);
+
+  // Forced refresh finds the existing COMEBACK15 promotion code without creating duplicates
+  const second = await ensureStripeComebackPromoCode(client, {
+    secretKey: 'sk_test_promo_sync',
+    env: {},
+    forceRefresh: true,
+  });
+  assert.equal(second.status, 'synced');
+  assert.equal(second.createdCoupon, false);
+  assert.equal(second.createdPromotionCode, false);
+  assert.equal(second.promotionCodeId, first.promotionCodeId);
+  assert.equal(couponCreateCount, 1);
+  assert.equal(promoCreateCount, 1);
+
+  // Unconfigured Stripe key returns clean unconfigured status
+  const unconfigured = await ensureStripeComebackPromoCode(client, {
+    secretKey: '',
+    env: {},
+  });
+  assert.equal(unconfigured.status, 'unconfigured');
 });

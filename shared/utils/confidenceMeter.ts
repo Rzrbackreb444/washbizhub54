@@ -32,10 +32,13 @@ export interface ConfidenceDealState {
 
   /** Layer 5 (+8% -> 96%): Lease Term + Tax Return / P&L confirmed. */
   leaseAndTaxConfirmed?: boolean;
+
+  /** Optional books verification mode — lowers confidence dynamically when unverified cash is tested. */
+  booksVerification?: 'card_verified' | 'hybrid' | 'coin_unverified';
 }
 
 function resolveConfidenceTier(totalPct: number): ConfidenceTier {
-  if (totalPct >= 96) return 'Lender-Ready';
+  if (totalPct >= 94) return 'Lender-Ready';
   if (totalPct >= 88) return 'Water-Verified';
   if (totalPct >= 74) return 'Asset-Verified';
   if (totalPct >= 62) return 'Pre-Underwritten';
@@ -50,7 +53,8 @@ function resolveConfidenceTier(totalPct: number): ConfidenceTier {
  * - +17% -> 62% (Pre-Underwritten): Gross Revenue + Rent + SBA Terms entered
  * - +12% -> 74% (Asset-Verified): Exact Machine Mix (brand, count, age) entered
  * - +14% -> 88% (Water-Verified): 12-Month Water Bill (Spend + Gallons/CCF) audited
- * - +8%  -> 96% (Lender-Ready): Lease Term + Tax Return / P&L confirmed
+ * - +8%  -> 96% (Lender-Ready): Lease Term + Tax Return / P&L confirmed (94% for hybrid coin/card)
+ * - Unverified cash ('coin_unverified') applies a dynamic -20% confidence haircut (floor 45%).
  *
  * Hard-capped at 96% — never returns 100%.
  */
@@ -117,7 +121,17 @@ export function calculateDataConfidence(dealState: ConfidenceDealState): Confide
     (waterAuditVerified ? 14 : 0) +
     (leaseAndTaxVerified ? 8 : 0);
 
-  const totalPct = Math.min(DATA_CONFIDENCE_MAX_PCT, Math.max(DATA_CONFIDENCE_BASE_PCT, rawTotal));
+  const booksAdjustment =
+    dealState.booksVerification === 'coin_unverified'
+      ? -20
+      : dealState.booksVerification === 'hybrid' && rawTotal >= DATA_CONFIDENCE_MAX_PCT
+        ? -2
+        : 0;
+
+  const totalPct = Math.min(
+    DATA_CONFIDENCE_MAX_PCT,
+    Math.max(DATA_CONFIDENCE_BASE_PCT, rawTotal + booksAdjustment)
+  );
   const tier = resolveConfidenceTier(totalPct);
 
   return confidenceScoreBreakdownSchema.parse({

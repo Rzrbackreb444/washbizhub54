@@ -98,8 +98,7 @@ import type {
   StrategistOutput,
 } from '../types/deal-dossier';
 
-const AADVANTAGE_DEXTER_URL =
-  'https://go.laundry.equipment/laundromat-fb-group-aadvantage-laundry';
+const OEM_RETOOL_HUB_URL = '/funding';
 
 const STRATEGIST_MODES: {
   id: StrategistMode;
@@ -1564,15 +1563,17 @@ export default function LiveDealDossierView({
                       </p>
                       <a
                         href={
-                          activeStrategy.retoolRecommendation.aadvantageQuoteUrl ||
-                          AADVANTAGE_DEXTER_URL
+                          activeStrategy.retoolRecommendation.aadvantageQuoteUrl &&
+                          !activeStrategy.retoolRecommendation.aadvantageQuoteUrl.includes(
+                            'go.laundry.equipment'
+                          )
+                            ? activeStrategy.retoolRecommendation.aadvantageQuoteUrl
+                            : OEM_RETOOL_HUB_URL
                         }
-                        target="_blank"
-                        rel="noopener noreferrer"
                         className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md bg-[#C8A661] hover:bg-[#B8964F] text-[#0A1628] text-xs font-bold"
                       >
                         <Wrench className="w-3.5 h-3.5" aria-hidden="true" />
-                        <span>Request AAdvantage Dexter Retool Quote</span>
+                        <span>Compare OEM Retool &amp; Equipment Financing</span>
                         <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
                       </a>
                     </div>

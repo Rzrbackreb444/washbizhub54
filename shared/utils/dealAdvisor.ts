@@ -253,20 +253,28 @@ function buildWhatNumbersTellYou(
 
   // 2. Rent Ratio Signal
   const targetRentDollars = Math.round(input.monthlyGrossRevenue * 0.2);
+  const isZeroRent = input.realEstateIncluded || input.monthlyRent <= 0 || rentRatioPct <= 0;
   bullets.push({
     id: 'rent_ratio',
-    title:
-      rentRatioPct <= 20
-        ? 'Healthy Occupancy Cost'
-        : rentRatioPct <= 25
-          ? 'Tight Rent-to-Revenue Margin'
-          : 'Rent Burden Above Bankable Ceiling',
+    title: input.realEstateIncluded
+      ? 'Owned Real Estate (0.0% Rent)'
+      : isZeroRent
+        ? 'Zero Rent Occupancy (0.0%)'
+        : rentRatioPct <= 20
+          ? 'Healthy Occupancy Cost'
+          : rentRatioPct <= 25
+            ? 'Tight Rent-to-Revenue Margin'
+            : 'Rent Burden Above Bankable Ceiling',
     detail: input.realEstateIncluded
-      ? `Real estate is included (${fmtUsd(input.realEstateValue)} est. value), eliminating landlord rent risk and enabling 25-year blended SBA amortization.`
-      : `Monthly rent of ${fmtUsd(input.monthlyRent)} equals ${rentRatioPct.toFixed(1)}% of ${fmtUsd(input.monthlyGrossRevenue)}/mo gross revenue (target ≤ 20%, or ${fmtUsd(targetRentDollars)}/mo).`,
-    metricTag: input.realEstateIncluded ? 'RE Included' : `${rentRatioPct.toFixed(1)}% Rent`,
+      ? `Real estate is included (${fmtUsd(input.realEstateValue)} est. value), enforcing 0.0% rent-to-revenue, eliminating landlord rent risk, and enabling 25-year blended SBA amortization.`
+      : isZeroRent
+        ? `0.0% rent-to-revenue eliminates monthly landlord occupancy drag across ${fmtUsd(input.monthlyGrossRevenue)}/mo gross revenue.`
+        : `Monthly rent of ${fmtUsd(input.monthlyRent)} equals ${rentRatioPct.toFixed(1)}% of ${fmtUsd(input.monthlyGrossRevenue)}/mo gross revenue (target ≤ 20%, or ${fmtUsd(targetRentDollars)}/mo).`,
+    metricTag: input.realEstateIncluded
+      ? 'Owned RE · 0.0%'
+      : `${rentRatioPct.toFixed(1)}% Rent`,
     tone:
-      input.realEstateIncluded || rentRatioPct <= 20
+      isZeroRent || rentRatioPct <= 20
         ? 'positive'
         : rentRatioPct <= 25
           ? 'warning'
@@ -490,7 +498,7 @@ function buildBuyerLeveragePoints(
     points.push({
       id: 'lev_clean_deal_anchor',
       title: 'Clean Store — Anchor on SBA 1.25x DSCR Ceiling',
-      detail: `Fundamentals are clean (${rentRatioPct.toFixed(1)}% rent, ${input.leaseRemainingYears}-yr lease, ${input.equipmentAgeYears}-yr fleet). Anchor opening offer at ${fmtUsd(band.low)} citing closing costs and working capital reserves, targeting ${fmtUsd(band.mid)}.`,
+      detail: `Fundamentals are clean (${input.realEstateIncluded ? '0.0% rent · Owned RE' : `${rentRatioPct.toFixed(1)}% rent, ${input.leaseRemainingYears}-yr lease`}, ${input.equipmentAgeYears}-yr fleet). Anchor opening offer at ${fmtUsd(band.low)} citing closing costs and working capital reserves, targeting ${fmtUsd(band.mid)}.`,
       metricTag: `${fmtUsd(band.low)} Open`,
       tone: 'positive',
     });
@@ -628,12 +636,15 @@ function buildSellerObjections(
  * and clipboard-ready executive briefs strictly from real ActiveDealContext numbers.
  */
 export function generateDealAdvisory(rawInput: DealAdvisorInput): DealAdvisoryResult {
-  const input = dealAdvisorInputSchema.parse(rawInput);
+  const parsedInput = dealAdvisorInputSchema.parse(rawInput);
+  const input: ParsedDealAdvisorInput = parsedInput.realEstateIncluded
+    ? { ...parsedInput, monthlyRent: 0 }
+    : parsedInput;
 
   const rentRatioPct =
-    input.monthlyGrossRevenue > 0
-      ? Math.round((input.monthlyRent / input.monthlyGrossRevenue) * 1000) / 10
-      : 0;
+    input.realEstateIncluded || input.monthlyRent <= 0 || input.monthlyGrossRevenue <= 0
+      ? 0
+      : Math.round((input.monthlyRent / input.monthlyGrossRevenue) * 1000) / 10;
   const utilityRatioPct =
     input.monthlyGrossRevenue > 0
       ? Math.round((input.monthlyUtilities / input.monthlyGrossRevenue) * 1000) / 10
@@ -689,6 +700,9 @@ export function generateDealAdvisory(rawInput: DealAdvisorInput): DealAdvisoryRe
   const sellerValueBoosters = buildSellerValueBoosters(input, band);
   const sellerObjections = buildSellerObjections(input, rentRatioPct);
 
+  const COMPLIANCE_LINE =
+    'Brokerage Compliance Notice: Analytical valuations, offer ladders, and negotiation scripts are decision-support tools only. Formal listing agreements, Letters of Intent (LOIs), and final offers routed through Grand Stage Exits require managing principal review and signature.';
+
   // Formatted Plain-English Clipboard Briefs
   const buyerBriefLines = [
     `WASHBIZHUB EXECUTIVE BUYER BRIEF — ${input.propertyLabel}`,
@@ -705,6 +719,8 @@ export function generateDealAdvisory(rawInput: DealAdvisorInput): DealAdvisoryRe
     '',
     'PRE-LOI NEXT STEPS:',
     ...buyerNextSteps.map((s, idx) => `${idx + 1}. ${s}`),
+    '',
+    COMPLIANCE_LINE,
   ].join('\n');
 
   const sellerBriefLines = [
@@ -721,6 +737,8 @@ export function generateDealAdvisory(rawInput: DealAdvisorInput): DealAdvisoryRe
     '',
     'LIKELY BUYER / SBA OBJECTIONS TO PRE-EMPT:',
     ...sellerObjections.map((b) => `- ${b.title}: ${b.detail}`),
+    '',
+    COMPLIANCE_LINE,
   ].join('\n');
 
   return dealAdvisoryResultSchema.parse({

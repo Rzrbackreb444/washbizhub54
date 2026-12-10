@@ -28,6 +28,8 @@ interface LivePricingBandBarProps {
     featureLabel: string,
     preferredTier?: 'pro_monthly' | 'broker_elite'
   ) => void;
+  hideAdminHeader?: boolean;
+  hideAskingSlider?: boolean;
 }
 
 const PERSPECTIVE_OPTIONS: { id: DealViewPerspective; label: string }[] = [
@@ -58,6 +60,8 @@ export default function LivePricingBandBar({
   viewPerspective = 'buyer',
   onChangeViewPerspective,
   onRequestUpgrade,
+  hideAdminHeader = false,
+  hideAskingSlider = false,
 }: LivePricingBandBarProps) {
   // Public users are strictly locked to Buyer Mode; never leak Broker Split or private Seller BOV framing.
   const effectivePerspective: DealViewPerspective = isAdmin ? viewPerspective : 'buyer';
@@ -146,8 +150,8 @@ export default function LivePricingBandBar({
         isInstitutionalLocked ? 'border-[#C8A661]/45' : 'border-[#1E3354]'
       } ${compact ? 'p-4 sm:p-5 space-y-4' : 'p-5 sm:p-6 space-y-4'}`}
     >
-      {/* Admin / Broker 3-Way Perspective Toggle (Strictly hidden for non-Admin public users) */}
-      {isAdmin && onChangeViewPerspective && (
+      {/* Admin / Broker 3-Way Perspective Toggle (Strictly hidden for non-Admin public users or when hoisted) */}
+      {!hideAdminHeader && isAdmin && onChangeViewPerspective && (
         <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-white/10">
           <div className="flex items-center gap-2 text-[11px] font-mono text-slate-300">
             <span className="font-bold text-[#C8A661]">ADMIN / BROKER VIEW</span>
@@ -561,6 +565,7 @@ export default function LivePricingBandBar({
       )}
 
       {/* Interactive Slide Left & Right Asking Price Spectrum (up to $3.5M) */}
+      {!hideAskingSlider && (
       <div className="space-y-2 pt-1">
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
           <label
@@ -686,6 +691,7 @@ export default function LivePricingBandBar({
           );
         })()}
       </div>
+      )}
 
       {/* High-Contrast SBA 10-Year Lease-Horizon Hard Stop Warning */}
       {pricing.guardrails.leaseHardStop.triggered && (

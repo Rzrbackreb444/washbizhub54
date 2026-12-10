@@ -35,11 +35,30 @@ test('maps legacy aliases canonically while leaving canonical paths untouched', 
   assert.equal(getCanonicalComplianceRedirect('/sell-your-laundromat'), null);
 });
 
-test('resolves /blog/:slug publicly and extracts normalized slugs', () => {
+test('resolves /blog/:slug and /insights/:slug publicly and extracts normalized slugs', () => {
   assert.equal(resolvePublicRoute('/blog'), 'blog');
   assert.equal(resolvePublicRoute('/blog/'), 'blog');
+  assert.equal(resolvePublicRoute('/insights'), 'blog');
+  assert.equal(resolvePublicRoute('/insights/'), 'blog');
+  assert.equal(getCanonicalComplianceRedirect('/insights'), null);
   assert.equal(
     resolvePublicRoute('/blog/how-to-value-a-laundromat-2026-sde-dscr-asset-floor'),
+    'blog-post'
+  );
+  assert.equal(
+    resolvePublicRoute('/insights/what-is-my-laundromat-worth-2026'),
+    'blog-post'
+  );
+  assert.equal(
+    resolvePublicRoute('/insights/how-to-sell-a-laundromat-confidentially'),
+    'blog-post'
+  );
+  assert.equal(
+    resolvePublicRoute('/insights/10-year-sba-lease-rule-laundromat-exit'),
+    'blog-post'
+  );
+  assert.equal(
+    resolvePublicRoute('/insights/laundromat-exit-strategy-playbook'),
     'blog-post'
   );
   assert.equal(
@@ -51,8 +70,14 @@ test('resolves /blog/:slug publicly and extracts normalized slugs', () => {
     extractBlogSlug('/blog/how-to-value-a-laundromat-2026-sde-dscr-asset-floor?ref=test#faq'),
     'how-to-value-a-laundromat-2026-sde-dscr-asset-floor'
   );
+  assert.equal(
+    extractBlogSlug('/insights/what-is-my-laundromat-worth-2026?ref=gse#faq'),
+    'what-is-my-laundromat-worth-2026'
+  );
   assert.equal(extractBlogSlug('/blog'), null);
+  assert.equal(extractBlogSlug('/insights'), null);
   assert.equal(extractBlogSlug('/blog/nested/invalid'), null);
+  assert.equal(extractBlogSlug('/insights/nested/invalid'), null);
 });
 
 test('preserves all existing platform, canonical slug, and broker routes', () => {
@@ -63,6 +88,14 @@ test('preserves all existing platform, canonical slug, and broker routes', () =>
   assert.equal(resolvePublicRoute('/sell-your-laundromat'), 'sellers');
   assert.equal(resolvePublicRoute('/calculators'), 'simulator');
   assert.equal(resolvePublicRoute('/laundromat-valuation-calculator'), 'simulator');
+  assert.equal(resolvePublicRoute('/deal-analyzer'), 'simulator');
+  assert.equal(resolvePublicRoute('/deal-analyzer/'), 'simulator');
+  assert.equal(getCanonicalComplianceRedirect('/deal-analyzer'), null);
+  assert.equal(resolvePublicRoute('/due-diligence'), 'due-diligence');
+  assert.equal(resolvePublicRoute('/due-diligence/'), 'due-diligence');
+  assert.equal(isUnauthenticatedPublicRoute('due-diligence'), true);
+  assert.equal(getCanonicalComplianceRedirect('/due-diligence'), null);
+  assert.equal(resolvePublicRoute('/marketplace'), 'buyers');
   assert.equal(resolvePublicRoute('/simulator'), 'simulator');
   assert.equal(resolvePublicRoute('/pricing'), 'pricing');
   assert.equal(resolvePublicRoute('/funding'), 'funding');
@@ -93,7 +126,8 @@ test('preserves all existing platform, canonical slug, and broker routes', () =>
     ),
     '/equipment/compare/speed-queen-vs-maytag-commercial'
   );
-  assert.equal(getCanonicalComplianceRedirect('/bluewhaleusa'), '/funding');
+  assert.equal(getCanonicalComplianceRedirect('/bluewhaleusa'), null);
+  assert.equal(resolvePublicRoute('/bluewhaleusa'), 'not-found');
   assert.equal(
     getCanonicalComplianceRedirect('/equipment/compare/speed-queen-vs-maytag-commercial'),
     null

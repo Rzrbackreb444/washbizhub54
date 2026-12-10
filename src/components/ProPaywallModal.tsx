@@ -4,35 +4,61 @@ import {
   Check,
   Lock,
   ShieldCheck,
+  Sparkles,
   X,
 } from 'lucide-react';
-import { PRICING_TIERS } from '../config/pricing';
+import { PRICING_TIERS, type PricingTierId } from '../config/pricing';
 import { signInWithGoogle } from '../lib/firebase';
+import { saveStoredEntitlement } from '../lib/journey-paywall';
+
+export type UnlockModalTierId =
+  | 'acquisition_memo'
+  | 'buyer_bundle'
+  | 'pro_monthly'
+  | 'pro_annual'
+  | 'broker_elite'
+  | 'broker_elite_annual'
+  | 'service_guy_pro'
+  | 'service_guy_pro_annual';
+
+export type PaywallPreset = 'operator' | 'deal' | 'service_guy';
 
 export interface VerifiedSubscriptionPayload {
   email: string;
   tierId: 'pro_monthly' | 'broker_elite';
   status: string;
+  serviceGuyTierId?: 'service_guy_pro' | 'service_guy_pro_annual' | null;
 }
 
 interface ProPaywallModalProps {
   open: boolean;
   onClose: () => void;
   featureLabel: string;
-  initialTier?: 'pro_monthly' | 'broker_elite';
+  initialTier?: UnlockModalTierId;
+  preset?: PaywallPreset;
   syncedAddress?: string;
-  onVerifiedSubscription: (payload: VerifiedSubscriptionPayload) => void;
+  onVerifiedSubscription?: (payload: VerifiedSubscriptionPayload) => void;
 }
 
 export default function ProPaywallModal({
   open,
   onClose,
   featureLabel,
-  initialTier = 'pro_monthly',
+  initialTier,
+  preset = 'operator',
   syncedAddress,
   onVerifiedSubscription,
 }: ProPaywallModalProps) {
-  const [selectedTier, setSelectedTier] = useState<'pro_monthly' | 'broker_elite'>(initialTier);
+  const [annualBilling, setAnnualBilling] = useState(false);
+
+  const resolveDefaultTier = (): UnlockModalTierId => {
+    if (initialTier) return initialTier;
+    if (preset === 'deal') return 'acquisition_memo';
+    if (preset === 'service_guy') return 'service_guy_pro';
+    return 'pro_monthly';
+  };
+
+  const [selectedTier, setSelectedTier] = useState<UnlockModalTierId>(resolveDefaultTier);
   const [buyerName, setBuyerName] = useState('');
   const [buyerEmail, setBuyerEmail] = useState('');
   const [checkoutSubmitting, setCheckoutSubmitting] = useState(false);
@@ -48,14 +74,65 @@ export default function ProPaywallModal({
 
   useEffect(() => {
     if (open) {
-      setSelectedTier(initialTier);
+      const target = initialTier
+        ? initialTier
+        : preset === 'deal'
+          ? 'acquisition_memo'
+          : preset === 'service_guy'
+            ? 'service_guy_pro'
+            : 'pro_monthly';
+      setSelectedTier(target);
+      setAnnualBilling(
+        target === 'pro_annual' ||
+          target === 'broker_elite_annual' ||
+          target === 'service_guy_pro_annual'
+      );
+      setCheckoutError(null);
+      setVerifyError(null);
+      setVerifyMessage(null);
     }
-  }, [open, initialTier]);
+  }, [open, initialTier, preset]);
 
   if (!open) return null;
 
-  const proTier = PRICING_TIERS.pro_monthly;
-  const eliteTier = PRICING_TIERS.broker_elite;
+  const displayedTierIds: UnlockModalTierId[] =
+    preset === 'deal'
+      ? ['acquisition_memo', 'buyer_bundle', annualBilling ? 'pro_annual' : 'pro_monthly']
+      : preset === 'service_guy'
+        ? [
+            annualBilling ? 'service_guy_pro_annual' : 'service_guy_pro',
+            annualBilling ? 'pro_annual' : 'pro_monthly',
+          ]
+        : [
+            annualBilling ? 'pro_annual' : 'pro_monthly',
+            annualBilling ? 'broker_elite_annual' : 'broker_elite',
+          ];
+
+  function toggleAnnual(nextAnnual: boolean) {
+    setAnnualBilling(nextAnnual);
+    if (selectedTier === 'pro_monthly' && nextAnnual) setSelectedTier('pro_annual');
+    if (selectedTier === 'pro_annual' && !nextAnnual) setSelectedTier('pro_monthly');
+    if (selectedTier === 'broker_elite' && nextAnnual) setSelectedTier('broker_elite_annual');
+    if (selectedTier === 'broker_elite_annual' && !nextAnnual) setSelectedTier('broker_elite');
+    if (selectedTier === 'service_guy_pro' && nextAnnual) setSelectedTier('service_guy_pro_annual');
+    if (selectedTier === 'service_guy_pro_annual' && !nextAnnual) setSelectedTier('service_guy_pro');
+  }
+
+  const activeTierObj = PRICING_TIERS[selectedTier as PricingTierId];
+
+  const headerEyebrow =
+    preset === 'service_guy'
+      ? 'Service Guy AI Pro — Door 3 Diagnostics'
+      : preset === 'deal'
+        ? 'Institutional Deal Deliverables — Door 1'
+        : 'Operator Pro & Broker Elite — Full Suite Access';
+
+  const headerSubtitle =
+    preset === 'service_guy'
+      ? 'Unlock unlimited fault-code procedures, Gemini Vision photo OCR, voice symptom triage, predictive fleet health, and branded repair quotes/invoices — with 100% upgrade credit toward Operator Pro.'
+      : preset === 'deal'
+        ? 'Unlock this single deal once ($129 Acquisition Memo with 100% 30-day upgrade credit or $249 SBA Closing Bundle) — or unlock unlimited deals, Store Command, and Service Guy AI with Operator Pro.'
+        : 'Unlock unlimited CLEANBI™ underwriting, Deal Simulator Pro ($3.5M + 25-yr SBA), Store Command Center (unlimited Utility OCR, Sensitivity & P&D Optimizer), and unlimited Service Guy AI.';
 
   async function handleStartStripeCheckout(e: FormEvent) {
     e.preventDefault();
@@ -106,7 +183,7 @@ export default function ProPaywallModal({
     setVerifyError(null);
     const email = verifyEmail.trim();
     if (!email || !email.includes('@')) {
-      setVerifyError('Enter the email address used for your Pro or Broker / Elite subscription.');
+      setVerifyError('Enter the email address used for your WashBizHub subscription.');
       return;
     }
     setVerifyLoading(true);
@@ -119,7 +196,9 @@ export default function ProPaywallModal({
       const data = (await resp.json()) as {
         ok?: boolean;
         hasActivePro?: boolean;
-        tierId?: 'pro_monthly' | 'broker_elite' | null;
+        hasServiceGuyPro?: boolean;
+        tierId?: 'pro_monthly' | 'pro_annual' | 'broker_elite' | 'broker_elite_annual' | null;
+        serviceGuyTierId?: 'service_guy_pro' | 'service_guy_pro_annual' | null;
         status?: string | null;
         message?: string;
         error?: string;
@@ -128,18 +207,42 @@ export default function ProPaywallModal({
         setVerifyError(data.error || 'Subscription lookup failed.');
         return;
       }
-      if (data.hasActivePro && data.tierId) {
-        onVerifiedSubscription({
+
+      const qualifiesForModal =
+        preset === 'service_guy'
+          ? Boolean(data.hasServiceGuyPro || data.hasActivePro)
+          : Boolean(data.hasActivePro);
+
+      if (qualifiesForModal) {
+        saveStoredEntitlement({
           email,
-          tierId: data.tierId,
+          tierId: data.tierId ?? null,
+          serviceGuyTierId: data.serviceGuyTierId ?? null,
+          hasActivePro: Boolean(data.hasActivePro),
+          hasServiceGuyPro: Boolean(data.hasServiceGuyPro || data.hasActivePro),
           status: data.status || 'active',
         });
+        if (onVerifiedSubscription && data.hasActivePro) {
+          const normalizedTier: 'pro_monthly' | 'broker_elite' =
+            data.tierId === 'broker_elite' || data.tierId === 'broker_elite_annual'
+              ? 'broker_elite'
+              : 'pro_monthly';
+          onVerifiedSubscription({
+            email,
+            tierId: normalizedTier,
+            status: data.status || 'active',
+            serviceGuyTierId: data.serviceGuyTierId ?? null,
+          });
+        }
         onClose();
         return;
       }
+
       setVerifyMessage(
         data.message ||
-          'No active Pro ($149/mo) or Broker / Elite ($399/mo) Stripe subscription was found for that email.'
+          (preset === 'service_guy'
+            ? 'No active Service Guy AI Pro ($49/mo), Operator Pro ($149/mo), or Broker Elite ($399/mo) subscription was found for that email.'
+            : 'No active Operator Pro ($149/mo) or Broker / Elite ($399/mo) Stripe subscription was found for that email.')
       );
     } catch (err) {
       setVerifyError(
@@ -172,20 +275,18 @@ export default function ProPaywallModal({
       aria-labelledby="pro-paywall-title"
       className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs overflow-y-auto p-4 sm:p-6 flex items-start justify-center"
     >
-      <div className="bg-white border border-slate-200 rounded-lg max-w-2xl w-full max-h-[92dvh] flex flex-col shadow-2xl overflow-hidden my-auto">
+      <div className="bg-white border border-slate-200 rounded-lg max-w-3xl w-full max-h-[92dvh] flex flex-col shadow-2xl overflow-hidden my-auto">
         {/* Header */}
         <div className="px-5 py-4 bg-[#0A1628] text-white flex items-start justify-between gap-4 border-b border-white/10 shrink-0">
           <div className="space-y-1">
             <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#C8A661]">
               <Lock className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Deal Simulator Pro — Institutional Access</span>
+              <span>{headerEyebrow}</span>
             </div>
             <h2 id="pro-paywall-title" className="text-lg font-bold leading-snug">
               Unlock {featureLabel}
             </h2>
-            <p className="text-xs text-slate-300">
-              Upgrade to Pro ($149/mo) or Broker / Elite ($399/mo) for full institutional underwriting, EBITDA mode, $1M–$3.5M deals, 25-year SBA Real Estate amortization, Water-Bill audits, and branded PDF exports.
-            </p>
+            <p className="text-xs text-slate-300 leading-relaxed">{headerSubtitle}</p>
           </div>
           <button
             type="button"
@@ -198,40 +299,85 @@ export default function ProPaywallModal({
         </div>
 
         <div className="p-5 sm:p-6 space-y-5 overflow-y-auto">
+          {/* Billing Cadence Switch for Subscription Options */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs font-semibold text-slate-600">
+              Select your unlock option:
+            </span>
+            <div className="inline-flex items-center gap-1 bg-slate-100 rounded-md p-0.5 border border-slate-200">
+              <button
+                type="button"
+                onClick={() => toggleAnnual(false)}
+                className={`px-2.5 py-1 rounded text-[11px] font-bold transition-colors ${
+                  !annualBilling
+                    ? 'bg-[#1B365D] text-white'
+                    : 'text-slate-600 hover:text-[#1B365D]'
+                }`}
+              >
+                Monthly
+              </button>
+              <button
+                type="button"
+                onClick={() => toggleAnnual(true)}
+                className={`px-2.5 py-1 rounded text-[11px] font-bold transition-colors ${
+                  annualBilling
+                    ? 'bg-[#1B365D] text-white'
+                    : 'text-slate-600 hover:text-[#1B365D]'
+                }`}
+              >
+                Annual · Save 20%
+              </button>
+            </div>
+          </div>
+
           {/* Plan Selector */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {[proTier, eliteTier].map((tier) => {
-              const id = tier.id as 'pro_monthly' | 'broker_elite';
+          <div
+            className={`grid grid-cols-1 gap-3 ${
+              displayedTierIds.length === 3 ? 'sm:grid-cols-3' : 'sm:grid-cols-2'
+            }`}
+          >
+            {displayedTierIds.map((id) => {
+              const tier = PRICING_TIERS[id];
               const active = selectedTier === id;
               return (
                 <button
                   key={id}
                   type="button"
                   onClick={() => setSelectedTier(id)}
-                  className={`text-left p-4 rounded-lg border-2 transition-colors ${
+                  className={`text-left p-4 rounded-lg border-2 transition-colors flex flex-col justify-between ${
                     active
                       ? 'border-[#1B365D] bg-[#F4F7FA]'
                       : 'border-slate-200 bg-white hover:border-slate-300'
                   }`}
                 >
-                  <div className="flex items-baseline justify-between gap-2">
-                    <span className="text-sm font-bold text-[#1B365D]">{tier.name}</span>
-                    <span className="font-mono text-base font-extrabold tabular-nums text-[#0A1628]">
-                      {tier.priceDisplay}
-                    </span>
+                  <div>
+                    <div className="flex items-baseline justify-between gap-2">
+                      <span className="text-sm font-bold text-[#1B365D]">
+                        {tier.name.replace(' (Annual)', '')}
+                      </span>
+                      <span className="font-mono text-base font-extrabold tabular-nums text-[#0A1628] shrink-0">
+                        {tier.priceDisplay}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-500 mt-0.5">{tier.billingLabel}</p>
+                    {tier.upgradeCreditBadge && (
+                      <div className="mt-2 px-2 py-1 rounded bg-[#2BB3A3]/10 border border-[#2BB3A3]/30 text-[10px] font-semibold text-[#0F766E] flex items-start gap-1">
+                        <Sparkles className="w-3 h-3 shrink-0 mt-0.5 text-[#C8A661]" aria-hidden="true" />
+                        <span>{tier.upgradeCreditBadge}</span>
+                      </div>
+                    )}
+                    <ul className="mt-2.5 space-y-1 text-xs text-slate-700">
+                      {tier.features.slice(0, 4).map((feat) => (
+                        <li key={feat} className="flex items-start gap-1.5">
+                          <Check
+                            className="w-3.5 h-3.5 text-[#2BB3A3] shrink-0 mt-0.5"
+                            aria-hidden="true"
+                          />
+                          <span>{feat}</span>
+                        </li>
+                      ))}
+                    </ul>
                   </div>
-                  <p className="text-[11px] text-slate-500 mt-1">{tier.billingLabel}</p>
-                  <ul className="mt-2.5 space-y-1 text-xs text-slate-700">
-                    {tier.features.map((feat) => (
-                      <li key={feat} className="flex items-start gap-1.5">
-                        <Check
-                          className="w-3.5 h-3.5 text-[#2BB3A3] shrink-0 mt-0.5"
-                          aria-hidden="true"
-                        />
-                        <span>{feat}</span>
-                      </li>
-                    ))}
-                  </ul>
                 </button>
               );
             })}
@@ -293,18 +439,16 @@ export default function ProPaywallModal({
               <span>
                 {checkoutSubmitting
                   ? 'Opening Secure Stripe Checkout...'
-                  : selectedTier === 'pro_monthly'
-                    ? 'Upgrade to Pro — $149/mo'
-                    : 'Upgrade to Broker / Elite — $399/mo'}
+                  : activeTierObj.ctaLabel}
               </span>
               <ArrowRight className="w-4 h-4" aria-hidden="true" />
             </button>
             <p className="text-[11px] text-slate-500 text-center">
-              Cancel anytime · 30-day money-back guarantee · Instant unlock after checkout.
+              Cancel anytime · 30-day money-back guarantee · Instant unlock after Stripe checkout.
             </p>
           </form>
 
-          {/* Existing Pro Subscriber Check + Authorized Broker Google Sign-In */}
+          {/* Existing Subscriber Check + Authorized Google Sign-In */}
           <div className="pt-4 border-t border-slate-200 space-y-3">
             <form
               onSubmit={(e) => void handleVerifyExistingSubscription(e)}
@@ -315,7 +459,7 @@ export default function ProPaywallModal({
                   htmlFor="verify-pro-email"
                   className="block text-xs font-semibold text-slate-700 mb-1"
                 >
-                  Already subscribed? Verify active Pro / Elite email
+                  Already subscribed? Verify active WashBizHub email
                 </label>
                 <input
                   id="verify-pro-email"
@@ -357,7 +501,7 @@ export default function ProPaywallModal({
                 onClick={() => void handleBrokerGoogleSignIn()}
                 className="min-h-[42px] sm:min-h-[38px] px-3.5 py-1.5 rounded-md bg-[#1B365D] hover:bg-[#142947] text-white font-semibold whitespace-nowrap transition-colors"
               >
-                {authLoading ? 'Signing in...' : 'Broker Sign-In with Google'}
+                {authLoading ? 'Signing in...' : 'Sign In with Google'}
               </button>
             </div>
             {authError && (

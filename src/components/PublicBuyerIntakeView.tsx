@@ -56,6 +56,9 @@ interface BuyerIntakeDispatchPayload {
   timeline: BuyerTimeline;
   hotBuyer: boolean;
   serviceInterests: ServiceInterest[];
+  cleanbiGrade?: string;
+  propertyAddress?: string;
+  source?: string;
   notes: string;
 }
 
@@ -253,6 +256,9 @@ export default function PublicBuyerIntakeView({
         timeline,
         hotBuyer,
         serviceInterests,
+        cleanbiGrade: '',
+        propertyAddress: '',
+        source: 'public_buyer_intake',
         notes: notes.trim().slice(0, 2000),
       };
 

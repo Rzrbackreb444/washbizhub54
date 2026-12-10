@@ -58,6 +58,29 @@ export interface StripeCatalogClientLike {
       metadata?: Record<string, string>;
     }) => Promise<StripePriceRecord>;
   };
+  coupons?: {
+    list: (params?: { limit?: number }) => Promise<{
+      data: Array<{
+        id: string;
+        name?: string | null;
+        percent_off?: number | null;
+        valid?: boolean;
+        metadata?: Record<string, string>;
+      }>;
+    }>;
+    create: (params: {
+      name: string;
+      percent_off: number;
+      duration: 'once' | 'repeating' | 'forever';
+      metadata?: Record<string, string>;
+    }) => Promise<{ id: string; percent_off?: number | null; valid?: boolean }>;
+  };
+  promotionCodes?: {
+    list: (params?: { code?: string; active?: boolean; limit?: number }) => Promise<{
+      data: Array<{ id: string; code: string; active?: boolean; coupon?: { id?: string } | string }>;
+    }>;
+    create: (params: Record<string, unknown>) => Promise<{ id: string; code: string; active?: boolean }>;
+  };
 }
 
 export type StripeRuntimeMode = 'live' | 'test' | 'unconfigured';
@@ -109,6 +132,7 @@ export function detectStripeMode(secretKey: string | undefined): StripeRuntimeMo
 
 export function clearStripeCatalogCache(): void {
   catalogCacheByMode.clear();
+  promoSyncedModes.clear();
   lastCatalogSyncError = null;
 }
 
@@ -320,3 +344,140 @@ export async function ensureStripeCreditPackCatalog(
     throw err;
   }
 }
+
+export const COMEBACK_PROMO_CODE = 'COMEBACK15';
+export const COMEBACK_PROMO_PERCENT_OFF = 15;
+
+export interface StripePromoSyncResult {
+  code: string;
+  percentOff: number;
+  couponId: string | null;
+  promotionCodeId: string | null;
+  createdCoupon: boolean;
+  createdPromotionCode: boolean;
+  status: 'synced' | 'unconfigured' | 'unsupported';
+}
+
+const promoSyncedModes = new Set<'live' | 'test'>();
+
+/**
+ * Idempotently provisions the 15% abandoned-cart win-back coupon and `COMEBACK15`
+ * Stripe Promotion Code so buyers entering the code at Checkout never hit an invalid code error.
+ */
+export async function ensureStripeComebackPromoCode(
+  stripe: StripeCatalogClientLike,
+  params: {
+    secretKey?: string;
+    env?: Record<string, string | undefined>;
+    forceRefresh?: boolean;
+  } = {}
+): Promise<StripePromoSyncResult> {
+  const env = params.env ?? process.env;
+  const secretKey = params.secretKey ?? env.STRIPE_SECRET_KEY;
+  const mode = detectStripeMode(secretKey);
+
+  if (mode === 'unconfigured') {
+    return {
+      code: COMEBACK_PROMO_CODE,
+      percentOff: COMEBACK_PROMO_PERCENT_OFF,
+      couponId: null,
+      promotionCodeId: null,
+      createdCoupon: false,
+      createdPromotionCode: false,
+      status: 'unconfigured',
+    };
+  }
+
+  if (!stripe.coupons || !stripe.promotionCodes) {
+    return {
+      code: COMEBACK_PROMO_CODE,
+      percentOff: COMEBACK_PROMO_PERCENT_OFF,
+      couponId: null,
+      promotionCodeId: null,
+      createdCoupon: false,
+      createdPromotionCode: false,
+      status: 'unsupported',
+    };
+  }
+
+  if (!params.forceRefresh && promoSyncedModes.has(mode)) {
+    return {
+      code: COMEBACK_PROMO_CODE,
+      percentOff: COMEBACK_PROMO_PERCENT_OFF,
+      couponId: null,
+      promotionCodeId: null,
+      createdCoupon: false,
+      createdPromotionCode: false,
+      status: 'synced',
+    };
+  }
+
+  const existingPromos = await stripe.promotionCodes.list({
+    code: COMEBACK_PROMO_CODE,
+    active: true,
+    limit: 5,
+  });
+  const activePromo = (existingPromos.data ?? []).find(
+    (p) => p.active !== false && p.code.toUpperCase() === COMEBACK_PROMO_CODE
+  );
+  if (activePromo) {
+    promoSyncedModes.add(mode);
+    const couponId =
+      typeof activePromo.coupon === 'string'
+        ? activePromo.coupon
+        : activePromo.coupon?.id ?? null;
+    return {
+      code: COMEBACK_PROMO_CODE,
+      percentOff: COMEBACK_PROMO_PERCENT_OFF,
+      couponId,
+      promotionCodeId: activePromo.id,
+      createdCoupon: false,
+      createdPromotionCode: false,
+      status: 'synced',
+    };
+  }
+
+  const existingCoupons = await stripe.coupons.list({ limit: 50 });
+  let coupon = (existingCoupons.data ?? []).find(
+    (c) =>
+      c.valid !== false &&
+      (c.metadata?.washbizhub_promo === COMEBACK_PROMO_CODE ||
+        (c.percent_off === COMEBACK_PROMO_PERCENT_OFF &&
+          (c.name || '').toLowerCase().includes('comeback')))
+  );
+  let createdCoupon = false;
+  if (!coupon) {
+    coupon = await stripe.coupons.create({
+      name: 'WashBizHub Come-Back 15% Courtesy',
+      percent_off: COMEBACK_PROMO_PERCENT_OFF,
+      duration: 'once',
+      metadata: {
+        washbizhub_promo: COMEBACK_PROMO_CODE,
+        platform: 'washbizhub',
+      },
+    });
+    createdCoupon = true;
+  }
+
+  const createdPromo = await stripe.promotionCodes.create({
+    coupon: coupon.id,
+    code: COMEBACK_PROMO_CODE,
+    active: true,
+    metadata: {
+      washbizhub_promo: COMEBACK_PROMO_CODE,
+      platform: 'washbizhub',
+    },
+  });
+
+  promoSyncedModes.add(mode);
+  return {
+    code: COMEBACK_PROMO_CODE,
+    percentOff: COMEBACK_PROMO_PERCENT_OFF,
+    couponId: coupon.id,
+    promotionCodeId: createdPromo.id,
+    createdCoupon,
+    createdPromotionCode: true,
+    status: 'synced',
+  };
+}
+

@@ -37,6 +37,10 @@ import {
   evaluateAllSbaGuardrails,
   type SbaUnderwritingGuardrails,
 } from './sba-guardrails';
+import {
+  calculateMonthlyPaymentByMonths,
+  calculateSba7aGuarantyFee,
+} from './sba-amortization';
 
 export type ValuationBasisMode = 'sde' | 'ebitda';
 export type DealViewPerspective = 'buyer' | 'seller' | 'broker_split';
@@ -379,36 +383,63 @@ export function solveMaxSbaBankableOffer(params: {
   const downPct = Math.min(100, Math.max(0, params.downPaymentPercent));
   const sellerPct = Math.min(Math.max(0, 100 - downPct), Math.max(0, params.sellerNotePercent));
   const sbaPct = Math.max(0, 100 - downPct - sellerPct);
-
-  // Annual debt service per $1 of purchase price
-  const sbaMonthlyPerDollar = calculateMonthlyPayment(
-    sbaPct / 100,
-    params.sbaRatePercent,
-    Math.max(1, params.sbaTermYears)
-  );
-  const sbaAnnualPerDollar = sbaMonthlyPerDollar * 12;
-
-  const sellerMonthlyPerDollar = calculateMonthlyPayment(
-    sellerPct / 100,
-    params.sellerNoteRatePercent,
-    Math.max(1, params.sellerNoteTermYears)
-  );
+  const sbaAmortMonths = Math.max(12, Math.round(Math.max(1, params.sbaTermYears) * 12));
   const standbyMonths = Math.max(0, Math.min(36, Math.round(params.sellerStandbyMonths)));
   const activeSellerMonthsYear1 = Math.max(0, 12 - standbyMonths);
-  const sellerYear1AnnualPerDollar = sellerMonthlyPerDollar * activeSellerMonthsYear1;
-
-  const blendedAnnualDebtPerDollar = sbaAnnualPerDollar + sellerYear1AnnualPerDollar;
 
   const maxAllowedAnnualDebt = sde / targetDscr;
   const availableForPurchaseDebt = maxAllowedAnnualDebt - fixedDebt;
 
   if (availableForPurchaseDebt <= 0) return 0;
-  if (blendedAnnualDebtPerDollar <= 0) {
-    // 100% cash purchase: cap at sensible 4.5x SDE reference
+
+  if (sbaPct <= 0 && (sellerPct <= 0 || activeSellerMonthsYear1 <= 0)) {
+    // 100% cash purchase or zero Year-1 purchase debt: cap at sensible 4.5x SDE reference
     return Math.round(sde * 4.5);
   }
 
-  return Math.max(0, Math.round(availableForPurchaseDebt / blendedAnnualDebtPerDollar));
+  // Exact Year-1 debt service evaluator matching evaluateCapitalStack (including tiered SBA 7(a) guaranty fee)
+  const year1PurchaseDebtAtPrice = (price: number): number => {
+    const p = Math.max(0, Math.round(price));
+    const buyerDown = Math.round(p * (downPct / 100));
+    const sellerPrincipal = Math.round(p * (sellerPct / 100));
+    const sbaBasePrincipal = Math.max(0, p - buyerDown - sellerPrincipal);
+
+    const guarantyFee = calculateSba7aGuarantyFee(sbaBasePrincipal);
+    const sbaMonthly = calculateMonthlyPaymentByMonths(
+      guarantyFee.financedTotalLoanUsd,
+      params.sbaRatePercent,
+      sbaAmortMonths
+    );
+    const sbaAnnual = Math.round(sbaMonthly * 12);
+
+    const sellerMonthly = calculateMonthlyPayment(
+      sellerPrincipal,
+      params.sellerNoteRatePercent,
+      Math.max(1, params.sellerNoteTermYears)
+    );
+    const sellerAnnualYr1 = Math.round(sellerMonthly * activeSellerMonthsYear1);
+
+    return sbaAnnual + sellerAnnualYr1;
+  };
+
+  // Establish upper bound dynamically, then bisect to exact dollar matching target DSCR
+  let low = 0;
+  let high = Math.max(50_000, Math.round(sde * 6));
+  while (year1PurchaseDebtAtPrice(high) < availableForPurchaseDebt && high < 100_000_000) {
+    high *= 2;
+  }
+
+  for (let i = 0; i < 40; i++) {
+    const mid = Math.floor((low + high) / 2);
+    if (mid <= low) break;
+    if (year1PurchaseDebtAtPrice(mid) <= availableForPurchaseDebt) {
+      low = mid;
+    } else {
+      high = mid;
+    }
+  }
+
+  return Math.max(0, Math.round(low));
 }
 
 /**
@@ -686,6 +717,9 @@ export function evaluateActiveDealPricing(
   const effectiveYear1NetCashFlow = Math.round(verifiedAnnualSde - effectiveAnnualDebtService);
   const effectiveCashToClose = activeStack.totalCashToClose;
 
+  const rawCleanbiScore =
+    levers.cleanbiBand === 'A' ? 88 : levers.cleanbiBand === 'B' ? 77 : 62;
+
   const guardrails = evaluateAllSbaGuardrails({
     monthlyRent: simInput.monthlyRent,
     monthlyGrossRevenue: simInput.monthlyGrossRevenue,
@@ -696,6 +730,11 @@ export function evaluateActiveDealPricing(
     workingCapitalReserve,
     realEstateIncluded,
     remainingLeaseYears: leaseMeta.leaseYearsValue,
+    askingPrice: simInput.askingPrice,
+    annualRecastNet: verifiedAnnualSde,
+    downPaymentPercent: simInput.downPaymentPercent,
+    dscr: effectiveDscr,
+    rawCleanbiScore,
   });
 
   const effectiveTrueCashToClose = guardrails.trueCashToClose.totalTrueCashToClose;

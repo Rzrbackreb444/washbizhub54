@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   buildCheckoutIdempotencyKey,
+  checkActiveProSubscriptionForEmail,
   createCustomerBillingPortal,
   createProtectedCheckoutOrPortal,
   getStatementDescriptor,
@@ -529,5 +530,56 @@ test('verifyAndProcessStripeWebhook prevents duplicate fulfillment across server
   assert.equal(afterRestart.duplicate, true);
   assert.equal(fulfillCalls, 1, 'Fulfillment handler must NOT re-execute after server restart');
 });
+
+test('resolveServerPricing & createProtectedCheckoutOrPortal support annual Operator Pro, Broker Elite, and standalone Service Guy AI Pro', async () => {
+  assert.equal(resolveServerPricing('pro_annual').unitAmountCents, 142800);
+  assert.equal(resolveServerPricing('broker_elite_annual').unitAmountCents, 382800);
+  assert.equal(resolveServerPricing('service_guy_pro').unitAmountCents, 4900);
+  assert.equal(resolveServerPricing('service_guy_pro_annual').unitAmountCents, 46800);
+
+  for (const tier of [
+    'pro_annual',
+    'broker_elite_annual',
+    'service_guy_pro',
+    'service_guy_pro_annual',
+  ] as const) {
+    const desc = getStatementDescriptor(tier);
+    assert.ok(desc.length <= 22, `descriptor too long for ${tier}: ${desc}`);
+    assert.ok(desc.startsWith('WASHBIZHUB'), `descriptor missing brand prefix for ${tier}`);
+  }
+
+  const { client, createdSessions } = makeMockStripe();
+  const outcome = await createProtectedCheckoutOrPortal(client, {
+    tierId: 'pro_annual',
+    buyerEmail: 'annual@example.com',
+    buyerName: 'Annual Operator',
+    appBaseUrl: 'https://washbizhub.com',
+  });
+  assert.equal(outcome.action, 'checkout');
+  assert.equal(outcome.unitAmountCents, 142800);
+  const lineItem = (createdSessions[0].params.line_items as Array<{ price_data: { recurring?: { interval?: string } } }>)[0];
+  assert.equal(lineItem.price_data.recurring?.interval, 'year');
+});
+
+test('checkActiveProSubscriptionForEmail distinguishes Service Guy AI Pro from full Operator Pro', async () => {
+  const { client } = makeMockStripe({
+    customers: [{ id: 'cus_tech_1', email: 'tech@example.com' }],
+    subscriptions: [
+      {
+        id: 'sub_tech_1',
+        status: 'active',
+        metadata: { tierId: 'service_guy_pro' },
+        items: { data: [{ price: { unit_amount: 4900, recurring: { interval: 'month' } } }] },
+      },
+    ],
+  });
+
+  const ent = await checkActiveProSubscriptionForEmail(client, 'tech@example.com');
+  assert.equal(ent.hasActivePro, false);
+  assert.equal(ent.hasServiceGuyPro, true);
+  assert.equal(ent.tierId, null);
+  assert.equal(ent.serviceGuyTierId, 'service_guy_pro');
+});
+
 
 

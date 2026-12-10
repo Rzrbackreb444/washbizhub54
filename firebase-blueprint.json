@@ -197,7 +197,12 @@
             "funding_inquiry_admin_alert",
             "broker_deal_review_alert",
             "abandoned_cart_recovery",
-            "cleanbi_activity_admin_alert"
+            "cleanbi_activity_admin_alert",
+            "grand_stage_exits_broker_inquiry",
+            "grand_stage_exits_seller_receipt",
+            "team_otp_login",
+            "bov_client_report",
+            "custom_broker_outreach"
           ]
         },
         "to": { "type": "string", "minLength": 3, "maxLength": 160 },
@@ -708,6 +713,164 @@
         "id", "workspaceScope", "eventType", "title", "summary", "actorEmail", "address",
         "cleanbiGrade", "cleanbiScore", "amountCents", "read", "emailAlertStatus", "createdAt", "updatedAt"
       ]
+    },
+    "CleanbiAddressCache": {
+      "title": "CleanbiAddressCache",
+      "description": "Server-managed 14-day TTL cache of public Google Maps + Census CLEANBI location lookup payloads (zero PII) to prevent duplicate Maps API billing.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 43, "maxLength": 43, "pattern": "^cc_[a-f0-9]{40}$" },
+        "normalizedAddress": { "type": "string", "minLength": 2, "maxLength": 240 },
+        "formattedAddress": { "type": "string", "minLength": 2, "maxLength": 240 },
+        "cachedAtMs": { "type": "number" },
+        "expiresAtMs": { "type": "number" },
+        "payload": { "type": "object" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "normalizedAddress", "formattedAddress", "cachedAtMs", "expiresAtMs", "payload", "updatedAt"
+      ]
+    },
+    "BrokerInquiry": {
+      "title": "BrokerInquiry",
+      "description": "Confidential Grand Stage Exits seller valuation and exit advisory inquiry submitted via /sell, /broker, or BOV modal with attached 10-API BOV telemetry snapshot, red flags, and pre-listing moves.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 4, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "workspaceScope": { "type": "string", "enum": ["broker_admin"] },
+        "ownerName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "phone": { "type": "string", "minLength": 7, "maxLength": 40 },
+        "email": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "storeLocation": { "type": "string", "minLength": 2, "maxLength": 220 },
+        "annualGross": { "type": "number" },
+        "annualCashFlow": { "type": "number" },
+        "propertyType": { "type": "string", "enum": ["leased_store", "store_plus_real_estate"] },
+        "exitTimeline": {
+          "type": "string",
+          "enum": ["ready_now", "3_6_months", "6_12_plus_months", "confidential_valuation"]
+        },
+        "notes": { "type": "string", "maxLength": 2000 },
+        "sourceRoute": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "bovSnapshot": {
+          "type": "object",
+          "description": "Compact BOV gauge numbers, SBA bankability, red flags, top pre-listing moves, and 10-API triangulation indices (never stores raw image blobs)."
+        },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "workspaceScope", "ownerName", "phone", "email", "storeLocation",
+        "annualGross", "annualCashFlow", "propertyType", "exitTimeline",
+        "notes", "sourceRoute", "createdAt"
+      ]
+    },
+    "SharedBov": {
+      "title": "SharedBov",
+      "description": "Immutable, zero-PII read-only BOV advisory snapshot keyed by a 144-bit cryptographic token for private sharing with spouses, CPAs, and SBA lenders.",
+      "type": "object",
+      "properties": {
+        "token": { "type": "string", "minLength": 40, "maxLength": 40, "pattern": "^bov_[a-f0-9]{36}$" },
+        "schemaVersion": { "type": "integer" },
+        "locationLabel": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "dealStructure": { "type": "string", "enum": ["business_only", "business_and_real_estate"] },
+        "leaseTermBand": { "type": "string", "enum": ["under_7", "7_10", "10_15", "15_plus"] },
+        "leaseTermLabel": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "equipmentAgeBand": { "type": "string", "enum": ["0_4", "5_9", "10_14", "15_plus"] },
+        "revenueVerification": { "type": "string", "enum": ["utility_card_verified", "hybrid_partial", "unverified_cash"] },
+        "annualGrossRevenue": { "type": "number" },
+        "sellerReportedSde": { "type": "number" },
+        "recastSde": { "type": "number" },
+        "annualRent": { "type": "number" },
+        "annualUtilities": { "type": "number" },
+        "rentToRevenuePct": { "type": "number" },
+        "utilityToRevenuePct": { "type": "number" },
+        "totalMachines": { "type": "number" },
+        "cleanbiGrade": { "type": "string", "minLength": 1, "maxLength": 16 },
+        "cleanbiScore": { "type": "number" },
+        "baseMultiple": { "type": "number" },
+        "impliedMultiple": { "type": "number" },
+        "exitOptimizedMultiple": { "type": "number" },
+        "retoolCapexDeduction": { "type": "number" },
+        "realEstateValue": { "type": "number" },
+        "asIsLow": { "type": "number" },
+        "asIsTarget": { "type": "number" },
+        "asIsHigh": { "type": "number" },
+        "exitOptimizedLow": { "type": "number" },
+        "exitOptimizedTarget": { "type": "number" },
+        "exitOptimizedHigh": { "type": "number" },
+        "totalEquityUplift": { "type": "number" },
+        "maxSbaSupportableLoan": { "type": "number" },
+        "maxSbaSupportablePurchasePrice": { "type": "number" },
+        "dscrAtTargetPrice": { "type": "number" },
+        "sbaBankabilityScore": { "type": "number" },
+        "sbaBankabilityStatus": { "type": "string", "maxLength": 60 },
+        "sbaBankabilityHeadline": { "type": "string", "maxLength": 280 },
+        "asIsBuyerPoolPct": { "type": "number" },
+        "exitOptimizedBuyerPoolPct": { "type": "number" },
+        "worthRightNowSummary": { "type": "string", "maxLength": 700 },
+        "afterFixesSummary": { "type": "string", "maxLength": 700 },
+        "alerts": { "type": "array" },
+        "threeYearForecast": { "type": "array" },
+        "exitPlaybook": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "token", "schemaVersion", "locationLabel", "dealStructure", "leaseTermBand",
+        "leaseTermLabel", "equipmentAgeBand", "revenueVerification", "annualGrossRevenue",
+        "sellerReportedSde", "recastSde", "annualRent", "annualUtilities", "rentToRevenuePct",
+        "utilityToRevenuePct", "totalMachines", "cleanbiGrade", "cleanbiScore", "baseMultiple",
+        "impliedMultiple", "exitOptimizedMultiple", "retoolCapexDeduction", "realEstateValue",
+        "asIsLow", "asIsTarget", "asIsHigh", "exitOptimizedLow", "exitOptimizedTarget",
+        "exitOptimizedHigh", "totalEquityUplift", "maxSbaSupportableLoan",
+        "maxSbaSupportablePurchasePrice", "dscrAtTargetPrice", "sbaBankabilityScore",
+        "sbaBankabilityStatus", "sbaBankabilityHeadline", "asIsBuyerPoolPct",
+        "exitOptimizedBuyerPoolPct", "worthRightNowSummary", "afterFixesSummary",
+        "alerts", "threeYearForecast", "exitPlaybook", "createdAt"
+      ]
+    },
+    "ClosedComp": {
+      "title": "ClosedComp",
+      "description": "Anonymized verified closed U.S. laundromat transaction comparable for BOV multiple triangulation.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64 },
+        "isPublic": { "type": "boolean" },
+        "regionLabel": { "type": "string", "maxLength": 80 },
+        "metroName": { "type": "string", "maxLength": 60 },
+        "stateCode": { "type": "string", "maxLength": 2 },
+        "marketArchetype": {
+          "type": "string",
+          "enum": ["urban_coastal", "sunbelt_growth", "midwest_suburban", "mountain_west", "rural_regional"]
+        },
+        "dealStructure": {
+          "type": "string",
+          "enum": ["business_only", "business_and_real_estate"]
+        },
+        "annualGross": { "type": "number" },
+        "annualSde": { "type": "number" },
+        "salePrice": { "type": "number" },
+        "multiplePaid": { "type": "number" },
+        "leaseYearsAtSale": { "type": "integer" },
+        "machineCount": { "type": "integer" },
+        "equipmentAgeYears": { "type": "integer" },
+        "closedQuarter": { "type": "string", "maxLength": 12 },
+        "verificationType": {
+          "type": "string",
+          "enum": ["utility_card_verified", "tax_return_verified", "hybrid_partial"]
+        },
+        "notes": { "type": "string", "maxLength": 280 },
+        "source": {
+          "type": "string",
+          "enum": ["gse_verified", "market_benchmark"]
+        },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "isPublic", "regionLabel", "metroName", "stateCode", "marketArchetype",
+        "dealStructure", "annualGross", "annualSde", "salePrice", "multiplePaid",
+        "leaseYearsAtSale", "machineCount", "equipmentAgeYears", "closedQuarter",
+        "verificationType", "notes", "source", "createdAt", "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -814,6 +977,22 @@
     "/activity_alerts/{alertId}": {
       "schema": { "$ref": "#/entities/ActivityAlert" },
       "description": "Real-time CLEANBI scan, checkout, purchase, and lead activity alerts. Validated creates; admin-only reads, read-flag updates, and deletes."
+    },
+    "/cleanbi_address_cache/{cacheId}": {
+      "schema": { "$ref": "#/entities/CleanbiAddressCache" },
+      "description": "Persistent 14-day TTL cache of live Google Maps + Census CLEANBI address evaluations keyed by SHA-256 address hash. Point-get only (list forbidden); validated writes; admin-only delete."
+    },
+    "/broker_inquiries/{inquiryId}": {
+      "schema": { "$ref": "#/entities/BrokerInquiry" },
+      "description": "Confidential Grand Stage Exits seller & broker exit inquiries with attached BOV/CLEANBI telemetry. Strictly validated write-only public creates; admin-only reads, updates, and deletes."
+    },
+    "/shared_bovs/{token}": {
+      "schema": { "$ref": "#/entities/SharedBov" },
+      "description": "Immutable read-only BOV advisory dossiers keyed by 144-bit cryptographic token. Public validated create and single-document get by token only; list, update, and delete are strictly denied."
+    },
+    "/closed_comps/{compId}": {
+      "schema": { "$ref": "#/entities/ClosedComp" },
+      "description": "Anonymized verified closed laundromat transaction comparables. Publicly readable when isPublic == true; admin-only creates, updates, and deletes."
     }
   }
 }

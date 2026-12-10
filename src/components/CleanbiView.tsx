@@ -30,6 +30,15 @@ import ContextualDealActionBar from './ContextualDealActionBar';
 import PdfPacketUnlockModal from './PdfPacketUnlockModal';
 import CleanbiScoreInfoTooltip from './CleanbiScoreInfoTooltip';
 import CleanbiMethodologyModal, { CleanbiCalculationBreakdown } from './CleanbiMethodologyModal';
+import {
+  GatedActionPlanCard,
+  PlainEnglishMetricGrid,
+  PlainEnglishVerdictBox,
+} from './PlainEnglishCallout';
+import CompetitorIntelligencePanel from './CompetitorIntelligencePanel';
+import { useJourneyEntitlements } from '../hooks/useJourneyEntitlements';
+import { translateCleanbiResult } from '../engines/plain-english-translator';
+import { analyzeCompetitorIntelligence } from '../engines/competitor-intelligence';
 import { computeCleanbiScoreBreakdown } from '../engines/cleanbi-scoring-breakdown';
 import {
   buildUnderwritingPdfPayload,
@@ -110,9 +119,20 @@ export default function CleanbiView() {
     setFinancialsVerified,
   } = useActiveDeal();
 
+  const {
+    hasDealDeliverables,
+    hasOperatorPro,
+    isAdmin: isJourneyAdmin,
+  } = useJourneyEntitlements();
+
+  const competitorMatrixUnlocked = Boolean(
+    hasUnlimitedCredits || isJourneyAdmin || hasOperatorPro || hasDealDeliverables || cleanbiCredits > 0 || lastCreditRunActive
+  );
+
   const canDownloadPdf = hasUnderwritingPdfAccess({
-    isAdmin: hasUnlimitedCredits,
-    isProOrBroker: hasUnlimitedCredits,
+    isAdmin: hasUnlimitedCredits || isJourneyAdmin,
+    isProOrBroker: hasUnlimitedCredits || hasOperatorPro,
+    hasPurchasedMemoOrBundle: hasDealDeliverables,
     cleanbiCredits,
     creditRunActive: lastCreditRunActive,
   });
@@ -875,6 +895,86 @@ export default function CleanbiView() {
               />
             </div>
           </section>
+
+          {/* Plain-English Translation & Competitor Intelligence (Master Algorithms v4.0) */}
+          {(() => {
+            const rivalCount =
+              siteLookup?.gradeResult?.competitorsWithin1_5Miles ??
+              syncedLocation?.competitorsWithin1_5Miles ??
+              3;
+            const renterPct =
+              censusDemographics?.renterOccupiedPct ??
+              syncedLocation?.renterDensityPercent ??
+              58;
+            const compIntel = analyzeCompetitorIntelligence({
+              address: activeSiteAddress,
+              competitorsWithin1_5Miles: rivalCount,
+              liveCompetitors: siteLookup?.competitors ?? null,
+              radiusCounts: siteLookup?.radiusCounts ?? null,
+              renterDensityPercent: renterPct,
+              medianHouseholdIncome: medianIncome,
+            });
+            const plainCleanbi = translateCleanbiResult({
+              address: activeSiteAddress,
+              score: cleanbiScore,
+              grade: gradeInfo.grade,
+              renterDensityPercent: renterPct,
+              medianHouseholdIncome: medianIncome,
+              competitorsWithin1_5Miles: rivalCount,
+              avgRivalRating: compIntel.freePreview.avgGoogleRating,
+              topComplaintTheme: compIntel.freePreview.topComplaintTheme,
+            });
+
+            return (
+              <div className="space-y-5">
+                <PlainEnglishVerdictBox
+                  eyebrow="What This CLEANBI™ Grade Means in Plain English"
+                  verdictLabel={plainCleanbi.verdictLabel}
+                  tone={plainCleanbi.tone}
+                  verdictText={plainCleanbi.plainEnglishVerdict}
+                  exactNextMove={plainCleanbi.exactNextMove}
+                  testId="cleanbi-view-plain-english-verdict"
+                />
+
+                <PlainEnglishMetricGrid
+                  title="Plain-English Translation of Every Location Factor"
+                  subtitle="Why each metric matters, what risk or upside it creates, and the exact move to make next."
+                  metrics={plainCleanbi.metrics}
+                  testId="cleanbi-view-plain-english-grid"
+                />
+
+                <CompetitorIntelligencePanel
+                  input={{
+                    address: activeSiteAddress,
+                    competitorsWithin1_5Miles: rivalCount,
+                    liveCompetitors: siteLookup?.competitors ?? null,
+                    radiusCounts: siteLookup?.radiusCounts ?? null,
+                    renterDensityPercent: renterPct,
+                    medianHouseholdIncome: medianIncome,
+                  }}
+                  unlocked={competitorMatrixUnlocked}
+                  onUnlockSingleReport={() =>
+                    openCreditPackModal(
+                      `Unlock the full 1/3/5-mile Competitor Vulnerability Matrix for ${activeSiteAddress}.`
+                    )
+                  }
+                  onUnlockMemo={() => navigateAppPath('/pricing#acquisition-memo')}
+                  onUnlockPro={() => navigateAppPath('/pricing#pro')}
+                  testId="cleanbi-view-competitor-intelligence"
+                />
+
+                <GatedActionPlanCard
+                  unlocked={Boolean(hasUnlimitedCredits || isJourneyAdmin || hasOperatorPro || hasDealDeliverables)}
+                  summary={plainCleanbi}
+                  propertyLabel={activeSiteAddress}
+                  onUnlockMemo={() => navigateAppPath('/pricing#acquisition-memo')}
+                  onUnlockBundle={() => navigateAppPath('/pricing#buyer-bundle')}
+                  onUnlockPro={() => navigateAppPath('/pricing#pro')}
+                  testId="cleanbi-view-gated-action-plan"
+                />
+              </div>
+            );
+          })()}
 
           {/* Executive Deal Advisor Verdict & Low/Mid/High Valuation Bands */}
           <DealAdvisorPanel

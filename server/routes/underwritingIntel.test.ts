@@ -133,6 +133,30 @@ describe('Data Confidence / Accuracy Meter (45% -> 96% hard cap)', () => {
       'Capped at 96% — 100% requires physical site inspection and certified bank appraisal.'
     );
   });
+
+  it('returns 94% Lender-Ready for fully verified hybrid showcase and dynamically drops for coin_unverified cash', () => {
+    const verifiedHybrid = calculateDataConfidence({
+      hasAddressAndCleanbi: true,
+      hasFinancialsAndSbaTerms: true,
+      hasExactMachineMix: true,
+      hasWaterBillAudit: true,
+      leaseAndTaxConfirmed: true,
+      booksVerification: 'hybrid',
+    });
+    assert.equal(verifiedHybrid.totalPct, 94);
+    assert.equal(verifiedHybrid.tier, 'Lender-Ready');
+
+    const unverifiedCash = calculateDataConfidence({
+      hasAddressAndCleanbi: true,
+      hasFinancialsAndSbaTerms: true,
+      hasExactMachineMix: true,
+      hasWaterBillAudit: true,
+      leaseAndTaxConfirmed: true,
+      booksVerification: 'coin_unverified',
+    });
+    assert.equal(unverifiedCash.totalPct, 76);
+    assert.equal(unverifiedCash.tier, 'Asset-Verified');
+  });
 });
 
 describe('Water-Bill Revenue Audit deterministic math & red-flag detection', () => {

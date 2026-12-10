@@ -4,7 +4,11 @@ export type PublicRouteId =
   | 'sellers'
   | 'funding'
   | 'templates'
+  | 'superstore'
   | 'simulator'
+  | 'due-diligence'
+  | 'store-command'
+  | 'utility-bill-scanner'
   | 'buildout'
   | 'pricing'
   | 'blog'
@@ -20,6 +24,7 @@ export type PublicRouteId =
   | 'refund-policy'
   | 'contact'
   | 'unsubscribe'
+  | 'shared-bov'
   | 'broker'
   | 'not-found';
 
@@ -33,12 +38,16 @@ export function normalizePathname(pathname: string): string {
 }
 
 /**
- * Extracts the normalized article slug if the path is `/blog/:slug` (single segment).
+ * Extracts the normalized article slug if the path is `/blog/:slug` or `/insights/:slug` (single segment).
  */
 export function extractBlogSlug(pathname: string): string | null {
   const clean = normalizePathname(pathname);
-  if (!clean.startsWith('/blog/')) return null;
-  const remainder = clean.slice('/blog/'.length);
+  let remainder: string | null = null;
+  if (clean.startsWith('/blog/')) {
+    remainder = clean.slice('/blog/'.length);
+  } else if (clean.startsWith('/insights/')) {
+    remainder = clean.slice('/insights/'.length);
+  }
   if (!remainder || remainder.includes('/')) return null;
   try {
     return decodeURIComponent(remainder);
@@ -71,6 +80,19 @@ export function extractMarketSlug(pathname: string): string | null {
   }
 }
 
+export function extractSharedBovToken(pathname: string): string | null {
+  const withoutQuery = pathname.split('?')[0].split('#')[0].replace(/\/+$/, '');
+  const prefix = '/bov/shared/';
+  if (!withoutQuery.toLowerCase().startsWith(prefix)) return null;
+  const remainder = withoutQuery.slice(prefix.length);
+  if (!remainder || remainder.includes('/')) return null;
+  try {
+    return decodeURIComponent(remainder);
+  } catch {
+    return remainder;
+  }
+}
+
 /**
  * Resolves the browser URL pathname into the active public or private view.
  * Canonical keyword slugs and legacy short routes both resolve seamlessly;
@@ -80,9 +102,17 @@ export function resolvePublicRoute(pathname: string): PublicRouteId {
   const clean = normalizePathname(pathname);
   if (clean === '/') return 'home';
   if (clean === '/buy-a-laundromat' || clean === '/marketplace' || clean === '/buyers') return 'buyers';
-  if (clean === '/sell-your-laundromat' || clean === '/sellers') return 'sellers';
+  if (clean === '/sell-your-laundromat' || clean === '/sellers' || clean === '/sell') return 'sellers';
   if (clean === '/funding') return 'funding';
   if (clean === '/templates' || clean === '/workbooks') return 'templates';
+  if (clean === '/superstore' || clean === '/supplies' || clean === '/parts-store') {
+    return 'superstore';
+  }
+  if (clean === '/due-diligence') return 'due-diligence';
+  if (clean === '/store-command' || clean === '/operations') return 'store-command';
+  if (clean === '/utility-bill-scanner' || clean === '/utility-bill-auditor') {
+    return 'utility-bill-scanner';
+  }
   if (
     clean === '/laundromat-buildout-calculator' ||
     clean === '/water-heater-sizing-calculator' ||
@@ -92,14 +122,17 @@ export function resolvePublicRoute(pathname: string): PublicRouteId {
     return 'buildout';
   }
   if (
+    clean === '/deal-analyzer' ||
     clean === '/laundromat-valuation-calculator' ||
+    clean === '/valuation' ||
+    clean === '/valuation-calculator' ||
     clean === '/calculators' ||
     clean === '/simulator'
   ) {
     return 'simulator';
   }
   if (clean === '/pricing') return 'pricing';
-  if (clean === '/blog') return 'blog';
+  if (clean === '/blog' || clean === '/insights') return 'blog';
   if (extractBlogSlug(clean)) return 'blog-post';
   if (clean === '/error-codes') return 'error-codes';
   if (extractErrorCodeSlug(clean)) return 'error-code-detail';
@@ -112,6 +145,7 @@ export function resolvePublicRoute(pathname: string): PublicRouteId {
   if (clean === '/refund-policy') return 'refund-policy';
   if (clean === '/contact') return 'contact';
   if (clean === '/unsubscribe') return 'unsubscribe';
+  if (extractSharedBovToken(pathname)) return 'shared-bov';
   if (clean === '/broker' || clean.startsWith('/broker/')) return 'broker';
   return 'not-found';
 }
@@ -134,6 +168,8 @@ export function getCanonicalComplianceRedirect(pathname: string): string | null 
   if (
     clean === '/calculators' ||
     clean === '/simulator' ||
+    clean === '/valuation' ||
+    clean === '/valuation-calculator' ||
     clean === '/blog/laundromat-valuation-calculator' ||
     clean === '/laundromat-valuation-calculators'
   ) {
@@ -147,15 +183,12 @@ export function getCanonicalComplianceRedirect(pathname: string): string | null 
   if (clean === '/blog/maytag-commercial-vs-competitors-the-best-washer-in-texas') {
     return '/equipment/compare/speed-queen-vs-maytag-commercial';
   }
-  if (
-    clean === '/bluewhaleusa' ||
-    clean === '/blue-whale-usa' ||
-    clean === '/unity-laundry' ||
-    clean === '/unitylaundry'
-  ) {
+  if (clean === '/unity-laundry' || clean === '/unitylaundry') {
     return '/funding';
   }
-  if (clean === '/blogs' || clean === '/insights') return '/blog';
+  if (clean === '/utility-bill-auditor') return '/utility-bill-scanner';
+  if (clean === '/operations') return '/store-command';
+  if (clean === '/blogs') return '/blog';
   return null;
 }
 

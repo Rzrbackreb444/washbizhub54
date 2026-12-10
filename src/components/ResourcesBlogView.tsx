@@ -5,10 +5,12 @@ import {
   Calculator,
   CheckCircle2,
   Compass,
+  ExternalLink,
   Eye,
   FileDown,
   FileText,
   Search,
+  ShieldCheck,
   Wrench,
 } from 'lucide-react';
 import PublicMegaMenuHeader from './PublicMegaMenuHeader';
@@ -39,6 +41,12 @@ import {
   DOCTRINE_BOOK_COVER_URL,
   DOCTRINE_EDITION,
 } from '../config/laundromat-doctrine';
+import {
+  EXIT_STRATEGY_GUIDE_SLUGS,
+  getArticleCanonicalPath,
+  GSE_CONTACT,
+  GSE_CRM_INTAKE_URL,
+} from '../config/grand-stage-exits';
 import { buildBlogIndexJsonLd, resolveBlogSocialImageUrl } from '../lib/seo-schemas';
 
 interface ResourcesBlogViewProps {
@@ -131,6 +139,18 @@ export default function ResourcesBlogView({
     });
   }, [posts, activeCategory, searchQuery]);
 
+  const exitStrategyGuides = useMemo(
+    () =>
+      EXIT_STRATEGY_GUIDE_SLUGS.map((slug) => posts.find((p) => p.slug === slug)).filter(
+        (p): p is BlogPostRecord => Boolean(p)
+      ),
+    [posts]
+  );
+
+  const isInsightsPath =
+    typeof window !== 'undefined' && window.location.pathname.toLowerCase().startsWith('/insights');
+  const activeNavPath = isInsightsPath ? '/insights' : '/blog';
+
   const showLeadFeature =
     activeCategory === 'All' && searchQuery.trim().length === 0 && filteredPosts.length > 0;
   const leadPost = showLeadFeature ? filteredPosts[0] : null;
@@ -148,13 +168,13 @@ export default function ResourcesBlogView({
       <SeoHead
         title={SEO_METADATA.blog.title}
         description={SEO_METADATA.blog.description}
-        canonicalPath={SEO_METADATA.blog.canonicalPath}
+        canonicalPath={activeNavPath}
         ogImage={heroSocialImage}
         jsonLd={buildBlogIndexJsonLd(posts)}
       />
 
       <PublicMegaMenuHeader
-        activePath="/blog"
+        activePath={activeNavPath}
         onNavigate={onNavigate}
         isAdmin={isAdmin}
         userEmail={userEmail}
@@ -203,6 +223,89 @@ export default function ResourcesBlogView({
             </button>
           </div>
         </header>
+
+        {/* Featured Top Strip: 2026 Exit Strategy & Confidential Listing Guides (Grand Stage Exits) */}
+        {exitStrategyGuides.length > 0 && (
+          <section
+            data-testid="insights-exit-strategy-spotlight"
+            aria-labelledby="exit-strategy-guides-heading"
+            className="rounded-xl bg-[#0F1E36] text-white border border-[#C59B5F]/45 p-5 sm:p-7 space-y-5 shadow-md"
+          >
+            <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 border-b border-[#C59B5F]/30 pb-4">
+              <div className="space-y-1">
+                <div className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.16em] text-[#C59B5F]">
+                  <ShieldCheck className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span>Featured Seller Intelligence · Grand Stage Exits</span>
+                </div>
+                <h2
+                  id="exit-strategy-guides-heading"
+                  className="text-xl sm:text-2xl font-extrabold tracking-tight text-white"
+                >
+                  2026 Exit Strategy &amp; Confidential Listing Guides
+                </h2>
+                <p className="text-xs sm:text-sm text-slate-300 max-w-2xl">
+                  Real 4.12x SDE BizBuySell multiples, Texas/Florida/NY benchmarks, NDA confidentiality protocols, and the 10-year SBA lease rule—authored by {GSE_CONTACT.brokerName}.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => onNavigate('/laundromat-valuation-calculator')}
+                  className="min-h-[38px] px-3.5 py-2 rounded-lg bg-[#C59B5F] hover:bg-[#d5ae72] text-[#0A1628] text-xs font-extrabold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <Calculator className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span>Run Free 2-Min BOV</span>
+                </button>
+                <a
+                  href={GSE_CRM_INTAKE_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="min-h-[38px] px-3.5 py-2 rounded-lg border border-[#C59B5F]/55 hover:border-[#C59B5F] bg-[#0A1628]/70 text-[#E5C989] hover:text-white text-xs font-bold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
+                >
+                  <span>Official Seller Intake</span>
+                  <ExternalLink className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                </a>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+              {exitStrategyGuides.map((guide, idx) => {
+                const guideHref = getArticleCanonicalPath(guide.slug);
+                return (
+                  <a
+                    key={guide.slug}
+                    href={guideHref}
+                    onClick={(e) => handleSpaLink(e, guideHref)}
+                    data-testid={`insights-exit-card-${guide.slug}`}
+                    className="group rounded-lg bg-[#0A1628]/80 border border-slate-700/80 hover:border-[#C59B5F] p-4 flex flex-col justify-between gap-2.5 transition-colors"
+                  >
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between gap-2 text-[11px] font-mono">
+                        <span className="text-[#C59B5F] font-bold uppercase tracking-wider">
+                          Guide 0{idx + 1} · Exit Strategy
+                        </span>
+                        <span className="text-slate-400">{guide.readTimeMinutes} min read</span>
+                      </div>
+                      <h3 className="text-sm sm:text-base font-extrabold text-white group-hover:text-[#E5C989] leading-snug transition-colors">
+                        {guide.title}
+                      </h3>
+                      <p className="text-xs text-slate-300 leading-relaxed line-clamp-2">
+                        {guide.excerpt}
+                      </p>
+                    </div>
+                    <div className="pt-2 border-t border-slate-800 flex items-center justify-between text-xs font-bold text-[#E5C989]">
+                      <span>Read Full Guide</span>
+                      <ArrowRight
+                        className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform"
+                        aria-hidden="true"
+                      />
+                    </div>
+                  </a>
+                );
+              })}
+            </div>
+          </section>
+        )}
 
         {/* Published Articles Index: Combined Category Tabs + Search + 3-Tier Editorial Layout */}
         <section aria-labelledby="articles-index-heading" className="space-y-6">
@@ -287,14 +390,15 @@ export default function ResourcesBlogView({
               {leadPost && (() => {
                 const leadImage = resolveBlogFeaturedImage(leadPost);
                 const previewTakeaways = (leadPost.keyTakeaways || []).slice(0, 2);
+                const leadHref = getArticleCanonicalPath(leadPost.slug);
                 return (
                   <article
                     data-testid="blog-lead-story"
                     className="bg-white border border-slate-200 hover:border-[#1B365D] rounded-xl overflow-hidden transition-all hover:shadow-md group"
                   >
                     <a
-                      href={`/blog/${leadPost.slug}`}
-                      onClick={(e) => handleSpaLink(e, `/blog/${leadPost.slug}`)}
+                      href={leadHref}
+                      onClick={(e) => handleSpaLink(e, leadHref)}
                       className="grid grid-cols-1 lg:grid-cols-12 items-stretch"
                     >
                       <div className="lg:col-span-7 relative bg-[#0A1628] aspect-[16/9] lg:aspect-auto lg:min-h-[360px] overflow-hidden">
@@ -373,6 +477,7 @@ export default function ResourcesBlogView({
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                   {gridPosts.map((post) => {
                     const imgMeta = resolveBlogFeaturedImage(post);
+                    const postHref = getArticleCanonicalPath(post.slug);
                     return (
                       <article
                         key={post.slug}
@@ -380,8 +485,8 @@ export default function ResourcesBlogView({
                         className="bg-white border border-slate-200 hover:border-[#1B365D] rounded-xl overflow-hidden flex flex-col justify-between transition-all hover:shadow-md group"
                       >
                         <a
-                          href={`/blog/${post.slug}`}
-                          onClick={(e) => handleSpaLink(e, `/blog/${post.slug}`)}
+                          href={postHref}
+                          onClick={(e) => handleSpaLink(e, postHref)}
                           className="flex flex-col flex-1"
                         >
                           <div className="relative aspect-[16/9] bg-[#0A1628] overflow-hidden border-b border-slate-100">
