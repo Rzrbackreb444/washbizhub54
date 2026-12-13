@@ -74,6 +74,7 @@ export const STATIC_SITEMAP_ROUTES: readonly StaticSitemapRoute[] = [
   { path: '/templates', changefreq: 'weekly', priority: '0.95', lastmod: '2026-12-01' },
   { path: '/superstore', changefreq: 'daily', priority: '0.92', lastmod: '2026-12-06' },
   { path: '/marketplace', changefreq: 'daily', priority: '0.95', lastmod: '2026-12-01' },
+  { path: '/buy', changefreq: 'weekly', priority: '0.95', lastmod: '2026-12-09' },
   { path: '/buy-a-laundromat', changefreq: 'weekly', priority: '0.9', lastmod: '2026-11-28' },
   { path: '/sell-your-laundromat', changefreq: 'weekly', priority: '0.9', lastmod: '2026-11-28' },
   { path: '/funding', changefreq: 'weekly', priority: '0.9', lastmod: '2026-11-20' },
@@ -368,7 +369,7 @@ export function buildLlmsTxt(publishedPosts: readonly BlogPostRecord[]): string 
     ...postLines,
     '',
     '## Contact & Policies',
-    `- [Contact & Brokerage Desk](${CANONICAL_ORIGIN}/contact): nick@washbizhub.com`,
+    `- [Contact & Brokerage Desk](${CANONICAL_ORIGIN}/contact): nick@washbizhub.com | Grand Stage Exits Desk: (833) 473-9487 ext. 1008`,
     `- [30-Day Money-Back Guarantee](${CANONICAL_ORIGIN}/refund-policy)`,
     `- [Privacy Policy](${CANONICAL_ORIGIN}/privacy)`,
     `- [Terms of Service](${CANONICAL_ORIGIN}/tos)`,
@@ -397,7 +398,7 @@ export function buildLlmsFullTxt(publishedPosts: readonly BlogPostRecord[]): str
     '# WashBizHub — Complete Commercial Laundromat Underwriting Reference (llms-full.txt)',
     '',
     '> Authoritative technical specification for WashBizHub (https://washbizhub.com), CLEANBI™ location scoring, SBA 7(a) / 504 laundromat financing guardrails, water-bill P&L auditing, and 11-brand commercial laundry equipment depreciation.',
-    '> Operated by Nicholas Kremers (third-generation laundromat operator, co-author of The Laundromat Doctrine). Contact: nick@washbizhub.com.',
+    '> Operated by Nicholas Kremers (third-generation laundromat operator, co-author of The Laundromat Doctrine). Contact: nick@washbizhub.com | Grand Stage Exits Desk: (833) 473-9487 ext. 1008.',
     '',
     '---',
     '',
@@ -549,7 +550,6 @@ export const LEGACY_INDEXED_301_REDIRECTS: Readonly<Record<string, string>> = {
   '/buildout-calculator': '/laundromat-buildout-calculator',
   '/laundromat-mechanical-calculator': '/laundromat-buildout-calculator',
   '/buyers': '/buy-a-laundromat',
-  '/buy': '/buy-a-laundromat',
   '/listings': '/marketplace',
   '/for-sale': '/marketplace',
   '/sellers': '/sell-your-laundromat',
@@ -616,25 +616,52 @@ export function resolveLegacyRedirect(pathname: string): string | null {
   return null;
 }
 
+export const TEMPORARY_302_REDIRECTS: Readonly<Record<string, string>> = {
+  '/buyer-intake':
+    'https://muse.ai/s/laundromat-buyer-tool-nick-kremers-bxd6sufxixvxugh/uAS7GPZuJ8qp-NuZHy0nGNuDs7mnPK3vhzXjgrStxAg',
+};
+
 /**
- * Express middleware that emits HTTP 301 Moved Permanently for legacy indexed URLs
+ * Resolves temporary HTTP 302 redirect paths (exact and trailing-slash variants).
+ */
+export function resolveTemporaryRedirect(pathname: string): string | null {
+  const clean = pathname.split('?')[0].toLowerCase().replace(/\/+$/, '') || '/';
+  return TEMPORARY_302_REDIRECTS[clean] ?? null;
+}
+
+/**
+ * Express middleware that emits HTTP 302 temporary redirects and HTTP 301 legacy redirects
  * BEFORE the SPA catch-all route, preserving any query string parameters.
  */
 export function createLegacyRedirectMiddleware() {
   return (
     req: { method: string; path: string; originalUrl: string },
-    res: { redirect: (status: number, url: string) => void },
+    res: {
+      redirect: (status: number, url: string) => void;
+      setHeader?: (name: string, value: string) => void;
+    },
     next: () => void
   ): void => {
     if (req.method !== 'GET' && req.method !== 'HEAD') {
       next();
       return;
     }
+
+    const qIdx = req.originalUrl.indexOf('?');
+    const rawQuery = qIdx >= 0 ? req.originalUrl.slice(qIdx) : '';
+
+    const temporaryTarget = resolveTemporaryRedirect(req.path);
+    if (temporaryTarget) {
+      const querySuffix =
+        rawQuery && temporaryTarget.includes('?') ? `&${rawQuery.slice(1)}` : rawQuery;
+      res.setHeader?.('Cache-Control', 'no-store');
+      res.redirect(302, `${temporaryTarget}${querySuffix}`);
+      return;
+    }
+
     const redirectTarget = resolveLegacyRedirect(req.path);
     if (redirectTarget) {
-      const qIdx = req.originalUrl.indexOf('?');
-      const querySuffix = qIdx >= 0 ? req.originalUrl.slice(qIdx) : '';
-      res.redirect(301, `${redirectTarget}${querySuffix}`);
+      res.redirect(301, `${redirectTarget}${rawQuery}`);
       return;
     }
     next();
@@ -672,6 +699,7 @@ export const VALID_SPA_ROUTES: ReadonlySet<string> = new Set([
   '/laundromat-valuation-calculator',
   '/laundromat-buildout-calculator',
   '/marketplace',
+  '/buy',
   '/buy-a-laundromat',
   '/sell-your-laundromat',
   '/funding',

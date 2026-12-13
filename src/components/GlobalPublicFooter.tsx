@@ -30,6 +30,7 @@ const PLATFORM_LINKS = [
   { label: 'Templates & Workbooks', href: '/templates' },
   { label: 'Funding & Equipment', href: '/funding' },
   { label: 'Pricing', href: '/pricing' },
+  { label: 'Buy a Laundromat', href: '/buy' },
   { label: 'Sell Your Laundromat', href: '/sell-your-laundromat' },
   { label: 'U.S. Markets', href: '/markets' },
   { label: 'Insights & Guides', href: '/insights' },
@@ -119,10 +120,6 @@ export default function GlobalPublicFooter({
                 Grand Stage Exits Desk:{' '}
                 <a href={GSE_CONTACT.deskPhoneHref} className="text-white hover:text-[#E5C989]">
                   {GSE_CONTACT.deskPhoneDisplay}
-                </a>{' '}
-                | Direct Commercial Desk:{' '}
-                <a href={GSE_CONTACT.directPhoneHref} className="text-white hover:text-[#E5C989]">
-                  {GSE_CONTACT.directPhoneDisplay}
                 </a>{' '}
                 | {GSE_CONTACT.tagline}
               </div>

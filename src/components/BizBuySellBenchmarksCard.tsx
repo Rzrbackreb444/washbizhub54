@@ -173,15 +173,6 @@ export default function BizBuySellBenchmarksCard({
                 <span>GSE Desk {GSE_CONTACT.deskPhoneDisplay}</span>
               </a>
               <span aria-hidden="true">·</span>
-              <a
-                href={GSE_CONTACT.directPhoneHref}
-                className={`font-bold hover:underline ${
-                  isDark ? 'text-slate-200' : 'text-[#1B7A78]'
-                }`}
-              >
-                Direct {GSE_CONTACT.directPhoneDisplay}
-              </a>
-              <span aria-hidden="true">·</span>
               <span>{GSE_CONTACT.tagline}</span>
             </span>
           </div>

@@ -147,7 +147,7 @@ test('evaluateBovValuation computes equipment 24-month CapEx haircut and HUD-pow
   assert.ok(oldFleetShortLease.buyerPoolReach.exitOptimizedBuyerPoolPct >= 82);
 });
 
-test('evaluateBovValuation calibrates from 10-API enrichment: competitive moat +0.30x, HUD FMR +0.45x demand boost, below-market ATTOM/Perplexity rent, and Gemini moves', () => {
+test('evaluateBovValuation calibrates from 10-API enrichment: competitive moat +0.30x, HUD FMR +0.45x demand boost, below-market Google Solar/Perplexity rent, and Gemini moves', () => {
   const enriched = evaluateBovValuation(
     {
       ...DEFAULT_BOV_VALUATION_INPUT,
@@ -244,7 +244,7 @@ test('evaluateBovValuation calibrates from 10-API enrichment: competitive moat +
           perplexityRentRange: '$25–$31/sq ft NNN',
           perplexitySummary: 'Tight retail strip occupancy near Uptown Dallas.',
           localDemandSignals: ['High multifamily pipeline'],
-          attomLive: true,
+          solarFootprintLive: true,
           perplexityLive: true,
         },
       },
@@ -357,7 +357,7 @@ test('evaluateBovValuation fairly values suburban Kentucky business-only stores 
           perplexityRentRange: null,
           perplexitySummary: null,
           localDemandSignals: [],
-          attomLive: false,
+          solarFootprintLive: false,
           perplexityLive: false,
         },
       },

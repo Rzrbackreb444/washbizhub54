@@ -121,6 +121,10 @@
         "address": { "type": "string", "minLength": 1, "maxLength": 200 },
         "status": { "type": "string", "enum": ["active", "setup", "maintenance"] },
         "monthlyRent": { "type": "number" },
+        "tags": {
+          "type": "array",
+          "description": "Optional bounded categorization tags (max 10 tags, max 40 chars each) for Region, Franchise Group, or Management Tier."
+        },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -617,7 +621,26 @@
         "timeline": { "type": "string", "enum": ["immediate_30d", "1_3_months", "3_6_months", "6_12_months"] },
         "preApproved": { "type": "boolean" },
         "customNotes": { "type": "string", "maxLength": 2000 },
-        "createdAt": { "type": "string", "format": "date-time" }
+        "source": { "type": "string", "enum": ["marketplace_smart_match", "grand_stage_exits_buy_portal"] },
+        "targetCityArea": { "type": "string", "maxLength": 180 },
+        "travelRadius": { "type": "string", "enum": ["Within 15 miles", "Within 30 miles", "Within 50 miles", "Statewide", "Open to relocating"] },
+        "travelRadiusMiles": { "type": "number" },
+        "storeType": { "type": "string", "enum": ["Attended", "Unattended", "Either — show me both"] },
+        "experience": { "type": "string", "enum": ["First laundromat", "I own one laundromat now", "I own multiple laundromats", "Investor — looking for a store to add to a portfolio"] },
+        "purchaseBudgetTier": { "type": "string", "enum": ["Under $150k", "$150k–$300k", "$300k–$500k", "$500k–$750k", "$750k–$1,000,000", "Over $1,000,000", "Not sure yet"] },
+        "cashDownTier": { "type": "string", "enum": ["Under $50k", "$50k–$100k", "$100k–$200k", "$200k–$400k", "Over $400k", "Paying cash in full", "Not sure yet"] },
+        "financingPlan": { "type": "string", "enum": ["Cash purchase", "SBA loan", "Conventional / bank loan", "Seller financing preferred", "Already pre-approved", "Not sure — need guidance"] },
+        "timelineLabel": { "type": "string", "enum": ["Ready now", "Within 1–3 months", "Within 3–6 months", "6+ months out", "Just researching for now"] },
+        "bestContactMethod": { "type": "string", "enum": ["Phone call", "Text", "Email"] },
+        "targetLat": { "type": "number" },
+        "targetLng": { "type": "number" },
+        "geocodedDisplayName": { "type": "string", "maxLength": 200 },
+        "status": { "type": "string", "enum": ["new", "contacted", "nda_sent", "active_buyer", "closed", "archived"] },
+        "teaserCount": { "type": "number" },
+        "lastTeaserSentAt": { "type": "string", "maxLength": 60 },
+        "lastTeaserDealSummary": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": [
         "id", "workspaceScope", "ownerUid", "buyerName", "buyerEmail", "buyerPhone",
@@ -625,6 +648,35 @@
         "realEstatePref", "targetStates", "targetMetros", "corridorType",
         "primaryGoal", "financingTypes", "liquidCapital", "timeline",
         "preApproved", "customNotes", "createdAt"
+      ]
+    },
+    "BuyerDemandSignal": {
+      "title": "BuyerDemandSignal",
+      "description": "Zero-PII anonymized geographic and budget demand index mirrored from /buy mandates for live seller market demand matching.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "workspaceScope": { "type": "string", "enum": ["broker_admin"] },
+        "stateCode": { "type": "string", "maxLength": 8 },
+        "cityArea": { "type": "string", "maxLength": 180 },
+        "lat": { "type": "number" },
+        "lng": { "type": "number" },
+        "travelRadius": { "type": "string", "enum": ["Within 15 miles", "Within 30 miles", "Within 50 miles", "Statewide", "Open to relocating"] },
+        "travelRadiusMiles": { "type": "number" },
+        "minPrice": { "type": "number" },
+        "maxPrice": { "type": "number" },
+        "purchaseBudgetTier": { "type": "string", "enum": ["Under $150k", "$150k–$300k", "$300k–$500k", "$500k–$750k", "$750k–$1,000,000", "Over $1,000,000", "Not sure yet"] },
+        "cashDownTier": { "type": "string", "enum": ["Under $50k", "$50k–$100k", "$100k–$200k", "$200k–$400k", "Over $400k", "Paying cash in full", "Not sure yet"] },
+        "storeType": { "type": "string", "enum": ["Attended", "Unattended", "Either — show me both"] },
+        "financingPlan": { "type": "string", "enum": ["Cash purchase", "SBA loan", "Conventional / bank loan", "Seller financing preferred", "Already pre-approved", "Not sure — need guidance"] },
+        "timeline": { "type": "string", "enum": ["Ready now", "Within 1–3 months", "Within 3–6 months", "6+ months out", "Just researching for now"] },
+        "experience": { "type": "string", "enum": ["First laundromat", "I own one laundromat now", "I own multiple laundromats", "Investor — looking for a store to add to a portfolio"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "workspaceScope", "stateCode", "cityArea", "travelRadius",
+        "travelRadiusMiles", "minPrice", "maxPrice", "purchaseBudgetTier",
+        "cashDownTier", "storeType", "financingPlan", "timeline", "experience", "createdAt"
       ]
     },
     "SiteVisit": {
@@ -871,6 +923,65 @@
         "leaseYearsAtSale", "machineCount", "equipmentAgeYears", "closedQuarter",
         "verificationType", "notes", "source", "createdAt", "updatedAt"
       ]
+    },
+    "ScoutLead": {
+      "title": "ScoutLead",
+      "description": "Grand Stage Exits off-market seller outreach pipeline lead scouted via Territory Deal Scout. Strictly Admin/Broker-only read, create, update, and delete.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 4, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "workspaceScope": { "type": "string", "enum": ["broker_admin"] },
+        "placeId": { "type": "string", "maxLength": 140 },
+        "storeName": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "address": { "type": "string", "minLength": 2, "maxLength": 240 },
+        "city": { "type": "string", "maxLength": 100 },
+        "state": { "type": "string", "maxLength": 8 },
+        "zipCode": { "type": "string", "maxLength": 16 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "website": { "type": "string", "maxLength": 300 },
+        "googleRating": { "type": "number" },
+        "reviewCount": { "type": "integer" },
+        "exitScore": { "type": "integer" },
+        "sellerArchetype": {
+          "type": "string",
+          "enum": ["Burned-Out Value-Add", "Squeezed Coin Operator", "Legacy Retiring Winner"]
+        },
+        "triggerLabel": { "type": "string", "minLength": 1, "maxLength": 220 },
+        "triggerTags": {
+          "type": "array",
+          "items": { "type": "string", "maxLength": 48 },
+          "maxItems": 6
+        },
+        "evidenceTags": {
+          "type": "array",
+          "items": { "type": "string", "maxLength": 64 },
+          "maxItems": 6
+        },
+        "bovLowUsd": { "type": "number" },
+        "bovHighUsd": { "type": "number" },
+        "estMultiple": { "type": "number" },
+        "matchedBuyerCount": { "type": "integer" },
+        "matchedBudgetSummary": { "type": "string", "maxLength": 80 },
+        "renterPct": { "type": "number" },
+        "stage": {
+          "type": "string",
+          "enum": ["Scouted", "Feeling-Out Sent", "Warm Reply", "BOV Delivered", "Sent to GSE Intake"]
+        },
+        "ownerName": { "type": "string", "maxLength": 120 },
+        "ownerEmail": { "type": "string", "maxLength": 160 },
+        "ownerPhone": { "type": "string", "maxLength": 40 },
+        "ownerContactNotes": { "type": "string", "maxLength": 2000 },
+        "lastContactedAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "workspaceScope", "placeId", "storeName", "address", "city", "state", "zipCode",
+        "phone", "website", "googleRating", "reviewCount", "exitScore", "sellerArchetype",
+        "triggerLabel", "triggerTags", "evidenceTags", "bovLowUsd", "bovHighUsd", "estMultiple",
+        "matchedBuyerCount", "matchedBudgetSummary", "renterPct", "stage", "ownerName",
+        "ownerEmail", "ownerPhone", "ownerContactNotes", "lastContactedAt", "createdAt", "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -964,7 +1075,11 @@
     },
     "/buyer_mandates/{mandateId}": {
       "schema": { "$ref": "#/entities/BuyerMandate" },
-      "description": "4-Pillar Smart Match Buyer Mandates (What/Where/Why/How) for off-market broker notifications. Strictly validated creates; owner get and admin full read/delete."
+      "description": "Grand Stage Exits /buy Buyer Intake & Smart Match Buyer Mandates. Public strictly validated create; read, update, and delete strictly locked to authenticated Admin/Broker accounts."
+    },
+    "/buyer_demand_signals/{signalId}": {
+      "schema": { "$ref": "#/entities/BuyerDemandSignal" },
+      "description": "Zero-PII anonymized market demand index mirrored from /buy mandates for live Verified Buyer Demand on /sell and BOV Studio. Public create/read; admin-only delete."
     },
     "/site_visits/{visitId}": {
       "schema": { "$ref": "#/entities/SiteVisit" },
@@ -993,6 +1108,10 @@
     "/closed_comps/{compId}": {
       "schema": { "$ref": "#/entities/ClosedComp" },
       "description": "Anonymized verified closed laundromat transaction comparables. Publicly readable when isPublic == true; admin-only creates, updates, and deletes."
+    },
+    "/scout_leads/{leadId}": {
+      "schema": { "$ref": "#/entities/ScoutLead" },
+      "description": "Grand Stage Exits off-market seller outreach pipeline leads from Territory Deal Scout. Strictly Admin/Broker-only read, create, update, and delete."
     }
   }
 }

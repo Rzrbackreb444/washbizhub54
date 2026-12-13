@@ -271,6 +271,23 @@ test('HTTP 301 middleware redirects every legacy indexed URL (exact and trailing
     assert.equal(withQuery.status, 301);
     assert.equal(withQuery.headers.get('location'), '/blog?utm_source=google');
 
+    // Confirm HTTP 302 temporary redirect for /buyer-intake (exact, trailing slash, and query passthrough)
+    const buyerIntakeTarget =
+      'https://muse.ai/s/laundromat-buyer-tool-nick-kremers-bxd6sufxixvxugh/uAS7GPZuJ8qp-NuZHy0nGNuDs7mnPK3vhzXjgrStxAg';
+    for (const variant of ['/buyer-intake', '/buyer-intake/']) {
+      const resp = await fetch(`${baseUrl}${variant}`, { redirect: 'manual' });
+      assert.equal(resp.status, 302, `Expected HTTP 302 for ${variant}, got ${resp.status}`);
+      assert.equal(resp.headers.get('location'), buyerIntakeTarget);
+    }
+    const buyerIntakeWithQuery = await fetch(`${baseUrl}/buyer-intake?ref=facebook`, {
+      redirect: 'manual',
+    });
+    assert.equal(buyerIntakeWithQuery.status, 302);
+    assert.equal(
+      buyerIntakeWithQuery.headers.get('location'),
+      `${buyerIntakeTarget}?ref=facebook`
+    );
+
     const canonical = await fetch(`${baseUrl}/pricing`, { redirect: 'manual' });
     assert.equal(canonical.status, 200);
 

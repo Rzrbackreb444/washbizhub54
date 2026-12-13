@@ -6,6 +6,7 @@ import {
   Compass,
   Droplets,
   ExternalLink,
+  FileDown,
   FileText,
   Flame,
   Footprints,
@@ -89,6 +90,15 @@ import {
   EQUIPMENT_AGE_META,
   LEASE_TERM_META,
 } from '../engines/active-deal-pricing';
+import { buildMaintenanceHealthReport } from '../engines/portfolio-analytics';
+import {
+  DEFAULT_PORTFOLIO_ROI_ASSUMPTIONS,
+  evaluatePortfolioRoiProjection,
+} from '../engines/portfolio-roi-projection';
+import {
+  buildLiveDealDossierSnapshotFromDossier,
+  downloadPortfolioExecutivePdf,
+} from '../lib/portfolioExecutivePdfExport';
 import type {
   CapexRetoolRisk,
   DossierReconResponse,
@@ -212,6 +222,12 @@ export default function LiveDealDossierView({
     equipmentInput,
     workingCapitalReserve,
     pricing,
+    confidenceBreakdown,
+    waterAudit,
+    utilityRates,
+    censusDemographics,
+    portfolioLocations,
+    portfolioEquipment,
     updateSimProInput,
     updateLevers,
     setViewPerspective,
@@ -717,6 +733,49 @@ export default function LiveDealDossierView({
     setInputs((prev) => ({ ...prev, [key]: value }));
   }
 
+  function handleExportExecutivePortfolioPdf(): void {
+    const projection = evaluatePortfolioRoiProjection(
+      portfolioLocations,
+      portfolioEquipment,
+      DEFAULT_PORTFOLIO_ROI_ASSUMPTIONS,
+      {
+        syncedAddress: syncedLocation?.address ?? null,
+        syncedCleanbiScore: syncedLocation?.score ?? null,
+        dateRange: 'all',
+      }
+    );
+    const maintenanceReport = buildMaintenanceHealthReport(
+      portfolioLocations,
+      portfolioEquipment,
+      'all'
+    );
+    const liveDealDossier = buildLiveDealDossierSnapshotFromDossier({
+      address,
+      recon,
+      inputs,
+      underwriting,
+      pricing,
+      syncedLocation,
+      confidenceBreakdown,
+      waterAudit,
+      utilityRates,
+      censusDemographics,
+    });
+    const filename = downloadPortfolioExecutivePdf({
+      portfolioTitle: 'My Stores Portfolio & Live Deal Dossier',
+      preparedFor: auth.currentUser?.email ?? 'WashBizHub Broker Desk',
+      dateRangeLabel: 'All Time',
+      isSubsetFiltered: false,
+      totalPortfolioLocationCount: portfolioLocations.length,
+      projection,
+      maintenanceReport,
+      liveDealDossier,
+      savedDossiers,
+    });
+    setSaveError(null);
+    setSaveMessage(`Downloaded executive portfolio & dossier PDF (${filename}).`);
+  }
+
   return (
     <MetricInspectorProvider isAdmin={true} viewPerspective={viewPerspective}>
       <div className="space-y-6">
@@ -755,6 +814,14 @@ export default function LiveDealDossierView({
                 <Save className="w-3.5 h-3.5 text-[#1D3461]" aria-hidden="true" />
               )}
               <span>{savingDossier ? 'Saving...' : 'Save Dossier'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleExportExecutivePortfolioPdf}
+              className="min-h-[38px] px-3.5 py-2 rounded-md bg-[#0A1628] hover:bg-[#132542] text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
+            >
+              <FileDown className="w-3.5 h-3.5 text-[#C8A661]" aria-hidden="true" />
+              <span>Executive PDF</span>
             </button>
             <button
               type="button"
@@ -1561,21 +1628,24 @@ export default function LiveDealDossierView({
                       <p className="text-xs text-slate-200 leading-relaxed">
                         {activeStrategy.retoolRecommendation.dexterMixSummary}
                       </p>
-                      <a
-                        href={
-                          activeStrategy.retoolRecommendation.aadvantageQuoteUrl &&
-                          !activeStrategy.retoolRecommendation.aadvantageQuoteUrl.includes(
-                            'go.laundry.equipment'
-                          )
-                            ? activeStrategy.retoolRecommendation.aadvantageQuoteUrl
-                            : OEM_RETOOL_HUB_URL
-                        }
-                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md bg-[#C8A661] hover:bg-[#B8964F] text-[#0A1628] text-xs font-bold"
-                      >
-                        <Wrench className="w-3.5 h-3.5" aria-hidden="true" />
-                        <span>Compare OEM Retool &amp; Equipment Financing</span>
-                        <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
-                      </a>
+                      <div className="flex flex-wrap items-center gap-2.5">
+                        <a
+                          href="https://go.laundry.equipment/laundromat-fb-group-aadvantage-laundry"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md bg-[#C8A661] hover:bg-[#B8964F] text-[#0A1628] text-xs font-bold whitespace-nowrap transition-colors"
+                        >
+                          <Wrench className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>Get Dexter Retool Quote (AAdvantage)</span>
+                          <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+                        </a>
+                        <a
+                          href={`${OEM_RETOOL_HUB_URL}#equipment-retool-builder`}
+                          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md border border-slate-600 hover:border-[#C8A661] text-slate-200 hover:text-white text-xs font-semibold whitespace-nowrap transition-colors"
+                        >
+                          <span>Configure Custom Retool Schedule</span>
+                        </a>
+                      </div>
                     </div>
                   )}
                 </div>

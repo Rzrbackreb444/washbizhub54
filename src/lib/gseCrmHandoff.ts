@@ -210,7 +210,7 @@ export function buildGseCrmSummaryText(params: GseCrmBovParams): string {
   const intakeUrl = buildGseCrmIntakeUrl(params);
   const lines: string[] = [
     'WASHBIZHUB × GRAND STAGE EXITS — BOV DEAL SUMMARY',
-    'Broker: Nick Kremers | GSE Desk: (833) 473-9487 | Direct: 479-276-9325',
+    'Broker: Nick Kremers | GSE Desk: (833) 473-9487 ext. 1008',
     '----------------------------------------------------------------',
   ];
 

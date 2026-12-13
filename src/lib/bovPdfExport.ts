@@ -174,7 +174,7 @@ function drawHeaderFooter(
   p.text(
     36,
     33,
-    'Grand Stage Exits Commercial Laundry Advisory | Nicholas Kremers | 479-276-9325 | nick@washbizhub.com',
+    'Grand Stage Exits Commercial Laundry Advisory | Nicholas Kremers | (833) 473-9487 ext. 1008 | nick@washbizhub.com',
     { font: 'F1', size: 7, rgb: SLATE_MUTED }
   );
   p.text(
@@ -374,8 +374,8 @@ function buildBovPage1(
           `Score ${enrichment.signals.utilitySolar.indexScore}/100 | NREL/EIA ${enrichment.signals.utilitySolar.electricCentsPerKwh.toFixed(1)}c/kWh (${enrichment.signals.utilitySolar.tariffTier}) | Solar ${enrichment.signals.utilitySolar.solarPotentialKw ? `${enrichment.signals.utilitySolar.solarPotentialKw} kW (~${fmtUsd(enrichment.signals.utilitySolar.solarOffsetAnnualUsd ?? 0)}/yr)` : 'Pending roof coverage'}`,
         ],
         [
-          'ATTOM Parcel & Perplexity Comps',
-          `Score ${enrichment.signals.buildingLease.indexScore}/100 | ${enrichment.signals.buildingLease.buildingSqFt ? `${enrichment.signals.buildingLease.buildingSqFt.toLocaleString()} sq ft` : 'Sq ft benchmarked'} | Local NNN ~$${enrichment.signals.buildingLease.benchmarkRentPerSqFtAnnual}/sf${enrichment.signals.buildingLease.perplexityRentRange ? ` (${enrichment.signals.buildingLease.perplexityRentRange})` : ''}`,
+          'Google Solar Footprint & Perplexity Comps',
+          `Score ${enrichment.signals.buildingLease.indexScore}/100 | ${enrichment.signals.buildingLease.buildingSqFt ? `~${enrichment.signals.buildingLease.buildingSqFt.toLocaleString()} sq ft` : 'Sq ft benchmarked'} | Local NNN ~$${enrichment.signals.buildingLease.benchmarkRentPerSqFtAnnual}/sf${enrichment.signals.buildingLease.perplexityRentRange ? ` (${enrichment.signals.buildingLease.perplexityRentRange})` : ''}`,
         ],
       ]
     : [
@@ -617,8 +617,8 @@ function buildBovPage3(
   p.text(
     48,
     78,
-    'Direct Call / Text: 479-276-9325   |   Email: nick@washbizhub.com   |   Intake: washbizhub.com/sell-your-laundromat',
-    { font: 'F2', size: 8, rgb: [0.65, 0.9, 0.88] }
+    'Grand Stage Exits Desk: (833) 473-9487 ext. 1008  |  nick@washbizhub.com  |  washbizhub.com/sell-your-laundromat',
+    { font: 'F2', size: 7.8, rgb: [0.65, 0.9, 0.88] }
   );
 
   return p.toStream();

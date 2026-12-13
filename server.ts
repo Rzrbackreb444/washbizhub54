@@ -104,6 +104,8 @@ import {
 import { mergePublishedBlogPosts } from './src/config/blog-seed.ts';
 import { blogSeoGuardrailsSchema } from './src/config/seoMetadata.ts';
 import { createBrokerBuyersRouter } from './server/routes/brokerBuyers.ts';
+import { createBuyerIntakeRouter } from './server/routes/buyerIntake.ts';
+import { createDealScoutRouter } from './server/routes/dealScout.ts';
 import { createUnderwritingIntelRouter } from './server/routes/underwritingIntel.ts';
 import { createSavedDealsRouter } from './server/routes/savedDeals.ts';
 import { warmAllStatesEiaCache } from './server/services/eiaUtilityService.ts';
@@ -3381,6 +3383,16 @@ async function startServer() {
   app.use('/api/broker/deal-review-lead', brokerDealReviewRouter);
   app.use('/api/broker/elite-inquiry', brokerDealReviewRouter);
   app.use('/api/broker/inquiry', createBrokerInquiryRouter());
+  app.use(
+    '/api/broker',
+    createDealScoutRouter({
+      verifyAdmin: verifyAdminBearerToken,
+      onEmailLogged: async (log) => {
+        await recordEmailLogInFirestore(log);
+      },
+    })
+  );
+  app.use('/api/buyers', createBuyerIntakeRouter({ verifyAdmin: verifyAdminBearerToken }));
 
   // Commercial Operator Templates & Workbooks (Stripe verification, email-only purchase recovery, HMAC-signed PDF downloads)
   app.use(

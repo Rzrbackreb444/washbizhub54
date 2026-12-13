@@ -2281,7 +2281,7 @@ export function renderBovClientReportEmail(params: BovClientReportEmailInput): R
       &mdash; <strong>${escapeHtml(params.senderName)}</strong><br />
       <span style="font-size:12px;color:#94A3B8;">${escapeHtml(brandTitle)} &middot; ${escapeHtml(
         params.senderEmail
-      )} &middot; 479-276-9325</span>
+      )} &middot; (833) 473-9487 ext. 1008</span>
     </p>
   `;
 

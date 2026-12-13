@@ -14,7 +14,6 @@ import {
   Lock,
   Mail,
   MapPin,
-  MessageSquare,
   PhoneCall,
   RefreshCw,
   ShieldCheck,
@@ -29,6 +28,7 @@ import DealPacketDropzone from './DealPacketDropzone';
 import BovPlainEnglishVerdict from './BovPlainEnglishVerdict';
 import NickWalkthroughPlayerCard from './NickWalkthroughPlayerCard';
 import BizBuySellBenchmarksCard from './BizBuySellBenchmarksCard';
+import VerifiedBuyerDemandCard from './VerifiedBuyerDemandCard';
 import {
   EXIT_STRATEGY_GUIDE_SLUGS,
   GSE_CONTACT,
@@ -485,7 +485,7 @@ export default function GrandStageExitsAdvisoryView({
       const message =
         err instanceof Error
           ? err.message
-          : 'Unable to submit your confidential inquiry right now. Call or text Nick directly at 479-276-9325.';
+          : 'Unable to submit your confidential inquiry right now. Call the Grand Stage Exits Desk at (833) 473-9487 ext. 1008.';
       setFormError(message);
     } finally {
       setSubmitting(false);
@@ -615,13 +615,6 @@ export default function GrandStageExitsAdvisoryView({
                 >
                   <PhoneCall className="w-3.5 h-3.5 text-[#C59B5F]" aria-hidden="true" />
                   <span>Grand Stage Exits Desk: {GSE_CONTACT.deskPhoneDisplay}</span>
-                </a>
-                <span className="text-slate-600">|</span>
-                <a
-                  href={GSE_CONTACT.directPhoneHref}
-                  className="text-slate-200 hover:text-white font-mono font-semibold tabular-nums"
-                >
-                  Direct Commercial Desk: {GSE_CONTACT.directPhoneDisplay}
                 </a>
                 <span className="text-slate-600">|</span>
                 <span className="text-slate-400">{GSE_CONTACT.tagline}</span>
@@ -825,8 +818,7 @@ export default function GrandStageExitsAdvisoryView({
                     <em className="text-white font-semibold">The Laundromat Doctrine</em> (312-page field manual) with Lawrence &ldquo;Laundromat Larry&rdquo; Larsen, and Commercial Business Broker, Laundromat Specialty at Grand Stage Exits.
                   </p>
                   <div className="text-xs font-mono text-[#E5C989] pt-0.5 tabular-nums">
-                    Grand Stage Exits Desk: {GSE_CONTACT.deskPhoneDisplay} | Direct Commercial Desk:{' '}
-                    {GSE_CONTACT.directPhoneDisplay} | {GSE_CONTACT.tagline}
+                    Grand Stage Exits Desk: {GSE_CONTACT.deskPhoneDisplay} | {GSE_CONTACT.tagline}
                   </div>
                   <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-300 pt-1">
                     <span className="inline-flex items-center gap-1.5">
@@ -885,25 +877,8 @@ export default function GrandStageExitsAdvisoryView({
                     <span className="font-mono tabular-nums">{GSE_CONTACT.deskPhoneDisplay}</span>
                   </a>
                   <a
-                    href={GSE_CONTACT.directPhoneHref}
-                    className="min-h-[42px] px-3 py-2 rounded-lg bg-[#0F1E36] hover:bg-slate-800 border border-slate-700 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap"
-                  >
-                    <PhoneCall className="w-3.5 h-3.5 text-[#C59B5F] shrink-0" aria-hidden="true" />
-                    <span className="font-mono tabular-nums">{GSE_CONTACT.directPhoneDisplay}</span>
-                  </a>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  <a
-                    href={GSE_CONTACT.directSmsHref}
-                    className="min-h-[40px] px-3 py-2 rounded-lg border border-slate-700 hover:border-[#C59B5F]/60 text-slate-200 hover:text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors"
-                  >
-                    <MessageSquare className="w-3.5 h-3.5 text-[#C59B5F] shrink-0" aria-hidden="true" />
-                    <span>Text Nick</span>
-                  </a>
-                  <a
                     href="mailto:nick@washbizhub.com?subject=Confidential%20Laundromat%20Valuation%20Inquiry"
-                    className="min-h-[40px] px-3 py-2 rounded-lg border border-slate-700 hover:border-[#C59B5F]/60 text-slate-200 hover:text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors"
+                    className="min-h-[42px] px-3 py-2 rounded-lg border border-slate-700 hover:border-[#C59B5F]/60 text-slate-200 hover:text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors"
                   >
                     <Mail className="w-3.5 h-3.5 text-[#C59B5F] shrink-0" aria-hidden="true" />
                     <span>nick@washbizhub.com</span>
@@ -1204,6 +1179,18 @@ export default function GrandStageExitsAdvisoryView({
                     )}
                   </div>
                 </div>
+
+                {/* VERIFIED GRAND STAGE EXITS BUYER DEMAND (Live /buy Mandates Matched by Radius & Budget) */}
+                <VerifiedBuyerDemandCard
+                  compact
+                  location={storeLocation.trim() || syncedEnrichment?.formattedAddress || ''}
+                  city={resolvedDemandMarket.city}
+                  state={demandTelemetry?.stateCode || resolvedDemandMarket.state}
+                  lat={syncedEnrichment?.coordinates?.lat ?? null}
+                  lng={syncedEnrichment?.coordinates?.lng ?? null}
+                  askingPrice={liveBovEvaluation.result.asIsTarget}
+                  onNavigate={onNavigate}
+                />
               </div>
 
               {/* Right 8 cols: Clean Validated Form OR Immediate Confirmation Card */}
@@ -1257,29 +1244,22 @@ export default function GrandStageExitsAdvisoryView({
                     <div className="rounded-lg bg-[#0B172B] border border-[#C59B5F]/45 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                       <div className="space-y-1">
                         <div className="text-xs font-bold uppercase tracking-wider text-[#C59B5F]">
-                          Need Faster Review? Contact Nick Directly
+                          Need Faster Review? Call Grand Stage Exits Desk
                         </div>
                         <div className="text-lg font-extrabold font-mono text-white tabular-nums">
-                          479-276-9325
+                          {GSE_CONTACT.deskPhoneDisplay}
                         </div>
                         <div className="text-xs text-slate-300">
-                          Direct Call, Text, or Email at nick@washbizhub.com
+                          Grand Stage Exits Desk or Email at nick@washbizhub.com
                         </div>
                       </div>
                       <div className="flex flex-wrap items-center gap-2.5 shrink-0">
                         <a
-                          href="tel:+14792769325"
+                          href={GSE_CONTACT.deskPhoneHref}
                           className="min-h-[42px] px-4 py-2 rounded-lg bg-[#C59B5F] hover:bg-[#d5ae72] text-[#0A1628] text-xs font-extrabold inline-flex items-center gap-1.5 whitespace-nowrap"
                         >
                           <PhoneCall className="w-3.5 h-3.5" aria-hidden="true" />
-                          <span>Call Nick Now</span>
-                        </a>
-                        <a
-                          href="sms:+14792769325"
-                          className="min-h-[42px] px-4 py-2 rounded-lg border border-slate-600 hover:border-[#C59B5F] text-white text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap"
-                        >
-                          <MessageSquare className="w-3.5 h-3.5 text-[#C59B5F]" aria-hidden="true" />
-                          <span>Text 479-276-9325</span>
+                          <span>Call Grand Stage Exits Desk</span>
                         </a>
                       </div>
                     </div>

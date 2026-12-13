@@ -58,6 +58,7 @@ import { useCredits } from '../context/CreditsContext';
 import type { LatLngPoint, NearbyLaundromat, ResolvedPlaceSelection } from '../lib/google-maps';
 import type { CleanbiLiveLookupResponse } from '../types/cleanbi-live';
 import heroLaundryPhoto from '../assets/images/hero_modern_laundromat_1795800244776.webp';
+import { AADVANTAGE_DISTRIBUTOR_URL } from '../config/oem-parts-links';
 import {
   buildFunnelHandoffUrl,
   readFunnelHandoffSession,
@@ -2135,6 +2136,88 @@ export default function PublicHomepageView({
                 );
               })}
             </div>
+          </div>
+        </section>
+
+        {/* SECTION 3.5: EQUIPMENT RETOOLS & OFFICIAL AADVANTAGE PARTNER SPOTLIGHT */}
+        <section
+          id="equipment-retools"
+          aria-labelledby="equipment-retools-heading"
+          data-testid="homepage-equipment-retools"
+          className="bg-white border-b border-slate-200"
+        >
+          <div className="max-w-6xl mx-auto px-4 sm:px-6 py-14 sm:py-16 space-y-8">
+            <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-5">
+              <div className="max-w-2xl space-y-2">
+                <div className="text-xs font-semibold text-[#9E7C38]">
+                  Official Equipment &amp; Retool Partner · Dexter Laundry × AAdvantage Laundry Systems
+                </div>
+                <h2
+                  id="equipment-retools-heading"
+                  className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[#0A1628] text-balance"
+                >
+                  Commercial Equipment Retools &amp; AAdvantage Quote Exporter
+                </h2>
+                <p className="text-sm text-slate-600 leading-relaxed">
+                  Configure a full Dexter X-Series retool or turnkey Micro-to-Mega store package line by line, model live CapEx, financing payments, dryer-to-washer balance, and Section 179 tax savings, then export your itemized schedule straight to AAdvantage Laundry Systems.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                <button
+                  type="button"
+                  data-testid="homepage-launch-retool-builder"
+                  onClick={() => onNavigate('/funding#equipment-retool-builder')}
+                  className="min-h-[44px] px-5 py-2.5 rounded-lg bg-[#0A1628] hover:bg-[#1B365D] text-white text-xs sm:text-sm font-extrabold inline-flex items-center gap-2 whitespace-nowrap transition-colors cursor-pointer"
+                >
+                  <Wrench className="w-4 h-4 text-[#C8A661] shrink-0" aria-hidden="true" />
+                  <span>Launch Equipment Retool Builder</span>
+                  <ArrowRight className="w-4 h-4 text-[#C8A661] shrink-0" aria-hidden="true" />
+                </button>
+                <a
+                  href={AADVANTAGE_DISTRIBUTOR_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  data-testid="homepage-aadvantage-portal-link"
+                  className="min-h-[44px] px-4 py-2.5 rounded-lg border border-slate-300 hover:border-[#0A1628] bg-[#F8FAFC] hover:bg-slate-100 text-[#0A1628] text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+                >
+                  <span>AAdvantage Quote Portal</span>
+                  <ArrowUpRight className="w-4 h-4 text-[#9E7C38] shrink-0" aria-hidden="true" />
+                </a>
+              </div>
+            </div>
+
+            <figure className="rounded-xl overflow-hidden border border-slate-200 bg-[#0A1628]">
+              <div className="aspect-[21/9] w-full overflow-hidden bg-[#0A1628]">
+                <img
+                  src="/assets/aistudio/IMG_1147_3e92f377.jpeg"
+                  alt="Modern commercial laundromat outfitted with Dexter Laundry washers, stacked dryers, folding benches, arcade lounge, and Official Partners Dexter Laundry and AAdvantage Laundry Systems signage"
+                  className="w-full h-full object-cover object-center"
+                  loading="lazy"
+                  decoding="async"
+                  referrerPolicy="no-referrer"
+                />
+              </div>
+              <figcaption className="px-5 py-4 bg-[#0A1628] text-slate-200 grid grid-cols-1 sm:grid-cols-3 gap-4 border-t border-slate-800 text-xs">
+                <div>
+                  <div className="font-mono font-bold text-[#E5C989]">01 · Pick Your Fleet</div>
+                  <div className="mt-0.5 text-slate-300">
+                    Load Dexter High-Spin or Micro–Mega turnkey packages, or customize 40+ commercial models.
+                  </div>
+                </div>
+                <div>
+                  <div className="font-mono font-bold text-[#E5C989]">02 · Model Retool ROI</div>
+                  <div className="mt-0.5 text-slate-300">
+                    Live New / Refurb / Used CapEx, monthly payment, dryer poundage balance &amp; Section 179 shield.
+                  </div>
+                </div>
+                <div>
+                  <div className="font-mono font-bold text-[#E5C989]">03 · Export to AAdvantage</div>
+                  <div className="mt-0.5 text-slate-300">
+                    One-click clipboard &amp; portal handoff, CSV spec sheet download, or direct AAdvantage Desk routing.
+                  </div>
+                </div>
+              </figcaption>
+            </figure>
           </div>
         </section>
 

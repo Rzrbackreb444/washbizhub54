@@ -6,6 +6,7 @@ export interface FilteredDashboardInput {
   equipment: readonly EquipmentRecord[];
   searchQuery: string;
   locationStatusFilter: LocationStatusFilter;
+  locationTagFilter?: string;
   equipmentFilter: 'all' | EquipmentStatus;
 }
 
@@ -42,14 +43,27 @@ export interface FilteredDashboardState {
 export function buildFilteredDashboardState(
   input: FilteredDashboardInput
 ): FilteredDashboardState {
-  const { locations, equipment, searchQuery, locationStatusFilter, equipmentFilter } = input;
+  const {
+    locations,
+    equipment,
+    searchQuery,
+    locationStatusFilter,
+    locationTagFilter = 'all',
+    equipmentFilter,
+  } = input;
   const q = searchQuery.trim().toLowerCase();
 
-  const filteredLocations = filterLocations(locations, searchQuery, locationStatusFilter);
+  const filteredLocations = filterLocations(
+    locations,
+    searchQuery,
+    locationStatusFilter,
+    locationTagFilter
+  );
   const filteredLocationIds = new Set(filteredLocations.map((loc) => loc.id));
   const locationById = new Map(locations.map((loc) => [loc.id, loc]));
 
-  const isLocationFiltered = locationStatusFilter !== 'all' || q.length > 0;
+  const isTagFiltered = locationTagFilter !== 'all' && locationTagFilter.trim().length > 0;
+  const isLocationFiltered = locationStatusFilter !== 'all' || isTagFiltered || q.length > 0;
   const isEquipmentFiltered = equipmentFilter !== 'all' || q.length > 0;
   const isFiltered = isLocationFiltered || isEquipmentFiltered;
 
@@ -64,12 +78,12 @@ export function buildFilteredDashboardState(
     return true;
   });
 
-  // Equipment table + KPI count: respects location status filter, equipment status filter, and search query
+  // Equipment table + KPI count: respects location status/tag filter, equipment status filter, and search query
   const filteredEquipment = equipment.filter((item) => {
     if (equipmentFilter !== 'all' && item.status !== equipmentFilter) {
       return false;
     }
-    if (locationStatusFilter !== 'all') {
+    if (locationStatusFilter !== 'all' || isTagFiltered) {
       if (!item.locationId || !filteredLocationIds.has(item.locationId)) {
         return false;
       }
@@ -145,6 +159,7 @@ export function buildPortfolioChartSignature(
         typeof loc.estimatedValue === 'number' && Number.isFinite(loc.estimatedValue)
           ? Math.round(loc.estimatedValue)
           : 'n',
+        (loc.tags ?? []).join(','),
       ].join(':')
     )
     .join('|');

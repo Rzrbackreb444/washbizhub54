@@ -816,12 +816,13 @@ export default function BlogArticleView({
                     </a>
                   </div>
                   <div className="pt-2.5 border-t border-slate-800 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-mono text-slate-300 tabular-nums">
-                    <span className="inline-flex items-center gap-1 text-[#E5C989] font-bold">
+                    <a
+                      href={GSE_CONTACT.deskPhoneHref}
+                      className="inline-flex items-center gap-1 text-[#E5C989] hover:text-white font-bold"
+                    >
                       <PhoneCall className="w-3 h-3 text-[#C59B5F]" aria-hidden="true" />
                       <span>Grand Stage Exits Desk: {GSE_CONTACT.deskPhoneDisplay}</span>
-                    </span>
-                    <span className="text-slate-600">|</span>
-                    <span>Direct Commercial Desk: {GSE_CONTACT.directPhoneDisplay}</span>
+                    </a>
                     <span className="text-slate-600">|</span>
                     <span className="text-slate-400">{GSE_CONTACT.tagline}</span>
                   </div>

@@ -60,6 +60,7 @@ export type SeoRouteKey =
   | 'storeCommand'
   | 'utilityBillScanner'
   | 'buildout'
+  | 'buy'
   | 'buyers'
   | 'sellers'
   | 'funding'
@@ -164,6 +165,15 @@ export const SEO_METADATA: Record<SeoRouteKey, RouteSeoMetadata> = {
     directAnswerHeading: 'Direct Answer: How to Size Laundromat Water Heaters, Exhaust & Concrete Slabs',
     directAnswer:
       'Size a commercial laundromat mechanical buildout from peak simultaneous demand: calculate 35% hot-water share at 1.5 cycles per hour for 199,000 BTU tankless heaters, provide full dryer make-up air with rigid 24-gauge exhaust manifolds, and verify 6-inch 3,500 PSI concrete slabs with Grade 5 anchors before ordering 200G washers.',
+  },
+  buy: {
+    key: 'buy',
+    canonicalPath: '/buy',
+    title: 'Buy a Laundromat | Grand Stage Exits Buyer Intake | WashBizHub',
+    description:
+      'Submit your laundromat acquisition criteria directly to Nick Kremers at Grand Stage Exits for off-market store auto-matching, blind teasers, and NDA access.',
+    ogType: 'website',
+    ogImage: DEFAULT_OG_IMAGE_URL,
   },
   buyers: {
     key: 'buyers',
@@ -545,6 +555,8 @@ export function getRouteSeoMetadataByPath(pathname: string): RouteSeoMetadata {
     case '/buildout-calculator':
     case '/laundromat-mechanical-calculator':
       return SEO_METADATA.buildout;
+    case '/buy':
+      return SEO_METADATA.buy;
     case '/marketplace':
     case '/buy-a-laundromat':
     case '/buyers':

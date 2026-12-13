@@ -185,7 +185,7 @@ service cloud.firestore {
       return data.keys().hasAll([
         'id', 'workspaceScope', 'name', 'address', 'status', 'monthlyRent', 'createdAt', 'updatedAt'
       ]) && data.keys().hasOnly([
-        'id', 'workspaceScope', 'name', 'address', 'status', 'monthlyRent', 'createdAt', 'updatedAt'
+        'id', 'workspaceScope', 'name', 'address', 'status', 'monthlyRent', 'tags', 'createdAt', 'updatedAt'
       ]) &&
       isValidId(data.id) &&
       data.workspaceScope == 'broker_admin' &&
@@ -193,6 +193,15 @@ service cloud.firestore {
       data.address is string && data.address.size() >= 1 && data.address.size() <= 200 &&
       data.status in ['active', 'setup', 'maintenance'] &&
       data.monthlyRent is number && data.monthlyRent >= 0 && data.monthlyRent <= 1000000 &&
+      (!('tags' in data) || (
+        data.tags is list &&
+        data.tags.size() <= 10 &&
+        (data.tags.size() == 0 || (
+          data.tags[0] is string &&
+          data.tags[0].size() >= 1 &&
+          data.tags[0].size() <= 40
+        ))
+      )) &&
       data.createdAt is timestamp &&
       data.updatedAt is timestamp;
     }
@@ -686,7 +695,12 @@ service cloud.firestore {
         'archetypes', 'minPrice', 'maxPrice', 'minMachines', 'minAnnualSde',
         'realEstatePref', 'targetStates', 'targetMetros', 'corridorType',
         'primaryGoal', 'financingTypes', 'liquidCapital', 'timeline',
-        'preApproved', 'customNotes', 'createdAt'
+        'preApproved', 'customNotes', 'createdAt',
+        'source', 'targetCityArea', 'travelRadius', 'travelRadiusMiles',
+        'storeType', 'experience', 'purchaseBudgetTier', 'cashDownTier',
+        'financingPlan', 'timelineLabel', 'bestContactMethod',
+        'targetLat', 'targetLng', 'geocodedDisplayName',
+        'status', 'teaserCount', 'lastTeaserSentAt', 'lastTeaserDealSummary', 'updatedAt'
       ]) &&
       isValidId(data.id) &&
       data.workspaceScope == 'broker_admin' &&
@@ -710,6 +724,55 @@ service cloud.firestore {
       data.timeline in ['immediate_30d', '1_3_months', '3_6_months', '6_12_months'] &&
       data.preApproved is bool &&
       data.customNotes is string && data.customNotes.size() <= 2000 &&
+      (!('source' in data) || data.source in ['marketplace_smart_match', 'grand_stage_exits_buy_portal']) &&
+      (!('targetCityArea' in data) || (data.targetCityArea is string && data.targetCityArea.size() <= 180)) &&
+      (!('travelRadius' in data) || data.travelRadius in ['Within 15 miles', 'Within 30 miles', 'Within 50 miles', 'Statewide', 'Open to relocating']) &&
+      (!('travelRadiusMiles' in data) || (data.travelRadiusMiles is number && data.travelRadiusMiles >= 1 && data.travelRadiusMiles <= 5000)) &&
+      (!('storeType' in data) || data.storeType in ['Attended', 'Unattended', 'Either — show me both']) &&
+      (!('experience' in data) || data.experience in ['First laundromat', 'I own one laundromat now', 'I own multiple laundromats', 'Investor — looking for a store to add to a portfolio']) &&
+      (!('purchaseBudgetTier' in data) || data.purchaseBudgetTier in ['Under $150k', '$150k–$300k', '$300k–$500k', '$500k–$750k', '$750k–$1,000,000', 'Over $1,000,000', 'Not sure yet']) &&
+      (!('cashDownTier' in data) || data.cashDownTier in ['Under $50k', '$50k–$100k', '$100k–$200k', '$200k–$400k', 'Over $400k', 'Paying cash in full', 'Not sure yet']) &&
+      (!('financingPlan' in data) || data.financingPlan in ['Cash purchase', 'SBA loan', 'Conventional / bank loan', 'Seller financing preferred', 'Already pre-approved', 'Not sure — need guidance']) &&
+      (!('timelineLabel' in data) || data.timelineLabel in ['Ready now', 'Within 1–3 months', 'Within 3–6 months', '6+ months out', 'Just researching for now']) &&
+      (!('bestContactMethod' in data) || data.bestContactMethod in ['Phone call', 'Text', 'Email']) &&
+      (!('targetLat' in data) || (data.targetLat is number && data.targetLat >= -90 && data.targetLat <= 90)) &&
+      (!('targetLng' in data) || (data.targetLng is number && data.targetLng >= -180 && data.targetLng <= 180)) &&
+      (!('geocodedDisplayName' in data) || (data.geocodedDisplayName is string && data.geocodedDisplayName.size() <= 200)) &&
+      (!('status' in data) || data.status in ['new', 'contacted', 'nda_sent', 'active_buyer', 'closed', 'archived']) &&
+      (!('teaserCount' in data) || (data.teaserCount is int && data.teaserCount >= 0 && data.teaserCount <= 1000)) &&
+      (!('lastTeaserSentAt' in data) || (data.lastTeaserSentAt is string && data.lastTeaserSentAt.size() <= 60)) &&
+      (!('lastTeaserDealSummary' in data) || (data.lastTeaserDealSummary is string && data.lastTeaserDealSummary.size() <= 300)) &&
+      (!('updatedAt' in data) || data.updatedAt is timestamp) &&
+      data.createdAt is timestamp;
+    }
+
+    function isValidBuyerDemandSignal(data) {
+      return data.keys().hasAll([
+        'id', 'workspaceScope', 'stateCode', 'cityArea', 'travelRadius',
+        'travelRadiusMiles', 'minPrice', 'maxPrice', 'purchaseBudgetTier',
+        'cashDownTier', 'storeType', 'financingPlan', 'timeline', 'experience', 'createdAt'
+      ]) && data.keys().hasOnly([
+        'id', 'workspaceScope', 'stateCode', 'cityArea', 'lat', 'lng', 'travelRadius',
+        'travelRadiusMiles', 'minPrice', 'maxPrice', 'purchaseBudgetTier',
+        'cashDownTier', 'storeType', 'financingPlan', 'timeline', 'experience', 'createdAt'
+      ]) &&
+      isValidId(data.id) &&
+      data.workspaceScope == 'broker_admin' &&
+      data.stateCode is string && data.stateCode.size() <= 8 &&
+      data.cityArea is string && data.cityArea.size() <= 180 &&
+      (!('lat' in data) || (data.lat is number && data.lat >= -90 && data.lat <= 90)) &&
+      (!('lng' in data) || (data.lng is number && data.lng >= -180 && data.lng <= 180)) &&
+      data.travelRadius in ['Within 15 miles', 'Within 30 miles', 'Within 50 miles', 'Statewide', 'Open to relocating'] &&
+      data.travelRadiusMiles is number && data.travelRadiusMiles >= 1 && data.travelRadiusMiles <= 5000 &&
+      data.minPrice is number && data.minPrice >= 0 && data.minPrice <= 100000000 &&
+      data.maxPrice is number && data.maxPrice >= 0 && data.maxPrice <= 100000000 &&
+      data.maxPrice >= data.minPrice &&
+      data.purchaseBudgetTier in ['Under $150k', '$150k–$300k', '$300k–$500k', '$500k–$750k', '$750k–$1,000,000', 'Over $1,000,000', 'Not sure yet'] &&
+      data.cashDownTier in ['Under $50k', '$50k–$100k', '$100k–$200k', '$200k–$400k', 'Over $400k', 'Paying cash in full', 'Not sure yet'] &&
+      data.storeType in ['Attended', 'Unattended', 'Either — show me both'] &&
+      data.financingPlan in ['Cash purchase', 'SBA loan', 'Conventional / bank loan', 'Seller financing preferred', 'Already pre-approved', 'Not sure — need guidance'] &&
+      data.timeline in ['Ready now', 'Within 1–3 months', 'Within 3–6 months', '6+ months out', 'Just researching for now'] &&
+      data.experience in ['First laundromat', 'I own one laundromat now', 'I own multiple laundromats', 'Investor — looking for a store to add to a portfolio'] &&
       data.createdAt is timestamp;
     }
 
@@ -806,7 +869,7 @@ service cloud.firestore {
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
         incoming().diff(existing()).affectedKeys().hasOnly([
-          'name', 'address', 'status', 'monthlyRent', 'updatedAt'
+          'name', 'address', 'status', 'monthlyRent', 'tags', 'updatedAt'
         ]) &&
         isAdmin();
       allow delete: if isVerifiedUser() && isValidId(locationId) && isAdmin();
@@ -1203,22 +1266,44 @@ service cloud.firestore {
       allow delete: if isVerifiedUser() && isValidId(ndaId) && isAdmin();
     }
 
-    // 22. Smart Match Buyer Mandates (What / Where / Why / How off-market broker alert subscriptions)
+    // 22. Grand Stage Exits /buy Buyer Mandates & Smart Match Mandates
+    // Public create allowed with strict schema validation; read, update, and delete strictly locked to Admin/Broker accounts.
     match /buyer_mandates/{mandateId} {
-      allow get: if isVerifiedUser() && isValidId(mandateId) && (
-        existing().ownerUid == request.auth.uid ||
-        isAdmin()
-      );
+      allow get: if isVerifiedUser() && isValidId(mandateId) && isAdmin();
       allow list: if isAdmin() && existing().workspaceScope == 'broker_admin';
       allow create: if isValidId(mandateId) &&
         isValidBuyerMandate(incoming()) &&
         incoming().id == mandateId &&
-        incoming().createdAt == request.time && (
+        incoming().createdAt == request.time &&
+        (!('status' in incoming()) || incoming().status == 'new') &&
+        (!('teaserCount' in incoming()) || incoming().teaserCount == 0) && (
           incoming().ownerUid == '' ||
           (isSignedIn() && incoming().ownerUid == request.auth.uid)
         );
-      allow update: if false;
+      allow update: if isVerifiedUser() &&
+        isValidId(mandateId) &&
+        isValidBuyerMandate(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().workspaceScope == existing().workspaceScope &&
+        incoming().createdAt == existing().createdAt &&
+        isAdmin() && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'customNotes', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'teaserCount', 'lastTeaserSentAt', 'lastTeaserDealSummary', 'updatedAt'])
+        );
       allow delete: if isVerifiedUser() && isValidId(mandateId) && isAdmin();
+    }
+
+    // 22b. Zero-PII Anonymized Buyer Demand Signals (mirrors /buy mandates without PII for live /sell & BOV demand counts)
+    match /buyer_demand_signals/{signalId} {
+      allow get: if isValidId(signalId);
+      allow list: if existing().workspaceScope == 'broker_admin';
+      allow create: if isValidId(signalId) &&
+        isValidBuyerDemandSignal(incoming()) &&
+        incoming().id == signalId &&
+        incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isVerifiedUser() && isValidId(signalId) && isAdmin();
     }
 
     // Persistent Server Security State Validators
@@ -1750,7 +1835,100 @@ service cloud.firestore {
         incoming().updatedAt == request.time;
       allow delete: if isVerifiedUser() && isValidId(compId) && isAdmin();
     }
+
+    // Off-Market Territory Deal Scout Pipeline Lead Validator (Admin/Broker Only)
+    function isValidScoutLeadTriggerTags(tags) {
+      return tags is list &&
+        tags.size() <= 6 &&
+        (tags.size() == 0 || (tags[0] is string && tags[0].size() >= 1 && tags[0].size() <= 48)) &&
+        (tags.size() < 2 || (tags[1] is string && tags[1].size() >= 1 && tags[1].size() <= 48)) &&
+        (tags.size() < 3 || (tags[2] is string && tags[2].size() >= 1 && tags[2].size() <= 48)) &&
+        (tags.size() < 4 || (tags[3] is string && tags[3].size() >= 1 && tags[3].size() <= 48)) &&
+        (tags.size() < 5 || (tags[4] is string && tags[4].size() >= 1 && tags[4].size() <= 48)) &&
+        (tags.size() < 6 || (tags[5] is string && tags[5].size() >= 1 && tags[5].size() <= 48));
+    }
+
+    function isValidScoutLeadEvidenceTags(tags) {
+      return tags is list &&
+        tags.size() <= 6 &&
+        (tags.size() == 0 || (tags[0] is string && tags[0].size() >= 1 && tags[0].size() <= 64)) &&
+        (tags.size() < 2 || (tags[1] is string && tags[1].size() >= 1 && tags[1].size() <= 64)) &&
+        (tags.size() < 3 || (tags[2] is string && tags[2].size() >= 1 && tags[2].size() <= 64)) &&
+        (tags.size() < 4 || (tags[3] is string && tags[3].size() >= 1 && tags[3].size() <= 64)) &&
+        (tags.size() < 5 || (tags[4] is string && tags[4].size() >= 1 && tags[4].size() <= 64)) &&
+        (tags.size() < 6 || (tags[5] is string && tags[5].size() >= 1 && tags[5].size() <= 64));
+    }
+
+    function isValidScoutLead(data) {
+      return data.keys().hasAll([
+        'id', 'workspaceScope', 'placeId', 'storeName', 'address', 'city', 'state', 'zipCode',
+        'phone', 'website', 'googleRating', 'reviewCount', 'exitScore', 'sellerArchetype',
+        'triggerLabel', 'triggerTags', 'evidenceTags', 'bovLowUsd', 'bovHighUsd', 'estMultiple',
+        'matchedBuyerCount', 'matchedBudgetSummary', 'renterPct', 'stage', 'ownerName',
+        'ownerEmail', 'ownerPhone', 'ownerContactNotes', 'lastContactedAt', 'createdAt', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'id', 'workspaceScope', 'placeId', 'storeName', 'address', 'city', 'state', 'zipCode',
+        'phone', 'website', 'googleRating', 'reviewCount', 'exitScore', 'sellerArchetype',
+        'triggerLabel', 'triggerTags', 'evidenceTags', 'bovLowUsd', 'bovHighUsd', 'estMultiple',
+        'matchedBuyerCount', 'matchedBudgetSummary', 'renterPct', 'stage', 'ownerName',
+        'ownerEmail', 'ownerPhone', 'ownerContactNotes', 'lastContactedAt', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.id) &&
+      data.workspaceScope == 'broker_admin' &&
+      data.placeId is string && data.placeId.size() <= 140 &&
+      data.storeName is string && data.storeName.size() >= 1 && data.storeName.size() <= 160 &&
+      data.address is string && data.address.size() >= 2 && data.address.size() <= 240 &&
+      data.city is string && data.city.size() <= 100 &&
+      data.state is string && data.state.size() <= 8 &&
+      data.zipCode is string && data.zipCode.size() <= 16 &&
+      data.phone is string && data.phone.size() <= 40 &&
+      data.website is string && data.website.size() <= 300 &&
+      data.googleRating is number && data.googleRating >= 0 && data.googleRating <= 5 &&
+      data.reviewCount is int && data.reviewCount >= 0 && data.reviewCount <= 50000 &&
+      data.exitScore is int && data.exitScore >= 0 && data.exitScore <= 100 &&
+      data.sellerArchetype in ['Burned-Out Value-Add', 'Squeezed Coin Operator', 'Legacy Retiring Winner'] &&
+      data.triggerLabel is string && data.triggerLabel.size() >= 1 && data.triggerLabel.size() <= 220 &&
+      isValidScoutLeadTriggerTags(data.triggerTags) &&
+      isValidScoutLeadEvidenceTags(data.evidenceTags) &&
+      data.bovLowUsd is number && data.bovLowUsd >= 0 && data.bovLowUsd <= 50000000 &&
+      data.bovHighUsd is number && data.bovHighUsd >= 0 && data.bovHighUsd <= 50000000 &&
+      data.estMultiple is number && data.estMultiple >= 0 && data.estMultiple <= 12 &&
+      data.matchedBuyerCount is int && data.matchedBuyerCount >= 0 && data.matchedBuyerCount <= 500 &&
+      data.matchedBudgetSummary is string && data.matchedBudgetSummary.size() <= 80 &&
+      data.renterPct is number && data.renterPct >= 0 && data.renterPct <= 100 &&
+      data.stage in ['Scouted', 'Feeling-Out Sent', 'Warm Reply', 'BOV Delivered', 'Sent to GSE Intake'] &&
+      data.ownerName is string && data.ownerName.size() <= 120 &&
+      data.ownerEmail is string && data.ownerEmail.size() <= 160 &&
+      data.ownerPhone is string && data.ownerPhone.size() <= 40 &&
+      data.ownerContactNotes is string && data.ownerContactNotes.size() <= 2000 &&
+      data.lastContactedAt is string && data.lastContactedAt.size() <= 64 &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    // 34. Off-Market Territory Deal Scout Seller Outreach Pipeline (Strictly Admin/Broker Only)
+    match /scout_leads/{leadId} {
+      allow get: if isVerifiedUser() && isValidId(leadId) && isAdmin();
+      allow list: if isAdmin() && existing().workspaceScope == 'broker_admin';
+      allow create: if isVerifiedUser() &&
+        isValidId(leadId) &&
+        isAdmin() &&
+        isValidScoutLead(incoming()) &&
+        incoming().id == leadId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser() &&
+        isValidId(leadId) &&
+        isAdmin() &&
+        isValidScoutLead(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().workspaceScope == existing().workspaceScope &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+      allow delete: if isVerifiedUser() && isValidId(leadId) && isAdmin();
+    }
   }
 }
+
 
 

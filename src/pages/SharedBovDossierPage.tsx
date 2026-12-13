@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
-  Building2,
   Calculator,
   Check,
   CheckCircle2,
@@ -11,7 +10,6 @@ import {
   ExternalLink,
   Lock,
   Mail,
-  MessageSquare,
   PhoneCall,
   Printer,
   ShieldCheck,
@@ -905,14 +903,6 @@ export default function SharedBovDossierPage({
                   <span>Grand Stage Exits Desk: {GSE_CONTACT.deskPhoneDisplay}</span>
                 </a>
                 <span className="text-slate-600 hidden sm:inline" aria-hidden="true">|</span>
-                <a
-                  href={GSE_CONTACT.directPhoneHref}
-                  className="inline-flex items-center gap-1.5 font-mono font-bold text-white hover:text-[#E5C989] tabular-nums"
-                >
-                  <Building2 className="w-3.5 h-3.5 text-[#C8A661] shrink-0" aria-hidden="true" />
-                  <span>Direct Commercial Desk: {GSE_CONTACT.directPhoneDisplay}</span>
-                </a>
-                <span className="text-slate-600 hidden sm:inline" aria-hidden="true">|</span>
                 <span className="text-slate-400">{GSE_CONTACT.tagline}</span>
               </div>
             </div>
@@ -950,11 +940,11 @@ export default function SharedBovDossierPage({
 
               <div className="grid grid-cols-2 gap-2">
                 <a
-                  href={GSE_CONTACT.directSmsHref}
+                  href={GSE_CONTACT.deskPhoneHref}
                   className="min-h-[38px] px-3 py-1.5 rounded-lg border border-slate-700 hover:border-[#C8A661]/60 text-slate-200 hover:text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors"
                 >
-                  <MessageSquare className="w-3.5 h-3.5 text-[#C8A661]" aria-hidden="true" />
-                  <span>Text Nick</span>
+                  <PhoneCall className="w-3.5 h-3.5 text-[#C8A661]" aria-hidden="true" />
+                  <span>Call GSE Desk</span>
                 </a>
                 <a
                   href={`mailto:${GSE_CONTACT.email}?subject=Confidential%20BOV%20Review%20-%20${encodeURIComponent(snapshot.locationLabel)}`}

@@ -164,8 +164,7 @@ export const SEEDED_BLOG_POSTS: readonly BlogPostRecord[] = [
     ],
     authorName: 'Nick Kremers',
     authorRole: 'Commercial Business Broker, Laundromat Specialty — Grand Stage Exits',
-    reviewedBy:
-      'Grand Stage Exits Brokerage Desk · (833) 473-9487 | Direct Commercial Desk: 479-276-9325',
+    reviewedBy: 'Grand Stage Exits Brokerage Desk · (833) 473-9487 ext. 1008',
     recommendedTool: {
       label: 'Free 2-Minute Laundromat BOV Valuation Studio',
       href: '/laundromat-valuation-calculator',
@@ -219,7 +218,7 @@ At WashBizHub and [Grand Stage Exits](/sell), we eliminate guesswork by triangul
 
 Before sharing a single tax return with a local competitor or unsolicited buyer, run your numbers through our [Free Laundromat Valuation & BOV Calculator](/laundromat-valuation-calculator) to see your live red-to-green Price Gauge, SBA bankability score, and 90-day upside roadmap.
 
-Ready for a confidential, broker-verified opinion of value? [Start your Official Grand Stage Exits Seller Intake](https://grandstageexitscrm.com/intake.html?b=Nick%20Kremers) or speak directly with **Nick Kremers** at the Grand Stage Exits Desk (**(833) 473-9487**) or Direct Commercial Desk (**479-276-9325**) — strictly confidential, with zero obligation.`,
+Ready for a confidential, broker-verified opinion of value? [Start your Official Grand Stage Exits Seller Intake](https://grandstageexitscrm.com/intake.html?b=Nick%20Kremers) or speak directly with **Nick Kremers** at the Grand Stage Exits Desk (**(833) 473-9487 ext. 1008**) — strictly confidential, with zero obligation.`,
     faqs: [
       {
         question: 'What is the average multiple for selling a laundromat in 2026?',
@@ -244,7 +243,7 @@ Ready for a confidential, broker-verified opinion of value? [Start your Official
       {
         question: 'How do I get a confidential Broker Opinion of Value without listing publicly?',
         answer:
-          'Use the WashBizHub BOV Calculator for an instant data-backed estimate, or submit your metrics confidentially through Nick Kremers at Grand Stage Exits ((833) 473-9487) with zero public listing and strict NDA protection.',
+          'Use the WashBizHub BOV Calculator for an instant data-backed estimate, or submit your metrics confidentially through Nick Kremers at Grand Stage Exits ((833) 473-9487 ext. 1008) with zero public listing and strict NDA protection.',
       },
     ],
     status: 'published',
@@ -282,8 +281,7 @@ Ready for a confidential, broker-verified opinion of value? [Start your Official
     ],
     authorName: 'Nick Kremers',
     authorRole: 'Commercial Business Broker, Laundromat Specialty — Grand Stage Exits',
-    reviewedBy:
-      'Grand Stage Exits Brokerage Desk · (833) 473-9487 | Direct Commercial Desk: 479-276-9325',
+    reviewedBy: 'Grand Stage Exits Brokerage Desk · (833) 473-9487 ext. 1008',
     recommendedTool: {
       label: 'Confidential Grand Stage Exits Advisory Desk',
       href: '/sell',
@@ -336,7 +334,7 @@ Landlords care about one thing: **will the next tenant pay rent on time for the 
 
 ## Start Confidentially With Grand Stage Exits
 
-Before deciding whether to sell now or in 6–12 months, get a private, data-backed baseline using our [Laundromat Valuation Calculator](/laundromat-valuation-calculator) or [submit your confidential intake directly to Nick Kremers at Grand Stage Exits](https://grandstageexitscrm.com/intake.html?b=Nick%20Kremers). Call the Grand Stage Exits Desk at **(833) 473-9487** or Direct Commercial Desk at **479-276-9325** — strictly confidential, no obligation.`,
+Before deciding whether to sell now or in 6–12 months, get a private, data-backed baseline using our [Laundromat Valuation Calculator](/laundromat-valuation-calculator) or [submit your confidential intake directly to Nick Kremers at Grand Stage Exits](https://grandstageexitscrm.com/intake.html?b=Nick%20Kremers). Call the Grand Stage Exits Desk at **(833) 473-9487 ext. 1008** — strictly confidential, no obligation.`,
     faqs: [
       {
         question: 'Will my store address appear publicly on listing websites?',
@@ -399,8 +397,7 @@ Before deciding whether to sell now or in 6–12 months, get a private, data-bac
     ],
     authorName: 'Nick Kremers',
     authorRole: 'Commercial Business Broker, Laundromat Specialty — Grand Stage Exits',
-    reviewedBy:
-      'Grand Stage Exits Brokerage Desk · (833) 473-9487 | Direct Commercial Desk: 479-276-9325',
+    reviewedBy: 'Grand Stage Exits Brokerage Desk · (833) 473-9487 ext. 1008',
     recommendedTool: {
       label: 'Model Your Lease-Extension Upside Live',
       href: '/laundromat-valuation-calculator',
@@ -449,7 +446,7 @@ Never walk into your landlord's office saying *"I'm trying to sell my store."* I
 
 Open our [Laundromat Valuation & BOV Calculator](/laundromat-valuation-calculator), enter your store's numbers, and toggle your Lease Term band to watch your **SBA Buyer Pool Reach** and **Exit-Optimized Valuation** update in real time.
 
-Want Nick Kremers to review your lease abstract confidentially before you talk to your landlord? [Start your Official Grand Stage Exits Seller Intake](https://grandstageexitscrm.com/intake.html?b=Nick%20Kremers) or call **(833) 473-9487** (Direct: **479-276-9325**).`,
+Want Nick Kremers to review your lease abstract confidentially before you talk to your landlord? [Start your Official Grand Stage Exits Seller Intake](https://grandstageexitscrm.com/intake.html?b=Nick%20Kremers) or call the Grand Stage Exits Desk at **(833) 473-9487 ext. 1008**.`,
     faqs: [
       {
         question: 'Do renewal options count toward the 10-year SBA 7(a) lease requirement?',
@@ -512,8 +509,7 @@ Want Nick Kremers to review your lease abstract confidentially before you talk t
     ],
     authorName: 'Nick Kremers',
     authorRole: 'Commercial Business Broker, Laundromat Specialty — Grand Stage Exits',
-    reviewedBy:
-      'Grand Stage Exits Brokerage Desk · (833) 473-9487 | Direct Commercial Desk: 479-276-9325',
+    reviewedBy: 'Grand Stage Exits Brokerage Desk · (833) 473-9487 ext. 1008',
     recommendedTool: {
       label: 'AI Deal Packet Vault & 4-Tab Excel BOV Exporter',
       href: '/laundromat-valuation-calculator',
@@ -561,7 +557,7 @@ Do **not** launch a $250,000 full store retool right before selling—you rarely
 
 When your package is ready, drop your P&L, utility bills, equipment schedule, and lease into the [WashBizHub AI Deal Packet Vault & BOV Studio](/laundromat-valuation-calculator) to generate an audited 4-tab Excel workbook and verify your SBA 7(a) bankability score.
 
-Then let **Nick Kremers** and **Grand Stage Exits** take your store privately to vetted, proof-of-funds buyers—[Start your Official Grand Stage Exits Seller Intake](https://grandstageexitscrm.com/intake.html?b=Nick%20Kremers), call the Grand Stage Exits Desk at **(833) 473-9487**, or reach Nick directly at **479-276-9325**.`,
+Then let **Nick Kremers** and **Grand Stage Exits** take your store privately to vetted, proof-of-funds buyers—[Start your Official Grand Stage Exits Seller Intake](https://grandstageexitscrm.com/intake.html?b=Nick%20Kremers) or call the Grand Stage Exits Desk at **(833) 473-9487 ext. 1008**.`,
     faqs: [
       {
         question: 'Should I retool my laundromat with brand-new machines right before selling?',

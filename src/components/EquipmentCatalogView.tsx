@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Download, Search } from 'lucide-react';
+import { ArrowUpRight, Download, Search } from 'lucide-react';
 import {
   COMPLIANCE_RULES,
   EQUIPMENT_DATABASE_2025,
@@ -11,6 +11,7 @@ import {
   getPackageEquipmentDetails,
   type PackageSize,
 } from '../data/equipment-packages-2025';
+import { AADVANTAGE_DISTRIBUTOR_URL } from '../config/oem-parts-links';
 import { getOperatorWorkbookById } from '../config/operator-workbooks';
 
 const EQUIPMENT_WORKSHEET = getOperatorWorkbookById('equipment-planning-worksheet');
@@ -71,14 +72,24 @@ export default function EquipmentCatalogView() {
       <div className="border-b border-slate-200 pb-6 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-[#0A1628]">
-            2025 Commercial Equipment & Turnkey Packages
+            2025 Commercial Equipment &amp; Turnkey Packages
           </h1>
           <p className="mt-1 text-sm text-slate-600">
-            CAD-ready washer/dryer specs, 3-tier pricing, turnkey store packages, and ADA / parking compliance rules.
+            CAD-ready washer/dryer specs, 3-tier pricing, turnkey store packages, and direct AAdvantage Laundry Systems quoting.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5 self-start shrink-0">
+          <a
+            href={AADVANTAGE_DISTRIBUTOR_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="min-h-[36px] px-3.5 py-1.5 rounded-md bg-[#C8A661] hover:bg-[#b8954d] text-xs font-extrabold text-[#0A1628] inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+          >
+            <span>Get Quote (AAdvantage)</span>
+            <ArrowUpRight className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+          </a>
+
           <a
             href={EQUIPMENT_WORKSHEET.pdfPath}
             download={EQUIPMENT_WORKSHEET.downloadFilename}

@@ -19,6 +19,8 @@ import Header from '../components/Header';
 import GlobalPublicFooter from '../components/GlobalPublicFooter';
 import DirectAnswerBox from '../components/DirectAnswerBox';
 import FacilityEngineeringSuite from '../components/FacilityEngineeringSuite';
+import EquipmentRetoolBuilder from '../components/EquipmentRetoolBuilder';
+import { AADVANTAGE_DISTRIBUTOR_URL } from '../config/oem-parts-links';
 import { SEO_METADATA } from '../config/seoMetadata';
 import { FUNDING_AEO_FAQS } from '../lib/seo-schemas';
 import { useActiveDeal } from '../context/ActiveDealContext';
@@ -129,19 +131,19 @@ const WORKING_CAPITAL_PARTNERS: readonly PartnerCardSpec[] = [
 
 const EQUIPMENT_ANCILLARY_PARTNERS: readonly PartnerCardSpec[] = [
   {
-    id: 'oem-equipment-financing',
-    name: 'Multi-Brand OEM Equipment & Retool Desk',
-    badge: 'Neutral · All 50 States',
+    id: 'aadvantage-laundry-systems',
+    name: 'AAdvantage Laundry Systems',
+    badge: 'Official Partner · All 50 States',
     summary:
-      'Compare factory-direct and authorized local distributor quotes across Speed Queen, Dexter, Huebsch, Continental Girbau, and Electrolux alongside commercial equipment financing.',
+      'Official Dexter Laundry & Continental Girbau commercial distributor providing nationwide store retools, custom equipment packages, OEM parts, and manufacturer-backed financing.',
     highlights: [
-      'Brand-neutral multi-quote comparison across 11 commercial manufacturers',
-      'Full retool CapEx modeling, 200G slab verification & OEM parts directories',
-      'Direct SBA 7(a) & commercial equipment lease-to-own financing intake',
+      'Direct Dexter X-Series 350G & Continental Girbau factory-authorized pricing',
+      'Turnkey store retools, CAD layout planning & 200G+ slab verification',
+      'Fast commercial equipment financing & Section 179 accelerated tax planning',
     ],
-    ctaLabel: 'Compare OEM Retool Options',
-    outboundUrl: 'https://www.coinlaundry.org/connect/distributor-directory/',
-    defaultPurpose: 'Equipment',
+    ctaLabel: 'Get Dexter & Retool Quote (AAdvantage)',
+    outboundUrl: AADVANTAGE_DISTRIBUTOR_URL,
+    defaultPurpose: 'Retool',
   },
   {
     id: 'atm-depot',
@@ -254,6 +256,16 @@ export default function FundingPage({
     return () => document.removeEventListener('keydown', onKeyDown);
   }, [modalOpen]);
 
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const hash = window.location.hash.replace(/^#/, '');
+    if (!hash) return;
+    const timer = window.setTimeout(() => {
+      document.getElementById(hash)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 100);
+    return () => window.clearTimeout(timer);
+  }, []);
+
   const suggestedTargetAmount = useMemo(() => {
     if (purpose === 'Retool' || purpose === 'Equipment') {
       return activeRetoolCapex >= 5_000 ? activeRetoolCapex : 150_000;
@@ -266,26 +278,36 @@ export default function FundingPage({
     return 350_000;
   }, [purpose, activeMaxSbaLoan, activeAskingPrice, activeRetoolCapex]);
 
-  function openInquiryModal(selectedPartner: string, defaultPurpose: FundingPurpose = 'Acquisition') {
+  function openInquiryModal(
+    selectedPartner: string,
+    defaultPurpose: FundingPurpose = 'Acquisition',
+    overrideAmount?: number,
+    overrideNotes?: string
+  ) {
     setPartnerTag(selectedPartner);
     setPurpose(defaultPurpose);
     setSubmitError(null);
     setSubmittedRecord(null);
 
     const prefillAmount =
-      defaultPurpose === 'Retool' || defaultPurpose === 'Equipment'
-        ? activeRetoolCapex >= 5_000
-          ? activeRetoolCapex
-          : 150_000
-        : defaultPurpose === 'Working Capital'
-          ? 75_000
-          : activeMaxSbaLoan >= 5_000
-            ? activeMaxSbaLoan
-            : activeAskingPrice >= 5_000
-              ? Math.round(activeAskingPrice * 0.85)
-              : 350_000;
+      overrideAmount && overrideAmount >= 5_000
+        ? Math.round(overrideAmount)
+        : defaultPurpose === 'Retool' || defaultPurpose === 'Equipment'
+          ? activeRetoolCapex >= 5_000
+            ? activeRetoolCapex
+            : 150_000
+          : defaultPurpose === 'Working Capital'
+            ? 75_000
+            : activeMaxSbaLoan >= 5_000
+              ? activeMaxSbaLoan
+              : activeAskingPrice >= 5_000
+                ? Math.round(activeAskingPrice * 0.85)
+                : 350_000;
 
     setTargetAmount(String(prefillAmount));
+    if (overrideNotes !== undefined) {
+      setNotes(overrideNotes);
+    }
     setModalOpen(true);
   }
 
@@ -509,14 +531,21 @@ export default function FundingPage({
                 type="button"
                 data-testid="funding-match-lender-btn"
                 onClick={() => openInquiryModal('General Lender Match', 'Acquisition')}
-                className="min-h-[46px] px-5 py-3 rounded-lg bg-[#C8A661] hover:bg-[#d8b873] text-[#0A1628] text-sm font-extrabold inline-flex items-center justify-center gap-2 whitespace-nowrap transition-colors shadow-md"
+                className="min-h-[46px] px-5 py-3 rounded-lg bg-[#C8A661] hover:bg-[#d8b873] text-[#0A1628] text-sm font-extrabold inline-flex items-center justify-center gap-2 whitespace-nowrap transition-colors shadow-md cursor-pointer"
               >
                 <DollarSign className="w-4 h-4 shrink-0" aria-hidden="true" />
                 <span>Match Me With a Lender</span>
               </button>
+              <a
+                href="#equipment-retool-builder"
+                className="min-h-[42px] px-4 py-2 rounded-lg bg-[#0F172A] hover:bg-[#16233B] border border-slate-700 hover:border-[#C8A661] text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 whitespace-nowrap transition-colors"
+              >
+                <Wrench className="w-4 h-4 text-[#C8A661] shrink-0" aria-hidden="true" />
+                <span>Build Equipment Retool Schedule</span>
+              </a>
               <div className="inline-flex items-center justify-center gap-1.5 text-[11px] text-slate-400 font-mono">
                 <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" aria-hidden="true" />
-                <span>Real commercial partners · Zero lead-farm spam</span>
+                <span>Official Dexter × AAdvantage Partner · SBA Direct</span>
               </div>
             </div>
           </div>
@@ -574,21 +603,35 @@ export default function FundingPage({
         </section>
 
         {/* Section 3: Commercial Equipment, Retooling & Ancillary Revenue */}
-        <section aria-labelledby="section-equipment-ancillary" className="space-y-4">
+        <section aria-labelledby="section-equipment-ancillary" className="space-y-6">
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 pb-2 border-b border-slate-800">
             <div className="space-y-1">
               <div className="inline-flex items-center gap-1.5 text-[11px] font-mono uppercase tracking-wider text-[#C8A661] font-bold">
                 <Wrench className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                <span>03 · Fleet Retools &amp; Passive Income</span>
+                <span>03 · Fleet Retools &amp; Official AAdvantage Partner</span>
               </div>
               <h2 id="section-equipment-ancillary" className="text-xl sm:text-2xl font-extrabold text-white">
-                Commercial Equipment, Retooling &amp; Ancillary Revenue
+                Commercial Equipment Retools, Configurator &amp; Ancillary Revenue
               </h2>
             </div>
             <p className="text-xs text-slate-400 max-w-md">
-              High-spin Dexter &amp; Continental fleet quotes across all 50 states plus turnkey ATM placement.
+              Build your Dexter &amp; Continental fleet mix, calculate Section 179 &amp; monthly payments, and export straight to AAdvantage Laundry Systems.
             </p>
           </div>
+
+          <EquipmentRetoolBuilder
+            id="equipment-retool-builder"
+            activePropertyLabel={hasActiveDeal ? activePropertyLabel : undefined}
+            onSubmitToAAdvantageDesk={(totalCapex, specSheetSummary) =>
+              openInquiryModal(
+                'AAdvantage Laundry Systems',
+                'Retool',
+                totalCapex,
+                specSheetSummary
+              )
+            }
+          />
+
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {EQUIPMENT_ANCILLARY_PARTNERS.map(renderPartnerCard)}
           </div>

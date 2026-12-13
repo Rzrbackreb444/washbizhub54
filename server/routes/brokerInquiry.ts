@@ -255,7 +255,7 @@ async function defaultSendSellerReceiptEmail(
         <div style="margin-top:18px;padding:14px 16px;border-radius:8px;background:#F8FAFC;border:1px solid #CBD5E1;font-size:13px;">
           <div style="font-weight:800;color:#0F1E36;">Need to speak sooner?</div>
           <div style="margin-top:4px;color:#334155;">
-            Direct Call or Text: <strong>479-276-9325</strong><br/>
+            Grand Stage Exits Desk: <strong><a href="tel:+1-833-473-9487;ext=1008" style="color:#0F1E36;text-decoration:none;">(833) 473-9487 ext. 1008</a></strong><br/>
             Email: <strong>nick@washbizhub.com</strong>
           </div>
         </div>
@@ -275,7 +275,7 @@ async function defaultSendSellerReceiptEmail(
       : '',
     ``,
     `Strict NDA confidentiality applies—never shared with employees, landlords, or public listing portals. Expect a private response within 1 business day.`,
-    `Direct Call/Text: 479-276-9325 | Email: nick@washbizhub.com`,
+    `Grand Stage Exits Desk: (833) 473-9487 ext. 1008 | Email: nick@washbizhub.com`,
   ]
     .filter((line) => line !== '')
     .join('\n');
@@ -315,7 +315,7 @@ export function createBrokerInquiryRouter(deps: BrokerInquiryRouterDeps = {}): R
     } else if (bucket.count >= maxRequests) {
       res.status(429).json({
         ok: false,
-        error: 'Too many confidential inquiry submissions from this connection. Please wait a few minutes or call 479-276-9325 directly.',
+        error: 'Too many confidential inquiry submissions from this connection. Please wait a few minutes or call (833) 473-9487 ext. 1008.',
       });
       return;
     } else {
@@ -374,7 +374,7 @@ export function createBrokerInquiryRouter(deps: BrokerInquiryRouterDeps = {}): R
       const msg =
         err instanceof Error
           ? err.message
-          : 'Failed to dispatch broker inquiry notification. Call or text 479-276-9325 directly.';
+          : 'Failed to dispatch broker inquiry notification. Call the Grand Stage Exits Desk at (833) 473-9487 ext. 1008.';
       res.status(500).json({ ok: false, error: msg });
     }
   });

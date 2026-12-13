@@ -67,6 +67,7 @@ import BovVisualCharts from './BovVisualCharts';
 import NickWalkthroughPlayerCard from './NickWalkthroughPlayerCard';
 import BizBuySellBenchmarksCard from './BizBuySellBenchmarksCard';
 import BovClosedCompsCard from './BovClosedCompsCard';
+import VerifiedBuyerDemandCard from './VerifiedBuyerDemandCard';
 import ListingForensicPasteBar from './ListingForensicPasteBar';
 import BovConsultantCommandPanel from './BovConsultantCommandPanel';
 import { evaluateConsultantDossier } from '../engines/consultant-dossier-engine';
@@ -313,7 +314,7 @@ export default function BovValuationCalculatorView({
   }, []);
 
   // Silent server-side 10-API triangulation pipeline (Maps Places/Distance, Aerial 3D/Street,
-  // Census ACS, HUD SAFMR, Walk Score, NREL/EIA Utility, Google Solar, ATTOM, Perplexity, Gemini)
+  // Census ACS, HUD SAFMR, Walk Score, NREL/EIA Utility, Google Solar Footprint, Perplexity, Gemini)
   const runSilentEnrichment = useCallback(async (rawAddress: string) => {
     const trimmed = rawAddress.trim();
     if (trimmed.length < 4) return;
@@ -2537,6 +2538,14 @@ export default function BovValuationCalculatorView({
               </div>
             )}
           </div>
+          {/* Live Verified Grand Stage Exits Buyer Demand (Queried from /buy Mandates by Radius & Budget) */}
+          <VerifiedBuyerDemandCard
+            location={enrichment?.formattedAddress || input.locationQuery}
+            lat={enrichment?.coordinates?.lat ?? null}
+            lng={enrichment?.coordinates?.lng ?? null}
+            askingPrice={result.asIsTarget}
+            onNavigate={onNavigate}
+          />
           {/* Comparable Closed Laundromat Sales (Firestore + Verified Benchmark Comps) */}
           <BovClosedCompsCard
             locationQuery={input.locationQuery}

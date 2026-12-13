@@ -589,7 +589,7 @@ function runCoreValuationMath(
     detail: moatDetail,
   });
 
-  // 2c. Lease & Occupancy Security (ATTOM Parcel/Tax + Perplexity Comps)
+  // 2c. Lease & Occupancy Security (Google Solar Footprint + Perplexity Comps)
   if (input.dealStructure === 'business_and_real_estate') {
     modifiers.push({
       id: 'real_estate_control',
@@ -634,7 +634,7 @@ function runCoreValuationMath(
       detail: leaseDetail,
     });
 
-    // Rent-to-Revenue + ATTOM / Perplexity $/sq ft NNN Benchmark
+    // Rent-to-Revenue + Google Solar Footprint / Perplexity $/sq ft NNN Benchmark
     const buildingSqFt = enrichment?.signals.buildingLease.buildingSqFt ?? null;
     const benchmarkRentSf = enrichment?.signals.buildingLease.benchmarkRentPerSqFtAnnual ?? null;
     const sellerRentSf =
@@ -883,17 +883,17 @@ function runCoreValuationMath(
   // ------------------------------------------------------------------
   // 4. REAL ESTATE VALUATION (V_RealEstate = Market NNN NOI ÷ Cap Rate 6.5%–8.5%)
   // ------------------------------------------------------------------
-  const attomSqFt = enrichment?.signals.buildingLease.buildingSqFt ?? null;
-  const attomBenchRentSf = enrichment?.signals.buildingLease.benchmarkRentPerSqFtAnnual ?? null;
-  const attomMarketVal = enrichment?.signals.buildingLease.marketTotalValue ?? null;
-  const attomDerivedNoi =
-    attomSqFt && attomBenchRentSf && attomSqFt >= 1_000
-      ? roundToHundred(attomSqFt * attomBenchRentSf * 0.92)
+  const footprintSqFt = enrichment?.signals.buildingLease.buildingSqFt ?? null;
+  const benchRentSf = enrichment?.signals.buildingLease.benchmarkRentPerSqFtAnnual ?? null;
+  const parcelMarketVal = enrichment?.signals.buildingLease.marketTotalValue ?? null;
+  const footprintDerivedNoi =
+    footprintSqFt && benchRentSf && footprintSqFt >= 1_000
+      ? roundToHundred(footprintSqFt * benchRentSf * 0.92)
       : 0;
   const effectiveReNoi =
     input.realEstateNoiAnnual > 0
       ? clamp(input.realEstateNoiAnnual, 0, 5_000_000)
-      : attomDerivedNoi;
+      : footprintDerivedNoi;
 
   const incomeRealEstateValue =
     input.dealStructure === 'business_and_real_estate'
@@ -901,8 +901,8 @@ function runCoreValuationMath(
       : 0;
   const realEstateValue =
     input.dealStructure === 'business_and_real_estate'
-      ? attomMarketVal && attomMarketVal >= 100_000
-        ? roundToThousand(incomeRealEstateValue * 0.75 + attomMarketVal * 0.25)
+      ? parcelMarketVal && parcelMarketVal >= 100_000
+        ? roundToThousand(incomeRealEstateValue * 0.75 + parcelMarketVal * 0.25)
         : incomeRealEstateValue
       : 0;
 

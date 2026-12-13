@@ -13,11 +13,8 @@ export const GSE_VALUE_FLYER_IMAGE =
 export const GSE_CONTACT = {
   brokerName: 'Nick Kremers',
   brokerRoleLine: 'Commercial Business Broker, Laundromat Specialty — Grand Stage Exits',
-  deskPhoneDisplay: '(833) 473-9487',
-  deskPhoneHref: 'tel:+18334739487',
-  directPhoneDisplay: '479-276-9325',
-  directPhoneHref: 'tel:+14792769325',
-  directSmsHref: 'sms:+14792769325',
+  deskPhoneDisplay: '(833) 473-9487 ext. 1008',
+  deskPhoneHref: 'tel:+1-833-473-9487;ext=1008',
   email: 'nick@washbizhub.com',
   tagline: 'Confidential, No Obligation',
 } as const;

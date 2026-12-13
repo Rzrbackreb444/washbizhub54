@@ -20,6 +20,7 @@ import {
 import { runLiveDealDossierRecon, parseUsAddressParts } from '../dossier-recon.ts';
 import { fetchCommercialUtilityRates } from '../services/eiaUtilityService.ts';
 import { evaluateAddressFreeGrade } from '../../src/engines/cleanbi-free-grade.ts';
+import { detectBuildingFormatAndSqFt } from '../../shared/schemas/dealScout.ts';
 
 const ENRICH_CACHE_TTL_MS = 15 * 60 * 1000; // 15 minutes
 const DISTANCE_MATRIX_TIMEOUT_MS = 4_500;
@@ -308,7 +309,7 @@ async function synthesizeGeminiPreListingMoves(
   const prompt = [
     `You are Nick Kremers' institutional commercial laundromat BOV & exit strategist at Grand Stage Exits.`,
     `Given the live property telemetry and seller baseline below, return EXACTLY 3 specific, high-ROI "Pre-Listing Value-Add Moves" that maximize sale price over the next 90–180 days before listing.`,
-    `Cite exact figures from the telemetry whenever relevant (HUD 2BR FMR, NREL electric tariff, Google Solar annual offset, ATTOM sq ft, Perplexity NNN $/sq ft, competitor count/ratings, lease band, utility %).`,
+    `Cite exact figures from the telemetry whenever relevant (HUD 2BR FMR, NREL electric tariff, Google Solar annual offset & building sq ft, Perplexity NNN $/sq ft, competitor count/ratings, lease band, utility %).`,
     `Keep each title under 75 characters and each rationale to 1–2 direct operator sentences with concrete math.`,
     ``,
     `STORE & TELEMETRY:`,
@@ -316,7 +317,7 @@ async function synthesizeGeminiPreListingMoves(
     `- Demand & Pricing Power (${c.indexScore}/100): ${c.renterPct}% renters, $${c.medianHouseholdIncome.toLocaleString()} median income, Walk Score ${c.walkScore ?? 'N/A'}, Transit ${c.transitScore ?? 'N/A'}, HUD 1BR/2BR FMR ${c.hudOneBrFmr ? `$${c.hudOneBrFmr}` : 'N/A'}/${c.hudTwoBrFmr ? `$${c.hudTwoBrFmr}` : 'N/A'} (${c.vendPriceCeilingIndex} vend ceiling, ${c.wdfDemandTier} WDF demand).`,
     `- Competitive Moat (${r.indexScore}/100): ${r.competitorsWithin1Mile} rivals in 1 mi, ${r.competitorsWithin3Miles} in 3 mi, ${r.competitorsWithin5Miles} in 5 mi, avg rival rating ${r.avgRivalRating ?? 'N/A'}★, nearest top rival ${r.nearestTopRivalName ?? 'N/A'} (${r.nearestTopRivalDriveMinutes ?? 'N/A'} min drive).`,
     `- Utility & Solar Audit (${u.indexScore}/100): ${u.electricCentsPerKwh}¢/kWh electric (${u.tariffTier}), $${u.gasDollarsPerMcf}/Mcf gas, Roof Solar potential ${u.solarPotentialKw ?? 'N/A'} kW / $${u.solarOffsetAnnualUsd?.toLocaleString() ?? 'N/A'}/yr offset.`,
-    `- Building & Lease Comps (${b.indexScore}/100): ${b.buildingSqFt ? `${b.buildingSqFt.toLocaleString()} sq ft` : 'Sq ft N/A'}, Year Built ${b.yearBuilt ?? 'N/A'}, ATTOM Market Value ${b.marketTotalValue ? `$${b.marketTotalValue.toLocaleString()}` : 'N/A'}, Local NNN Benchmark $${b.benchmarkRentPerSqFtAnnual}/sq ft/yr${b.perplexityRentRange ? ` (Perplexity: ${b.perplexityRentRange})` : ''}.`,
+    `- Building & Lease Comps (${b.indexScore}/100): ${b.buildingSqFt ? `${b.buildingSqFt.toLocaleString()} sq ft (${b.buildingFormat ?? 'commercial'} via Google Solar)` : 'Sq ft benchmarked'}, Local NNN Benchmark $${b.benchmarkRentPerSqFtAnnual}/sq ft/yr${b.perplexityRentRange ? ` (Perplexity: ${b.perplexityRentRange})` : ''}.`,
     `- Seller Baseline: Gross $${Math.round(gross).toLocaleString()}/yr, Reported SDE $${Math.round(sde).toLocaleString()}/yr, Rent $${Math.round(rent).toLocaleString()}/yr (${rentPct}% of gross), Utilities $${Math.round(utilities).toLocaleString()}/yr (${utilPct}% of gross), Lease Band ${leaseBand}, Deal Structure ${dealStructure}.`,
   ].join('\n');
 
@@ -469,7 +470,6 @@ export async function runSilentBovEnrichment(
           hudApiKey: process.env.HUD_API_KEY?.trim(),
           walkScoreApiKey: process.env.WALK_SCORE_API_KEY?.trim(),
           utilityRateApiKey: process.env.UTILITY_RATE_API_KEY?.trim(),
-          attomApiKey: process.env.ATTOM_API_KEY?.trim(),
           perplexityApiKey: process.env.PERPLEXITY_API_KEY?.trim(),
         },
         { includePerplexityResearch: hasPerplexityKey, fetchImpl }
@@ -533,7 +533,7 @@ export async function runSilentBovEnrichment(
 
     const telemetryRows: BovTelemetryRow[] = [];
     let liveProvidersCount = 0;
-    const totalProvidersChecked = 10; // Maps Places/Distance, Census, HUD SAFMR, Walk Score, Aerial 3D/Street, NREL Utility, Solar, ATTOM, Perplexity, Gemini
+    const totalProvidersChecked = 10; // Maps Places/Distance, Census, HUD SAFMR, Walk Score, Aerial 3D/Street, NREL/EIA Utility, Google Solar Footprint, Google Solar Offset, Perplexity Sonar, Gemini
 
     // ------------------------------------------------------------------
     // INDEX 1: Demand & Pricing Power (Census ACS + HUD SAFMR + Walk Score)
@@ -795,17 +795,21 @@ export async function runSilentBovEnrichment(
     });
 
     // ------------------------------------------------------------------
-    // INDEX 4: Real Estate, Lease & Market Comps (ATTOM Parcel + Perplexity Sonar)
+    // INDEX 4: Building Footprint & Retail NNN Comps (Google Solar + Google Places + Perplexity Sonar)
     // ------------------------------------------------------------------
-    const attomData = recon?.attomParcel?.status === 'live' ? recon.attomParcel.data : null;
     const perplexityData =
       recon?.perplexityResearch?.status === 'live' ? recon.perplexityResearch.data : null;
 
-    if (attomData) liveProvidersCount += 1;
+    const footprintAnalysis = detectBuildingFormatAndSqFt({
+      address: formattedAddress,
+      roofAreaSqFt: solarData?.roofAreaSqFt ?? null,
+    });
+    const solarFootprintLive = Boolean(solarData && solarData.roofAreaSqFt > 0);
+    if (solarFootprintLive) liveProvidersCount += 1;
     if (perplexityData) liveProvidersCount += 1;
 
-    const buildingSqFt = attomData?.buildingSqFt ?? null;
-    const yearBuilt = attomData?.yearBuilt ?? null;
+    const buildingSqFt = footprintAnalysis.estimatedSqFt;
+    const yearBuilt: number | null = null;
     const perplexityRentRange = perplexityData?.retailNnnRentRange ?? null;
     const perplexityMidpoint = parsePerplexityRentMidpoint(perplexityRentRange);
     const benchmarkRentPerSqFtAnnual =
@@ -814,8 +818,8 @@ export async function runSilentBovEnrichment(
     const buildingFitScore = Math.round(
       clamp(
         76 +
-          (buildingSqFt && buildingSqFt >= 2000 && buildingSqFt <= 6500 ? 12 : 0) +
-          (yearBuilt && yearBuilt >= 1995 ? 6 : yearBuilt && yearBuilt < 1975 ? -8 : 0) +
+          (buildingSqFt && buildingSqFt >= 1800 && buildingSqFt <= 6500 ? 10 : 0) +
+          (footprintAnalysis.buildingFormat === 'standalone' ? 6 : 2) +
           (perplexityData ? 4 : 0),
         45,
         96
@@ -823,12 +827,18 @@ export async function runSilentBovEnrichment(
     );
 
     telemetryRows.push({
-      provider: 'ATTOM Parcel & Tax',
-      signal: 'Building Footprint & Tax Assessment',
+      provider: 'Google Solar & Places Footprint',
+      signal: 'Building Sq Ft & Standalone vs. Strip-Center',
       value: buildingSqFt
-        ? `${buildingSqFt.toLocaleString()} sq ft${yearBuilt ? ` (Built ${yearBuilt})` : ''}${attomData?.marketTotalValue ? ` · $${attomData.marketTotalValue.toLocaleString()} est. value` : ''}`
+        ? `~${buildingSqFt.toLocaleString()} sq ft (${
+            footprintAnalysis.buildingFormat === 'standalone'
+              ? 'Standalone Building'
+              : footprintAnalysis.buildingFormat === 'strip_center'
+                ? 'Strip-Center Suite'
+                : 'Commercial Footprint'
+          })`
         : `~$${benchmarkRentPerSqFtAnnual}/sq ft regional retail NNN baseline`,
-      status: attomData ? 'live' : 'benchmark',
+      status: solarFootprintLive ? 'live' : 'benchmark',
     });
     telemetryRows.push({
       provider: 'Perplexity Sonar Market Comps',
@@ -917,14 +927,16 @@ export async function runSilentBovEnrichment(
         buildingLease: {
           indexScore: buildingFitScore,
           buildingSqFt,
+          roofAreaSqFt: solarData?.roofAreaSqFt ?? null,
+          buildingFormat: footprintAnalysis.buildingFormat,
           yearBuilt,
-          assessedTotalValue: attomData?.assessedTotalValue ?? null,
-          marketTotalValue: attomData?.marketTotalValue ?? null,
+          assessedTotalValue: null,
+          marketTotalValue: null,
           benchmarkRentPerSqFtAnnual,
           perplexityRentRange,
           perplexitySummary: perplexityData?.summary ?? null,
           localDemandSignals: perplexityData?.localDemandSignals ?? [],
-          attomLive: Boolean(attomData),
+          solarFootprintLive,
           perplexityLive: Boolean(perplexityData),
         },
       },

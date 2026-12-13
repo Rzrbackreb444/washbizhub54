@@ -1,4 +1,4 @@
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
@@ -12,9 +12,12 @@ import {
   Compass,
   Download,
   ExternalLink,
+  FileDown,
   FileSpreadsheet,
   KeyRound,
   Landmark,
+  Layers,
+  Loader2,
   Lock,
   LogOut,
   Mail,
@@ -25,6 +28,7 @@ import {
   Search,
   Share2,
   Sparkles,
+  Tag,
   Trash2,
   Upload,
   Users,
@@ -36,6 +40,8 @@ import {
   collection,
   deleteDoc,
   doc,
+  getDocs,
+  limit,
   onSnapshot,
   query,
   serverTimestamp,
@@ -71,6 +77,8 @@ import { lazyWithRetry } from '../../utils/lazyWithRetry';
 
 // Tab-level code splitting keeps the initial /broker chunk lean while loading heavy desks on demand
 const BrokerDeskView = lazyWithRetry(() => import('../BrokerDeskView'));
+const DealScoutOutreachTab = lazyWithRetry(() => import('./DealScoutOutreachTab'));
+const BuyerMandatesTab = lazyWithRetry(() => import('./BuyerMandatesTab'));
 const BuyersCrmTab = lazyWithRetry(() => import('./BuyersCrmTab'));
 const LiveDealDossierView = lazyWithRetry(() => import('../LiveDealDossierView'));
 const UnderwritingBovView = lazyWithRetry(() => import('../UnderwritingBovView'));
@@ -125,17 +133,43 @@ const PortfolioRevenueForecastChart = lazyWithRetry(
 );
 import { PORTFOLIO_DATE_RANGE_OPTIONS } from '../../components/PortfolioDateRangePicker';
 import PortfolioSummaryCards from '../../components/PortfolioSummaryCards';
+import PortfolioRoiCalculatorCard from '../../components/PortfolioRoiCalculatorCard';
 import PerformanceScoreInfoTooltip from '../../components/PerformanceScoreInfoTooltip';
 import CleanbiScoreInfoTooltip from '../../components/CleanbiScoreInfoTooltip';
 import PerformanceScoreSparkline from '../../components/PerformanceScoreSparkline';
 import { computeCleanbiScoreBreakdown } from '../../engines/cleanbi-scoring-breakdown';
 import {
+  buildMaintenanceHealthReport,
   buildPortfolioSummaryMetrics,
   type LocationPerformanceTier,
   type PortfolioDateRange,
   type PortfolioStoreMetric,
 } from '../../engines/portfolio-analytics';
+import {
+  DEFAULT_PORTFOLIO_ROI_ASSUMPTIONS,
+  evaluatePortfolioRoiProjection,
+  type PortfolioRoiAssumptions,
+} from '../../engines/portfolio-roi-projection';
 import { buildFilteredDashboardState } from '../../engines/portfolio-dashboard-metrics';
+import {
+  collectPortfolioTagFacets,
+  groupLocationsByTag,
+  LOCATION_TAG_GROUP_OPTIONS,
+  LOCATION_TAG_PRESET_GROUPS,
+  MAX_LOCATION_TAG_LENGTH,
+  MAX_LOCATION_TAGS,
+  normalizeLocationTag,
+  normalizeLocationTags,
+  planBatchTagUpdate,
+  UNTAGGED_GROUP_KEY,
+  type LocationTagCategory,
+  type LocationTagGroupMode,
+} from '../../engines/portfolio-tags';
+import {
+  buildLiveDealDossierSnapshotFromActiveDeal,
+  downloadPortfolioExecutivePdf,
+} from '../../lib/portfolioExecutivePdfExport';
+import type { SavedBrokerDossier } from '../../types/deal-dossier';
 import LocationStatusLegend, { LocationStatusBadge } from '../../components/LocationStatusLegend';
 import { useActiveDeal } from '../../context/ActiveDealContext';
 import { useOtpAuth } from '../../context/OtpAuthContext';
@@ -189,6 +223,8 @@ const NAV_ITEMS: {
   icon: typeof Building2;
 }[] = [
   { id: 'broker-desk', label: 'Broker Desk', shortLabel: 'Broker Desk', group: 'brokerage', icon: Briefcase },
+  { id: 'deal-scout', label: 'Deal Scout & Outreach', shortLabel: 'Deal Scout', group: 'brokerage', icon: Radar },
+  { id: 'buyer-mandates', label: 'Buyer Mandates & Auto-Matches', shortLabel: 'Buyer Mandates', group: 'brokerage', icon: Sparkles },
   { id: 'analytics', label: 'Analytics & Carts', shortLabel: 'Analytics', group: 'brokerage', icon: BarChart3 },
   { id: 'buyers-crm', label: 'Buyers CRM', shortLabel: 'Buyers CRM', group: 'brokerage', icon: Users },
   { id: 'deal-dossier', label: 'Live Deal Dossier', shortLabel: 'Deal Dossier', group: 'brokerage', icon: Radar },
@@ -220,7 +256,17 @@ export default function BrokerWorkspaceApp({
   authReady,
   isAdmin,
 }: BrokerWorkspaceAppProps) {
-  const { syncPortfolio, syncedLocation } = useActiveDeal();
+  const {
+    syncPortfolio,
+    syncedLocation,
+    simProInput,
+    simProOutput,
+    pricing,
+    confidenceBreakdown,
+    waterAudit,
+    utilityRates,
+    censusDemographics,
+  } = useActiveDeal();
   const { otpUser, isOtpAuthenticated, openAuthModal, logoutOtp, getUnifiedAuthToken } =
     useOtpAuth();
   const getIdToken = useCallback(async () => {
@@ -237,6 +283,8 @@ export default function BrokerWorkspaceApp({
   const [section, setSection] = useState<WorkspaceSection>(() => {
     const params = new URLSearchParams(window.location.search);
     const requestedTab = params.get('tab');
+    if (requestedTab === 'deal-scout') return 'deal-scout';
+    if (requestedTab === 'buyer-mandates') return 'buyer-mandates';
     if (requestedTab === 'analytics') return 'analytics';
     if (requestedTab === 'buyers-crm') return 'buyers-crm';
     if (requestedTab === 'deal-dossier') return 'deal-dossier';
@@ -253,6 +301,8 @@ export default function BrokerWorkspaceApp({
   const [dossierPrefillDeal, setDossierPrefillDeal] = useState<BrokerDeal | null>(null);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [locationStatusFilter, setLocationStatusFilter] = useState<LocationStatusFilter>('all');
+  const [locationTagFilter, setLocationTagFilter] = useState<string>('all');
+  const [locationGroupMode, setLocationGroupMode] = useState<LocationTagGroupMode>('none');
   const [locationSort, setLocationSort] = useState<LocationSortConfig | null>(null);
   const [equipmentFilter, setEquipmentFilter] = useState<'all' | EquipmentStatus>('all');
   const [activeModal, setActiveModal] = useState<
@@ -263,9 +313,15 @@ export default function BrokerWorkspaceApp({
   const [selectedMapStoreId, setSelectedMapStoreId] = useState<string | null>(null);
   const [selectedMaintenanceStoreId, setSelectedMaintenanceStoreId] = useState<string>('all');
   const [portfolioDateRange, setPortfolioDateRange] = useState<PortfolioDateRange>('all');
+  const [roiAssumptions, setRoiAssumptions] = useState<PortfolioRoiAssumptions>(
+    DEFAULT_PORTFOLIO_ROI_ASSUMPTIONS
+  );
+  const [exportingExecutivePdf, setExportingExecutivePdf] = useState<boolean>(false);
   const [selectedLocationIds, setSelectedLocationIds] = useState<string[]>([]);
   const [batchTargetStatus, setBatchTargetStatus] = useState<LocationStatus>('maintenance');
+  const [batchTagInput, setBatchTagInput] = useState<string>('');
   const [batchUpdatingStatus, setBatchUpdatingStatus] = useState<boolean>(false);
+  const [batchTagging, setBatchTagging] = useState<boolean>(false);
   const [batchDeletingLocations, setBatchDeletingLocations] = useState<boolean>(false);
   const [confirmingBatchDelete, setConfirmingBatchDelete] = useState<boolean>(false);
   const [batchActionError, setBatchActionError] = useState<string | null>(null);
@@ -278,6 +334,9 @@ export default function BrokerWorkspaceApp({
   const [locAddress, setLocAddress] = useState<string>('');
   const [locStatus, setLocStatus] = useState<LocationStatus>('active');
   const [locRent, setLocRent] = useState<string>('');
+  const [locTags, setLocTags] = useState<string[]>([]);
+  const [locTagCategory, setLocTagCategory] = useState<LocationTagCategory>('region');
+  const [locTagDraft, setLocTagDraft] = useState<string>('');
 
   // Equipment form state
   const [eqLocationId, setEqLocationId] = useState<string>('');
@@ -334,6 +393,10 @@ export default function BrokerWorkspaceApp({
               monthlyRent: Number(d.monthlyRent ?? 0),
               createdAt: timestampToIso(d.createdAt),
             };
+            const parsedTags = normalizeLocationTags(d.tags);
+            if (parsedTags.length > 0) {
+              record.tags = parsedTags;
+            }
             if (typeof d.cleanbiScore === 'number' && Number.isFinite(d.cleanbiScore)) {
               record.cleanbiScore = d.cleanbiScore;
             }
@@ -457,6 +520,16 @@ export default function BrokerWorkspaceApp({
     [portfolioMetrics.stores]
   );
 
+  const portfolioTagFacets = useMemo(
+    () => collectPortfolioTagFacets(locations),
+    [locations]
+  );
+
+  const untaggedLocationsCount = useMemo(
+    () => locations.filter((loc) => !loc.tags || loc.tags.length === 0).length,
+    [locations]
+  );
+
   const dashboardState = useMemo(
     () =>
       buildFilteredDashboardState({
@@ -464,21 +537,50 @@ export default function BrokerWorkspaceApp({
         equipment,
         searchQuery,
         locationStatusFilter,
+        locationTagFilter,
         equipmentFilter,
       }),
-    [locations, equipment, searchQuery, locationStatusFilter, equipmentFilter]
+    [locations, equipment, searchQuery, locationStatusFilter, locationTagFilter, equipmentFilter]
   );
 
   const { filteredLocations, filteredEquipment, chartEquipment, kpis: metrics } = dashboardState;
+
+  const portfolioRoiProjection = useMemo(
+    () =>
+      evaluatePortfolioRoiProjection(filteredLocations, chartEquipment, roiAssumptions, {
+        syncedAddress: syncedLocation?.address ?? null,
+        syncedCleanbiScore: syncedLocation?.score ?? null,
+        dateRange: portfolioDateRange,
+      }),
+    [
+      filteredLocations,
+      chartEquipment,
+      roiAssumptions,
+      syncedLocation?.address,
+      syncedLocation?.score,
+      portfolioDateRange,
+    ]
+  );
+
+  const portfolioMaintenanceReport = useMemo(
+    () => buildMaintenanceHealthReport(filteredLocations, chartEquipment, 'all'),
+    [filteredLocations, chartEquipment]
+  );
 
   const sortedFilteredLocations = useMemo(
     () => sortLocations(filteredLocations, locationSort, performanceScoreByLocationId),
     [filteredLocations, locationSort, performanceScoreByLocationId]
   );
 
+  const groupedLocations = useMemo(
+    () => groupLocationsByTag(sortedFilteredLocations, locationGroupMode),
+    [sortedFilteredLocations, locationGroupMode]
+  );
+
   const resetPortfolioFilters = useCallback(() => {
     setSearchQuery('');
     setLocationStatusFilter('all');
+    setLocationTagFilter('all');
     setEquipmentFilter('all');
   }, []);
 
@@ -706,6 +808,9 @@ export default function BrokerWorkspaceApp({
     setLocAddress('');
     setLocStatus('active');
     setLocRent('');
+    setLocTags([]);
+    setLocTagCategory('region');
+    setLocTagDraft('');
     setActiveModal('location');
   }
 
@@ -717,7 +822,45 @@ export default function BrokerWorkspaceApp({
     setLocAddress(prefilled.address);
     setLocStatus(prefilled.status);
     setLocRent(prefilled.monthlyRentInput);
+    setLocTags(prefilled.tags ?? []);
+    setLocTagCategory('region');
+    setLocTagDraft('');
     setActiveModal('location');
+  }
+
+  function toggleModalLocationTag(rawTag: string): void {
+    const normalized = normalizeLocationTag(rawTag);
+    if (!normalized) return;
+    setLocTags((prev) => {
+      const exists = prev.some((t) => t.toLowerCase() === normalized.toLowerCase());
+      if (exists) {
+        return prev.filter((t) => t.toLowerCase() !== normalized.toLowerCase());
+      }
+      if (prev.length >= MAX_LOCATION_TAGS) return prev;
+      return [...prev, normalized];
+    });
+  }
+
+  function addDraftLocationTag(): void {
+    const raw = locTagDraft.trim();
+    if (!raw) return;
+    const hasExplicitPrefix = raw.includes(':');
+    const prefix =
+      hasExplicitPrefix || locTagCategory === 'custom'
+        ? ''
+        : locTagCategory === 'region'
+          ? 'Region: '
+          : locTagCategory === 'franchise'
+            ? 'Franchise: '
+            : 'Tier: ';
+    const candidate = normalizeLocationTag(`${prefix}${raw}`);
+    if (!candidate) return;
+    setLocTags((prev) => {
+      if (prev.some((t) => t.toLowerCase() === candidate.toLowerCase())) return prev;
+      if (prev.length >= MAX_LOCATION_TAGS) return prev;
+      return [...prev, candidate];
+    });
+    setLocTagDraft('');
   }
 
   function closeLocationModal(): void {
@@ -746,6 +889,7 @@ export default function BrokerWorkspaceApp({
       address: locAddress,
       status: locStatus,
       monthlyRentInput: locRent,
+      tags: locTags,
     });
     if (!validated.ok) {
       setFormError(validated.error);
@@ -761,6 +905,7 @@ export default function BrokerWorkspaceApp({
           address: validated.data.address,
           status: validated.data.status,
           monthlyRent: validated.data.monthlyRent,
+          tags: validated.data.tags,
           updatedAt: serverTimestamp(),
         });
         setEditingLocationId(null);
@@ -775,6 +920,7 @@ export default function BrokerWorkspaceApp({
           address: validated.data.address,
           status: validated.data.status,
           monthlyRent: validated.data.monthlyRent,
+          tags: validated.data.tags,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
@@ -895,6 +1041,102 @@ export default function BrokerWorkspaceApp({
     );
   }
 
+  async function handleExportExecutivePdf(): Promise<void> {
+    if (exportingExecutivePdf) return;
+    setExportingExecutivePdf(true);
+    try {
+      let savedDossiers: SavedBrokerDossier[] = [];
+      if (isAdmin) {
+        try {
+          const dossiersSnap = await getDocs(
+            query(
+              collection(db, 'broker_dossiers'),
+              where('workspaceScope', '==', WORKSPACE_SCOPE),
+              limit(25)
+            )
+          );
+          savedDossiers = dossiersSnap.docs
+            .map((snap): SavedBrokerDossier => {
+              const d = snap.data() as Record<string, unknown>;
+              return {
+                id: snap.id,
+                address: String(d.address ?? ''),
+                formattedAddress: String(d.formattedAddress ?? d.address ?? ''),
+                city: String(d.city ?? ''),
+                state: String(d.state ?? ''),
+                zipCode: String(d.zipCode ?? ''),
+                crmSyncStatus:
+                  d.crmSyncStatus === 'pushed_to_gse'
+                    ? 'pushed_to_gse'
+                    : 'washbizhub_only',
+                gseDealId: String(d.gseDealId ?? ''),
+                cleanbiGrade: String(d.cleanbiGrade ?? 'C'),
+                cleanbiScore: Number(d.cleanbiScore ?? 0),
+                askingPrice: Number(d.askingPrice ?? 0),
+                claimedAnnualGross: Number(d.claimedAnnualGross ?? 0),
+                verifiedAnnualSde: Number(d.verifiedAnnualSde ?? 0),
+                sba7aDscr: Number(d.sba7aDscr ?? 0),
+                rentToRevenuePercent: Number(d.rentToRevenuePercent ?? 0),
+                capexRetoolRisk:
+                  d.capexRetoolRisk === 'critical' ||
+                  d.capexRetoolRisk === 'high' ||
+                  d.capexRetoolRisk === 'moderate'
+                    ? d.capexRetoolRisk
+                    : 'low',
+                activeStrategyMode:
+                  d.activeStrategyMode === 'seller' ||
+                  d.activeStrategyMode === 'exit_strategy' ||
+                  d.activeStrategyMode === 'consulting'
+                    ? d.activeStrategyMode
+                    : 'buyer',
+                strategyHeadline: String(d.strategyHeadline ?? ''),
+                notes: String(d.notes ?? ''),
+                createdAt: timestampToIso(d.createdAt),
+                updatedAt: timestampToIso(d.updatedAt),
+              };
+            })
+            .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+        } catch (err) {
+          handleFirestoreError(err, OperationType.LIST, 'broker_dossiers');
+        }
+      }
+
+      const activeDateOption = PORTFOLIO_DATE_RANGE_OPTIONS.find(
+        (opt) => opt.id === portfolioDateRange
+      );
+      const liveDealDossier = buildLiveDealDossierSnapshotFromActiveDeal({
+        syncedLocation,
+        simProInput,
+        simProOutput,
+        pricing,
+        confidenceBreakdown,
+        waterAudit,
+        utilityRates,
+        censusDemographics,
+      });
+
+      const filename = downloadPortfolioExecutivePdf({
+        portfolioTitle: 'My Stores Portfolio & Live Deal Dossier',
+        preparedFor: effectiveBrokerEmail || 'Portfolio Principal',
+        dateRangeLabel: activeDateOption?.label ?? 'All Time',
+        isSubsetFiltered: dashboardState.isFiltered,
+        totalPortfolioLocationCount: locations.length,
+        projection: portfolioRoiProjection,
+        maintenanceReport: portfolioMaintenanceReport,
+        liveDealDossier,
+        savedDossiers,
+      });
+
+      setPortfolioNotice(
+        `Downloaded executive PDF report (${portfolioRoiProjection.includedLocationCount} modeled location${
+          portfolioRoiProjection.includedLocationCount === 1 ? '' : 's'
+        } + live deal dossier metrics) to ${filename}.`
+      );
+    } finally {
+      setExportingExecutivePdf(false);
+    }
+  }
+
   async function handleBulkImportLocations(rows: ParsedLocationImportRow[]): Promise<void> {
     const CHUNK_SIZE = 400;
     try {
@@ -925,7 +1167,7 @@ export default function BrokerWorkspaceApp({
     }
   }
 
-  const batchBusy = batchUpdatingStatus || batchDeletingLocations;
+  const batchBusy = batchUpdatingStatus || batchTagging || batchDeletingLocations;
 
   async function handleBatchUpdateLocationStatus(): Promise<void> {
     if (batchBusy || selectedLocationIds.length === 0) return;
@@ -967,6 +1209,56 @@ export default function BrokerWorkspaceApp({
       handleFirestoreError(err, OperationType.WRITE, 'locations');
     } finally {
       setBatchUpdatingStatus(false);
+    }
+  }
+
+  async function handleBatchApplyLocationTag(mode: 'add' | 'remove' = 'add'): Promise<void> {
+    if (batchBusy || selectedLocationIds.length === 0) return;
+    const plan = planBatchTagUpdate(locations, selectedLocationIds, batchTagInput, mode);
+    if (!plan.tag) {
+      setBatchActionError('Enter or select a tag (e.g., Region: Southwest or Tier: Flagship (A)).');
+      return;
+    }
+    if (plan.updates.length === 0) {
+      setBatchActionError(null);
+      setPortfolioNotice(
+        mode === 'add'
+          ? `All selected stores already carry "${plan.tag}"${plan.skippedAtLimitCount > 0 ? ` (${plan.skippedAtLimitCount} at ${MAX_LOCATION_TAGS}-tag limit)` : ''}.`
+          : `None of the selected stores had tag "${plan.tag}".`
+      );
+      return;
+    }
+
+    setBatchTagging(true);
+    setBatchActionError(null);
+    try {
+      const CHUNK_SIZE = 400;
+      for (let i = 0; i < plan.updates.length; i += CHUNK_SIZE) {
+        const chunk = plan.updates.slice(i, i + CHUNK_SIZE);
+        const batch = writeBatch(db);
+        for (const entry of chunk) {
+          batch.update(doc(db, 'locations', entry.locationId), {
+            tags: entry.nextTags,
+            updatedAt: serverTimestamp(),
+          });
+        }
+        await batch.commit();
+      }
+      setBatchTagInput('');
+      setPortfolioNotice(
+        `${mode === 'add' ? 'Tagged' : 'Removed tag from'} ${plan.updates.length} store${
+          plan.updates.length === 1 ? '' : 's'
+        } with "${plan.tag}".`
+      );
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Failed to update tags on selected locations.';
+      setBatchActionError(msg);
+      handleFirestoreError(err, OperationType.WRITE, 'locations');
+    } finally {
+      setBatchTagging(false);
     }
   }
 
@@ -1301,9 +1593,15 @@ export default function BrokerWorkspaceApp({
                   setDossierPrefillDeal(deal);
                   setSection('deal-dossier');
                 }}
-                onOpenPublicBuyers={() => navigateTo('/buy-a-laundromat')}
+                onOpenPublicBuyers={() => navigateTo('/buy')}
                 onOpenPublicSellers={() => navigateTo('/sell-your-laundromat')}
               />
+            )}
+            {section === 'deal-scout' && (
+              <DealScoutOutreachTab getIdToken={getIdToken} onNavigate={navigateTo} />
+            )}
+            {section === 'buyer-mandates' && (
+              <BuyerMandatesTab getIdToken={getIdToken} onNavigate={navigateTo} />
             )}
             {section === 'analytics' && (
               <AnalyticsCommandView getIdToken={getIdToken} />
@@ -1400,6 +1698,19 @@ export default function BrokerWorkspaceApp({
                     >
                       <Download className="w-4 h-4 text-[#C8A661]" aria-hidden="true" />
                       <span>Export CSV</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleExportExecutivePdf()}
+                      disabled={exportingExecutivePdf}
+                      className="min-h-[40px] px-3.5 py-2 rounded-md border border-[#C8A661]/60 bg-[#C8A661]/15 text-[#0A1628] text-sm font-semibold hover:bg-[#C8A661]/25 disabled:opacity-50 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                    >
+                      {exportingExecutivePdf ? (
+                        <Loader2 className="w-4 h-4 animate-spin text-[#0A1628]" aria-hidden="true" />
+                      ) : (
+                        <FileDown className="w-4 h-4 text-[#0A1628]" aria-hidden="true" />
+                      )}
+                      <span>{exportingExecutivePdf ? 'Generating...' : 'Executive PDF'}</span>
                     </button>
                     <button
                       type="button"
@@ -1566,6 +1877,75 @@ export default function BrokerWorkspaceApp({
                       </div>
                     </div>
 
+                    {portfolioTagFacets.length > 0 && (
+                      <div
+                        role="group"
+                        aria-label="Filter portfolio by location tag"
+                        data-testid="my-stores-tag-filter-bar"
+                        className="flex flex-wrap items-center gap-1.5 pt-1"
+                      >
+                        <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 mr-1">
+                          <Tag className="w-3.5 h-3.5 text-[#1B7A78]" aria-hidden="true" />
+                          <span>Tags:</span>
+                        </span>
+                        <button
+                          type="button"
+                          data-testid="location-tag-filter-all"
+                          onClick={() => setLocationTagFilter('all')}
+                          className={`min-h-[32px] px-2.5 py-1 rounded-md text-xs font-medium transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer ${
+                            locationTagFilter === 'all'
+                              ? 'bg-[#0A1628] text-white'
+                              : 'bg-slate-100 text-slate-600 hover:text-[#0A1628]'
+                          }`}
+                        >
+                          All Tags ({locations.length})
+                        </button>
+                        {portfolioTagFacets.map((facet) => (
+                          <button
+                            key={facet.tag}
+                            type="button"
+                            data-testid={`location-tag-filter-${facet.tag}`}
+                            onClick={() =>
+                              setLocationTagFilter((prev) =>
+                                prev.toLowerCase() === facet.tag.toLowerCase() ? 'all' : facet.tag
+                              )
+                            }
+                            className={`min-h-[32px] px-2.5 py-1 rounded-md text-xs font-medium transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer ${
+                              locationTagFilter.toLowerCase() === facet.tag.toLowerCase()
+                                ? 'bg-[#1B7A78] text-white'
+                                : 'bg-white border border-slate-200 text-slate-700 hover:border-slate-300 hover:text-[#0A1628]'
+                            }`}
+                          >
+                            {facet.tag}{' '}
+                            <span className="font-mono tabular-nums opacity-75">
+                              ({facet.count})
+                            </span>
+                          </button>
+                        ))}
+                        {untaggedLocationsCount > 0 && (
+                          <button
+                            type="button"
+                            data-testid="location-tag-filter-untagged"
+                            onClick={() =>
+                              setLocationTagFilter((prev) =>
+                                prev === UNTAGGED_GROUP_KEY ? 'all' : UNTAGGED_GROUP_KEY
+                              )
+                            }
+                            className={`min-h-[32px] px-2.5 py-1 rounded-md text-xs font-medium transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer ${
+                              locationTagFilter === UNTAGGED_GROUP_KEY
+                                ? 'bg-[#0A1628] text-white'
+                                : 'bg-white border border-slate-200 text-slate-500 hover:border-slate-300 hover:text-[#0A1628]'
+                            }`}
+                          >
+                            Untagged{' '}
+                            <span className="font-mono tabular-nums opacity-75">
+                              ({untaggedLocationsCount})
+                            </span>
+                          </button>
+                        )}
+                      </div>
+                    )}
+
                     {dashboardState.isFiltered && (
                       <div
                         data-testid="my-stores-active-filter-bar"
@@ -1657,6 +2037,18 @@ export default function BrokerWorkspaceApp({
                   onOpenCleanbiProspector={() => setSection('cleanbi')}
                 />
 
+                {/* Interactive Multi-Store ROI & Cash-Flow Projection Calculator */}
+                <PortfolioRoiCalculatorCard
+                  projection={portfolioRoiProjection}
+                  assumptions={roiAssumptions}
+                  onChangeAssumptions={setRoiAssumptions}
+                  onExportExecutivePdf={() => void handleExportExecutivePdf()}
+                  exportingPdf={exportingExecutivePdf}
+                  isSubsetFiltered={dashboardState.isFiltered}
+                  totalPortfolioLocationCount={locations.length}
+                  onAddLocation={openLocationModal}
+                />
+
                 {/* Locations */}
                 <section className="space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1666,20 +2058,65 @@ export default function BrokerWorkspaceApp({
                         <button
                           type="button"
                           onClick={() => setLocationStatusFilter('all')}
-                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-[#0A1628]/20 bg-[#F8FAFC] text-xs font-medium text-[#0A1628] hover:bg-slate-100 whitespace-nowrap"
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-[#0A1628]/20 bg-[#F8FAFC] text-xs font-medium text-[#0A1628] hover:bg-slate-100 whitespace-nowrap cursor-pointer"
                         >
                           <span>Status: {LOCATION_STATUS_LABELS[locationStatusFilter]}</span>
                           <X className="w-3 h-3 text-slate-500" aria-hidden="true" />
                         </button>
                       )}
+                      {locationTagFilter !== 'all' && (
+                        <button
+                          type="button"
+                          onClick={() => setLocationTagFilter('all')}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-[#1B7A78]/30 bg-[#1B7A78]/10 text-xs font-medium text-[#0A1628] hover:bg-[#1B7A78]/15 whitespace-nowrap cursor-pointer"
+                        >
+                          <span>
+                            Tag:{' '}
+                            {locationTagFilter === UNTAGGED_GROUP_KEY
+                              ? 'Untagged'
+                              : locationTagFilter}
+                          </span>
+                          <X className="w-3 h-3 text-slate-500" aria-hidden="true" />
+                        </button>
+                      )}
                     </div>
-                    <span className="text-xs text-slate-500 font-mono tabular-nums">
-                      {filteredLocations.length}
-                      {locationStatusFilter !== 'all' || searchQuery.trim()
-                        ? ` of ${locations.length}`
-                        : ''}{' '}
-                      shown
-                    </span>
+
+                    <div className="flex flex-wrap items-center gap-3">
+                      <div
+                        role="group"
+                        aria-label="Group locations by tag category"
+                        className="inline-flex items-center p-1 bg-slate-100 rounded-md max-w-full overflow-x-auto"
+                      >
+                        <span className="inline-flex items-center gap-1 px-2 text-[11px] font-medium text-slate-500 whitespace-nowrap shrink-0">
+                          <Layers className="w-3 h-3 text-[#1B7A78]" aria-hidden="true" />
+                          <span>Group:</span>
+                        </span>
+                        {LOCATION_TAG_GROUP_OPTIONS.map((opt) => (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            data-testid={`locations-group-by-${opt.id}`}
+                            onClick={() => setLocationGroupMode(opt.id)}
+                            className={`min-h-[30px] px-2.5 py-1 text-xs font-medium rounded transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer ${
+                              locationGroupMode === opt.id
+                                ? 'bg-[#0A1628] text-white'
+                                : 'text-slate-600 hover:text-[#0A1628]'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+                      <span className="text-xs text-slate-500 font-mono tabular-nums whitespace-nowrap">
+                        {filteredLocations.length}
+                        {locationStatusFilter !== 'all' ||
+                        locationTagFilter !== 'all' ||
+                        searchQuery.trim()
+                          ? ` of ${locations.length}`
+                          : ''}{' '}
+                        shown
+                      </span>
+                    </div>
                   </div>
 
                   {selectedLocationIds.length > 0 && (
@@ -1733,6 +2170,47 @@ export default function BrokerWorkspaceApp({
                           >
                             {batchUpdatingStatus ? 'Updating...' : 'Apply Status'}
                           </button>
+                          <div className="inline-flex items-center gap-1.5">
+                            <input
+                              type="text"
+                              list="wbh-location-tag-suggestions"
+                              maxLength={MAX_LOCATION_TAG_LENGTH}
+                              value={batchTagInput}
+                              disabled={batchBusy}
+                              onChange={(e) => {
+                                setBatchActionError(null);
+                                setBatchTagInput(e.target.value);
+                              }}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                  e.preventDefault();
+                                  void handleBatchApplyLocationTag('add');
+                                }
+                              }}
+                              aria-label="Tag to apply to selected locations"
+                              placeholder="Region: Southwest"
+                              className="min-h-[36px] w-40 px-2.5 py-1.5 rounded-md border border-slate-300 bg-white text-xs text-[#0A1628] focus:outline-none focus:ring-2 focus:ring-[#C8A661]"
+                            />
+                            <datalist id="wbh-location-tag-suggestions">
+                              {LOCATION_TAG_PRESET_GROUPS.flatMap((grp) => grp.presets).map(
+                                (preset) => (
+                                  <option key={preset} value={preset} />
+                                )
+                              )}
+                              {portfolioTagFacets.map((facet) => (
+                                <option key={`existing-${facet.tag}`} value={facet.tag} />
+                              ))}
+                            </datalist>
+                            <button
+                              type="button"
+                              data-testid="batch-apply-tag-btn"
+                              disabled={batchBusy || !batchTagInput.trim()}
+                              onClick={() => void handleBatchApplyLocationTag('add')}
+                              className="min-h-[36px] px-3 py-1.5 rounded-md border border-[#1B7A78]/40 bg-[#1B7A78]/10 hover:bg-[#1B7A78]/20 disabled:opacity-50 text-[#0A1628] text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+                            >
+                              {batchTagging ? 'Tagging...' : 'Add Tag'}
+                            </button>
+                          </div>
                           {isAdmin && (
                             <button
                               type="button"
@@ -2028,15 +2506,24 @@ export default function BrokerWorkspaceApp({
                                 className="py-8 px-4 text-center text-xs text-slate-500"
                               >
                                 <span>
-                                  {locationStatusFilter !== 'all'
-                                    ? `No saved locations currently have status "${LOCATION_STATUS_LABELS[locationStatusFilter]}".`
-                                    : 'No saved locations match your current search filter.'}
+                                  {locationTagFilter !== 'all'
+                                    ? `No saved locations match tag "${
+                                        locationTagFilter === UNTAGGED_GROUP_KEY
+                                          ? 'Untagged'
+                                          : locationTagFilter
+                                      }".`
+                                    : locationStatusFilter !== 'all'
+                                      ? `No saved locations currently have status "${LOCATION_STATUS_LABELS[locationStatusFilter]}".`
+                                      : 'No saved locations match your current search filter.'}
                                 </span>
-                                {locationStatusFilter !== 'all' && (
+                                {(locationStatusFilter !== 'all' || locationTagFilter !== 'all') && (
                                   <button
                                     type="button"
-                                    onClick={() => setLocationStatusFilter('all')}
-                                    className="ml-2 font-semibold text-[#0A1628] underline underline-offset-4 hover:text-[#C8A661]"
+                                    onClick={() => {
+                                      setLocationStatusFilter('all');
+                                      setLocationTagFilter('all');
+                                    }}
+                                    className="ml-2 font-semibold text-[#0A1628] underline underline-offset-4 hover:text-[#C8A661] cursor-pointer"
                                   >
                                     Show all locations
                                   </button>
@@ -2044,59 +2531,115 @@ export default function BrokerWorkspaceApp({
                               </td>
                             </tr>
                           ) : (
-                            sortedFilteredLocations.map((loc) => {
-                              const isSelected = selectedLocationIds.includes(loc.id);
-                              const storeMetric = storeMetricsByLocationId.get(loc.id);
-                              const perfScore = storeMetric?.performanceScore ?? 0;
-                              const perfTier: LocationPerformanceTier =
-                                storeMetric?.performanceTier ?? 'At Risk';
-                              const perfTierClass =
-                                perfTier === 'Top Performer'
-                                  ? 'text-emerald-700'
-                                  : perfTier === 'Strong'
-                                  ? 'text-[#1D8F8C]'
-                                  : perfTier === 'Watch'
-                                  ? 'text-amber-700'
-                                  : 'text-red-700';
-                              const compactRev =
-                                storeMetric && storeMetric.monthlyRevenue >= 1_000
-                                  ? `$${(storeMetric.monthlyRevenue / 1_000).toFixed(1).replace(/\.0$/, '')}k/mo`
-                                  : storeMetric
-                                  ? `$${storeMetric.monthlyRevenue}/mo`
-                                  : '$0/mo';
-                              const breakdownTitle = storeMetric
-                                ? `Performance ${storeMetric.performanceScore}/100 (${storeMetric.performanceTier}) — CLEANBI ${storeMetric.cleanbiScore} (${storeMetric.performanceBreakdown.cleanbiComponent}/50 pts), Monthly Revenue ${formatCurrency(storeMetric.monthlyRevenue)} (${storeMetric.performanceBreakdown.revenueComponent}/35 pts), Rent Ratio ${storeMetric.rentToRevenuePercent.toFixed(1)}% (${storeMetric.performanceBreakdown.efficiencyComponent}/15 pts)`
-                                : 'Performance Score based on CLEANBI score and store revenue';
-                              return (
-                                <tr
-                                  key={loc.id}
-                                  className={
-                                    isSelected
-                                      ? 'bg-[#0A1628]/[0.04] hover:bg-[#0A1628]/[0.06]'
-                                      : 'hover:bg-slate-50/70'
-                                  }
-                                >
-                                  <td className="py-3 pl-4 pr-2 w-10">
-                                    <input
-                                      type="checkbox"
-                                      data-testid={`location-select-${loc.id}`}
-                                      aria-label={`Select ${loc.name}`}
-                                      checked={isSelected}
-                                      disabled={batchBusy}
-                                      onChange={() => {
-                                        setBatchActionError(null);
-                                        setSelectedLocationIds((prev) =>
-                                          toggleLocationSelection(prev, loc.id)
-                                        );
-                                      }}
-                                      className="h-4 w-4 rounded border-slate-300 text-[#0A1628] accent-[#0A1628] cursor-pointer focus:ring-2 focus:ring-[#C8A661]"
-                                    />
-                                  </td>
-                                  <td className="py-3 px-4 font-medium text-[#0A1628]">{loc.name}</td>
-                                  <td className="py-3 px-4 text-slate-600">{loc.address}</td>
-                                  <td className="py-3 px-4">
-                                    <LocationStatusBadge status={loc.status} />
-                                  </td>
+                            groupedLocations.map((group) => (
+                              <Fragment key={group.groupKey}>
+                                {locationGroupMode !== 'none' && (
+                                  <tr
+                                    data-testid={`location-group-header-${group.groupKey}`}
+                                    className="bg-[#F8FAFC] border-y border-slate-200"
+                                  >
+                                    <td colSpan={7} className="py-2.5 px-4">
+                                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                                        <div className="inline-flex items-center gap-2">
+                                          <span className="font-semibold text-[#0A1628]">
+                                            {group.groupLabel}
+                                          </span>
+                                          <span className="text-slate-400" aria-hidden="true">·</span>
+                                          <span className="text-slate-500">
+                                            {group.categoryLabel}
+                                          </span>
+                                        </div>
+                                        <div className="font-mono tabular-nums text-slate-600 flex items-center gap-3">
+                                          <span>
+                                            {group.locations.length} store
+                                            {group.locations.length === 1 ? '' : 's'} ({group.activeCount}{' '}
+                                            active)
+                                          </span>
+                                          <span className="text-slate-300" aria-hidden="true">·</span>
+                                          <span className="font-semibold text-[#0A1628]">
+                                            {formatCurrency(group.totalMonthlyRent)}/mo rent
+                                          </span>
+                                        </div>
+                                      </div>
+                                    </td>
+                                  </tr>
+                                )}
+                                {group.locations.map((loc) => {
+                                  const isSelected = selectedLocationIds.includes(loc.id);
+                                  const storeMetric = storeMetricsByLocationId.get(loc.id);
+                                  const perfScore = storeMetric?.performanceScore ?? 0;
+                                  const perfTier: LocationPerformanceTier =
+                                    storeMetric?.performanceTier ?? 'At Risk';
+                                  const perfTierClass =
+                                    perfTier === 'Top Performer'
+                                      ? 'text-emerald-700'
+                                      : perfTier === 'Strong'
+                                      ? 'text-[#1D8F8C]'
+                                      : perfTier === 'Watch'
+                                      ? 'text-amber-700'
+                                      : 'text-red-700';
+                                  const compactRev =
+                                    storeMetric && storeMetric.monthlyRevenue >= 1_000
+                                      ? `$${(storeMetric.monthlyRevenue / 1_000).toFixed(1).replace(/\.0$/, '')}k/mo`
+                                      : storeMetric
+                                      ? `$${storeMetric.monthlyRevenue}/mo`
+                                      : '$0/mo';
+                                  const breakdownTitle = storeMetric
+                                    ? `Performance ${storeMetric.performanceScore}/100 (${storeMetric.performanceTier}) — CLEANBI ${storeMetric.cleanbiScore} (${storeMetric.performanceBreakdown.cleanbiComponent}/50 pts), Monthly Revenue ${formatCurrency(storeMetric.monthlyRevenue)} (${storeMetric.performanceBreakdown.revenueComponent}/35 pts), Rent Ratio ${storeMetric.rentToRevenuePercent.toFixed(1)}% (${storeMetric.performanceBreakdown.efficiencyComponent}/15 pts)`
+                                    : 'Performance Score based on CLEANBI score and store revenue';
+                                  const locDisplayTags = loc.tags ?? [];
+                                  return (
+                                    <tr
+                                      key={loc.id}
+                                      className={
+                                        isSelected
+                                          ? 'bg-[#0A1628]/[0.04] hover:bg-[#0A1628]/[0.06]'
+                                          : 'hover:bg-slate-50/70'
+                                      }
+                                    >
+                                      <td className="py-3 pl-4 pr-2 w-10">
+                                        <input
+                                          type="checkbox"
+                                          data-testid={`location-select-${loc.id}`}
+                                          aria-label={`Select ${loc.name}`}
+                                          checked={isSelected}
+                                          disabled={batchBusy}
+                                          onChange={() => {
+                                            setBatchActionError(null);
+                                            setSelectedLocationIds((prev) =>
+                                              toggleLocationSelection(prev, loc.id)
+                                            );
+                                          }}
+                                          className="h-4 w-4 rounded border-slate-300 text-[#0A1628] accent-[#0A1628] cursor-pointer focus:ring-2 focus:ring-[#C8A661]"
+                                        />
+                                      </td>
+                                      <td className="py-3 px-4 font-medium text-[#0A1628]">
+                                        <div>{loc.name}</div>
+                                        {locDisplayTags.length > 0 && (
+                                          <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] font-normal text-slate-500">
+                                            {locDisplayTags.map((tag, tagIdx) => (
+                                              <span key={tag} className="inline-flex items-center gap-1.5">
+                                                {tagIdx > 0 && (
+                                                  <span aria-hidden="true" className="text-slate-300">
+                                                    ·
+                                                  </span>
+                                                )}
+                                                <button
+                                                  type="button"
+                                                  onClick={() => setLocationTagFilter(tag)}
+                                                  className="hover:text-[#1B7A78] hover:underline underline-offset-2 cursor-pointer"
+                                                >
+                                                  {tag}
+                                                </button>
+                                              </span>
+                                            ))}
+                                          </div>
+                                        )}
+                                      </td>
+                                      <td className="py-3 px-4 text-slate-600">{loc.address}</td>
+                                      <td className="py-3 px-4">
+                                        <LocationStatusBadge status={loc.status} />
+                                      </td>
                                   <td className="py-3 px-4 text-right font-mono tabular-nums text-[#0A1628]">
                                     {formatCurrency(loc.monthlyRent)}
                                   </td>
@@ -2194,7 +2737,9 @@ export default function BrokerWorkspaceApp({
                                   </td>
                                 </tr>
                               );
-                            })
+                            })}
+                              </Fragment>
+                            ))
                           )}
                         </tbody>
                       </table>
@@ -2326,7 +2871,7 @@ export default function BrokerWorkspaceApp({
           aria-labelledby="add-location-title"
           data-testid="location-modal"
         >
-          <div className="bg-white border border-slate-200 rounded-lg max-w-md w-full p-6 space-y-5">
+          <div className="bg-white border border-slate-200 rounded-lg max-w-lg max-h-[90vh] overflow-y-auto w-full p-6 space-y-5">
             <div className="flex items-center justify-between">
               <h2 id="add-location-title" className="text-lg font-semibold text-[#0A1628]">
                 {editingLocationId ? 'Edit Location' : 'Add Location'}
@@ -2423,6 +2968,105 @@ export default function BrokerWorkspaceApp({
                     placeholder="3500"
                     className="w-full min-h-[40px] px-3 py-2 text-sm font-mono tabular-nums border border-slate-200 rounded-md"
                   />
+                </div>
+              </div>
+
+              {/* Tag-Based Categorization (Region, Franchise Group, Management Tier) */}
+              <div className="space-y-2.5 pt-2 border-t border-slate-200">
+                <div className="flex items-center justify-between gap-2">
+                  <label
+                    htmlFor="loc-tag-draft"
+                    className="text-xs font-medium text-slate-700"
+                  >
+                    Store Tags (Region, Franchise Group, Management Tier)
+                  </label>
+                  <span className="text-[11px] font-mono tabular-nums text-slate-500">
+                    {locTags.length} / {MAX_LOCATION_TAGS}
+                  </span>
+                </div>
+
+                {locTags.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {locTags.map((tag) => (
+                      <button
+                        key={tag}
+                        type="button"
+                        onClick={() => toggleModalLocationTag(tag)}
+                        aria-label={`Remove tag ${tag}`}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#0A1628] text-white text-xs font-medium hover:bg-[#132542] cursor-pointer"
+                      >
+                        <span>{tag}</span>
+                        <X className="w-3 h-3 text-[#C8A661]" aria-hidden="true" />
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                <div className="flex items-center gap-2">
+                  <select
+                    aria-label="Tag category prefix"
+                    value={locTagCategory}
+                    onChange={(e) => setLocTagCategory(e.target.value as LocationTagCategory)}
+                    className="min-h-[38px] px-2.5 py-1.5 text-xs font-medium border border-slate-200 rounded-md bg-white text-[#0A1628]"
+                  >
+                    <option value="region">Region:</option>
+                    <option value="franchise">Franchise:</option>
+                    <option value="tier">Tier:</option>
+                    <option value="custom">Custom</option>
+                  </select>
+                  <input
+                    id="loc-tag-draft"
+                    type="text"
+                    maxLength={MAX_LOCATION_TAG_LENGTH}
+                    value={locTagDraft}
+                    onChange={(e) => setLocTagDraft(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        addDraftLocationTag();
+                      }
+                    }}
+                    placeholder="e.g. Texas, Dexter Express, Flagship"
+                    className="flex-1 min-h-[38px] px-3 py-1.5 text-xs border border-slate-200 rounded-md focus:outline-none focus:ring-2 focus:ring-[#C8A661]"
+                  />
+                  <button
+                    type="button"
+                    disabled={!locTagDraft.trim() || locTags.length >= MAX_LOCATION_TAGS}
+                    onClick={addDraftLocationTag}
+                    className="min-h-[38px] px-3 py-1.5 text-xs font-semibold rounded-md border border-slate-300 bg-slate-50 hover:bg-slate-100 disabled:opacity-50 text-[#0A1628] whitespace-nowrap cursor-pointer"
+                  >
+                    Add
+                  </button>
+                </div>
+
+                <div className="space-y-1.5 max-h-32 overflow-y-auto pr-1">
+                  {LOCATION_TAG_PRESET_GROUPS.map((group) => (
+                    <div key={group.category} className="flex flex-wrap items-center gap-1">
+                      <span className="text-[11px] font-medium text-slate-500 mr-1">
+                        {group.label}:
+                      </span>
+                      {group.presets.map((preset) => {
+                        const active = locTags.some(
+                          (t) => t.toLowerCase() === preset.toLowerCase()
+                        );
+                        return (
+                          <button
+                            key={preset}
+                            type="button"
+                            disabled={!active && locTags.length >= MAX_LOCATION_TAGS}
+                            onClick={() => toggleModalLocationTag(preset)}
+                            className={`px-2 py-0.5 rounded text-[11px] font-medium transition-colors duration-150 cursor-pointer disabled:opacity-40 ${
+                              active
+                                ? 'bg-[#1B7A78] text-white'
+                                : 'bg-slate-100 text-slate-600 hover:bg-slate-200 hover:text-[#0A1628]'
+                            }`}
+                          >
+                            {preset.replace(group.prefix, '').trim()}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ))}
                 </div>
               </div>
 

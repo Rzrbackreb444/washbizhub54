@@ -1,4 +1,5 @@
 import type { EquipmentRecord, LocationRecord, LocationStatus } from '../types/washbiz';
+import { locationHasTag, normalizeLocationTags } from './portfolio-tags';
 
 export type PortfolioMapTypeId = 'roadmap' | 'satellite' | 'terrain';
 
@@ -240,7 +241,8 @@ export function countLocationsByStatus(
 export function filterLocations(
   locations: readonly LocationRecord[],
   searchQuery: string,
-  statusFilter: LocationStatusFilter
+  statusFilter: LocationStatusFilter,
+  tagFilter: string = 'all'
 ): LocationRecord[] {
   const q = searchQuery.trim().toLowerCase();
   const labelByStatus: Record<LocationStatus, string> = {
@@ -253,11 +255,16 @@ export function filterLocations(
     if (statusFilter !== 'all' && loc.status !== statusFilter) {
       return false;
     }
+    if (tagFilter !== 'all' && !locationHasTag(loc, tagFilter)) {
+      return false;
+    }
     if (!q) return true;
+    const matchesTag = (loc.tags ?? []).some((tag) => tag.toLowerCase().includes(q));
     return (
       loc.name.toLowerCase().includes(q) ||
       loc.address.toLowerCase().includes(q) ||
-      labelByStatus[loc.status].includes(q)
+      labelByStatus[loc.status].includes(q) ||
+      matchesTag
     );
   });
 }
@@ -432,6 +439,7 @@ export interface LocationFormInput {
   address: string;
   status: LocationStatus;
   monthlyRentInput: string;
+  tags?: string[];
 }
 
 export interface NormalizedLocationPayload {
@@ -439,12 +447,13 @@ export interface NormalizedLocationPayload {
   address: string;
   status: LocationStatus;
   monthlyRent: number;
+  tags: string[];
 }
 
 export function buildLocationFormValues(
-  location: Pick<LocationRecord, 'name' | 'address' | 'status' | 'monthlyRent'>
+  location: Pick<LocationRecord, 'name' | 'address' | 'status' | 'monthlyRent' | 'tags'>
 ): LocationFormInput {
-  return {
+  const base: LocationFormInput = {
     name: location.name,
     address: location.address,
     status: location.status,
@@ -452,6 +461,10 @@ export function buildLocationFormValues(
       ? String(location.monthlyRent)
       : '0',
   };
+  if (Array.isArray(location.tags)) {
+    base.tags = normalizeLocationTags(location.tags);
+  }
+  return base;
 }
 
 export function validateLocationFormInput(
@@ -488,6 +501,7 @@ export function validateLocationFormInput(
       address: trimmedAddress.slice(0, MAX_LOCATION_ADDRESS_LENGTH),
       status: input.status,
       monthlyRent: Math.round(parsedRent * 100) / 100,
+      tags: normalizeLocationTags(input.tags),
     },
   };
 }

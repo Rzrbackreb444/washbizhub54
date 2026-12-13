@@ -1,5 +1,7 @@
 export type WorkspaceSection =
   | 'broker-desk'
+  | 'deal-scout'
+  | 'buyer-mandates'
   | 'analytics'
   | 'buyers-crm'
   | 'deal-dossier'
@@ -28,6 +30,7 @@ export interface LocationRecord {
   status: LocationStatus;
   monthlyRent: number;
   createdAt: string;
+  tags?: string[];
   cleanbiScore?: number;
   monthlyRevenue?: number;
   estimatedValue?: number;

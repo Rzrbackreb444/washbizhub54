@@ -97,6 +97,8 @@ export interface BovUtilitySolarSignal {
 export interface BovBuildingLeaseSignal {
   indexScore: number; // 0-100
   buildingSqFt: number | null;
+  roofAreaSqFt?: number | null;
+  buildingFormat?: 'standalone' | 'strip_center' | 'unknown';
   yearBuilt: number | null;
   assessedTotalValue: number | null;
   marketTotalValue: number | null;
@@ -104,7 +106,7 @@ export interface BovBuildingLeaseSignal {
   perplexityRentRange: string | null;
   perplexitySummary: string | null;
   localDemandSignals: string[];
-  attomLive: boolean;
+  solarFootprintLive: boolean;
   perplexityLive: boolean;
 }
 

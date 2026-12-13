@@ -113,7 +113,7 @@ export function buildBovExcelWorkbook(
       `Generated: ${generatedDate}`,
     ],
     [
-      'Commercial Broker Advisory: Nicholas Kremers · Grand Stage Exits · 479-276-9325 · nick@washbizhub.com',
+      'Commercial Broker Advisory: Nicholas Kremers · Grand Stage Exits · (833) 473-9487 ext. 1008 · nick@washbizhub.com',
     ],
     [],
     ['SUBJECT PROPERTY PROFILE', 'VALUE', 'NOTES / BENCHMARK'],
@@ -533,7 +533,7 @@ export function buildBovExcelWorkbook(
         : `Store Utility Ratio ${result.utilityToRevenuePct.toFixed(1)}% of gross (${result.utilityBenchmarkTier})`,
     ],
     [
-      'Building & Lease Benchmark (ATTOM + Perplexity NNN Comps)',
+      'Building & Lease Benchmark (Google Solar Footprint + Perplexity NNN Comps)',
       enrichment ? `${enrichment.signals.buildingLease.indexScore}/100` : 'Benchmarked',
       enrichment
         ? `Benchmark NNN $${enrichment.signals.buildingLease.benchmarkRentPerSqFtAnnual}/sf · Store Rent Ratio ${result.rentToRevenuePct.toFixed(1)}%`

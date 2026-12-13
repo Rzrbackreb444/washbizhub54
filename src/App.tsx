@@ -47,6 +47,7 @@ const MarketplaceView = lazyWithRetry(() => import('./components/marketplace/Mar
 const GrandStageExitsAdvisoryView = lazyWithRetry(
   () => import('./components/GrandStageExitsAdvisoryView')
 );
+const BuyerIntakePage = lazyWithRetry(() => import('./pages/BuyerIntakePage'));
 const FundingPage = lazyWithRetry(() => import('./pages/FundingPage'));
 const TemplatesPage = lazyWithRetry(() => import('./pages/TemplatesPage'));
 const SuperstorePage = lazyWithRetry(() => import('./pages/SuperstorePage'));
@@ -232,6 +233,23 @@ export default function App() {
               emailVerified={effectiveEmailVerified}
               userRole={effectiveUserRole}
               getIdToken={getIdToken}
+            />
+          </>
+        );
+
+      case 'buy':
+        return (
+          <>
+            <SeoHead
+              title={SEO_METADATA.buy.title}
+              description={SEO_METADATA.buy.description}
+              canonicalPath={SEO_METADATA.buy.canonicalPath}
+              jsonLd={buildBrokeragePageJsonLd('buyers')}
+            />
+            <BuyerIntakePage
+              onNavigate={navigateTo}
+              isAdmin={isAdmin}
+              userEmail={effectiveUserEmail}
             />
           </>
         );
@@ -675,7 +693,10 @@ export default function App() {
       case 'broker':
       default: {
         const cleanBrokerPath = pathname.toLowerCase().replace(/\/+$/, '');
-        if (cleanBrokerPath === '/broker') {
+        const hasBrokerTabQuery =
+          typeof window !== 'undefined' &&
+          new URLSearchParams(window.location.search).has('tab');
+        if (cleanBrokerPath === '/broker' && !hasBrokerTabQuery) {
           return (
             <>
               <SeoHead

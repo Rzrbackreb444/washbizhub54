@@ -347,9 +347,9 @@ export default function BovPlainEnglishVerdict({
               Want Nick Kremers to Negotiate These Fixes or Walk Your Deal Under NDA?
             </div>
             <div className="text-[11px] text-slate-300">
-              Grand Stage Exits · Direct Call or Text{' '}
-              <a href="tel:+14792769325" className="font-mono font-bold text-[#E5C989] underline">
-                479-276-9325
+              Grand Stage Exits Desk ·{' '}
+              <a href="tel:+1-833-473-9487;ext=1008" className="font-mono font-bold text-[#E5C989] underline">
+                (833) 473-9487 ext. 1008
               </a>{' '}
               · Your deal packet audit attaches automatically.
             </div>

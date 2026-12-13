@@ -25,7 +25,9 @@ import {
   signOutAdmin,
 } from '../lib/firebase';
 
-export const AADVANTAGE_QUOTE_URL = '/funding';
+import { AADVANTAGE_DISTRIBUTOR_URL } from '../config/oem-parts-links';
+
+export const AADVANTAGE_QUOTE_URL = AADVANTAGE_DISTRIBUTOR_URL;
 
 export type AccountPlanBadge = 'Free' | 'Pro' | 'Broker' | 'Master' | 'Verified';
 
@@ -223,8 +225,10 @@ export default function Header({
   const isBlogActive = cleanPath === '/blog' || cleanPath.startsWith('/blog/');
 
   const isMarketsActive = cleanPath === '/markets' || cleanPath.startsWith('/markets/');
+  const isBuyIntakeActive = cleanPath === '/buy';
 
   const isDealToolsActive =
+    isBuyIntakeActive ||
     isDealAnalyzerActive ||
     isDueDiligenceActive ||
     isOperationsActive ||
@@ -238,6 +242,12 @@ export default function Header({
     isBlogActive;
 
   const dealToolsItems = [
+    {
+      label: 'Buy a Laundromat (Buyer Intake)',
+      desc: 'Grand Stage Exits off-market auto-match portal',
+      path: '/buy',
+      active: isBuyIntakeActive,
+    },
     {
       label: 'Deal Analyzer',
       desc: 'SBA 7(a) DSCR & capital stack simulator',
@@ -261,6 +271,12 @@ export default function Header({
       desc: 'Commercial washer/dryer error diagnostics',
       path: '/error-codes',
       active: isDiagnosticsActive,
+    },
+    {
+      label: 'Equipment Retools & AAdvantage',
+      desc: 'Build Dexter/Girbau schedules & export quotes',
+      path: '/funding#equipment-retool-builder',
+      active: isFundingActive,
     },
     {
       label: 'Operator Superstore',

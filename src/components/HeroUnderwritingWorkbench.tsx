@@ -702,12 +702,12 @@ export default function HeroUnderwritingWorkbench({
               <div className="flex items-center gap-2">
                 <ShieldCheck className="w-4 h-4 text-[#C59B5F] shrink-0" aria-hidden="true" />
                 <span>
-                  Powered by <strong className="text-white">The Laundromat Doctrine</strong> · Direct Commercial Desk:{' '}
+                  Powered by <strong className="text-white">The Laundromat Doctrine</strong> · Grand Stage Exits Desk:{' '}
                   <a
-                    href="tel:+14792769325"
+                    href="tel:+1-833-473-9487;ext=1008"
                     className="font-mono font-bold text-[#E5C989] hover:underline whitespace-nowrap"
                   >
-                    479-276-9325
+                    (833) 473-9487 ext. 1008
                   </a>
                 </span>
               </div>
