@@ -161,7 +161,7 @@ export default function DealPacketDropzone({
     setError(null);
     setParsing(true);
     setParsingLabel(
-      'Auditing 3 real deal PDFs (Lavanderia-Tek CIM, 2025 Monthly P&L & Atlas Equipment Quote)...'
+      'Auditing 3 real (anonymized) deal PDFs: CIM, 2025 Monthly P&L & Equipment Quote...'
     );
     try {
       const res = await fetch('/api/bov/parse-sample-packet', {

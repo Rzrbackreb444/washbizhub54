@@ -2,7 +2,7 @@
 
 ## 1. Data Invariants
 
-1. **Admin-Only PII & Deal Isolation**: All `seller_deals`, `locations`, `equipment`, and `verified_buyers` read (`get`, `list`), `update`, and `delete` operations require a verified Google account matching either the bootstrapped broker admin emails (`rzrbackreb444@gmail.com`, `thelaundromatfb@gmail.com`) with `email_verified == true` or a document in `/admins/{uid}`.
+1. **Admin-Only PII & Deal Isolation**: All `seller_deals`, `locations`, `equipment`, and `verified_buyers` read (`get`, `list`), `update`, and `delete` operations require a verified Google account with `email_verified == true` AND admin status from the `admin == true` custom claim, an `/admins/{uid}` document, or `users/{uid}.role == 'admin'`. No email addresses are hardcoded in `firestore.rules`.
 2. **Public `/buyers` Intake Write-Only Boundary**: Unauthenticated visitors on `/buyers` may ONLY `create` a document in `/verified_buyers/{buyerId}` when:
    - `buyerId` matches `^[a-zA-Z0-9_\-]+$` (1..128 chars) and equals `incoming().id`.
    - `crmSyncStatus == 'washbizhub_only'`, `gseDealId == ''`, `qualification == 'unverified'`, `source == 'public_intake'`, `workspaceScope == 'broker_admin'`.

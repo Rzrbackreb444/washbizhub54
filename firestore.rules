@@ -1269,7 +1269,11 @@ service cloud.firestore {
     // 22. Grand Stage Exits /buy Buyer Mandates & Smart Match Mandates
     // Public create allowed with strict schema validation; read, update, and delete strictly locked to Admin/Broker accounts.
     match /buyer_mandates/{mandateId} {
-      allow get: if isVerifiedUser() && isValidId(mandateId) && isAdmin();
+      // Buyers may read their own mandate; admins may read any
+      allow get: if isVerifiedUser() && isValidId(mandateId) && (
+        existing().ownerUid == request.auth.uid ||
+        isAdmin()
+      );
       allow list: if isAdmin() && existing().workspaceScope == 'broker_admin';
       allow create: if isValidId(mandateId) &&
         isValidBuyerMandate(incoming()) &&

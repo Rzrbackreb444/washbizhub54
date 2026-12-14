@@ -14,26 +14,88 @@ import {
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const SAMPLE_ASSETS_DIR = path.resolve(__dirname, '../../public/assets/aistudio');
+// Sample packet PDFs come from a real (closed) deal and are confidential seller documents.
+// They live in private/ (never served statically) and every demo result is anonymized
+// before it leaves the server.
+const SAMPLE_ASSETS_DIR = path.resolve(__dirname, '../../private/sample-packet');
 
-// Strictly allowlisted real 3-PDF Lavanderia-Tek sample packet on disk
+const SAMPLE_STORE_LABEL = 'Sample Texas Laundromat (anonymized)';
+
+// Strictly allowlisted 3-PDF sample packet on disk
 const SAMPLE_PACKET_FILES = [
   {
     diskName: 'CIM__1__662a0342.pdf',
-    displayName: 'Lavanderia-Tek CIM (14 pages).pdf',
+    displayName: 'Sample CIM (14 pages).pdf',
     mimeType: 'application/pdf',
   },
   {
     diskName: 'Lavanderia_2025__7__b9ff5fdc.pdf',
-    displayName: 'Lavanderia-Tek 2025 Monthly P&L.pdf',
+    displayName: 'Sample 2025 Monthly P&L.pdf',
     mimeType: 'application/pdf',
   },
   {
     diskName: 'Estimate_including_construction_5f39d7b4.pdf',
-    displayName: 'Atlas Equipment & Construction Quote.pdf',
+    displayName: 'Sample Equipment & Construction Quote.pdf',
     mimeType: 'application/pdf',
   },
 ] as const;
+
+// Seller, vendor and location identifiers that must never appear in a public demo result.
+const SAMPLE_IDENTIFIER_PATTERNS: RegExp[] = [
+  /lavanderia[\s-]*tek(?:,?\s*l\.?l\.?c\.?)?/gi,
+  /lavanderia/gi,
+  /atlas\s+equipment(?:\s*&\s*construction)?/gi,
+];
+
+function scrubSampleIdentifiers<T>(value: T): T {
+  if (typeof value === 'string') {
+    let out: string = value;
+    for (const pattern of SAMPLE_IDENTIFIER_PATTERNS) {
+      out = out.replace(pattern, (match) =>
+        /atlas/i.test(match) ? 'the equipment vendor' : 'the sample store'
+      );
+    }
+    return out as T;
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => scrubSampleIdentifiers(item)) as T;
+  }
+  if (value && typeof value === 'object') {
+    const next: Record<string, unknown> = {};
+    for (const [key, inner] of Object.entries(value as Record<string, unknown>)) {
+      next[key] = scrubSampleIdentifiers(inner);
+    }
+    return next as T;
+  }
+  return value;
+}
+
+/** Strips names, street address, city and ZIP from a sample-packet result. Exported for tests. */
+export function anonymizeSamplePacketResult(result: ParsedDealPacket): ParsedDealPacket {
+  const scrubbed = scrubSampleIdentifiers(result);
+  const profile = scrubbed.storeProfile as unknown as Record<string, unknown>;
+  const anonymizedProfile: Record<string, unknown> = { ...profile, storeName: SAMPLE_STORE_LABEL };
+  for (const key of ['address', 'city', 'zipCode']) {
+    if (key in anonymizedProfile) {
+      anonymizedProfile[key] = key === 'address' ? 'Address withheld (sample deal)' : '';
+    }
+  }
+  const patch = { ...(scrubbed.bovInputPatch as Record<string, unknown>) };
+  for (const key of Object.keys(patch)) {
+    if (/address|storeName|city|zip/i.test(key) && typeof patch[key] === 'string') {
+      patch[key] = /storeName/i.test(key) ? SAMPLE_STORE_LABEL : '';
+    }
+  }
+  return {
+    ...scrubbed,
+    filesProcessed: scrubbed.filesProcessed.map((file, index) => ({
+      ...file,
+      name: SAMPLE_PACKET_FILES[index]?.displayName ?? `Sample document ${index + 1}.pdf`,
+    })),
+    storeProfile: anonymizedProfile as unknown as ParsedDealPacket['storeProfile'],
+    bovInputPatch: patch as ParsedDealPacket['bovInputPatch'],
+  };
+}
 
 const GEMINI_PACKET_MODEL = 'gemini-4-hydrogen';
 
@@ -607,8 +669,8 @@ export function createDealPacketRouter(deps: DealPacketRouterDeps): Router {
     }
   });
 
-  // 1-click live test endpoint: reads the 3 real Lavanderia-Tek PDFs from disk (strict allowlist)
-  // and runs them through the exact same Gemini multimodal cross-document parser
+  // 1-click live test endpoint: reads the 3 private sample-deal PDFs from disk (strict allowlist),
+  // runs them through the exact same Gemini multimodal cross-document parser, then anonymizes the result
   router.post('/parse-sample-packet', largeJsonParser, async (req: Request, res: Response) => {
     const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
     const allowed = await deps.checkRateLimit(clientIp, 15, 'bov_parse_packet');
@@ -645,10 +707,12 @@ export function createDealPacketRouter(deps: DealPacketRouterDeps): Router {
       const result = await runGeminiMultimodalPacketExtraction({
         files: sampleFiles,
         contextNote:
-          'Cross-audit this 3-document Texas laundromat package (CIM, 2025 Monthly P&L, and Atlas Equipment & Construction Quote).',
+          'Cross-audit this 3-document Texas laundromat package (CIM, 2025 Monthly P&L, and equipment & construction quote). ' +
+          'This is a confidential sample deal: refer to the business only as "the sample store" and the vendor only as "the equipment vendor". ' +
+          'Never output business legal names, people names, street addresses, cities, ZIP codes, phone numbers or emails.',
       });
       res.setHeader('Cache-Control', 'no-store');
-      res.json(result);
+      res.json(anonymizeSamplePacketResult(result));
     } catch (err) {
       const message =
         err instanceof Error ? err.message : 'Failed to parse sample deal packet.';
