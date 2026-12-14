@@ -8,7 +8,7 @@ import {
   SUPPORT_EMAIL,
   VERIFIED_METRICS,
 } from '../config/brand-constants';
-import { GSE_CONTACT, GSE_CRM_INTAKE_URL } from '../config/grand-stage-exits';
+import { BROKER_DISCLOSURE_FULL, GSE_CONTACT, GSE_CRM_INTAKE_URL } from '../config/grand-stage-exits';
 import PWAInstallButton from './PWAInstallButton';
 
 interface GlobalPublicFooterProps {
@@ -96,7 +96,7 @@ export default function GlobalPublicFooter({
               />
             </a>
             <p className="text-xs text-slate-400 leading-relaxed max-w-sm">
-              Independent laundromat underwriting, CLEANBI™ location intelligence, and SBA deal modeling. Operated by {OPERATOR_NAME} ({SITE_DOMAIN}).
+              Laundromat underwriting, CLEANBI™ location intelligence, and SBA deal modeling. Independently owned by {OPERATOR_NAME} ({SITE_DOMAIN}).
             </p>
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-400">
               <a
@@ -218,6 +218,9 @@ export default function GlobalPublicFooter({
             </p>
           </div>
           <p className="leading-relaxed text-slate-400">{LEGAL_COPY.notFinancialAdvice}</p>
+          <p data-testid="broker-disclosure" className="leading-relaxed text-slate-400">
+            <span className="font-semibold text-slate-300">Broker disclosure:</span> {BROKER_DISCLOSURE_FULL}
+          </p>
         </div>
       </div>
     </footer>

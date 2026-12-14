@@ -2342,7 +2342,7 @@ export default function PublicHomepageView({
                   Built By Three Generations of Real Floor Operators
                 </h2>
                 <p className="text-sm sm:text-base text-slate-600 leading-relaxed">
-                  WashBizHub puts three generations of real laundromat ownership, bare-concrete buildouts, hands-on equipment rebuilds, and institutional underwriting directly in your hands—backed by our Grand Stage Exits valuation desk and endorsed by Laundromat Larry Larsen.
+                  WashBizHub puts three generations of real laundromat ownership, bare-concrete buildouts, hands-on equipment rebuilds, and institutional underwriting directly in your hands, endorsed by Laundromat Larry Larsen. When you are ready to buy or sell, Nick works the deal personally as an independently contracted broker with Grand Stage Exits.
                 </p>
               </div>
               <div className="lg:col-span-5">

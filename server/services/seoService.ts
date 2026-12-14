@@ -333,7 +333,7 @@ export function buildLlmsTxt(publishedPosts: readonly BlogPostRecord[]): string 
   return [
     '# WashBizHub — Commercial Laundromat Underwriting & Valuation Platform',
     '',
-    '> WashBizHub (washbizhub.com) is an independent commercial laundromat intelligence, location grading, and SBA 7(a) acquisition underwriting platform founded by third-generation operator Nicholas Kremers.',
+    '> WashBizHub (washbizhub.com) is a commercial laundromat intelligence, location grading, and SBA 7(a) acquisition underwriting platform, independently owned by third-generation operator Nicholas Kremers. Disclosure: Nicholas Kremers is also an independently contracted business broker with Grand Stage Exits and may earn a commission on Grand Stage Exits listings; CLEANBI grades use the same published method for every deal.',
     '',
     `Full technical underwriting reference: ${CANONICAL_ORIGIN}/llms-full.txt`,
     '',
@@ -398,7 +398,7 @@ export function buildLlmsFullTxt(publishedPosts: readonly BlogPostRecord[]): str
     '# WashBizHub — Complete Commercial Laundromat Underwriting Reference (llms-full.txt)',
     '',
     '> Authoritative technical specification for WashBizHub (https://washbizhub.com), CLEANBI™ location scoring, SBA 7(a) / 504 laundromat financing guardrails, water-bill P&L auditing, and 11-brand commercial laundry equipment depreciation.',
-    '> Operated by Nicholas Kremers (third-generation laundromat operator, co-author of The Laundromat Doctrine). Contact: nick@washbizhub.com | Grand Stage Exits Desk: (833) 473-9487 ext. 1008.',
+    '> Independently owned by Nicholas Kremers (third-generation laundromat operator, co-author of The Laundromat Doctrine), who is also an independently contracted business broker with Grand Stage Exits. Contact: nick@washbizhub.com | Grand Stage Exits Desk: (833) 473-9487 ext. 1008.',
     '',
     '---',
     '',

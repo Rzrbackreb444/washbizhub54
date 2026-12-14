@@ -444,8 +444,13 @@ export const HOMEPAGE_FAQS: readonly FaqItem[] = [
       'We stand behind every paid report and Pro membership with a straightforward 30-day money-back guarantee. If the underwriting does not help you evaluate your deal, email us for a full refund.',
   },
   {
+    question: 'Are you a broker? Is there a conflict of interest?',
+    answer:
+      'Straight answer: WashBizHub is independently owned by Nick Kremers, and Nick is also an independently contracted business broker with Grand Stage Exits, so he may earn a commission if you buy or sell a Grand Stage Exits listing. That is exactly why CLEANBI™ and the valuation math are published and applied the same way to every deal, Grand Stage listings included. Run them on any listing from any broker and judge the numbers yourself.',
+  },
+  {
     question: 'Is this financial advice?',
     answer:
-      'No. WashBizHub™ provides independent data, underwriting models, and operator benchmarks for informational decision support. Always verify financials with municipal utility bills, tax returns, a CPA, and legal counsel before closing.',
+      'No. WashBizHub™ provides data, underwriting models, and operator benchmarks for informational decision support. Always verify financials with municipal utility bills, tax returns, a CPA, and legal counsel before closing.',
   },
 ] as const;
