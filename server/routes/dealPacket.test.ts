@@ -40,7 +40,7 @@ function fakeResult(): ParsedDealPacket {
       buyerBankPushback: [],
       topThreeMoves: [],
     },
-    bovInputPatch: {},
+    bovInputPatch: { locationQuery: '123 Main St, Houston, TX 77001', annualGrossRevenue: 354000 },
   } as unknown as ParsedDealPacket;
 }
 
@@ -53,6 +53,9 @@ test('sample packet results never leak the seller name, vendor name or street ad
   assert.doesNotMatch(serialized, /Houston|77001/);
   assert.equal(out.storeProfile.storeName, 'Sample Texas Laundromat (anonymized)');
   assert.equal((out.storeProfile as unknown as Record<string, string>).state, 'TX');
+  const patch = out.bovInputPatch as unknown as Record<string, unknown>;
+  assert.equal(patch.locationQuery, 'TX', 'BOV hand-off keeps only the state');
+  assert.equal(patch.annualGrossRevenue, 354000, 'financial inputs pass through untouched');
 });
 
 test('confidential sample packet PDFs live in private/, not public/', () => {

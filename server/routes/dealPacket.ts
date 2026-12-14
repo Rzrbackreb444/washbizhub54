@@ -80,10 +80,16 @@ export function anonymizeSamplePacketResult(result: ParsedDealPacket): ParsedDea
       anonymizedProfile[key] = key === 'address' ? 'Address withheld (sample deal)' : '';
     }
   }
+  // The BOV hand-off patch also carries the address (e.g. locationQuery). Keep only the state so the
+  // calculator can still use state-level market data without revealing where the store is.
+  const stateOnly = typeof profile.state === 'string' ? profile.state.trim() : '';
   const patch = { ...(scrubbed.bovInputPatch as Record<string, unknown>) };
   for (const key of Object.keys(patch)) {
-    if (/address|storeName|city|zip/i.test(key) && typeof patch[key] === 'string') {
-      patch[key] = /storeName/i.test(key) ? SAMPLE_STORE_LABEL : '';
+    if (typeof patch[key] !== 'string') continue;
+    if (/storeName/i.test(key)) {
+      patch[key] = SAMPLE_STORE_LABEL;
+    } else if (/location|address|city|zip|postal/i.test(key)) {
+      patch[key] = stateOnly;
     }
   }
   return {
