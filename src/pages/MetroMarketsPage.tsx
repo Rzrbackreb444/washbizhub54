@@ -27,7 +27,7 @@ import {
 } from '../engines/market-benchmarks';
 import { getEiaStateBaseline } from '../../shared/data/eiaStateBaselines';
 import type { UsStateCode } from '../../shared/schemas/underwritingIntel';
-import { SEO_METADATA } from '../config/seoMetadata';
+import { buildMetroMarketSeo, SEO_METADATA } from '../config/seoMetadata';
 import {
   buildMarketsHubJsonLd,
   buildMetroMarketJsonLd,
@@ -180,8 +180,8 @@ export default function MetroMarketsPage({
     return (
       <div className="min-h-screen bg-[#07101F] text-slate-100 flex flex-col">
         <SeoHead
-          title={`Buy a Laundromat in ${activeMetro.city}, ${activeMetro.state} | 2026 Market Guide`}
-          description={`2026 ${activeMetro.city}, ${activeMetro.state} laundromat market guide: ${bench.sdeMultipleBand}, ${bench.renterSharePct}% renter share, HUD SAFMR $${bench.vendPrice20lbUsd.toFixed(2)} vend benchmark, and live NREL/EIA utility tariffs.`}
+          title={buildMetroMarketSeo(activeMetro).title}
+          description={buildMetroMarketSeo(activeMetro).description}
           canonicalPath={`/markets/${activeMetro.slug}`}
           jsonLd={buildMetroMarketJsonLd(activeMetro)}
         />

@@ -18,6 +18,8 @@ import {
 import Header from '../components/Header';
 import GlobalPublicFooter from '../components/GlobalPublicFooter';
 import SeoHead from '../components/SeoHead';
+import { SEO_METADATA } from '../config/seoMetadata';
+import { buildStoreCommandJsonLd } from '../lib/seo-schemas';
 import UtilityBillVerifierWidget from '../components/UtilityBillVerifierWidget';
 import BlurredPaywallGate from '../components/BlurredPaywallGate';
 import ProPaywallModal from '../components/ProPaywallModal';
@@ -165,9 +167,10 @@ export default function StoreCommandPage({
   return (
     <div className="min-h-screen bg-[#F6F8FA] text-[#0A1628] flex flex-col">
       <SeoHead
-        title="Store Command Center & Operations Suite | WashBizHub"
-        description="Run and optimize your laundromat in one command center: Utility & Water-Bill Verifier, TPD & CLA $160/sq ft tracker, 10-variable What-If Sensitivity Engine, and Pickup & Delivery Route Profit Optimizer."
-        canonicalPath="/store-command"
+        title={SEO_METADATA.storeCommand.title}
+        description={SEO_METADATA.storeCommand.description}
+        canonicalPath={SEO_METADATA.storeCommand.canonicalPath}
+        jsonLd={buildStoreCommandJsonLd(SEO_METADATA.storeCommand.description)}
       />
       <Header
         activePath="/store-command"

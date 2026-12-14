@@ -17,6 +17,8 @@ import {
 } from '../../src/config/blog-seed.ts';
 import { EXIT_STRATEGY_GUIDE_SLUGS, getArticleCanonicalPath } from '../../src/config/grand-stage-exits.ts';
 import {
+  buildErrorCodeSeo,
+  buildMetroMarketSeo,
   clampMetaDescription,
   clampSeoTitle,
   SEO_TITLE_MAX_LENGTH,
@@ -32,7 +34,8 @@ import {
   buildBuyerIntakeJsonLd,
   buildInsightsIndexJsonLd,
   buildSuperstoreJsonLd,
-  buildToolPageJsonLd,
+  buildStoreCommandJsonLd,
+  buildUtilityBillScannerJsonLd,
   buildBrokeragePageJsonLd,
   buildBuildoutCalculatorJsonLd,
   buildCalculatorJsonLd,
@@ -907,10 +910,7 @@ export function resolveServerRouteSeo(
       }
       const item = getErrorCodeBySlug(decodedSlug);
       if (item) {
-        const title = clampSeoTitle(`${item.manufacturer} ${item.code}: ${item.title} Fix | WashBizHub`);
-        const description = clampMetaDescription(
-          `How to fix ${item.manufacturer} ${item.machineType} error code ${item.code} (${item.title}): what it means, step-by-step troubleshooting, OEM part numbers and service test mode.`
-        );
+        const { title, description } = buildErrorCodeSeo(item);
         return {
           title,
           description,
@@ -948,18 +948,7 @@ export function resolveServerRouteSeo(
       }
       const metro = getMetroMarketBySlug(decodedSlug);
       if (metro) {
-        // First candidate that fits Google's ~60-character title display, without clipping words
-        const titleCandidates = [
-          `Laundromats in ${metro.city}, ${metro.state}: 2026 Market Guide`,
-          `${metro.city}, ${metro.state} Laundromat Market Guide (2026)`,
-          `${metro.city}, ${metro.state} Laundromat Market Guide`,
-        ];
-        const title = clampSeoTitle(
-          titleCandidates.find((candidate) => candidate.length <= SEO_TITLE_MAX_LENGTH) ?? titleCandidates[2]
-        );
-        const description = clampMetaDescription(
-          `2026 ${metro.city}, ${metro.state} laundromat market guide: ${metro.sdeMultipleBand}, ${metro.renterSharePct}% renter share, ${metro.avgCommercialRentSqFt} rent, and SBA 7(a) deal math.`
-        );
+        const { title, description } = buildMetroMarketSeo(metro);
         return {
           title,
           description,
@@ -1079,20 +1068,10 @@ export function resolveServerRouteSeo(
       jsonLd = buildInsightsIndexJsonLd(publishedPosts, EXIT_STRATEGY_GUIDE_SLUGS, meta.description);
       break;
     case 'storeCommand':
-      jsonLd = buildToolPageJsonLd({
-        path: '/store-command',
-        name: 'WashBizHub Laundromat Operations and Profit Dashboard',
-        breadcrumbName: 'Operations Dashboard',
-        description: meta.description,
-      });
+      jsonLd = buildStoreCommandJsonLd(meta.description);
       break;
     case 'utilityBillScanner':
-      jsonLd = buildToolPageJsonLd({
-        path: '/utility-bill-scanner',
-        name: 'WashBizHub Laundromat Water and Utility Bill Checker',
-        breadcrumbName: 'Utility Bill Checker',
-        description: meta.description,
-      });
+      jsonLd = buildUtilityBillScannerJsonLd(meta.description);
       break;
     case 'superstore':
       jsonLd = buildSuperstoreJsonLd(meta.description);

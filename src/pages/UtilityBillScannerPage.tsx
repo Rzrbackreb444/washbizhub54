@@ -2,6 +2,8 @@ import { ArrowRight, Droplets, Sliders } from 'lucide-react';
 import Header from '../components/Header';
 import GlobalPublicFooter from '../components/GlobalPublicFooter';
 import SeoHead from '../components/SeoHead';
+import { SEO_METADATA } from '../config/seoMetadata';
+import { buildUtilityBillScannerJsonLd } from '../lib/seo-schemas';
 import UtilityBillVerifierWidget from '../components/UtilityBillVerifierWidget';
 
 interface UtilityBillScannerPageProps {
@@ -18,9 +20,10 @@ export default function UtilityBillScannerPage({
   return (
     <div className="min-h-screen bg-[#F6F8FA] text-[#0A1628] flex flex-col">
       <SeoHead
-        title="Unified Utility & Water-Bill Verifier (OCR + UPG Audit) | WashBizHub"
-        description="Scan commercial laundromat water, electric, and gas bills via AI OCR or manual readings. Verify water-implied revenue, cost per load, leaks, and Laundromat Doctrine UPG caps."
-        canonicalPath="/utility-bill-scanner"
+        title={SEO_METADATA.utilityBillScanner.title}
+        description={SEO_METADATA.utilityBillScanner.description}
+        canonicalPath={SEO_METADATA.utilityBillScanner.canonicalPath}
+        jsonLd={buildUtilityBillScannerJsonLd(SEO_METADATA.utilityBillScanner.description)}
       />
       <Header
         activePath="/utility-bill-scanner"

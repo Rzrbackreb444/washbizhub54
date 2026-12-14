@@ -611,3 +611,44 @@ export function getRouteSeoMetadataByPath(pathname: string): RouteSeoMetadata {
       return SEO_METADATA.notFound;
   }
 }
+
+/**
+ * Title and description for a metro market guide. Shared by the server render and the
+ * client head so crawlers that run JavaScript see the same tags as those that do not.
+ */
+export function buildMetroMarketSeo(metro: {
+  city: string;
+  state: string;
+  sdeMultipleBand: string;
+  renterSharePct: number;
+  avgCommercialRentSqFt: string;
+}): { title: string; description: string } {
+  const titleCandidates = [
+    `Laundromats in ${metro.city}, ${metro.state}: 2026 Market Guide`,
+    `${metro.city}, ${metro.state} Laundromat Market Guide (2026)`,
+    `${metro.city}, ${metro.state} Laundromat Market Guide`,
+  ];
+  return {
+    title: clampSeoTitle(
+      titleCandidates.find((candidate) => candidate.length <= SEO_TITLE_MAX_LENGTH) ?? titleCandidates[2]
+    ),
+    description: clampMetaDescription(
+      `2026 ${metro.city}, ${metro.state} laundromat market guide: ${metro.sdeMultipleBand}, ${metro.renterSharePct}% renter share, ${metro.avgCommercialRentSqFt} rent, and SBA 7(a) deal math.`
+    ),
+  };
+}
+
+/** Title and description for an error-code page, shared by server and client. */
+export function buildErrorCodeSeo(item: {
+  manufacturer: string;
+  code: string;
+  title: string;
+  machineType: string;
+}): { title: string; description: string } {
+  return {
+    title: clampSeoTitle(`${item.manufacturer} ${item.code}: ${item.title} Fix | WashBizHub`),
+    description: clampMetaDescription(
+      `How to fix ${item.manufacturer} ${item.machineType} error code ${item.code} (${item.title}): what it means, step-by-step troubleshooting, OEM part numbers and service test mode.`
+    ),
+  };
+}

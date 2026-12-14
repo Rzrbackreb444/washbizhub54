@@ -1426,3 +1426,23 @@ export function buildInsightsIndexJsonLd(
     ],
   };
 }
+
+/** /store-command, shared by server render and client head so they never drift. */
+export function buildStoreCommandJsonLd(description: string): Record<string, unknown> {
+  return buildToolPageJsonLd({
+    path: '/store-command',
+    name: 'WashBizHub Laundromat Operations and Profit Dashboard',
+    breadcrumbName: 'Operations Dashboard',
+    description,
+  });
+}
+
+/** /utility-bill-scanner, shared by server render and client head. */
+export function buildUtilityBillScannerJsonLd(description: string): Record<string, unknown> {
+  return buildToolPageJsonLd({
+    path: '/utility-bill-scanner',
+    name: 'WashBizHub Laundromat Water and Utility Bill Checker',
+    breadcrumbName: 'Utility Bill Checker',
+    description,
+  });
+}
