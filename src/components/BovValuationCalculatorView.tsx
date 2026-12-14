@@ -65,6 +65,7 @@ import DealPacketDropzone from './DealPacketDropzone';
 import BovPlainEnglishVerdict from './BovPlainEnglishVerdict';
 import BovVisualCharts from './BovVisualCharts';
 import NickWalkthroughPlayerCard from './NickWalkthroughPlayerCard';
+import ValuePorthole, { ValuePortholeLegend } from './ValuePorthole';
 import BizBuySellBenchmarksCard from './BizBuySellBenchmarksCard';
 import BovClosedCompsCard from './BovClosedCompsCard';
 import ListingForensicPasteBar from './ListingForensicPasteBar';
@@ -635,27 +636,6 @@ export default function BovValuationCalculatorView({
   }
 
   // Red-to-Green Price Gauge Geometry
-  const gaugeGeometry = useMemo(() => {
-    const floorVal = Math.max(
-      25_000,
-      Math.round(Math.min(result.asIsLow, result.maxSbaSupportablePurchasePrice || result.asIsLow) * 0.85)
-    );
-    const ceilingVal = Math.max(
-      floorVal + 100_000,
-      Math.round(Math.max(result.exitOptimizedHigh, result.asIsHigh, result.maxSbaSupportablePurchasePrice) * 1.06)
-    );
-    const span = Math.max(1, ceilingVal - floorVal);
-    const toPct = (v: number) => Math.max(2, Math.min(98, ((v - floorVal) / span) * 100));
-    const toSafeMarkerPct = (v: number) => Math.max(14, Math.min(86, ((v - floorVal) / span) * 100));
-
-    return {
-      lowPct: toPct(result.asIsLow),
-      targetPct: toSafeMarkerPct(result.asIsTarget),
-      highPct: toPct(result.asIsHigh),
-      sbaPct: toSafeMarkerPct(result.maxSbaSupportablePurchasePrice),
-      exitPct: toSafeMarkerPct(result.exitOptimizedTarget),
-    };
-  }, [result]);
 
   const consultantDossier = useMemo(
     () => evaluateConsultantDossier(input, result, askingPriceUsd, listingForensicAudit),
@@ -762,8 +742,8 @@ export default function BovValuationCalculatorView({
       {/* Slim Single-Row Quick-Load Preset Bar */}
       <div className="bg-white rounded-xl border border-slate-200 px-3.5 py-2.5 flex items-center justify-between gap-2.5 shadow-xs">
         <div className="flex items-center gap-2 overflow-x-auto no-scrollbar min-w-0">
-          <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 whitespace-nowrap shrink-0">
-            Quick Load:
+          <span className="text-sm text-slate-500 whitespace-nowrap shrink-0">
+            Try an example
           </span>
           {BOV_PRESETS.map((preset) => {
             const isActive = activePresetId === preset.id;
@@ -818,16 +798,13 @@ export default function BovValuationCalculatorView({
           <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-5 sm:p-6 space-y-5">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div>
-                <h2 className="text-base font-extrabold text-[#0A1628]">
-                  4 Core Store Inputs
+                <h2 className="text-lg font-bold tracking-tight text-[#0A1628]">
+                  Your store&apos;s numbers
                 </h2>
-                <p className="text-xs text-slate-500">
-                  Zero 20-field forms. Every number updates your BOV live.
+                <p className="text-sm text-slate-500">
+                  Four numbers. The valuation updates as you type.
                 </p>
               </div>
-              <span className="text-xs font-mono font-bold text-[#1B7A78] tabular-nums">
-                Step 1 of 1
-              </span>
             </div>
 
             {/* INPUT 1: Street Address + Silent Multi-API Verified Market Signals Badge */}
@@ -874,12 +851,12 @@ export default function BovValuationCalculatorView({
                       />
                     )}
                     <div className="min-w-0">
-                      <div className="text-[11px] font-bold uppercase tracking-wide text-[#1B7A78]">
+                      <div className="text-xs font-semibold text-[#1B7A78]">
                         {enrichmentLoading
-                          ? 'Verifying Market Signals...'
-                          : enrichment
-                            ? `Verified Market Signals (${enrichment.liveProvidersCount}/${enrichment.totalProvidersChecked} live feeds)`
-                            : 'Verified Market Signals'}
+                          ? 'Checking local market data...'
+                          : enrichment && enrichment.liveProvidersCount > 0
+                            ? `Local market data (${enrichment.liveProvidersCount} of ${enrichment.totalProvidersChecked} sources live)`
+                            : 'Local market estimates'}
                       </div>
                       <div className="text-xs font-semibold text-[#0A1628] leading-snug mt-0.5">
                         {enrichment
@@ -1716,96 +1693,72 @@ export default function BovValuationCalculatorView({
           {/* 1. DECISIVE BOV GAUGE CARD */}
           <div className="rounded-xl bg-white border border-slate-200 shadow-sm overflow-hidden">
             {/* Dark Institutional Valuation Header */}
-            <div className="bg-[#0A1628] text-white p-5 sm:p-6 space-y-5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="text-xs font-semibold text-slate-300 truncate">
-                  Subject Property:{' '}
-                  <span className="text-white font-bold">
+            <div className="bg-gradient-to-b from-[#13253F] to-[#0A1628] text-white p-6 sm:p-7 space-y-6">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="text-sm font-semibold text-white">Your valuation</div>
+                  <div className="text-xs text-slate-400 truncate">
                     {enrichment?.formattedAddress || result.locationLabel}
-                  </span>
+                  </div>
                 </div>
                 <span
-                  className={`px-2.5 py-1 rounded border text-[11px] font-bold whitespace-nowrap ${sbaBadgeClass}`}
+                  className={`px-2.5 py-1 rounded-full border text-xs font-semibold whitespace-nowrap ${sbaBadgeClass}`}
                 >
-                  {result.sbaBankabilityStatus} · {result.sbaBankabilityScore}/100
+                  {result.sbaBankabilityStatus} ({result.sbaBankabilityScore}/100)
                 </span>
               </div>
 
-              {/* 3 Decisive Headline Metrics: As-Is Value, Exit-Optimized Target, SBA 7(a) Buyer Pool % */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
-                <div className="rounded-lg bg-[#0F172A] border border-slate-800 p-4 space-y-1">
-                  <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">
-                    Defensible As-Is Value
-                  </div>
-                  <div
-                    data-testid="bov-asis-target"
-                    className="text-2xl sm:text-[26px] font-extrabold font-mono tabular-nums text-white"
-                  >
-                    {fmtUsd(result.asIsTarget)}
-                  </div>
-                  <div className="text-[11px] font-mono text-slate-300 tabular-nums">
-                    {fmtCompactUsd(result.asIsLow)}–{fmtCompactUsd(result.asIsHigh)} ·{' '}
-                    <span className="text-[#E5C989] font-bold">
-                      {result.impliedMultiple.toFixed(2)}x SDE
-                    </span>
-                  </div>
+              <div
+                className="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)] gap-6 sm:gap-8 items-center"
+                data-testid="bov-price-gauge"
+              >
+                <div className="space-y-4" data-testid="bov-asis-target" data-value={result.asIsTarget}>
+                  <ValuePorthole
+                    asIsLow={result.asIsLow}
+                    asIsTarget={result.asIsTarget}
+                    asIsHigh={result.asIsHigh}
+                    exitTarget={result.exitOptimizedTarget}
+                    sbaCeiling={result.maxSbaSupportablePurchasePrice}
+                    className="mx-auto max-w-[280px]"
+                  />
+                  <ValuePortholeLegend sbaCeiling={result.maxSbaSupportablePurchasePrice} />
                 </div>
 
-                <div className="rounded-lg bg-emerald-950/45 border border-emerald-500/35 p-4 space-y-1">
-                  <div className="text-[11px] font-semibold uppercase tracking-wide text-emerald-300">
-                    Exit-Optimized Target
+                <dl className="divide-y divide-white/10">
+                  <div className="pb-4">
+                    <dt className="text-sm text-slate-400">Priced at</dt>
+                    <dd className="mt-1 text-3xl sm:text-4xl font-bold tracking-tight text-white">
+                      {result.impliedMultiple.toFixed(2)}x
+                      <span className="ml-1.5 text-base font-medium text-slate-400">SDE</span>
+                    </dd>
+                    <dd className="mt-1 text-sm text-slate-400">
+                      Times the owner&apos;s yearly cash flow, the way buyers and lenders price it
+                    </dd>
                   </div>
-                  <div
-                    data-testid="bov-exit-target"
-                    className="text-2xl sm:text-[26px] font-extrabold font-mono tabular-nums text-emerald-300"
-                  >
-                    {fmtUsd(result.exitOptimizedTarget)}
+                  <div className="py-4">
+                    <dt className="text-sm text-slate-400">After the fixes below</dt>
+                    <dd
+                      data-testid="bov-exit-target"
+                      className="mt-1 text-2xl font-bold tracking-tight text-[#2BB5B2]"
+                    >
+                      {fmtUsd(result.exitOptimizedTarget)}
+                    </dd>
+                    <dd className="mt-0.5 text-sm text-slate-400">
+                      {result.totalEquityUplift > 0
+                        ? `${fmtUsd(result.totalEquityUplift)} more than today`
+                        : 'Already near the top of its range'}
+                    </dd>
                   </div>
-                  <div className="text-[11px] font-mono text-emerald-200 tabular-nums">
-                    {result.totalEquityUplift > 0
-                      ? `+${fmtUsd(result.totalEquityUplift)} pre-listing lift`
-                      : 'Near peak exit multiple'}
+                  <div className="pt-4">
+                    <dt className="text-sm text-slate-400">Most an SBA lender will finance</dt>
+                    <dd data-testid="bov-sba-ceiling" className="mt-1 text-2xl font-bold tracking-tight text-white">
+                      {fmtUsd(result.maxSbaSupportablePurchasePrice)}
+                    </dd>
+                    <dd className="mt-0.5 text-sm text-slate-400">
+                      {result.dscrAtTargetPrice.toFixed(2)}x debt coverage at today&apos;s value
+                    </dd>
                   </div>
-                </div>
-
-                <div className="rounded-lg bg-[#0F172A] border border-slate-800 p-4 space-y-1.5">
-                  <div className="flex items-center justify-between gap-1 text-[11px] font-semibold uppercase tracking-wide text-slate-400">
-                    <span>SBA 7(a) Buyer Pool</span>
-                    <span className="font-mono text-[#E5C989] normal-case tabular-nums">
-                      {result.dscrAtTargetPrice.toFixed(2)}x DSCR
-                    </span>
-                  </div>
-                  <div
-                    data-testid="bov-sba-ceiling"
-                    className="flex items-baseline gap-1.5 font-mono tabular-nums"
-                  >
-                    <span className="text-2xl sm:text-[26px] font-extrabold text-[#E5C989]">
-                      {result.buyerPoolReach.asIsBuyerPoolPct}%
-                    </span>
-                    {result.buyerPoolReach.buyerPoolGainPct > 0 && (
-                      <span className="text-xs font-bold text-emerald-300">
-                        → {result.buyerPoolReach.exitOptimizedBuyerPoolPct}%
-                      </span>
-                    )}
-                  </div>
-                  <div className="h-1.5 w-full rounded-full bg-slate-800 overflow-hidden">
-                    <div
-                      className={`h-full rounded-full transition-all duration-300 ${
-                        result.buyerPoolReach.asIsBuyerPoolPct >= 70
-                          ? 'bg-emerald-400'
-                          : result.buyerPoolReach.asIsBuyerPoolPct >= 40
-                            ? 'bg-amber-400'
-                            : 'bg-red-500'
-                      }`}
-                      style={{
-                        width: `${Math.min(100, Math.max(8, result.buyerPoolReach.asIsBuyerPoolPct))}%`,
-                      }}
-                    />
-                  </div>
-                  <div className="text-[11px] font-mono text-slate-300 tabular-nums">
-                    SBA Ceiling {fmtCompactUsd(result.maxSbaSupportablePurchasePrice)}
-                  </div>
-                </div>
+                </dl>
               </div>
 
               {/* Consultant Offer Ladder Quick Strip (Shown Instantly When Asking Price Is Active) */}
@@ -1845,69 +1798,13 @@ export default function BovValuationCalculatorView({
                 </div>
               )}
 
-              {/* RED-TO-GREEN INSTITUTIONAL PRICE GAUGE */}
-              <div className="space-y-2.5 pt-1" data-testid="bov-price-gauge">
-                <div className="flex items-center justify-between gap-2 text-[10px] sm:text-[11px] font-semibold text-slate-300">
-                  <span>Distressed / Low Offer</span>
-                  <span className="hidden sm:inline">Defensible As-Is Range</span>
-                  <span className="text-emerald-300 text-right">Exit-Optimized Ceiling</span>
-                </div>
-
-                <div className="relative pt-5 pb-6">
-                  <div className="h-3.5 w-full rounded-full bg-gradient-to-r from-red-600 via-amber-500 to-emerald-500 shadow-inner relative">
-                    <div
-                      className="absolute top-0 bottom-0 rounded-full border border-white/75 bg-white/20"
-                      style={{
-                        left: `${gaugeGeometry.lowPct}%`,
-                        width: `${Math.max(4, gaugeGeometry.highPct - gaugeGeometry.lowPct)}%`,
-                      }}
-                    />
-
-                    {/* Marker: SBA 7(a) Ceiling */}
-                    <div
-                      className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 z-10"
-                      style={{ left: `${gaugeGeometry.sbaPct}%` }}
-                    >
-                      <div className="w-1 h-5 rounded-full bg-[#E5C989] mx-auto" />
-                      <div className="mt-1 px-1.5 py-0.5 rounded bg-[#0F172A] border border-[#C8A661]/60 text-[10px] font-mono font-bold text-[#E5C989] whitespace-nowrap tabular-nums">
-                        SBA {fmtCompactUsd(result.maxSbaSupportablePurchasePrice)}
-                      </div>
-                    </div>
-
-                    {/* Marker: As-Is Target */}
-                    <div
-                      className="absolute -top-6 -translate-x-1/2 z-20 flex flex-col items-center"
-                      style={{ left: `${gaugeGeometry.targetPct}%` }}
-                    >
-                      <span className="px-2 py-0.5 rounded bg-white text-[#0A1628] text-[10px] font-mono font-extrabold whitespace-nowrap shadow tabular-nums">
-                        As-Is {fmtCompactUsd(result.asIsTarget)}
-                      </span>
-                      <span className="w-2.5 h-2.5 rounded-full bg-white border-2 border-[#0A1628] mt-1 shadow" />
-                    </div>
-
-                    {/* Marker: Exit-Optimized Target */}
-                    {result.totalEquityUplift >= 10_000 && (
-                      <div
-                        className="absolute -top-6 -translate-x-1/2 z-20 flex flex-col items-center"
-                        style={{ left: `${gaugeGeometry.exitPct}%` }}
-                      >
-                        <span className="px-2 py-0.5 rounded bg-emerald-400 text-[#0A1628] text-[10px] font-mono font-extrabold whitespace-nowrap shadow tabular-nums">
-                          Exit {fmtCompactUsd(result.exitOptimizedTarget)}
-                        </span>
-                        <span className="w-2.5 h-2.5 rounded-full bg-emerald-300 border-2 border-[#0A1628] mt-1 shadow" />
-                      </div>
-                    )}
-                  </div>
-                </div>
-
-                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-300 border-t border-slate-800 pt-2.5">
-                  <span>{result.sbaBankabilityHeadline}</span>
-                  {result.realEstateValue > 0 && (
-                    <span className="font-mono text-[11px] text-[#E5C989] tabular-nums">
-                      Includes Real Estate: {fmtCompactUsd(result.realEstateValue)}
-                    </span>
-                  )}
-                </div>
+              <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-slate-300 border-t border-white/10 pt-4">
+                <span>{result.sbaBankabilityHeadline}</span>
+                {result.realEstateValue > 0 && (
+                  <span className="text-[#E5C989]">
+                    Includes real estate: {fmtCompactUsd(result.realEstateValue)}
+                  </span>
+                )}
               </div>
             </div>
 
@@ -1944,7 +1841,7 @@ export default function BovValuationCalculatorView({
                 <div className="flex items-center gap-2">
                   <TrendingUp className="w-4 h-4 text-[#1B7A78]" aria-hidden="true" />
                   <h2 className="text-sm font-extrabold text-[#0A1628]">
-                    Top 3 Plain-English Moves Before Listing
+                    The fixes that add the most
                   </h2>
                 </div>
                 {result.totalEquityUplift > 0 && (

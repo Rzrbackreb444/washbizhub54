@@ -110,12 +110,9 @@ export default function ThreeDoorSelectorBand({ onNavigate }: ThreeDoorSelectorB
     >
       <div className="max-w-6xl mx-auto px-4 sm:px-6 py-12 sm:py-16 space-y-8">
         <div className="max-w-2xl space-y-2">
-          <div className="text-xs font-semibold uppercase tracking-[0.14em] text-[#1B7A78]">
-            Start where you are
-          </div>
           <h2
             id="four-doors-heading"
-            className="text-3xl sm:text-4xl font-extrabold tracking-tight text-[#0A1628] text-balance"
+            className="text-3xl sm:text-4xl font-bold tracking-tight text-[#0A1628] text-balance"
           >
             Buying, selling, running or fixing. One place for all of it.
           </h2>
@@ -141,14 +138,14 @@ export default function ThreeDoorSelectorBand({ onNavigate }: ThreeDoorSelectorB
                 }`}
               >
                 {door.featured && (
-                  <span className="absolute -top-3 left-6 rounded-full bg-[#C8A661] px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider text-[#0A1628]">
+                  <span className="absolute -top-3 left-6 rounded-full bg-[#C8A661] px-2.5 py-0.5 text-xs font-semibold text-[#0A1628]">
                     Most asked
                   </span>
                 )}
                 <div className="space-y-3">
                   <div className="flex items-center justify-between gap-2">
                     <span
-                      className={`text-xs font-bold uppercase tracking-[0.12em] ${
+                      className={`text-sm font-semibold ${
                         door.featured ? 'text-[#E5C989]' : 'text-[#1B7A78]'
                       }`}
                     >

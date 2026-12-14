@@ -570,7 +570,7 @@ export default function GrossRevenueTrendChart({
               />
               <YAxis
                 tickFormatter={(v) => fmtShortUsd(Number(v))}
-                tick={{ fontSize: 11, fill: '#64748B', fontFamily: 'IBM Plex Mono, monospace' }}
+                tick={{ fontSize: 11, fill: '#64748B', fontFamily: 'Schibsted Grotesk Variable, system-ui, sans-serif' }}
                 axisLine={false}
                 tickLine={false}
                 width={62}
@@ -673,7 +673,7 @@ export default function GrossRevenueTrendChart({
               />
               <YAxis
                 tickFormatter={(v) => fmtShortUsd(Number(v))}
-                tick={{ fontSize: 11, fill: '#64748B', fontFamily: 'IBM Plex Mono, monospace' }}
+                tick={{ fontSize: 11, fill: '#64748B', fontFamily: 'Schibsted Grotesk Variable, system-ui, sans-serif' }}
                 axisLine={false}
                 tickLine={false}
                 width={64}

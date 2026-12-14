@@ -97,7 +97,7 @@ export interface ProvenCaseStudy {
 export const PROVEN_CASE_STUDIES: readonly ProvenCaseStudy[] = [
   {
     id: 'houston-metro-pass',
-    verdictBadge: 'PASS / WALK AWAY',
+    verdictBadge: 'Walk away',
     tone: 'danger',
     marketTitle: 'Houston Metro Store',
     address: 'Houston Metro Laundromat (Anonymized Deal #104), Houston, TX 77036',
@@ -119,7 +119,7 @@ export const PROVEN_CASE_STUDIES: readonly ProvenCaseStudy[] = [
   },
   {
     id: 'phoenix-suburb-retool',
-    verdictBadge: 'RETOOL & EQUITY LIFT',
+    verdictBadge: 'Retool for equity',
     tone: 'amber',
     marketTitle: 'Phoenix Suburb Store',
     address: 'Phoenix Suburb Laundromat (Anonymized Deal #219), Mesa, AZ 85201',
@@ -141,7 +141,7 @@ export const PROVEN_CASE_STUDIES: readonly ProvenCaseStudy[] = [
   },
   {
     id: 'dfw-sba-winner',
-    verdictBadge: 'SBA BANKABLE WINNER',
+    verdictBadge: 'Bank-ready',
     tone: 'emerald',
     marketTitle: 'Dallas-Fort Worth Store',
     address: 'Dallas-Fort Worth Laundromat (Anonymized Deal #312), Dallas, TX 75201',

@@ -792,11 +792,9 @@ export default function CalculatorsView({
       {/* Streamlined Page Header + Compact "More Calculators ▾" Selector */}
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-slate-200 pb-4">
         <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#9E7C38]">
+          <div className="flex flex-wrap items-center gap-2 text-sm font-medium text-[#9E7C38]">
             <span>
-              {tab === 'valuation'
-                ? 'Free Laundromat Valuation · Bank-Ready Value Range'
-                : 'WashBizHub Institutional Underwriting'}
+              {tab === 'valuation' ? 'Free, no signup' : 'Deal underwriting'}
             </span>
             {proAccess.unlocked && (
               <>

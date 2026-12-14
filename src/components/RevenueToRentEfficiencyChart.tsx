@@ -258,7 +258,7 @@ export default function RevenueToRentEfficiencyChart({
                       tick={{
                         fontSize: 11,
                         fill: '#0A1628',
-                        fontFamily: 'IBM Plex Mono, monospace',
+                        fontFamily: 'Schibsted Grotesk Variable, system-ui, sans-serif',
                       }}
                       axisLine={false}
                       tickLine={false}
@@ -272,7 +272,7 @@ export default function RevenueToRentEfficiencyChart({
                       tick={{
                         fontSize: 11,
                         fill: '#2BB5B2',
-                        fontFamily: 'IBM Plex Mono, monospace',
+                        fontFamily: 'Schibsted Grotesk Variable, system-ui, sans-serif',
                       }}
                       axisLine={false}
                       tickLine={false}
@@ -313,7 +313,7 @@ export default function RevenueToRentEfficiencyChart({
                           fill: '#0A1628',
                           fontSize: 10,
                           fontWeight: 700,
-                          fontFamily: 'IBM Plex Mono, monospace',
+                          fontFamily: 'Schibsted Grotesk Variable, system-ui, sans-serif',
                         }}
                       />
                     </Bar>
@@ -332,7 +332,7 @@ export default function RevenueToRentEfficiencyChart({
                           fill: '#0F766E',
                           fontSize: 10,
                           fontWeight: 700,
-                          fontFamily: 'IBM Plex Mono, monospace',
+                          fontFamily: 'Schibsted Grotesk Variable, system-ui, sans-serif',
                         }}
                       />
                     </Bar>
@@ -359,7 +359,7 @@ export default function RevenueToRentEfficiencyChart({
                       tick={{
                         fontSize: 11,
                         fill: '#0A1628',
-                        fontFamily: 'IBM Plex Mono, monospace',
+                        fontFamily: 'Schibsted Grotesk Variable, system-ui, sans-serif',
                       }}
                       axisLine={false}
                       tickLine={false}
@@ -397,7 +397,7 @@ export default function RevenueToRentEfficiencyChart({
                           fill: '#0A1628',
                           fontSize: 11,
                           fontWeight: 700,
-                          fontFamily: 'IBM Plex Mono, monospace',
+                          fontFamily: 'Schibsted Grotesk Variable, system-ui, sans-serif',
                         }}
                       />
                     </Bar>

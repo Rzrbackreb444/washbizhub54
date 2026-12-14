@@ -9,17 +9,14 @@ import {
   Droplets,
   FileCheck2,
   Loader2,
-  Lock,
   PhoneCall,
-  ShieldCheck,
-  TrendingUp,
   Wrench,
 } from 'lucide-react';
 import PlacesAddressInput from './PlacesAddressInput';
 import ConfidentialBovModal from './ConfidentialBovModal';
 import { saveBovHandoffSession } from './BovValuationCalculatorView';
 import { saveBovEnrichmentSession } from '../lib/bovBrokerSnapshot';
-import heroCommercialWashersImg from '../assets/images/hero_commercial_washers_arch_1796730065001.webp';
+import ValuePorthole, { ValuePortholeLegend } from './ValuePorthole';
 import { SCORE_NAME } from '../config/brand-constants';
 import { usePlatformTelemetry } from '../lib/platform-telemetry';
 import {
@@ -192,7 +189,6 @@ export default function HeroUnderwritingWorkbench({
   const [enrichLoading, setEnrichLoading] = useState(false);
   const [bovModalOpen, setBovModalOpen] = useState(false);
   const [equationOpen, setEquationOpen] = useState(false);
-  const [heroImgFailed, setHeroImgFailed] = useState(false);
 
   const lastEnrichedRef = useRef<string>('');
   const abortRef = useRef<AbortController | null>(null);
@@ -360,13 +356,9 @@ export default function HeroUnderwritingWorkbench({
           {/* LEFT SIDE (7 cols): Seller Authority Headline + 3-Tab Interactive BOV Workbench */}
           <div className="lg:col-span-7 flex flex-col justify-between space-y-5">
             <div className="space-y-3">
-              <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-[#C59B5F]">
-                <span>Built by a third-generation laundromat family</span>
-                <span aria-hidden="true" className="text-slate-600">·</span>
-                <span className="text-slate-300">
-                  {telemetry.mappedStoresFormatted} Mapped Stores · {telemetry.auditsRunFormatted}
-                </span>
-              </div>
+              <p className="text-sm font-medium text-[#E5C989]">
+                Built by a third-generation laundromat family
+              </p>
 
               <h1
                 id="hero-bov-heading"
@@ -711,164 +703,83 @@ export default function HeroUnderwritingWorkbench({
               )}
             </div>
 
-            {/* Quiet Authority Strip Below Workbench */}
-            <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-slate-300 pt-1">
-              <div className="flex items-center gap-2">
-                <ShieldCheck className="w-4 h-4 text-[#C59B5F] shrink-0" aria-hidden="true" />
-                <span>
-                  Powered by <strong className="text-white">The Laundromat Doctrine</strong> · Grand Stage Exits Desk:{' '}
-                  <a
-                    href="tel:+1-833-473-9487;ext=1008"
-                    className="font-mono font-bold text-[#E5C989] hover:underline whitespace-nowrap"
-                  >
-                    (833) 473-9487 ext. 1008
-                  </a>
-                </span>
+            {/* Proof row: real figures only */}
+            <dl className="grid grid-cols-3 gap-4 border-t border-white/10 pt-5 max-w-xl">
+              <div>
+                <dt className="text-xs text-slate-400">Laundromats mapped</dt>
+                <dd className="mt-0.5 text-lg font-semibold text-white">{telemetry.mappedStoresFormatted}</dd>
               </div>
-              <button
-                type="button"
-                onClick={handleOpenAdvisory}
-                className="text-xs font-bold text-[#C59B5F] hover:text-white inline-flex items-center gap-1 whitespace-nowrap cursor-pointer"
-              >
-                <span>Grand Stage Exits Advisory</span>
-                <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
-              </button>
-            </div>
+              <div>
+                <dt className="text-xs text-slate-400">Written down in</dt>
+                <dd className="mt-0.5 text-lg font-semibold text-white">The Laundromat Doctrine</dd>
+              </div>
+              <div>
+                <dt className="text-xs text-slate-400">Valuation desk</dt>
+                <dd className="mt-0.5 text-lg font-semibold text-white">
+                  <a href="tel:+1-833-473-9487;ext=1008" className="hover:text-[#E5C989] transition-colors whitespace-nowrap">
+                    (833) 473-9487
+                  </a>
+                </dd>
+              </div>
+            </dl>
           </div>
 
-          {/* RIGHT SIDE (5 cols): Architectural Commercial Laundry Showcase + Confidential Grand Stage Exits BOV Preview */}
+          {/* RIGHT SIDE (5 cols): live valuation instrument */}
           <div className="lg:col-span-5 flex flex-col">
             <div
               data-testid="hero-bov-preview-card"
-              className="flex-1 flex flex-col rounded-xl bg-[#0F1E36] border border-[#C59B5F]/50 shadow-2xl overflow-hidden"
+              className="flex-1 flex flex-col rounded-2xl bg-gradient-to-b from-[#13253F] to-[#0A1628] ring-1 ring-white/10 shadow-[0_24px_48px_-24px_rgba(0,0,0,0.8)] overflow-hidden"
             >
-              {/* LARGER WIDESCREEN ARCHITECTURAL COMMERCIAL LAUNDRY SHOWCASE (240px–256px on desktop) */}
-              <div className="relative h-[210px] sm:h-[240px] lg:h-[256px] w-full overflow-hidden bg-[#081121] border-b border-[#C59B5F]/45 shrink-0">
-                {!heroImgFailed ? (
-                  <img
-                    src={heroCommercialWashersImg}
-                    alt="Modern architectural commercial laundromat interior featuring stainless-steel high-spin front-load washers"
-                    width={1280}
-                    height={720}
-                    referrerPolicy="no-referrer"
-                    onError={() => setHeroImgFailed(true)}
-                    className="w-full h-full object-cover object-center"
-                  />
-                ) : (
-                  <div className="w-full h-full bg-gradient-to-br from-[#0F1E36] via-[#152846] to-[#081121] flex items-center justify-center">
-                    <Building2 className="w-12 h-12 text-[#C59B5F]/50" aria-hidden="true" />
-                  </div>
-                )}
-
-                {/* Measured Dark Navy Contrast Scrim + Brushed Gold Inner Frame */}
-                <div className="absolute inset-0 bg-gradient-to-t from-[#0F1E36] via-[#0F1E36]/45 to-[#0F1E36]/20" />
-                <div className="pointer-events-none absolute inset-2.5 rounded-lg border border-[#C59B5F]/35" />
-
-                {/* Top Overlay Telemetry Row */}
-                <div className="absolute top-4 left-5 right-5 flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#E5C989] drop-shadow">
-                    <Lock className="w-3 h-3 text-[#C59B5F]" aria-hidden="true" />
-                    <span>Confidential BOV Preview</span>
-                  </div>
-                  <span className="text-[11px] font-mono font-bold text-white bg-[#0F1E36]/85 border border-[#C59B5F]/45 px-2 py-0.5 rounded tabular-nums">
-                    {SCORE_NAME}™ {bovResult.cleanbiGrade} · {bovResult.cleanbiScore}
-                  </span>
-                </div>
-
-                {/* Bottom Overlay Subject Property + Verified Market Signals */}
-                <div className="absolute bottom-3.5 left-5 right-5 space-y-1">
-                  <div className="text-xs font-bold text-white truncate drop-shadow">
+              <div className="flex items-start justify-between gap-3 px-6 pt-5">
+                <div className="min-w-0">
+                  <div className="text-sm font-semibold text-white">Live valuation</div>
+                  <div className="text-xs text-slate-400 truncate">
                     {enrichment?.formattedAddress || bovResult.locationLabel}
                   </div>
-                  <div className="text-[11px] text-slate-200/95 truncate">
-                    {enrichment
-                      ? enrichment.summaryBadgeText
-                      : `${bovResult.renterDensityPercent}% Renters · ${bovResult.utilityBenchmarkTier} · SBA ${bovResult.dscrAtTargetPrice.toFixed(2)}x DSCR`}
-                  </div>
                 </div>
+                <span className="shrink-0 rounded-full bg-white/5 ring-1 ring-white/10 px-2.5 py-1 text-xs font-semibold text-[#E5C989] tabular-nums">
+                  {SCORE_NAME}™ {bovResult.cleanbiGrade} ({bovResult.cleanbiScore})
+                </span>
               </div>
 
-              {/* LIVE BOV TELEMETRY BODY */}
-              <div className="p-5 flex-1 flex flex-col justify-between space-y-4">
-                <div className="space-y-3.5">
-                  {/* Defensible As-Is Range vs Exit-Optimized Potential */}
-                  <div className="grid grid-cols-2 gap-3">
-                    <div className="rounded-lg bg-[#081121] border border-slate-700/80 p-3 space-y-0.5">
-                      <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
-                        As-Is Market Range
-                      </div>
-                      <div className="text-lg sm:text-xl font-extrabold font-mono text-white tabular-nums">
-                        {fmtUsd(bovResult.asIsTarget)}
-                      </div>
-                      <div className="text-[11px] font-mono text-slate-400 tabular-nums">
-                        {fmtCompactUsd(bovResult.asIsLow)} – {fmtCompactUsd(bovResult.asIsHigh)}
-                      </div>
-                    </div>
+              <div className="px-10 sm:px-14 lg:px-10 xl:px-12 pt-5">
+                <ValuePorthole
+                  asIsLow={bovResult.asIsLow}
+                  asIsTarget={bovResult.asIsTarget}
+                  asIsHigh={bovResult.asIsHigh}
+                  exitTarget={displayedExitTarget}
+                  sbaCeiling={bovResult.maxSbaSupportablePurchasePrice}
+                  className="mx-auto max-w-[300px]"
+                />
+              </div>
+              <div className="px-6 pt-4">
+                <ValuePortholeLegend sbaCeiling={bovResult.maxSbaSupportablePurchasePrice} />
+              </div>
 
-                    <div className="rounded-lg bg-emerald-950/40 border border-emerald-500/40 p-3 space-y-0.5">
-                      <div className="text-[10px] font-semibold uppercase tracking-wide text-emerald-300">
-                        Exit-Optimized Value
-                      </div>
-                      <div className="text-lg sm:text-xl font-extrabold font-mono text-emerald-300 tabular-nums">
-                        {fmtUsd(displayedExitTarget)}
-                      </div>
-                      <div className="text-[11px] font-mono text-emerald-200 tabular-nums">
-                        +{fmtCompactUsd(Math.max(0, displayedExitTarget - bovResult.asIsTarget))} upside
-                      </div>
-                    </div>
+              <div className="p-6 flex-1 flex flex-col justify-end gap-4">
+                <dl className="grid grid-cols-3 divide-x divide-white/10 rounded-xl bg-black/25 ring-1 ring-white/10 text-center">
+                  <div className="px-2 py-3">
+                    <dt className="text-[11px] text-slate-400">Multiple</dt>
+                    <dd className="mt-0.5 text-sm font-semibold text-white tabular-nums">
+                      {bovResult.impliedMultiple.toFixed(2)}x SDE
+                    </dd>
                   </div>
-
-                  {/* Implied SDE Multiple + SBA 7(a) Bankability Strip */}
-                  <div className="grid grid-cols-3 gap-2 pt-1 border-t border-slate-800/90 text-xs">
-                    <div>
-                      <div className="text-[10px] text-slate-400">Implied Multiple</div>
-                      <div className="font-mono font-extrabold text-[#E5C989] tabular-nums mt-0.5">
-                        {bovResult.impliedMultiple.toFixed(2)}x SDE
-                      </div>
-                    </div>
-                    <div>
-                      <div className="text-[10px] text-slate-400">SBA 7(a) Ceiling</div>
-                      <div className="font-mono font-extrabold text-white tabular-nums mt-0.5">
-                        {fmtCompactUsd(bovResult.maxSbaSupportablePurchasePrice)}
-                      </div>
-                    </div>
-                    <div>
-                      <div className="text-[10px] text-slate-400">Bankability</div>
-                      <div className={`font-bold text-[11px] mt-0.5 truncate ${sbaToneClass}`}>
-                        {bovResult.sbaBankabilityScore}/100 · {bovResult.dscrAtTargetPrice.toFixed(2)}x
-                      </div>
-                    </div>
+                  <div className="px-2 py-3">
+                    <dt className="text-[11px] text-slate-400">Bank coverage</dt>
+                    <dd className={`mt-0.5 text-sm font-semibold tabular-nums ${sbaToneClass}`}>
+                      {bovResult.dscrAtTargetPrice.toFixed(2)}x DSCR
+                    </dd>
                   </div>
-
-                  {/* Compact Buyer-Pool & SBA Reach Meter */}
-                  <div className="rounded-md bg-[#081121] border border-slate-700/80 px-3 py-2 space-y-1.5">
-                    <div className="flex items-center justify-between text-[10px] font-semibold">
-                      <span className="text-slate-300">Buyer Pool Reach</span>
-                      <span className="font-mono tabular-nums text-emerald-300">
-                        As-Is ~{bovResult.buyerPoolReach.asIsBuyerPoolPct}% → Exit ~
-                        {bovResult.buyerPoolReach.exitOptimizedBuyerPoolPct}% SBA
-                      </span>
-                    </div>
-                    <div className="relative h-2 w-full rounded-full bg-slate-800 overflow-hidden">
-                      <div
-                        className="absolute inset-y-0 left-0 rounded-full bg-emerald-500/35"
-                        style={{ width: `${bovResult.buyerPoolReach.exitOptimizedBuyerPoolPct}%` }}
-                      />
-                      <div
-                        className={`absolute inset-y-0 left-0 rounded-full ${
-                          bovResult.buyerPoolReach.asIsBuyerPoolPct >= 70
-                            ? 'bg-emerald-400'
-                            : bovResult.buyerPoolReach.asIsBuyerPoolPct >= 40
-                              ? 'bg-amber-400'
-                              : 'bg-red-500'
-                        }`}
-                        style={{ width: `${bovResult.buyerPoolReach.asIsBuyerPoolPct}%` }}
-                      />
-                    </div>
+                  <div className="px-2 py-3">
+                    <dt className="text-[11px] text-slate-400">After fixes</dt>
+                    <dd className="mt-0.5 text-sm font-semibold text-[#2BB5B2] tabular-nums">
+                      {fmtCompactUsd(displayedExitTarget)}
+                    </dd>
                   </div>
+                </dl>
 
                   {/* Sleek 1-Click Expandable BOV Equation Audit Toggle */}
-                  <div className="rounded-md bg-[#081121]/80 border border-slate-800 px-3 py-1.5">
+                  <div className="rounded-lg bg-black/20 ring-1 ring-white/10 px-3.5 py-2">
                     <button
                       type="button"
                       onClick={() => setEquationOpen((prev) => !prev)}
@@ -876,7 +787,7 @@ export default function HeroUnderwritingWorkbench({
                       data-testid="hero-toggle-bov-equation"
                       className="w-full flex items-center justify-between text-[11px] font-semibold text-[#E5C989] hover:text-white cursor-pointer"
                     >
-                      <span>Show Line-by-Line BOV Equation</span>
+                      <span>Show the math</span>
                       <ChevronDown
                         className={`w-3.5 h-3.5 transition-transform ${equationOpen ? 'rotate-180' : ''}`}
                         aria-hidden="true"
@@ -909,29 +820,25 @@ export default function HeroUnderwritingWorkbench({
                       </span>
                     </div>
                   )}
-                </div>
 
-                {/* PRIMARY & SECONDARY CTAs */}
-                <div className="space-y-2 pt-1">
+                <div className="space-y-1.5">
                   <button
                     type="button"
                     data-testid="hero-build-full-bov-cta"
                     onClick={handleBuildFullBov}
-                    className="w-full min-h-[44px] px-4 py-2.5 rounded-lg bg-[#C59B5F] hover:bg-[#d5ae72] text-[#0A1628] text-xs sm:text-sm font-extrabold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer whitespace-nowrap"
+                    className="w-full min-h-[48px] px-4 py-3 rounded-xl bg-[#C8A661] hover:bg-[#D6B573] active:bg-[#BF9C55] text-[#0A1628] text-sm font-bold inline-flex items-center justify-center gap-2 shadow-[inset_0_1px_0_rgba(255,255,255,0.35)] transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E5C989] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0A1628]"
                   >
-                    <TrendingUp className="w-4 h-4 shrink-0" aria-hidden="true" />
-                    <span>Build Full Confidential BOV &amp; Exit Plan</span>
+                    <span>Get the full valuation report</span>
                     <ArrowRight className="w-4 h-4 shrink-0" aria-hidden="true" />
                   </button>
-
                   <button
                     type="button"
                     data-testid="hero-private-broker-review-btn"
-                    onClick={() => setBovModalOpen(true)}
-                    className="w-full py-2 text-xs font-semibold text-slate-300 hover:text-[#E5C989] inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+                    onClick={handleOpenAdvisory}
+                    className="w-full py-2 text-xs font-medium text-slate-400 hover:text-[#E5C989] inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
                   >
-                    <PhoneCall className="w-3.5 h-3.5 text-[#C59B5F]" aria-hidden="true" />
-                    <span>Request Private Broker Review with Nick Kremers</span>
+                    <PhoneCall className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Prefer to talk it through? Book a private review with Nick</span>
                   </button>
                 </div>
               </div>

@@ -394,7 +394,7 @@ export function DscrGaugeDial({
                 fontSize="9.5"
                 fontWeight="700"
                 fill="#0A1628"
-                fontFamily="IBM Plex Mono, monospace"
+                fontFamily="Schibsted Grotesk Variable, system-ui, sans-serif"
               >
                 1.25x SBA
               </text>
@@ -409,7 +409,7 @@ export function DscrGaugeDial({
                 textAnchor="start"
                 fontSize="9"
                 fill="#64748B"
-                fontFamily="IBM Plex Mono, monospace"
+                fontFamily="Schibsted Grotesk Variable, system-ui, sans-serif"
               >
                 0.50x
               </text>
@@ -424,7 +424,7 @@ export function DscrGaugeDial({
                 textAnchor="end"
                 fontSize="9"
                 fill="#64748B"
-                fontFamily="IBM Plex Mono, monospace"
+                fontFamily="Schibsted Grotesk Variable, system-ui, sans-serif"
               >
                 2.00x+
               </text>
@@ -439,7 +439,7 @@ export function DscrGaugeDial({
               textAnchor={deg < 90 ? 'end' : 'start'}
               fontSize="8.5"
               fill="#94A3B8"
-              fontFamily="IBM Plex Mono, monospace"
+              fontFamily="Schibsted Grotesk Variable, system-ui, sans-serif"
             >
               {tick.label}
             </text>
@@ -646,7 +646,7 @@ export function FiveYearEquityAreaChart({ data }: FiveYearEquityAreaChartProps) 
             />
             <YAxis
               tickFormatter={(v) => fmtShortUsd(Number(v))}
-              tick={{ fontSize: 11, fill: '#64748B', fontFamily: 'IBM Plex Mono, monospace' }}
+              tick={{ fontSize: 11, fill: '#64748B', fontFamily: 'Schibsted Grotesk Variable, system-ui, sans-serif' }}
               axisLine={false}
               tickLine={false}
               width={62}
