@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { anonymizeSamplePacketResult } from './dealPacket.ts';
+import { anonymizeSamplePacketResult, redactSampleText } from './dealPacket.ts';
 import { isProtectedPaidPdfRequestPath } from './templates.ts';
 import type { ParsedDealPacket } from '../../shared/schemas/dealPacket.ts';
 
@@ -73,4 +73,24 @@ test('old public URLs of the confidential sample packet return 404 via the PDF g
   assert.equal(isProtectedPaidPdfRequestPath('/assets/aistudio/CIM__1__662a0342.pdf').protected, true);
   assert.equal(isProtectedPaidPdfRequestPath('/assets/aistudio/Lavanderia_2025__7__b9ff5fdc.pdf').protected, true);
   assert.equal(isProtectedPaidPdfRequestPath('/assets/aistudio/CLEANBI_Location_Scorecard_Free_c62fe7da.pdf').protected, false);
+});
+
+test('free-text fields are scrubbed of every identifier in the sample PDFs and generic contact details', () => {
+  const result = fakeResult();
+  (result.discrepancies as unknown as Array<Record<string, string>>).push({
+    severity: 'warning',
+    title: 'Quote 2002410 is from 2020',
+    detail:
+      'Ship to 3401 Altamesa Blvd, Fort Worth, TX 76133. Call the owner at (817) 555-0142 or owner@example.com, see www.example.com. Second site: 125 Oak Street.',
+  });
+  const serialized = JSON.stringify(anonymizeSamplePacketResult(result));
+  for (const leak of [/altamesa/i, /fort worth/i, /76133/, /2002410/, /555-0142/, /owner@example\.com/, /www\.example/, /125 Oak Street/]) {
+    assert.doesNotMatch(serialized, leak);
+  }
+  assert.match(serialized, /\bTX\b/, 'state is kept for market context');
+});
+
+test('redaction leaves equipment specs and dollar figures intact', () => {
+  const spec = 'HUEBSCH 20Lb washer-extractor, 200 G-force, 21 units at $6,417.00 = $134,757 total.';
+  assert.equal(redactSampleText(spec), spec);
 });

@@ -40,22 +40,46 @@ const SAMPLE_PACKET_FILES = [
   },
 ] as const;
 
-// Seller, vendor and location identifiers that must never appear in a public demo result.
-const SAMPLE_IDENTIFIER_PATTERNS: RegExp[] = [
-  /lavanderia[\s-]*tek(?:,?\s*l\.?l\.?c\.?)?/gi,
-  /lavanderia/gi,
-  /atlas\s+equipment(?:\s*&\s*construction)?/gi,
+// Every identifier found in the sample PDFs (business name, street, city, ZIP, quote number),
+// replaced everywhere in the public demo result, including free-text summaries and verdicts.
+const SAMPLE_IDENTIFIER_REPLACEMENTS: Array<[RegExp, string]> = [
+  [/lavanderia[\s-]*tek(?:,?\s*l\.?l\.?c\.?)?/gi, 'the sample store'],
+  [/lavanderia/gi, 'the sample store'],
+  [/atlas\s+equipment(?:\s*&\s*construction)?/gi, 'the equipment vendor'],
+  [/\b3401\s+altamesa(?:\s+(?:blvd|boulevard)\.?)?/gi, 'the sample address'],
+  [/altamesa/gi, 'the sample street'],
+  [/fort\s+worth/gi, 'a Texas metro'],
+  [/\b76133(?:-\d{4})?\b/g, ''],
+  [/\b2002410\b/g, 'the quote'],
 ];
+
+// Generic catches for anything the model might surface that is not in the list above.
+const GENERIC_PII_REPLACEMENTS: Array<[RegExp, string]> = [
+  [/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, '[email withheld]'],
+  [/https?:\/\/\S+|\bwww\.\S+/gi, '[link withheld]'],
+  [/(?:\+?1[\s.-]?)?\(?\b\d{3}\)?[\s.-]\d{3}[\s.-]\d{4}\b/g, '[phone withheld]'],
+  [
+    /\b\d{2,6}\s+(?:[A-Za-z0-9.']+\s+){0,4}(?:st|street|rd|road|ave|avenue|blvd|boulevard|dr|drive|hwy|highway|pkwy|parkway|ln|lane|way|fwy|freeway|ct|court|pl|place)\b\.?/gi,
+    'address withheld',
+  ],
+  [/\b([A-Z]{2})\s+\d{5}(?:-\d{4})?\b/g, '$1'],
+];
+
+/** Redacts sample-deal identifiers and generic contact/location details from one string. Exported for tests. */
+export function redactSampleText(text: string): string {
+  let out = text;
+  for (const [pattern, replacement] of SAMPLE_IDENTIFIER_REPLACEMENTS) {
+    out = out.replace(pattern, replacement);
+  }
+  for (const [pattern, replacement] of GENERIC_PII_REPLACEMENTS) {
+    out = out.replace(pattern, replacement);
+  }
+  return out.replace(/\s{2,}/g, ' ').replace(/\s+([,.;:])/g, '$1');
+}
 
 function scrubSampleIdentifiers<T>(value: T): T {
   if (typeof value === 'string') {
-    let out: string = value;
-    for (const pattern of SAMPLE_IDENTIFIER_PATTERNS) {
-      out = out.replace(pattern, (match) =>
-        /atlas/i.test(match) ? 'the equipment vendor' : 'the sample store'
-      );
-    }
-    return out as T;
+    return redactSampleText(value) as T;
   }
   if (Array.isArray(value)) {
     return value.map((item) => scrubSampleIdentifiers(item)) as T;
