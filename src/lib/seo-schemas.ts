@@ -261,7 +261,8 @@ function buildFaqPageNode(
 }
 
 export function buildHomepageJsonLd(): Record<string, unknown> {
-  const combinedFaqs = HOMEPAGE_AEO_FAQS.length >= 5 ? HOMEPAGE_AEO_FAQS : HOMEPAGE_FAQS;
+  // Only questions a visitor can see on the live homepage go in the FAQPage markup.
+  const combinedFaqs = HOMEPAGE_FAQS;
   return {
     '@context': 'https://schema.org',
     '@graph': [

@@ -15,7 +15,7 @@
  */
 
 import type { BlogPostRecord } from '../../src/config/blog-seed.ts';
-import {
+import { HOMEPAGE_FAQS,
   BRAND_NAME,
   OPERATOR_NAME,
   SUPPORT_EMAIL,
@@ -291,7 +291,8 @@ function renderHomepageSsr(publishedPosts: readonly BlogPostRecord[]): string {
           '</section>',
         ].join('\n')
       : '',
-    renderFaqSection('Frequently Asked Questions About Laundromat Valuation & CLEANBI™', HOMEPAGE_AEO_FAQS),
+    renderFaqSection('How laundromat valuation works', HOMEPAGE_AEO_FAQS),
+    renderFaqSection('Questions people ask first', HOMEPAGE_FAQS),
   ].join('\n');
 }
 

@@ -483,31 +483,6 @@ export default function PublicHomepageView({
     }
   }, [proAccess.unlocked, simProInput.askingPrice, updateSimProInput]);
 
-  useEffect(() => {
-    const scriptId = 'wbh-faq-jsonld';
-    let scriptEl = document.getElementById(scriptId) as HTMLScriptElement | null;
-    if (!scriptEl) {
-      scriptEl = document.createElement('script');
-      scriptEl.id = scriptId;
-      scriptEl.type = 'application/ld+json';
-      document.head.appendChild(scriptEl);
-    }
-    scriptEl.textContent = JSON.stringify({
-      '@context': 'https://schema.org',
-      '@type': 'FAQPage',
-      mainEntity: HOMEPAGE_FAQS.map((item) => ({
-        '@type': 'Question',
-        name: item.question,
-        acceptedAnswer: {
-          '@type': 'Answer',
-          text: item.answer,
-        },
-      })),
-    });
-    return () => {
-      document.getElementById(scriptId)?.remove();
-    };
-  }, []);
 
   function focusHeroAddressInput() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
