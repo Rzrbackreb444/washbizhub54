@@ -92,6 +92,10 @@ const ALL_EXPECTED_COLLECTIONS = [
   'match /activity_alerts/{alertId}',
   'match /cleanbi_address_cache/{cacheId}',
   'match /broker_inquiries/{inquiryId}',
+  'match /buyer_demand_signals/{signalId}',
+  'match /shared_bovs/{token}',
+  'match /closed_comps/{compId}',
+  'match /scout_leads/{leadId}',
 ] as const;
 
 test('firestore.rules covers every expected collection with zero undocumented match blocks', () => {
@@ -191,11 +195,10 @@ test('confidential marketplace vault requires either verified admin or executed 
   assert.match(vaultBlock, /allow create, update:[\s\S]*?isAdmin\(\)/);
 });
 
-test('owner-scoped audit & purchase collections (creditTransactions, marketplace_ndas, buyer_mandates) block updates and scope reads to owner or admin', () => {
+test('owner-scoped audit & purchase collections (creditTransactions, marketplace_ndas) block updates and scope reads to owner or admin', () => {
   const ownerScoped: Array<{ header: string; ownerField: string }> = [
     { header: 'match /creditTransactions/{sessionId}', ownerField: 'uid' },
     { header: 'match /marketplace_ndas/{ndaId}', ownerField: 'signerUid' },
-    { header: 'match /buyer_mandates/{mandateId}', ownerField: 'ownerUid' },
   ];
 
   for (const { header, ownerField } of ownerScoped) {
@@ -262,4 +265,35 @@ test('cleanbi_address_cache enforces deterministic SHA-256 hash IDs, forbids lis
   assert.match(cacheBlock, /incoming\(\)\.normalizedAddress\s*==\s*existing\(\)\.normalizedAddress/);
   assert.match(cacheBlock, /allow delete:[\s\S]*?isAdmin\(\)/);
   assert.match(RULES_TEXT, /data\.payload\.enrichmentMode\s*==\s*'live_google_maps'/);
+});
+
+test('buyer_mandates: owner or admin can read, only admins can list/delete, and updates are admin-only on whitelisted pipeline keys', () => {
+  const block = extractMatchBlock(RULES_TEXT, 'match /buyer_mandates/{mandateId}');
+  assert.match(block, /existing\(\)\.ownerUid\s*==\s*request\.auth\.uid/);
+  assert.match(block, /allow list:\s*if\s*isAdmin\(\)/);
+  assert.match(block, /allow delete:[\s\S]*?isAdmin\(\)/);
+  const updateClause = block.slice(block.indexOf('allow update:'), block.indexOf('allow delete:'));
+  assert.match(updateClause, /isAdmin\(\)/);
+  assert.match(updateClause, /affectedKeys\(\)\.hasOnly\(/);
+  assert.match(updateClause, /incoming\(\)\.createdAt\s*==\s*existing\(\)\.createdAt/);
+});
+
+test('public demand signals, shared BOV links, closed comps and scout leads are locked to their intended audiences', () => {
+  const signals = extractMatchBlock(RULES_TEXT, 'match /buyer_demand_signals/{signalId}');
+  assert.match(signals, /allow update:\s*if\s*false;/);
+  assert.match(signals, /allow delete:[\s\S]*?isAdmin\(\)/);
+
+  const shared = extractMatchBlock(RULES_TEXT, 'match /shared_bovs/{token}');
+  assert.match(shared, /bov_\[a-f0-9\]\{36\}/);
+  assert.match(shared, /allow list:\s*if\s*false;/);
+  assert.match(shared, /allow update:\s*if\s*false;/);
+  assert.match(shared, /allow delete:\s*if\s*false;/);
+
+  const comps = extractMatchBlock(RULES_TEXT, 'match /closed_comps/{compId}');
+  assert.match(comps, /existing\(\)\.isPublic\s*==\s*true\s*\|\|\s*isAdmin\(\)/);
+  assert.match(comps.slice(comps.indexOf('allow create:')), /isAdmin\(\)/);
+
+  const scout = extractMatchBlock(RULES_TEXT, 'match /scout_leads/{leadId}');
+  assert.match(scout, /allow get:[^;]*isAdmin\(\)/);
+  assert.match(scout, /allow list:\s*if\s*isAdmin\(\)/);
 });

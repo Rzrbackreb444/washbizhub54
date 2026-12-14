@@ -795,7 +795,7 @@ export default function CalculatorsView({
           <div className="flex flex-wrap items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#9E7C38]">
             <span>
               {tab === 'valuation'
-                ? 'WashBizHub × Grand Stage Exits · Broker Opinion of Value'
+                ? 'Free Laundromat Valuation · Bank-Ready Value Range'
                 : 'WashBizHub Institutional Underwriting'}
             </span>
             {proAccess.unlocked && (
@@ -808,16 +808,16 @@ export default function CalculatorsView({
               </>
             )}
           </div>
-          <h1 className="mt-1 text-2xl font-extrabold tracking-tight text-[#0A1628]">
+          <h1 className="mt-1 text-3xl sm:text-4xl font-extrabold tracking-tight text-[#0A1628] text-balance">
             {tab === 'valuation'
-              ? 'Laundromat BOV & Pre-Listing Exit Studio'
+              ? "What's Your Laundromat Worth?"
               : tab === 'deal_pro'
                 ? 'Deal Simulator Pro & Financial Calculators'
                 : activeCalcLabel}
           </h1>
-          <p className="mt-1 text-sm text-slate-600 max-w-2xl">
+          <p className="mt-2 text-sm sm:text-base text-slate-600 max-w-2xl leading-relaxed">
             {tab === 'valuation'
-              ? 'Enter 4 core store numbers or drop your deal files. We silently triangulate 10 market, utility, and comp feeds to compute your defensible value and highest-ROI pre-listing moves.'
+              ? 'Enter four numbers, or drop in your P&L and listing. You get the value a bank will back today, what it could be worth after a few fixes, and exactly which fixes pay the most.'
               : 'Model real SBA 7(a)/504 + seller standby capital stacks up to $3.5M, SDE & EBITDA multiples, 25-year Real Estate amortization, water-bill verification, and 5-year wealth projections.'}
           </p>
         </div>

@@ -45,7 +45,7 @@ export interface UsStateMarketCalibration {
   retailNnnRentPerSqFt: number;
   /** Typical laundromat / strip-center real estate cap rate (%) */
   typicalReCapRatePct: number;
-  /** Active SBA-qualified buyers tracking this state on WashBizHub / Grand Stage Exits */
+  /** Internal model weight only. Never display as a count of real buyers. */
   activeSbaBuyers: number;
   /** 30-day underwriting scan baseline */
   baseScans30d: number;

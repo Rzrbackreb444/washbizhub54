@@ -19,7 +19,6 @@ import {
   ShieldCheck,
   Table2,
   TrendingUp,
-  Users,
 } from 'lucide-react';
 import { doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore';
 import Header from './Header';
@@ -28,7 +27,6 @@ import DealPacketDropzone from './DealPacketDropzone';
 import BovPlainEnglishVerdict from './BovPlainEnglishVerdict';
 import NickWalkthroughPlayerCard from './NickWalkthroughPlayerCard';
 import BizBuySellBenchmarksCard from './BizBuySellBenchmarksCard';
-import VerifiedBuyerDemandCard from './VerifiedBuyerDemandCard';
 import {
   EXIT_STRATEGY_GUIDE_SLUGS,
   GSE_CONTACT,
@@ -50,7 +48,7 @@ import {
   copyTextToClipboard,
 } from '../lib/gseCrmHandoff';
 import { downloadBovDossierPdf } from '../lib/bovPdfExport';
-import { downloadBovCsv, downloadBovExcelWorkbook } from '../lib/bovSpreadsheetExport';
+import { downloadBovCsvLazy, downloadBovExcelWorkbookLazy } from '../lib/bovExportsLazy';
 import {
   DEFAULT_BOV_VALUATION_INPUT,
   evaluateBovValuation,
@@ -63,10 +61,10 @@ import type {
   BrokerInquiryPropertyType,
   BrokerInquiryTimeline,
 } from '../../shared/schemas/brokerInquiry';
-import heroCommercialWashersImg from '../assets/images/hero_commercial_washers_arch_1796730065001.jpg';
-import pillarValuationFloorImg from '../assets/images/gse_pillar_valuation_floor_1796730064462.jpg';
-import pillarExitStorefrontImg from '../assets/images/gse_pillar_exit_storefront_1796730066054.jpg';
-import pillarDiscreetPlazaImg from '../assets/images/gse_pillar_discreet_plaza_1796730066189.jpg';
+import heroCommercialWashersImg from '../assets/images/hero_commercial_washers_arch_1796730065001.webp';
+import pillarValuationFloorImg from '../assets/images/gse_pillar_valuation_floor_1796730064462.webp';
+import pillarExitStorefrontImg from '../assets/images/gse_pillar_exit_storefront_1796730066054.webp';
+import pillarDiscreetPlazaImg from '../assets/images/gse_pillar_discreet_plaza_1796730066189.webp';
 
 export interface GrandStageExitsAdvisoryViewProps {
   activePath: string;
@@ -88,14 +86,12 @@ interface StateDemandTelemetry {
   stateCode: string;
   stateName: string;
   focusMetro: string;
-  activeSbaBuyersInState: number;
-  underwritingScansLast30d: number;
   medianMultipleRange: string;
   sbaEligibleDemandSharePct: number;
   avgDaysToLoi: number;
   hotMetros: string[];
-  nationalActiveBuyers: number;
   liveSessionUnderwrites: number;
+  isModeledBenchmark?: boolean;
   updatedAt: string;
 }
 
@@ -936,8 +932,9 @@ export default function GrandStageExitsAdvisoryView({
                     <button
                       type="button"
                       data-testid="sell-export-xlsx-btn"
-                      onClick={() => {
-                        const fn = downloadBovExcelWorkbook(
+                      onClick={async () => {
+                        setExportNotice('Preparing Excel workbook...');
+                        const fn = await downloadBovExcelWorkbookLazy(
                           liveBovEvaluation.input,
                           liveBovEvaluation.result,
                           syncedEnrichment,
@@ -952,8 +949,8 @@ export default function GrandStageExitsAdvisoryView({
                     </button>
                     <button
                       type="button"
-                      onClick={() => {
-                        const fn = downloadBovCsv(
+                      onClick={async () => {
+                        const fn = await downloadBovCsvLazy(
                           liveBovEvaluation.input,
                           liveBovEvaluation.result,
                           syncedEnrichment,
@@ -1113,33 +1110,23 @@ export default function GrandStageExitsAdvisoryView({
                       </span>
                     </div>
                     <p className="text-[11px] text-slate-600 leading-snug">
-                      Live buyer velocity derived from WashBizHub underwriting scans &amp; Grand Stage Exits buyer mandates.
+                      State market model built from typical closed-sale ranges and SBA lending patterns. These are benchmarks, not a live count of buyers.
                     </p>
                   </div>
 
                   <div className="grid grid-cols-2 gap-2.5 text-xs">
-                    <div className="rounded-lg bg-[#F8FAFC] border border-slate-200 p-2.5">
+                    <div className="col-span-2 rounded-lg bg-[#F8FAFC] border border-slate-200 p-2.5">
                       <div className="text-[10px] font-semibold uppercase text-slate-500">
-                        Active SBA &amp; Cash Buyers
-                      </div>
-                      <div className="font-mono font-extrabold text-base text-[#0A1628] tabular-nums mt-0.5 flex items-center gap-1">
-                        <Users className="w-3.5 h-3.5 text-[#1B7A78]" aria-hidden="true" />
-                        <span>{demandTelemetry?.activeSbaBuyersInState ?? 148}</span>
-                      </div>
-                    </div>
-
-                    <div className="rounded-lg bg-[#F8FAFC] border border-slate-200 p-2.5">
-                      <div className="text-[10px] font-semibold uppercase text-slate-500">
-                        30-Day Store Audits
+                        Typical Clearing Multiple (model)
                       </div>
                       <div className="font-mono font-extrabold text-base text-[#0A1628] tabular-nums mt-0.5">
-                        {(demandTelemetry?.underwritingScansLast30d ?? 412).toLocaleString()}
+                        {demandTelemetry?.medianMultipleRange ?? '3.6x – 4.6x SDE'}
                       </div>
                     </div>
 
                     <div className="rounded-lg bg-[#F8FAFC] border border-slate-200 p-2.5">
                       <div className="text-[10px] font-semibold uppercase text-slate-500">
-                        SBA-Financed Share
+                        SBA-Financed Share (model)
                       </div>
                       <div className="font-mono font-extrabold text-base text-emerald-700 tabular-nums mt-0.5">
                         {demandTelemetry?.sbaEligibleDemandSharePct ?? 84}%
@@ -1148,7 +1135,7 @@ export default function GrandStageExitsAdvisoryView({
 
                     <div className="rounded-lg bg-[#F8FAFC] border border-slate-200 p-2.5">
                       <div className="text-[10px] font-semibold uppercase text-slate-500">
-                        Avg Days to LOI
+                        Avg Days to LOI (model)
                       </div>
                       <div className="font-mono font-extrabold text-base text-[#0A1628] tabular-nums mt-0.5">
                         {demandTelemetry?.avgDaysToLoi ?? 34} days
@@ -1157,12 +1144,6 @@ export default function GrandStageExitsAdvisoryView({
                   </div>
 
                   <div className="pt-2 border-t border-slate-200 space-y-1 text-[11px]">
-                    <div className="flex items-center justify-between">
-                      <span className="text-slate-500">Clearing Multiple Band</span>
-                      <span className="font-mono font-bold text-[#0A1628] tabular-nums">
-                        {demandTelemetry?.medianMultipleRange ?? '3.6x – 4.6x SDE'}
-                      </span>
-                    </div>
                     <div className="flex items-center justify-between">
                       <span className="text-slate-500">Active Metro Corridors</span>
                       <span className="font-semibold text-[#1D3461] text-right truncate max-w-[60%]">
@@ -1179,18 +1160,6 @@ export default function GrandStageExitsAdvisoryView({
                     )}
                   </div>
                 </div>
-
-                {/* VERIFIED GRAND STAGE EXITS BUYER DEMAND (Live /buy Mandates Matched by Radius & Budget) */}
-                <VerifiedBuyerDemandCard
-                  compact
-                  location={storeLocation.trim() || syncedEnrichment?.formattedAddress || ''}
-                  city={resolvedDemandMarket.city}
-                  state={demandTelemetry?.stateCode || resolvedDemandMarket.state}
-                  lat={syncedEnrichment?.coordinates?.lat ?? null}
-                  lng={syncedEnrichment?.coordinates?.lng ?? null}
-                  askingPrice={liveBovEvaluation.result.asIsTarget}
-                  onNavigate={onNavigate}
-                />
               </div>
 
               {/* Right 8 cols: Clean Validated Form OR Immediate Confirmation Card */}

@@ -205,6 +205,11 @@ const PROTECTED_PDF_FILENAMES: Record<string, string> = {
   'laundromat_doctrine_cover_hardcover_312pp_premiumcolor_1_f6a7a63b.pdf': 'doctrine-edition',
   'laundromat_doctrine_cover_paperback_312pp_standardcolor_11d7a4e0.pdf': 'doctrine-edition',
   'laundromat_doctrine_cover_paperback_312pp_standardcolor_1_11d7a4e0.pdf': 'doctrine-edition',
+  // Confidential sample-deal packet (moved to private/sample-packet); old public URLs must 404
+  'cim__1__662a0342.pdf': 'confidential-sample-packet',
+  'lavanderia_2025__7__b9ff5fdc.pdf': 'confidential-sample-packet',
+  'estimate_including_construction_5f39d7b4.pdf': 'confidential-sample-packet',
+  'washbizhub_design_studio_product_blueprint_ad45dd51.pdf': 'internal-archive',
 };
 
 /**

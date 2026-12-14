@@ -2025,10 +2025,123 @@ export default function PublicHomepageView({
           </section>
         )}
 
-        {/* SECTION 2: PICK YOUR DOOR (Buy a Store · Run & Optimize a Store · Fix a Machine) */}
+        {/* SECTION 2: FOUR DOORS (Buy · Sell · Run · Fix) */}
         <ThreeDoorSelectorBand onNavigate={onNavigate} />
 
-        {/* SECTION 3: PROVEN UNDERWRITING CASE STUDIES */}
+        {/* SECTION 3: THREE GENERATIONS + NICK (trust first, right after the doors) */}
+        <section
+          id="operator-authority"
+          aria-labelledby="operator-authority-heading"
+          className="bg-white border-b border-slate-200"
+        >
+          <div className="max-w-6xl mx-auto px-4 sm:px-6 py-14 sm:py-16 space-y-10">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+              <div className="lg:col-span-7 space-y-3">
+                <div className="text-xs font-semibold text-[#9E7C38]">
+                  Three Generations · Bare Concrete to Brokerage
+                </div>
+                <h2
+                  id="operator-authority-heading"
+                  className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[#0A1628] text-balance"
+                >
+                  Built By Three Generations of Real Floor Operators
+                </h2>
+                <p className="text-sm sm:text-base text-slate-600 leading-relaxed">
+                  WashBizHub puts three generations of real laundromat ownership, bare-concrete buildouts, hands-on equipment rebuilds, and institutional underwriting directly in your hands, endorsed by Laundromat Larry Larsen. When you are ready to buy or sell, Nick works the deal personally as an independently contracted broker with Grand Stage Exits.
+                </p>
+              </div>
+              <div className="lg:col-span-5">
+                <figure className="rounded-lg border border-slate-200 bg-[#F8FAFC] overflow-hidden shadow-sm">
+                  <div className="aspect-[16/10] w-full overflow-hidden bg-slate-100">
+                    <img
+                      src={heroLaundryPhoto}
+                      alt="Modern high-spin commercial laundromat interior evaluated with CLEANBI"
+                      width={1440}
+                      height={900}
+                      loading="lazy"
+                      decoding="async"
+                      className="w-full h-full object-cover object-center"
+                      referrerPolicy="no-referrer"
+                    />
+                  </div>
+                  <figcaption className="px-4 py-2.5 bg-white border-t border-slate-200 text-xs text-slate-600 flex items-center justify-between gap-2">
+                    <span className="font-semibold text-[#0A1628]">Operator-Grade Floor Standard</span>
+                    <span className="text-slate-500">High-spin extraction · Verified TPD</span>
+                  </figcaption>
+                </figure>
+              </div>
+            </div>
+
+            {/* First & Second Generation Foundation */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+              {FOUNDER_GENERATIONS.slice(0, 2).map((founder) => (
+                <article
+                  key={founder.name}
+                  className="p-5 sm:p-6 rounded-lg border border-slate-200 bg-[#F8FAFC] space-y-2"
+                >
+                  <div className="text-xs font-semibold text-[#1B7A78]">{founder.generation}</div>
+                  <h3 className="text-lg font-bold text-[#0A1628]">{founder.name}</h3>
+                  <div className="text-xs font-medium text-[#1D3461]">{founder.role}</div>
+                  <p className="text-sm text-slate-600 leading-relaxed pt-1">{founder.summary}</p>
+                </article>
+              ))}
+            </div>
+
+            {/* Founder Spotlight: Nicholas Kremers & Grand Stage Exits Valuation Desk */}
+            <article
+              data-testid="founder-spotlight-nicholas-kremers"
+              className="rounded-xl bg-[#0A1628] text-white border border-slate-800 p-6 sm:p-8 space-y-6"
+            >
+              <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 border-b border-slate-800 pb-5">
+                <div className="space-y-2 max-w-3xl">
+                  <div className="text-xs font-semibold text-[#C8A661]">
+                    {FOUNDER_SPOTLIGHT.eyebrow}
+                  </div>
+                  <h3 className="text-xl sm:text-2xl font-extrabold tracking-tight text-white">
+                    {FOUNDER_SPOTLIGHT.name}
+                  </h3>
+                  <div className="text-xs sm:text-sm font-semibold text-[#2BB5B2]">
+                    {FOUNDER_SPOTLIGHT.title}
+                  </div>
+                  <p className="text-sm text-slate-300 leading-relaxed pt-1">
+                    {FOUNDER_SPOTLIGHT.summary}
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('/broker')}
+                    className="min-h-[42px] px-4 py-2 rounded-lg bg-[#C8A661] hover:bg-[#d8b873] text-[#0A1628] text-xs font-extrabold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer"
+                  >
+                    <span>Grand Stage Exits Advisory</span>
+                    <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('/sell')}
+                    className="min-h-[42px] px-4 py-2 rounded-lg border border-slate-700 hover:border-slate-500 text-slate-200 hover:text-white text-xs font-bold whitespace-nowrap transition-colors cursor-pointer"
+                  >
+                    Request Store Valuation
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                {FOUNDER_SPOTLIGHT.credentials.map((cred) => (
+                  <div
+                    key={cred.label}
+                    className="rounded-lg bg-[#0F172A] border border-slate-800 p-4 space-y-1.5"
+                  >
+                    <div className="text-xs font-bold text-[#C8A661]">{cred.label}</div>
+                    <p className="text-xs text-slate-300 leading-relaxed">{cred.detail}</p>
+                  </div>
+                ))}
+              </div>
+            </article>
+          </div>
+        </section>
+
+        {/* SECTION 4: PROVEN UNDERWRITING CASE STUDIES */}
         <section
           id="case-studies"
           aria-labelledby="case-studies-heading"
@@ -2139,301 +2252,13 @@ export default function PublicHomepageView({
           </div>
         </section>
 
-        {/* SECTION 3.5: EQUIPMENT RETOOLS & OFFICIAL AADVANTAGE PARTNER SPOTLIGHT */}
+        {/* SECTION 5: THE LAUNDROMAT DOCTRINE & LENDER-READY WORKBOOKS */}
         <section
-          id="equipment-retools"
-          aria-labelledby="equipment-retools-heading"
-          data-testid="homepage-equipment-retools"
-          className="bg-white border-b border-slate-200"
-        >
-          <div className="max-w-6xl mx-auto px-4 sm:px-6 py-14 sm:py-16 space-y-8">
-            <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-5">
-              <div className="max-w-2xl space-y-2">
-                <div className="text-xs font-semibold text-[#9E7C38]">
-                  Official Equipment &amp; Retool Partner · AAdvantage Laundry Systems (Dexter, Continental Girbau &amp; More)
-                </div>
-                <h2
-                  id="equipment-retools-heading"
-                  className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[#0A1628] text-balance"
-                >
-                  Commercial Equipment Retools &amp; AAdvantage Quote Exporter
-                </h2>
-                <p className="text-sm text-slate-600 leading-relaxed">
-                  AAdvantage Laundry Systems carries <strong className="text-[#0A1628]">Dexter Laundry, Continental Girbau, LG Commercial, B&amp;C Technologies</strong>, and full ancillary store systems nationwide. Configure your fleet with estimated planning prices, model CapEx, financing, and Section 179 tax savings, then export your itemized schedule to AAdvantage for exact distributor pricing.
-                </p>
-              </div>
-              <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-                <button
-                  type="button"
-                  data-testid="homepage-launch-retool-builder"
-                  onClick={() => onNavigate('/funding#equipment-retool-builder')}
-                  className="min-h-[44px] px-5 py-2.5 rounded-lg bg-[#0A1628] hover:bg-[#1B365D] text-white text-xs sm:text-sm font-extrabold inline-flex items-center gap-2 whitespace-nowrap transition-colors cursor-pointer"
-                >
-                  <Wrench className="w-4 h-4 text-[#C8A661] shrink-0" aria-hidden="true" />
-                  <span>Launch Equipment Retool Builder</span>
-                  <ArrowRight className="w-4 h-4 text-[#C8A661] shrink-0" aria-hidden="true" />
-                </button>
-                <a
-                  href={AADVANTAGE_DISTRIBUTOR_URL}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  data-testid="homepage-aadvantage-portal-link"
-                  className="min-h-[44px] px-4 py-2.5 rounded-lg border border-slate-300 hover:border-[#0A1628] bg-[#F8FAFC] hover:bg-slate-100 text-[#0A1628] text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
-                >
-                  <span>AAdvantage Quote Portal</span>
-                  <ArrowUpRight className="w-4 h-4 text-[#9E7C38] shrink-0" aria-hidden="true" />
-                </a>
-              </div>
-            </div>
-
-            <figure className="rounded-xl overflow-hidden border border-slate-200 bg-[#0A1628]">
-              <div className="aspect-[21/9] w-full overflow-hidden bg-[#0A1628]">
-                <img
-                  src="/assets/aistudio/IMG_1147_3e92f377.jpeg"
-                  alt="Modern commercial laundromat outfitted with Dexter Laundry washers, stacked dryers, folding benches, arcade lounge, and Official Partners Dexter Laundry and AAdvantage Laundry Systems signage"
-                  className="w-full h-full object-cover object-center"
-                  loading="lazy"
-                  decoding="async"
-                  referrerPolicy="no-referrer"
-                />
-              </div>
-              <figcaption className="px-5 py-4 bg-[#0A1628] text-slate-200 grid grid-cols-1 sm:grid-cols-3 gap-4 border-t border-slate-800 text-xs">
-                <div>
-                  <div className="font-mono font-bold text-[#E5C989]">01 · Pick Your Fleet</div>
-                  <div className="mt-0.5 text-slate-300">
-                    Load turnkey packages or mix Dexter, Continental Girbau, LG, B&amp;C &amp; ancillary models.
-                  </div>
-                </div>
-                <div>
-                  <div className="font-mono font-bold text-[#E5C989]">02 · Model Est. Retool ROI</div>
-                  <div className="mt-0.5 text-slate-300">
-                    Estimated New / Refurb / Used CapEx, monthly payment, dryer balance &amp; Section 179 shield.
-                  </div>
-                </div>
-                <div>
-                  <div className="font-mono font-bold text-[#E5C989]">03 · Smart Brand Routing</div>
-                  <div className="mt-0.5 text-slate-300">
-                    Dexter, Continental, LG &amp; B&amp;C export to AAdvantage; any other brand emails directly to Nick.
-                  </div>
-                </div>
-              </figcaption>
-            </figure>
-          </div>
-        </section>
-
-        {/* SECTION 4: OPERATOR SUPERSTORE & SERVICE GUY AI SPOTLIGHT */}
-        <section
-          id="superstore-service-guy"
-          aria-labelledby="superstore-spotlight-heading"
-          data-testid="homepage-superstore-spotlight"
-          className="bg-[#0A1628] text-white border-b border-slate-800"
-        >
-          <div className="max-w-6xl mx-auto px-4 sm:px-6 py-14 sm:py-16 space-y-8">
-            <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-5">
-              <div className="max-w-2xl space-y-2">
-                <div className="text-xs font-semibold text-[#C8A661]">
-                  Live Commercial Parts Catalog · 2,000+ Machine Fault Codes
-                </div>
-                <h2
-                  id="superstore-spotlight-heading"
-                  className="text-2xl sm:text-3xl font-extrabold tracking-tight text-white text-balance"
-                >
-                  Operator Superstore &amp; Service Guy AI — Keep Every Washer Earning
-                </h2>
-                <p className="text-sm text-slate-300 leading-relaxed">
-                  Diagnose Speed Queen, Dexter, Huebsch, ADC, and Wascomat fault codes in seconds, then order live OEM wear parts, True-RMS diagnostic tools, and vending soap with one-click Supply Cart kits.
-                </p>
-              </div>
-              <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => onNavigate('/superstore')}
-                  className="min-h-[44px] px-5 py-2.5 rounded-lg bg-[#C8A661] hover:bg-[#d8b873] text-[#0A1628] text-xs sm:text-sm font-extrabold inline-flex items-center gap-2 whitespace-nowrap transition-colors cursor-pointer"
-                >
-                  <Package className="w-4 h-4 shrink-0" aria-hidden="true" />
-                  <span>Enter Operator Superstore</span>
-                  <ArrowRight className="w-4 h-4 shrink-0" aria-hidden="true" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onNavigate('/error-codes')}
-                  className="min-h-[44px] px-4 py-2.5 rounded-lg border border-slate-700 hover:border-[#C8A661] text-white text-xs sm:text-sm font-bold inline-flex items-center gap-2 whitespace-nowrap transition-colors cursor-pointer"
-                >
-                  <Wrench className="w-4 h-4 text-[#2BB5B2] shrink-0" aria-hidden="true" />
-                  <span>Open Service Guy AI</span>
-                </button>
-              </div>
-            </div>
-
-            {/* 3 One-Click Supply Cart Kits + Quick Department Row */}
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-              {SUPERSTORE_OPERATOR_KITS.map((kit) => (
-                <article
-                  key={kit.id}
-                  data-testid={`homepage-superstore-kit-${kit.id}`}
-                  className="rounded-xl border border-slate-800 bg-[#0F1D33] hover:border-[#C8A661]/60 p-5 flex flex-col justify-between gap-4 transition-colors"
-                >
-                  <div className="space-y-2">
-                    <div className="flex items-center justify-between gap-2 text-[11px] font-mono">
-                      <span className="text-[#2BB5B2] font-bold">{kit.audience}</span>
-                      <span className="text-slate-400 tabular-nums">{kit.items.length} items</span>
-                    </div>
-                    <h3 className="text-base font-extrabold text-white">{kit.name}</h3>
-                    <p className="text-xs text-slate-300 leading-relaxed">{kit.summary}</p>
-                    <p className="text-[11px] font-medium text-[#E5C989] pt-1">
-                      {kit.estimatedSavingsNote}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => onNavigate(`/superstore?kit=${kit.id}`)}
-                    className="w-full min-h-[40px] px-3.5 py-2 rounded-lg bg-slate-900 hover:bg-[#162742] border border-slate-700 hover:border-[#C8A661] text-xs font-bold text-white inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
-                  >
-                    <span>Load 1-Click Supply Cart Kit</span>
-                    <ArrowRight className="w-3.5 h-3.5 text-[#C8A661] shrink-0" aria-hidden="true" />
-                  </button>
-                </article>
-              ))}
-            </div>
-
-            {/* Department & Fault-Code Quick Jump Strip */}
-            <div className="pt-4 border-t border-slate-800 flex flex-wrap items-center justify-between gap-3">
-              <div className="flex flex-wrap items-center gap-2">
-                {[
-                  { label: 'OEM Repair Parts', href: '/superstore?dept=oem-parts' },
-                  { label: 'Field Tech Tools', href: '/superstore?dept=tech-tools' },
-                  { label: 'Vend & WDF Supplies', href: '/superstore?dept=vending-wdf' },
-                  { label: 'Coin & Security', href: '/superstore?dept=coin-cashless' },
-                  { label: 'Speed Queen / Dexter Fault Codes', href: '/error-codes' },
-                ].map((dept) => (
-                  <button
-                    key={dept.href}
-                    type="button"
-                    onClick={() => onNavigate(dept.href)}
-                    className="min-h-[36px] px-3 py-1.5 rounded-md bg-slate-900/90 hover:bg-slate-800 border border-slate-700 hover:border-[#C8A661]/70 text-xs font-semibold text-slate-200 hover:text-white transition-colors cursor-pointer whitespace-nowrap"
-                  >
-                    {dept.label}
-                  </button>
-                ))}
-              </div>
-              <span className="text-xs text-slate-400">
-                Live Amazon Creators API pricing &amp; AAdvantage Distributor Desk
-              </span>
-            </div>
-          </div>
-        </section>
-
-        {/* SECTION 5: THREE GENERATIONS OF REAL FLOOR AUTHORITY, THE LAUNDROMAT DOCTRINE & WORKBOOKS */}
-        <section
-          id="operator-authority"
-          aria-labelledby="operator-authority-heading"
+          id="doctrine-and-workbooks"
+          aria-label="The Laundromat Doctrine and operator workbooks"
           className="bg-white border-b border-slate-200"
         >
           <div className="max-w-6xl mx-auto px-4 sm:px-6 py-14 sm:py-16 space-y-10">
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
-              <div className="lg:col-span-7 space-y-3">
-                <div className="text-xs font-semibold text-[#9E7C38]">
-                  Three Generations · Bare Concrete to Brokerage
-                </div>
-                <h2
-                  id="operator-authority-heading"
-                  className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[#0A1628] text-balance"
-                >
-                  Built By Three Generations of Real Floor Operators
-                </h2>
-                <p className="text-sm sm:text-base text-slate-600 leading-relaxed">
-                  WashBizHub puts three generations of real laundromat ownership, bare-concrete buildouts, hands-on equipment rebuilds, and institutional underwriting directly in your hands—backed by our Grand Stage Exits valuation desk and endorsed by Laundromat Larry Larsen.
-                </p>
-              </div>
-              <div className="lg:col-span-5">
-                <figure className="rounded-lg border border-slate-200 bg-[#F8FAFC] overflow-hidden shadow-sm">
-                  <div className="aspect-[16/10] w-full overflow-hidden bg-slate-100">
-                    <img
-                      src={heroLaundryPhoto}
-                      alt="Modern high-spin commercial laundromat interior evaluated with CLEANBI"
-                      width={1440}
-                      height={900}
-                      loading="lazy"
-                      decoding="async"
-                      className="w-full h-full object-cover object-center"
-                      referrerPolicy="no-referrer"
-                    />
-                  </div>
-                  <figcaption className="px-4 py-2.5 bg-white border-t border-slate-200 text-xs text-slate-600 flex items-center justify-between gap-2">
-                    <span className="font-semibold text-[#0A1628]">Operator-Grade Floor Standard</span>
-                    <span className="text-slate-500">High-spin extraction · Verified TPD</span>
-                  </figcaption>
-                </figure>
-              </div>
-            </div>
-
-            {/* First & Second Generation Foundation */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-              {FOUNDER_GENERATIONS.slice(0, 2).map((founder) => (
-                <article
-                  key={founder.name}
-                  className="p-5 sm:p-6 rounded-lg border border-slate-200 bg-[#F8FAFC] space-y-2"
-                >
-                  <div className="text-xs font-semibold text-[#1B7A78]">{founder.generation}</div>
-                  <h3 className="text-lg font-bold text-[#0A1628]">{founder.name}</h3>
-                  <div className="text-xs font-medium text-[#1D3461]">{founder.role}</div>
-                  <p className="text-sm text-slate-600 leading-relaxed pt-1">{founder.summary}</p>
-                </article>
-              ))}
-            </div>
-
-            {/* Founder Spotlight: Nicholas Kremers & Grand Stage Exits Valuation Desk */}
-            <article
-              data-testid="founder-spotlight-nicholas-kremers"
-              className="rounded-xl bg-[#0A1628] text-white border border-slate-800 p-6 sm:p-8 space-y-6"
-            >
-              <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 border-b border-slate-800 pb-5">
-                <div className="space-y-2 max-w-3xl">
-                  <div className="text-xs font-semibold text-[#C8A661]">
-                    {FOUNDER_SPOTLIGHT.eyebrow}
-                  </div>
-                  <h3 className="text-xl sm:text-2xl font-extrabold tracking-tight text-white">
-                    {FOUNDER_SPOTLIGHT.name}
-                  </h3>
-                  <div className="text-xs sm:text-sm font-semibold text-[#2BB5B2]">
-                    {FOUNDER_SPOTLIGHT.title}
-                  </div>
-                  <p className="text-sm text-slate-300 leading-relaxed pt-1">
-                    {FOUNDER_SPOTLIGHT.summary}
-                  </p>
-                </div>
-                <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => onNavigate('/broker')}
-                    className="min-h-[42px] px-4 py-2 rounded-lg bg-[#C8A661] hover:bg-[#d8b873] text-[#0A1628] text-xs font-extrabold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer"
-                  >
-                    <span>Grand Stage Exits Advisory</span>
-                    <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onNavigate('/sell')}
-                    className="min-h-[42px] px-4 py-2 rounded-lg border border-slate-700 hover:border-slate-500 text-slate-200 hover:text-white text-xs font-bold whitespace-nowrap transition-colors cursor-pointer"
-                  >
-                    Request Store Valuation
-                  </button>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                {FOUNDER_SPOTLIGHT.credentials.map((cred) => (
-                  <div
-                    key={cred.label}
-                    className="rounded-lg bg-[#0F172A] border border-slate-800 p-4 space-y-1.5"
-                  >
-                    <div className="text-xs font-bold text-[#C8A661]">{cred.label}</div>
-                    <p className="text-xs text-slate-300 leading-relaxed">{cred.detail}</p>
-                  </div>
-                ))}
-              </div>
-            </article>
-
             {/* The Laundromat Doctrine (312-Page Book + Laundromat Larry Larsen Endorsement) */}
             <div className="rounded-xl overflow-hidden border border-slate-200">
               <Suspense fallback={null}>
@@ -2550,7 +2375,191 @@ export default function PublicHomepageView({
           </div>
         </section>
 
-        {/* SECTION 6: CLEAN PRICING, FAQ & FINAL ADDRESS BAR */}
+        {/* SECTION 6: EQUIPMENT RETOOLS & OFFICIAL AADVANTAGE PARTNER SPOTLIGHT */}
+        <section
+          id="equipment-retools"
+          aria-labelledby="equipment-retools-heading"
+          data-testid="homepage-equipment-retools"
+          className="bg-white border-b border-slate-200"
+        >
+          <div className="max-w-6xl mx-auto px-4 sm:px-6 py-14 sm:py-16 space-y-8">
+            <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-5">
+              <div className="max-w-2xl space-y-2">
+                <div className="text-xs font-semibold text-[#9E7C38]">
+                  Official Equipment &amp; Retool Partner · AAdvantage Laundry Systems (Dexter, Continental Girbau &amp; More)
+                </div>
+                <h2
+                  id="equipment-retools-heading"
+                  className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[#0A1628] text-balance"
+                >
+                  Commercial Equipment Retools &amp; AAdvantage Quote Exporter
+                </h2>
+                <p className="text-sm text-slate-600 leading-relaxed">
+                  AAdvantage Laundry Systems carries <strong className="text-[#0A1628]">Dexter Laundry, Continental Girbau, LG Commercial, B&amp;C Technologies</strong>, and full ancillary store systems nationwide. Configure your fleet with estimated planning prices, model CapEx, financing, and Section 179 tax savings, then export your itemized schedule to AAdvantage for exact distributor pricing.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                <button
+                  type="button"
+                  data-testid="homepage-launch-retool-builder"
+                  onClick={() => onNavigate('/funding#equipment-retool-builder')}
+                  className="min-h-[44px] px-5 py-2.5 rounded-lg bg-[#0A1628] hover:bg-[#1B365D] text-white text-xs sm:text-sm font-extrabold inline-flex items-center gap-2 whitespace-nowrap transition-colors cursor-pointer"
+                >
+                  <Wrench className="w-4 h-4 text-[#C8A661] shrink-0" aria-hidden="true" />
+                  <span>Launch Equipment Retool Builder</span>
+                  <ArrowRight className="w-4 h-4 text-[#C8A661] shrink-0" aria-hidden="true" />
+                </button>
+                <a
+                  href={AADVANTAGE_DISTRIBUTOR_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  data-testid="homepage-aadvantage-portal-link"
+                  className="min-h-[44px] px-4 py-2.5 rounded-lg border border-slate-300 hover:border-[#0A1628] bg-[#F8FAFC] hover:bg-slate-100 text-[#0A1628] text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+                >
+                  <span>AAdvantage Quote Portal</span>
+                  <ArrowUpRight className="w-4 h-4 text-[#9E7C38] shrink-0" aria-hidden="true" />
+                </a>
+              </div>
+            </div>
+
+            <figure className="rounded-xl overflow-hidden border border-slate-200 bg-[#0A1628]">
+              <div className="aspect-[21/9] w-full overflow-hidden bg-[#0A1628]">
+                <img
+                  src="/assets/aistudio/IMG_1147_3e92f377.jpeg"
+                  alt="Modern commercial laundromat outfitted with Dexter Laundry washers, stacked dryers, folding benches, arcade lounge, and Official Partners Dexter Laundry and AAdvantage Laundry Systems signage"
+                  className="w-full h-full object-cover object-center"
+                  loading="lazy"
+                  decoding="async"
+                  referrerPolicy="no-referrer"
+                />
+              </div>
+              <figcaption className="px-5 py-4 bg-[#0A1628] text-slate-200 grid grid-cols-1 sm:grid-cols-3 gap-4 border-t border-slate-800 text-xs">
+                <div>
+                  <div className="font-mono font-bold text-[#E5C989]">01 · Pick Your Fleet</div>
+                  <div className="mt-0.5 text-slate-300">
+                    Load turnkey packages or mix Dexter, Continental Girbau, LG, B&amp;C &amp; ancillary models.
+                  </div>
+                </div>
+                <div>
+                  <div className="font-mono font-bold text-[#E5C989]">02 · Model Est. Retool ROI</div>
+                  <div className="mt-0.5 text-slate-300">
+                    Estimated New / Refurb / Used CapEx, monthly payment, dryer balance &amp; Section 179 shield.
+                  </div>
+                </div>
+                <div>
+                  <div className="font-mono font-bold text-[#E5C989]">03 · Smart Brand Routing</div>
+                  <div className="mt-0.5 text-slate-300">
+                    Dexter, Continental, LG &amp; B&amp;C export to AAdvantage; any other brand emails directly to Nick.
+                  </div>
+                </div>
+              </figcaption>
+            </figure>
+          </div>
+        </section>
+
+        {/* SECTION 7: OPERATOR SUPERSTORE & SERVICE GUY AI SPOTLIGHT */}
+        <section
+          id="superstore-service-guy"
+          aria-labelledby="superstore-spotlight-heading"
+          data-testid="homepage-superstore-spotlight"
+          className="bg-[#0A1628] text-white border-b border-slate-800"
+        >
+          <div className="max-w-6xl mx-auto px-4 sm:px-6 py-14 sm:py-16 space-y-8">
+            <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-5">
+              <div className="max-w-2xl space-y-2">
+                <div className="text-xs font-semibold text-[#C8A661]">
+                  Live Commercial Parts Catalog · 2,000+ Machine Fault Codes
+                </div>
+                <h2
+                  id="superstore-spotlight-heading"
+                  className="text-2xl sm:text-3xl font-extrabold tracking-tight text-white text-balance"
+                >
+                  Operator Superstore &amp; Service Guy AI — Keep Every Washer Earning
+                </h2>
+                <p className="text-sm text-slate-300 leading-relaxed">
+                  Diagnose Speed Queen, Dexter, Huebsch, ADC, and Wascomat fault codes in seconds, then order live OEM wear parts, True-RMS diagnostic tools, and vending soap with one-click Supply Cart kits.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => onNavigate('/superstore')}
+                  className="min-h-[44px] px-5 py-2.5 rounded-lg bg-[#C8A661] hover:bg-[#d8b873] text-[#0A1628] text-xs sm:text-sm font-extrabold inline-flex items-center gap-2 whitespace-nowrap transition-colors cursor-pointer"
+                >
+                  <Package className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  <span>Enter Operator Superstore</span>
+                  <ArrowRight className="w-4 h-4 shrink-0" aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('/error-codes')}
+                  className="min-h-[44px] px-4 py-2.5 rounded-lg border border-slate-700 hover:border-[#C8A661] text-white text-xs sm:text-sm font-bold inline-flex items-center gap-2 whitespace-nowrap transition-colors cursor-pointer"
+                >
+                  <Wrench className="w-4 h-4 text-[#2BB5B2] shrink-0" aria-hidden="true" />
+                  <span>Open Service Guy AI</span>
+                </button>
+              </div>
+            </div>
+
+            {/* 3 One-Click Supply Cart Kits + Quick Department Row */}
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+              {SUPERSTORE_OPERATOR_KITS.map((kit) => (
+                <article
+                  key={kit.id}
+                  data-testid={`homepage-superstore-kit-${kit.id}`}
+                  className="rounded-xl border border-slate-800 bg-[#0F1D33] hover:border-[#C8A661]/60 p-5 flex flex-col justify-between gap-4 transition-colors"
+                >
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between gap-2 text-[11px] font-mono">
+                      <span className="text-[#2BB5B2] font-bold">{kit.audience}</span>
+                      <span className="text-slate-400 tabular-nums">{kit.items.length} items</span>
+                    </div>
+                    <h3 className="text-base font-extrabold text-white">{kit.name}</h3>
+                    <p className="text-xs text-slate-300 leading-relaxed">{kit.summary}</p>
+                    <p className="text-[11px] font-medium text-[#E5C989] pt-1">
+                      {kit.estimatedSavingsNote}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onNavigate(`/superstore?kit=${kit.id}`)}
+                    className="w-full min-h-[40px] px-3.5 py-2 rounded-lg bg-slate-900 hover:bg-[#162742] border border-slate-700 hover:border-[#C8A661] text-xs font-bold text-white inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    <span>Load 1-Click Supply Cart Kit</span>
+                    <ArrowRight className="w-3.5 h-3.5 text-[#C8A661] shrink-0" aria-hidden="true" />
+                  </button>
+                </article>
+              ))}
+            </div>
+
+            {/* Department & Fault-Code Quick Jump Strip */}
+            <div className="pt-4 border-t border-slate-800 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-2">
+                {[
+                  { label: 'OEM Repair Parts', href: '/superstore?dept=oem-parts' },
+                  { label: 'Field Tech Tools', href: '/superstore?dept=tech-tools' },
+                  { label: 'Vend & WDF Supplies', href: '/superstore?dept=vending-wdf' },
+                  { label: 'Coin & Security', href: '/superstore?dept=coin-cashless' },
+                  { label: 'Speed Queen / Dexter Fault Codes', href: '/error-codes' },
+                ].map((dept) => (
+                  <button
+                    key={dept.href}
+                    type="button"
+                    onClick={() => onNavigate(dept.href)}
+                    className="min-h-[36px] px-3 py-1.5 rounded-md bg-slate-900/90 hover:bg-slate-800 border border-slate-700 hover:border-[#C8A661]/70 text-xs font-semibold text-slate-200 hover:text-white transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    {dept.label}
+                  </button>
+                ))}
+              </div>
+              <span className="text-xs text-slate-400">
+                Live Amazon Creators API pricing &amp; AAdvantage Distributor Desk
+              </span>
+            </div>
+          </div>
+        </section>
+
+        {/* SECTION 8: CLEAN PRICING, FAQ & FINAL ADDRESS BAR */}
         <section
           id="pricing"
           aria-labelledby="pricing-heading"
@@ -2581,7 +2590,7 @@ export default function PublicHomepageView({
             <div className="flex flex-wrap items-center justify-center gap-x-6 gap-y-2 text-xs text-slate-600">
               <span className="inline-flex items-center gap-1.5 font-semibold text-[#0A1628]">
                 <ShieldCheck className="w-4 h-4 text-[#1B7A78] shrink-0" aria-hidden="true" />
-                <span>The most accurate &amp; reliable platform in the industry · 30-day no-questions-asked money-back guarantee</span>
+                <span>Built by a third-generation operator family · 30-day no-questions-asked money-back guarantee</span>
               </span>
               <button
                 type="button"

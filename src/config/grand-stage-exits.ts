@@ -10,6 +10,17 @@ export const GSE_CRM_INTAKE_URL =
 export const GSE_VALUE_FLYER_IMAGE =
   '/assets/aistudio/Nick-Kremers-Laundromat-Value-Flyer_192e5bfc.png';
 
+/**
+ * Plain-English relationship disclosure. WashBizHub is Nick's own company; he is separately an
+ * independently contracted broker with Grand Stage Exits and may earn a commission on deals it lists.
+ * Use these strings anywhere the site describes itself or routes a lead to Grand Stage.
+ */
+export const BROKER_DISCLOSURE_SHORT =
+  'WashBizHub is independently owned by Nick Kremers, an independently contracted broker with Grand Stage Exits.';
+
+export const BROKER_DISCLOSURE_FULL =
+  'WashBizHub is independently owned and operated by Nick Kremers. Nick is also an independently contracted business broker with Grand Stage Exits and may earn a commission when a Grand Stage Exits listing sells. CLEANBI™ grades and valuation math use the same published method for every deal, including Grand Stage Exits listings, and you can run them on any listing from any broker.';
+
 export const GSE_CONTACT = {
   brokerName: 'Nick Kremers',
   brokerRoleLine: 'Commercial Business Broker, Laundromat Specialty — Grand Stage Exits',

@@ -9,19 +9,14 @@
     "build": "vite build",
     "preview": "vite preview --host 0.0.0.0 --port 3000",
     "lint": "tsc --noEmit",
-    "test": "tsx --test $(find server src tests -name '*.test.ts' | sort)",
+    "test": "tsx --test $(find server src shared tests -name '*.test.ts' | sort)",
     "test:smoke": "tsx --test tests/route-smoke.test.ts"
   },
   "dependencies": {
     "@google/genai": "^3.6.1",
-    "@types/pg": "^8.23.1",
     "dotenv": "^18.0.10",
-    "drizzle-kit": "^0.31.11",
-    "drizzle-orm": "^0.45.4",
     "exceljs": "^4.4.0",
     "express": "^5.3.0",
-    "firebase-admin": "^14.5.1",
-    "pg": "^8.23.1",
     "stripe": "^23.2.0",
     "zod": "^4.6.7"
   },

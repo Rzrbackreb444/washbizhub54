@@ -107,7 +107,6 @@ import { createBrokerBuyersRouter } from './server/routes/brokerBuyers.ts';
 import { createBuyerIntakeRouter } from './server/routes/buyerIntake.ts';
 import { createDealScoutRouter } from './server/routes/dealScout.ts';
 import { createUnderwritingIntelRouter } from './server/routes/underwritingIntel.ts';
-import { createSavedDealsRouter } from './server/routes/savedDeals.ts';
 import { warmAllStatesEiaCache } from './server/services/eiaUtilityService.ts';
 import { createStripePortalRouter, type VerifiedFirebaseUser } from './server/routes/stripePortal.ts';
 import { createCreditPacksRouter } from './server/routes/creditPacks.ts';
@@ -3308,9 +3307,6 @@ async function startServer() {
 
   // Unit 5 Underwriting Intelligence API (EIA Live Commercial Rates, Census ACS Tract Demographics, Water-Bill Audit)
   app.use('/api/intel', createUnderwritingIntelRouter());
-
-  // Cloud SQL PostgreSQL Authenticated Saved Deals API
-  app.use('/api/deals', createSavedDealsRouter());
 
   // Unit 8 Authenticated Stripe Customer Billing Portal (POST /api/stripe/portal)
   app.use(

@@ -46,7 +46,7 @@ import {
   getStateUtilityProfile,
 } from '../../shared/data/usMarketCalibration';
 import { downloadBovDossierPdf } from '../lib/bovPdfExport';
-import { downloadBovCsv, downloadBovExcelWorkbook } from '../lib/bovSpreadsheetExport';
+import { downloadBovCsvLazy, downloadBovExcelWorkbookLazy } from '../lib/bovExportsLazy';
 import { saveBovEnrichmentSession } from '../lib/bovBrokerSnapshot';
 import { readDealPacketSession, saveDealPacketSession } from '../lib/dealPacketSession';
 import {
@@ -67,7 +67,6 @@ import BovVisualCharts from './BovVisualCharts';
 import NickWalkthroughPlayerCard from './NickWalkthroughPlayerCard';
 import BizBuySellBenchmarksCard from './BizBuySellBenchmarksCard';
 import BovClosedCompsCard from './BovClosedCompsCard';
-import VerifiedBuyerDemandCard from './VerifiedBuyerDemandCard';
 import ListingForensicPasteBar from './ListingForensicPasteBar';
 import BovConsultantCommandPanel from './BovConsultantCommandPanel';
 import { evaluateConsultantDossier } from '../engines/consultant-dossier-engine';
@@ -545,8 +544,9 @@ export default function BovValuationCalculatorView({
     });
   }
 
-  function handleDownloadExcel() {
-    const filename = downloadBovExcelWorkbook(
+  async function handleDownloadExcel() {
+    setLastExportMessage('Preparing Excel workbook...');
+    const filename = await downloadBovExcelWorkbookLazy(
       input,
       result,
       enrichment,
@@ -560,8 +560,8 @@ export default function BovValuationCalculatorView({
     });
   }
 
-  function handleDownloadCsv() {
-    const filename = downloadBovCsv(input, result, enrichment, dealPacket);
+  async function handleDownloadCsv() {
+    const filename = await downloadBovCsvLazy(input, result, enrichment, dealPacket);
     setLastExportMessage(`Downloaded CSV summary: ${filename}`);
     trackAnalyticsEvent('bov_csv_downloaded', {
       asIsTarget: result.asIsTarget,
@@ -793,13 +793,6 @@ export default function BovValuationCalculatorView({
           <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
         </button>
       </div>
-
-      {/* Collapsible 2-Minute Muse.ai Valuation Walkthrough Drawer (Zero Clutter by Default) */}
-      <NickWalkthroughPlayerCard
-        collapsibleDrawer
-        variant="light"
-        crmIntakeUrl={crmIntakeUrl}
-      />
 
       {/* Unified Sticky 2-Column Workspace */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
@@ -2538,14 +2531,6 @@ export default function BovValuationCalculatorView({
               </div>
             )}
           </div>
-          {/* Live Verified Grand Stage Exits Buyer Demand (Queried from /buy Mandates by Radius & Budget) */}
-          <VerifiedBuyerDemandCard
-            location={enrichment?.formattedAddress || input.locationQuery}
-            lat={enrichment?.coordinates?.lat ?? null}
-            lng={enrichment?.coordinates?.lng ?? null}
-            askingPrice={result.asIsTarget}
-            onNavigate={onNavigate}
-          />
           {/* Comparable Closed Laundromat Sales (Firestore + Verified Benchmark Comps) */}
           <BovClosedCompsCard
             locationQuery={input.locationQuery}
@@ -2565,6 +2550,13 @@ export default function BovValuationCalculatorView({
           />
         </div>
       </div>
+
+      {/* 2-Minute valuation walkthrough: below the calculator so visitors reach the inputs first */}
+      <NickWalkthroughPlayerCard
+        collapsibleDrawer
+        variant="light"
+        crmIntakeUrl={crmIntakeUrl}
+      />
 
       {/* Verified 2025/2026 BizBuySell Market Benchmarks & Official Grand Stage Exits Intake */}
       <BizBuySellBenchmarksCard

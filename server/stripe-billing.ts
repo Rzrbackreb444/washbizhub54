@@ -692,7 +692,7 @@ export async function createCustomerBillingPortal(
       ok: false,
       status: 404,
       error:
-        'No Stripe billing profile was found for that email address. Email thelaundromatfb@gmail.com if you purchased under a different email.',
+        'No Stripe billing profile was found for that email address. Email nick@washbizhub.com if you purchased under a different email.',
     };
   }
 

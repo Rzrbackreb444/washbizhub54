@@ -1360,7 +1360,7 @@ export default function DueDiligencePage({
                       Walking Away From a Bad Deal?
                     </h2>
                     <p className="text-xs leading-relaxed text-slate-600">
-                      Never force a lease or P&amp;L to pencil when the numbers fail SBA standards. Share your target state, budget, and timeline with our Grand Stage Exits desk to receive vetted laundromats backed by lender-ready deal documentation.
+                      Never force a lease or P&amp;L to pencil when the numbers fail SBA standards. Share your target state, budget, and timeline with Nick at Grand Stage Exits to receive vetted laundromats backed by lender-ready deal documentation.
                     </p>
                   </div>
                   <button

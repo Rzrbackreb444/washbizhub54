@@ -135,9 +135,14 @@ function recordStateUnderwritingHit(stateCode: string): void {
   liveStateScanHits.set(code, (liveStateScanHits.get(code) ?? 0) + 1);
 }
 
+/**
+ * State market model for the advisory page. Returns modeled benchmarks only (typical multiple,
+ * SBA-financed share, days to LOI, active metros). It deliberately exposes no buyer counts or
+ * audit counts: the calibration table's buyer and scan figures are internal model weights, not
+ * live data, and must never be shown as real activity.
+ */
 function buildStateDemandTelemetry(rawState?: string, rawCity?: string) {
   const resolved = resolveUsStateCode(rawState) ?? 'TX';
-  const liveDelta = liveStateScanHits.get(resolved) ?? 0;
   const totalLiveSessionScans = Array.from(liveStateScanHits.values()).reduce((s, n) => s + n, 0);
   const preset = US_STATE_MARKET_CALIBRATION[resolved];
 
@@ -145,14 +150,12 @@ function buildStateDemandTelemetry(rawState?: string, rawCity?: string) {
     stateCode: resolved,
     stateName: preset.stateName,
     focusMetro: rawCity?.trim() || preset.hotMetros[0],
-    activeSbaBuyersInState: preset.activeSbaBuyers,
-    underwritingScansLast30d: preset.baseScans30d + liveDelta,
     medianMultipleRange: preset.medianMultipleRange,
     sbaEligibleDemandSharePct: preset.sbaDemandSharePct,
     avgDaysToLoi: preset.avgDaysToLoi,
     hotMetros: preset.hotMetros,
-    nationalActiveBuyers: 2_840,
     liveSessionUnderwrites: totalLiveSessionScans,
+    isModeledBenchmark: true as const,
     updatedAt: new Date().toISOString(),
   };
 }

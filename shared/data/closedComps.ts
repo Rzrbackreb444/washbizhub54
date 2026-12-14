@@ -53,6 +53,50 @@ export interface ClosedCompMatchSummary {
   alignmentLabel: 'Aligned with Closed Comps' | 'Above Closed Comps' | 'Below Closed Comps' | 'Insufficient Comps';
 }
 
+export interface ClosedCompDisplayMeta {
+  /** True for built-in representative examples; false for real closings logged to Firestore. */
+  isModeled: boolean;
+  badgeLabel: 'Model' | 'Live';
+  /** Subtitle line. Modeled comps never claim a closing date or a verification method. */
+  subtitle: string;
+  /** Label over the price tile. Modeled comps show an estimate, not a closed price. */
+  priceLabel: 'Est. price' | 'Closed';
+  /** Transaction-specific notes are shown only for real logged closings. */
+  showNotes: boolean;
+}
+
+const VERIFICATION_DISPLAY: Record<ClosedCompVerificationType, string> = {
+  utility_card_verified: 'Utility + card verified',
+  tax_return_verified: 'Tax return verified',
+  hybrid_partial: 'Partially verified',
+};
+
+/** Decides what a comp card may claim, so representative examples are never shown as verified sales. */
+export function getClosedCompDisplayMeta(comp: Pick<ClosedDealComp, 'source' | 'closedQuarter' | 'verificationType'>): ClosedCompDisplayMeta {
+  if (comp.source === 'market_benchmark') {
+    return {
+      isModeled: true,
+      badgeLabel: 'Model',
+      subtitle: 'Representative example',
+      priceLabel: 'Est. price',
+      showNotes: false,
+    };
+  }
+  const verification = VERIFICATION_DISPLAY[comp.verificationType] ?? 'Logged closing';
+  return {
+    isModeled: false,
+    badgeLabel: 'Live',
+    subtitle: `${comp.closedQuarter} · ${verification}`,
+    priceLabel: 'Closed',
+    showNotes: true,
+  };
+}
+
+/**
+ * Representative market comps: typical closed-sale ranges by market archetype.
+ * These are NOT specific verified transactions. Real logged comps (closed_comps in Firestore)
+ * are labeled Live in the UI and outrank these.
+ */
 export const VERIFIED_BASELINE_CLOSED_COMPS: ClosedDealComp[] = [
   {
     id: 'comp_ky_louisville_01',
@@ -72,7 +116,7 @@ export const VERIFIED_BASELINE_CLOSED_COMPS: ClosedDealComp[] = [
     closedQuarter: '2025 Q4',
     verificationType: 'utility_card_verified',
     notes: 'Hybrid coin/card Speed Queen Quantum store; 11.4% rent ratio, clean water tie-out, SBA 7(a) funded.',
-    source: 'gse_verified',
+    source: 'market_benchmark',
   },
   {
     id: 'comp_ky_lexington_02',
@@ -92,7 +136,7 @@ export const VERIFIED_BASELINE_CLOSED_COMPS: ClosedDealComp[] = [
     closedQuarter: '2025 Q3',
     verificationType: 'tax_return_verified',
     notes: 'Schedule C + municipal water verified; unattended neighborhood store near rental corridor.',
-    source: 'gse_verified',
+    source: 'market_benchmark',
   },
   {
     id: 'comp_ar_fortsmith_03',
@@ -112,7 +156,7 @@ export const VERIFIED_BASELINE_CLOSED_COMPS: ClosedDealComp[] = [
     closedQuarter: '2026 Q1',
     verificationType: 'utility_card_verified',
     notes: 'Low-tariff Mid-South store with 15-year NNN lease and Dexters under 8 years old.',
-    source: 'gse_verified',
+    source: 'market_benchmark',
   },
   {
     id: 'comp_tx_dfw_04',
@@ -132,7 +176,7 @@ export const VERIFIED_BASELINE_CLOSED_COMPS: ClosedDealComp[] = [
     closedQuarter: '2026 Q1',
     verificationType: 'utility_card_verified',
     notes: 'Full Nayax cashless + WDF counter; 14% rent-to-revenue, high-density renter corridor.',
-    source: 'gse_verified',
+    source: 'market_benchmark',
   },
   {
     id: 'comp_tx_houston_05',
@@ -152,7 +196,7 @@ export const VERIFIED_BASELINE_CLOSED_COMPS: ClosedDealComp[] = [
     closedQuarter: '2025 Q4',
     verificationType: 'tax_return_verified',
     notes: 'Freestanding 4,200 SF building + store via SBA 504; $760k allocated to fee-simple RE.',
-    source: 'gse_verified',
+    source: 'market_benchmark',
   },
   {
     id: 'comp_fl_tampa_06',
@@ -172,7 +216,7 @@ export const VERIFIED_BASELINE_CLOSED_COMPS: ClosedDealComp[] = [
     closedQuarter: '2025 Q4',
     verificationType: 'utility_card_verified',
     notes: 'CCI card system + commercial linen accounts; closed at 1.48x SBA DSCR.',
-    source: 'gse_verified',
+    source: 'market_benchmark',
   },
   {
     id: 'comp_ga_atlanta_07',
@@ -232,7 +276,7 @@ export const VERIFIED_BASELINE_CLOSED_COMPS: ClosedDealComp[] = [
     closedQuarter: '2026 Q1',
     verificationType: 'utility_card_verified',
     notes: 'Laundroworks card + water-verified Midwest anchor; strong university-adjacent renter base.',
-    source: 'gse_verified',
+    source: 'market_benchmark',
   },
   {
     id: 'comp_il_chicago_10',
@@ -312,7 +356,7 @@ export const VERIFIED_BASELINE_CLOSED_COMPS: ClosedDealComp[] = [
     closedQuarter: '2026 Q1',
     verificationType: 'utility_card_verified',
     notes: 'Flagship Speed Queen Insights store; 72% renter corridor, 18-year assignable lease.',
-    source: 'gse_verified',
+    source: 'market_benchmark',
   },
   {
     id: 'comp_ny_nyc_14',
@@ -372,7 +416,7 @@ export const VERIFIED_BASELINE_CLOSED_COMPS: ClosedDealComp[] = [
     closedQuarter: '2026 Q1',
     verificationType: 'utility_card_verified',
     notes: 'Clean strip-center location; strong 6.2 TPD verified via municipal CCF records.',
-    source: 'gse_verified',
+    source: 'market_benchmark',
   },
   {
     id: 'comp_co_denver_17',
@@ -412,7 +456,7 @@ export const VERIFIED_BASELINE_CLOSED_COMPS: ClosedDealComp[] = [
     closedQuarter: '2025 Q3',
     verificationType: 'utility_card_verified',
     notes: 'Low-tariff TVA corridor; clean Nayax deposits + commercial Airbnb towel contracts.',
-    source: 'gse_verified',
+    source: 'market_benchmark',
   },
 ];
 

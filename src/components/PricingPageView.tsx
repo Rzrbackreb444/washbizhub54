@@ -207,7 +207,7 @@ export default function PricingPageView({
             <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-xs text-slate-600 pt-1">
               <span className="inline-flex items-center gap-1.5 font-semibold text-[#0A1628]">
                 <ShieldCheck className="w-4 h-4 text-[#2BB5B2] shrink-0" aria-hidden="true" />
-                <span>The most accurate &amp; reliable platform in the industry · 30-day no-questions-asked money-back guarantee</span>
+                <span>Built by a third-generation operator family · 30-day no-questions-asked money-back guarantee</span>
               </span>
               <span className="text-slate-300 hidden sm:inline" aria-hidden="true">
                 ·
