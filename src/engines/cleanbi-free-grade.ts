@@ -3,7 +3,7 @@
  * Pure logic decoupled from React UI for repeatable underwriting and unit tests.
  */
 
-import { cleanbiLetterGrade } from '../../shared/utils/cleanbiComposite';
+import { cleanbiLetterGrade } from '../../shared/utils/cleanbiComposite.ts';
 import { getStateMarketCalibration } from '../../shared/data/usMarketCalibration.ts';
 
 export type FreeLetterGrade = 'A' | 'A-' | 'B+' | 'B' | 'B-' | 'C+' | 'C';

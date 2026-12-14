@@ -29,3 +29,20 @@ jobs:
 
       - name: Build production bundle
         run: npm run build
+
+      # Cloud Run starts the app with plain `node server.ts` (Node's built-in type stripping,
+      # no tsx). That loader needs explicit `.ts` extensions on relative imports, which tsx and
+      # the unit tests do not enforce, so boot the server exactly as production does.
+      - name: Boot production server
+        run: |
+          PORT=3100 NODE_ENV=production node server.ts > server.log 2>&1 &
+          for i in $(seq 1 30); do
+            if curl -sf http://localhost:3100/healthz > /dev/null; then
+              echo "Production server answered /healthz after ${i}s"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "Production server did not start:"
+          cat server.log
+          exit 1
