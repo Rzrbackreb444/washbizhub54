@@ -3,7 +3,7 @@
  * Complete CAD-ready equipment catalog with dimensions, 3-tier pricing, and partner links
  */
 
-import { AADVANTAGE_DISTRIBUTOR_URL } from '../config/oem-parts-links';
+import { AADVANTAGE_DISTRIBUTOR_URL } from '../config/oem-parts-links.ts';
 
 // Equipment & Funding Hub Links (Official AAdvantage Laundry Systems Partner + Ancillary)
 export const PARTNER_LINKS = {
