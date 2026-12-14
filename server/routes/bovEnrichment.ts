@@ -20,6 +20,7 @@ import {
 import { runLiveDealDossierRecon, parseUsAddressParts } from '../dossier-recon.ts';
 import { fetchCommercialUtilityRates } from '../services/eiaUtilityService.ts';
 import { evaluateAddressFreeGrade } from '../../src/engines/cleanbi-free-grade.ts';
+import { cleanbiCompositeScore, cleanbiLetterGrade } from '../../shared/utils/cleanbiComposite.ts';
 import { detectBuildingFormatAndSqFt } from '../../shared/schemas/dealScout.ts';
 
 const ENRICH_CACHE_TTL_MS = 15 * 60 * 1000; // 15 minutes
@@ -520,15 +521,21 @@ export async function runSilentBovEnrichment(
     // Distance Matrix: live drive time to nearest 4.0★+ rival laundromat
     const competitors = recon?.cleanbi?.competitors ?? [];
     const topRatedRivals = competitors
-      .filter((c) => (c.rating ?? 0) >= 4.0 && c.location)
+      .filter((c) => (c.rating ?? 0) >= 4.0 && Number.isFinite(c.lat) && Number.isFinite(c.lng))
       .sort((a, b) => a.distanceMiles - b.distanceMiles);
     const nearestTopRival = topRatedRivals[0] ?? competitors[0] ?? null;
 
     let distanceResult: DistanceMatrixResult = { driveMinutes: null, driveMiles: null, live: false };
-    if (recon?.coordinates && nearestTopRival?.location && mapsKey) {
+    if (
+      recon?.coordinates &&
+      nearestTopRival &&
+      Number.isFinite(nearestTopRival.lat) &&
+      Number.isFinite(nearestTopRival.lng) &&
+      mapsKey
+    ) {
       distanceResult = await fetchDistanceMatrixDriveTime(
         recon.coordinates,
-        nearestTopRival.location,
+        { lat: nearestTopRival.lat, lng: nearestTopRival.lng },
         mapsKey,
         fetchImpl
       );
@@ -657,7 +664,7 @@ export async function runSilentBovEnrichment(
     // ------------------------------------------------------------------
     // INDEX 2: Competitive Moat & Ingress (Google Maps Places + Distance Matrix + Aerial View 3D)
     // ------------------------------------------------------------------
-    const placesLive = Boolean(recon?.cleanbi?.mode === 'live' || competitors.length > 0);
+    const placesLive = Boolean(recon?.cleanbi?.enrichmentMode === 'live_google_maps' || competitors.length > 0);
     const aerialData = recon?.aerialView?.status === 'live' ? recon.aerialView.data : null;
     const streetData = recon?.streetView?.status === 'live' ? recon.streetView.data : null;
 
@@ -852,10 +859,19 @@ export async function runSilentBovEnrichment(
       status: perplexityData ? 'live' : 'benchmark',
     });
 
+    // The badge shows the same blended CLEANBI score the valuation engine uses
+    const compositeScore = cleanbiCompositeScore({
+      catchment: catchmentIndexScore,
+      rivalPressure: rivalIndexScore,
+      utilitySolar: utilitySolarIndexScore,
+      buildingLease: buildingFitScore,
+    });
+    const compositeGrade = cleanbiLetterGrade(compositeScore);
+
     // Single crisp Summary Badge string (zero raw API dumps!)
     const badgeParts: string[] = [
       `${Math.round(renterPct)}% Renters`,
-      hudTwoBrFmr ? `HUD 2BR $${hudTwoBrFmr.toLocaleString()}` : walkScore !== null ? `Walk ${walkScore}` : `CLEANBI ${baseline.grade}·${baseline.score}`,
+      hudTwoBrFmr ? `HUD 2BR $${hudTwoBrFmr.toLocaleString()}` : walkScore !== null ? `Walk ${walkScore}` : `CLEANBI ${compositeGrade} (${compositeScore})`,
       `${competitors15} ${competitors15 === 1 ? 'Rival' : 'Rivals'} (1.5mi)`,
       solarOffsetAnnualUsd ? `$${Math.round(solarOffsetAnnualUsd / 1000)}k/yr Solar` : `${electricCents.toFixed(1)}¢/kWh`,
     ];

@@ -704,18 +704,18 @@ export default function HeroUnderwritingWorkbench({
             </div>
 
             {/* Proof row: real figures only */}
-            <dl className="grid grid-cols-3 gap-4 border-t border-white/10 pt-5 max-w-xl">
+            <dl className="grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-4 border-t border-white/10 pt-5 max-w-xl">
               <div>
                 <dt className="text-xs text-slate-400">Laundromats mapped</dt>
-                <dd className="mt-0.5 text-lg font-semibold text-white">{telemetry.mappedStoresFormatted}</dd>
+                <dd className="mt-0.5 text-base sm:text-lg font-semibold text-white">{telemetry.mappedStoresFormatted}</dd>
               </div>
               <div>
                 <dt className="text-xs text-slate-400">Written down in</dt>
-                <dd className="mt-0.5 text-lg font-semibold text-white">The Laundromat Doctrine</dd>
+                <dd className="mt-0.5 text-base sm:text-lg font-semibold text-white">The Laundromat Doctrine</dd>
               </div>
-              <div>
+              <div className="col-span-2 sm:col-span-1">
                 <dt className="text-xs text-slate-400">Valuation desk</dt>
-                <dd className="mt-0.5 text-lg font-semibold text-white">
+                <dd className="mt-0.5 text-base sm:text-lg font-semibold text-white">
                   <a href="tel:+1-833-473-9487;ext=1008" className="hover:text-[#E5C989] transition-colors whitespace-nowrap">
                     (833) 473-9487
                   </a>

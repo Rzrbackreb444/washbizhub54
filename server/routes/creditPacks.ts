@@ -270,7 +270,7 @@ export function createCreditPacksRouter(deps: CreditPacksRouterDeps): Router {
             packId: pack.id,
             itemName: pack.name,
             amountCents: pack.priceCents,
-            appBaseUrl: baseUrl,
+            appBaseUrl,
           })
         ).catch(() => undefined);
       }

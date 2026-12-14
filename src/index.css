@@ -90,8 +90,15 @@
     outline-offset: 2px;
   }
 
-  .text-balance {
+  .text-balance,
+  h1,
+  h2,
+  h3 {
     text-wrap: balance;
+  }
+
+  p {
+    text-wrap: pretty;
   }
 
   input[type='range'] {

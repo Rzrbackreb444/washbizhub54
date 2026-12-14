@@ -112,7 +112,7 @@ function buildEmailLogWrite(dbPath: string, emailLog: EmailDispatchRecord) {
         to: { stringValue: emailLog.to.slice(0, 160) },
         subject: { stringValue: emailLog.subject.slice(0, 220) },
         status: { stringValue: emailLog.status },
-        provider: { stringValue: 'resend' },
+        provider: { stringValue: emailLog.provider || 'resend' },
         providerMessageId: { stringValue: (emailLog.providerMessageId ?? '').slice(0, 128) },
         errorMessage: { stringValue: (emailLog.errorMessage ?? '').slice(0, 600) },
         metadataSummary: { stringValue: emailLog.metadataSummary.slice(0, 300) },
@@ -122,6 +122,12 @@ function buildEmailLogWrite(dbPath: string, emailLog: EmailDispatchRecord) {
       { fieldPath: 'createdAt', setToServerValue: 'REQUEST_TIME' },
     ],
   };
+}
+
+/** Result of a credit-ledger commit to Firestore. */
+export interface FirestoreCommitResult {
+  ok: boolean;
+  error?: string;
 }
 
 export async function recordEmailLogInFirestore(
@@ -630,7 +636,7 @@ export async function persistCreditPackGrantToFirestore(params: {
   const cleanSessionId = params.sessionId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128);
   const cleanUid = params.uid.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128);
   if (!db || !cleanSessionId || !cleanUid) {
-    return { persisted: false, error: 'Missing Firestore config or valid IDs' };
+    return { ok: false, error: 'Missing Firestore config or valid IDs' };
   }
 
   const writes: unknown[] = [
@@ -691,7 +697,7 @@ export async function syncConsumedCreditToFirestore(params: {
   const db = getDbBase();
   const cleanUid = params.uid.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128);
   if (!db || !cleanUid || !params.authToken?.trim()) {
-    return { persisted: false };
+    return { ok: false };
   }
 
   const writes: unknown[] = [

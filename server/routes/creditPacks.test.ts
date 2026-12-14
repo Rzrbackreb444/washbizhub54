@@ -831,3 +831,64 @@ test('Stripe Payment Link webhooks fulfill UID-linked orders and auto-claim emai
 });
 
 
+
+test('POST /api/credits/checkout still returns the Stripe URL when the cart-created hook is wired', async () => {
+  // Regression: the hook payload referenced an undefined `baseUrl`, which threw after Stripe
+  // had created the session and turned every credit-pack checkout into a 500.
+  const store = new InMemoryCreditLedgerStore();
+  const mockStripe: StripeClientLike = {
+    customers: {
+      list: async () => ({ data: [] }),
+      create: async () => ({ id: 'cus_hook_1', email: 'buyer@example.com' }),
+    },
+    subscriptions: { list: async () => ({ data: [] }) },
+    checkout: {
+      sessions: {
+        create: async () => ({ id: 'cs_hook_1', url: 'https://checkout.stripe.com/c/pay/cs_hook_1' }),
+        retrieve: async (sessionId) => ({ id: sessionId, payment_status: 'unpaid', metadata: {} }),
+      },
+    },
+    billingPortal: { sessions: { create: async () => ({ url: 'https://billing.stripe.com/p/x' }) } },
+    webhooks: {
+      constructEvent: () => {
+        throw new Error('Not used');
+      },
+    },
+  };
+  const verifyUser: VerifyUserFn = async () => ({
+    ok: true,
+    user: { uid: 'uid_hook_1', email: 'buyer@example.com', emailVerified: true, idToken: 't' },
+  });
+  const carts: Array<{ appBaseUrl: string; sessionId: string }> = [];
+
+  const app = express();
+  app.use(express.json());
+  app.use(
+    '/api/credits',
+    createCreditPacksRouter({
+      verifyUser,
+      creditStore: store,
+      getStripeSecretKey: () => 'sk_test_mock_secret',
+      createStripe: () => mockStripe,
+      resolveAppBaseUrl: () => 'https://washbizhub.com',
+      env: {},
+      onCheckoutCreated: async (cart) => {
+        carts.push({ appBaseUrl: cart.appBaseUrl, sessionId: cart.sessionId });
+      },
+    })
+  );
+
+  await withServer(app, async (baseUrl) => {
+    const resp = await fetch(`${baseUrl}/api/credits/checkout`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer t' },
+      body: JSON.stringify({ packId: 'pack_5', returnUrl: '/pricing#credit-packs' }),
+    });
+    assert.equal(resp.status, 200);
+    const body = (await resp.json()) as { ok: boolean; url: string };
+    assert.equal(body.ok, true);
+    assert.equal(body.url, 'https://checkout.stripe.com/c/pay/cs_hook_1');
+  });
+
+  assert.deepEqual(carts, [{ appBaseUrl: 'https://washbizhub.com', sessionId: 'cs_hook_1' }]);
+});

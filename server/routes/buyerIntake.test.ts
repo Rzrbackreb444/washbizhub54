@@ -30,7 +30,7 @@ async function startTestServer(router: express.Router) {
 test('POST /api/buyers/intake persists mandate, sends alerts, forwards to CRM, and feeds GET /api/buyers/demand', async () => {
   __resetBuyerMandateStoreForTests();
   const capturedEmails: Array<{ kind: string; to: string; cc?: string[]; subject: string }> = [];
-  const capturedCrm: Array<{ leadType: string; contactName: string; location: string }> = [];
+  const capturedCrm: Array<{ leadType: string; name: string; email: string; phone: string; targetState: string }> = [];
   const persistedMandates: AdminBuyerMandateRecord[] = [];
 
   const router = createBuyerIntakeRouter({
@@ -154,8 +154,10 @@ test('POST /api/buyers/intake persists mandate, sends alerts, forwards to CRM, a
     forwardToCrm: async (lead) => {
       capturedCrm.push({
         leadType: lead.leadType,
-        contactName: lead.contactName,
-        location: lead.location,
+        name: lead.name,
+        email: lead.email,
+        phone: lead.phone,
+        targetState: lead.targetState,
       });
       return { ok: true, forwarded: true, status: 200 };
     },
@@ -200,6 +202,10 @@ test('POST /api/buyers/intake persists mandate, sends alerts, forwards to CRM, a
     assert.deepEqual(capturedEmails[0].cc, [WASHBIZHUB_NICK_EMAIL]);
     assert.equal(capturedCrm.length, 1);
     assert.equal(capturedCrm[0].leadType, 'buyer_mandate');
+    // The CRM must receive the buyer's real contact details, not blanks.
+    assert.equal(capturedCrm[0].name, 'Taylor Brooks');
+    assert.equal(capturedCrm[0].email, 'taylor.brooks@example.com');
+    assert.equal(capturedCrm[0].phone, '(479) 555-0188');
 
     // 2. Public demand query returns zero-PII live matched count
     const demandResp = await fetch(

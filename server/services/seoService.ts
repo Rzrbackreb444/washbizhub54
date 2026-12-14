@@ -11,12 +11,15 @@
  * - Server-side HTML meta + JSON-LD injection for non-JS crawlers
  */
 
+import type { Request, Response } from 'express';
 import {
   resolveBlogFeaturedImage,
   type BlogPostRecord,
 } from '../../src/config/blog-seed.ts';
-import { getArticleCanonicalPath } from '../../src/config/grand-stage-exits.ts';
+import { EXIT_STRATEGY_GUIDE_SLUGS, getArticleCanonicalPath } from '../../src/config/grand-stage-exits.ts';
 import {
+  buildErrorCodeSeo,
+  buildMetroMarketSeo,
   clampMetaDescription,
   clampSeoTitle,
   DEFAULT_OG_IMAGE_URL,
@@ -28,6 +31,11 @@ import {
 import {
   buildBlogArticleJsonLd,
   buildBlogIndexJsonLd,
+  buildBuyerIntakeJsonLd,
+  buildInsightsIndexJsonLd,
+  buildSuperstoreJsonLd,
+  buildStoreCommandJsonLd,
+  buildUtilityBillScannerJsonLd,
   buildBrokeragePageJsonLd,
   buildBuildoutCalculatorJsonLd,
   buildCalculatorJsonLd,
@@ -75,7 +83,6 @@ export const STATIC_SITEMAP_ROUTES: readonly StaticSitemapRoute[] = [
   { path: '/superstore', changefreq: 'daily', priority: '0.92', lastmod: '2026-12-06' },
   { path: '/marketplace', changefreq: 'daily', priority: '0.95', lastmod: '2026-12-01' },
   { path: '/buy', changefreq: 'weekly', priority: '0.95', lastmod: '2026-12-09' },
-  { path: '/buy-a-laundromat', changefreq: 'weekly', priority: '0.9', lastmod: '2026-11-28' },
   { path: '/sell-your-laundromat', changefreq: 'weekly', priority: '0.9', lastmod: '2026-11-28' },
   { path: '/funding', changefreq: 'weekly', priority: '0.9', lastmod: '2026-11-20' },
   { path: '/pricing', changefreq: 'weekly', priority: '0.9', lastmod: '2026-11-30' },
@@ -91,13 +98,27 @@ export const STATIC_SITEMAP_ROUTES: readonly StaticSitemapRoute[] = [
   { path: '/refund-policy', changefreq: 'monthly', priority: '0.5', lastmod: '2026-10-15' },
 ];
 
+/**
+ * Search and AI answer-engine crawlers named explicitly so a crawler that only reads its own
+ * group still gets the same rules as `*`. Search-retrieval bots (OAI-SearchBot, Claude-SearchBot,
+ * PerplexityBot, Applebot) decide whether WashBizHub can be cited in AI answers.
+ */
 export const AI_CRAWLER_USER_AGENTS = [
   'GPTBot',
+  'OAI-SearchBot',
   'ChatGPT-User',
   'PerplexityBot',
+  'Perplexity-User',
   'ClaudeBot',
+  'Claude-SearchBot',
+  'Claude-User',
   'Google-Extended',
   'Bingbot',
+  'Applebot',
+  'Applebot-Extended',
+  'Amazonbot',
+  'DuckAssistBot',
+  'CCBot',
 ] as const;
 
 export function escapeXml(value: string): string {
@@ -346,7 +367,7 @@ export function buildLlmsTxt(publishedPosts: readonly BlogPostRecord[]): string 
     `- [Laundromat Valuation Calculator & SBA 7(a) Deal Simulator](${CANONICAL_ORIGIN}/laundromat-valuation-calculator): Live Max SBA-Bankable Offer at 1.25x DSCR, 11-brand commercial equipment depreciation, Asset Floor valuation, and SBA SOP 50 10 8.1 guardrails.`,
     `- [Laundromat Mechanical & Buildout Sizing Suite](${CANONICAL_ORIGIN}/laundromat-buildout-calculator): Commercial 199,000 BTU tankless water heater sizing, dryer exhaust manifolds, make-up air free area, natural gas NPT piping, 200G concrete slab & Grade 5 anchor bolt specs, ADA clearances, and agitator replacement ROI.`,
     `- [Lender-Ready Laundromat Templates & PDF Workbooks](${CANONICAL_ORIGIN}/templates): Business Plan & Loan Proposal Master ($49), Startup Budget Calculator ($39), Equipment Planning Worksheet ($39), and Complete Operator Template Vault ($99 — Save $28).`,
-    `- [Buy a Laundromat (Verified Buyer Intake)](${CANONICAL_ORIGIN}/buy-a-laundromat): Off-market and vetted laundromat acquisition matching backed by CLEANBI™ and SBA pre-underwriting.`,
+    `- [Buy a Laundromat (Buyer Intake)](${CANONICAL_ORIGIN}/buy): Off-market and vetted laundromat acquisition matching backed by CLEANBI™ and SBA pre-underwriting.`,
     `- [Sell Your Laundromat (Confidential Valuation & Exit)](${CANONICAL_ORIGIN}/sell-your-laundromat): Confidential Broker Opinion of Value (BOV), verified SDE multiple defense, and qualified buyer matching.`,
     `- [Commercial Funding & Equipment Hub](${CANONICAL_ORIGIN}/funding): SBA 7(a) acquisition lenders, working capital partners, multi-brand commercial equipment financing, and turnkey store upgrade capital.`,
     `- [Pricing & Underwriting Plans](${CANONICAL_ORIGIN}/pricing): $0 Free Grade, $49 Full CLEANBI™ Report, $129 Acquisition Memo, $249 Buyer Bundle, $149/mo Pro, and $399/mo Broker/Elite.`,
@@ -513,7 +534,7 @@ export function buildLlmsFullTxt(publishedPosts: readonly BlogPostRecord[]): str
     `- **Buyer Bundle ($249 one-time):** Acquisition Memo + SBA 7(a)/504 lender projection pack & CapEx schedule (${CANONICAL_ORIGIN}/pricing)`,
     `- **Pro Plan ($149/mo):** Unlimited CLEANBI™ grades, full Deal Simulator Pro up to $3.5M, full Mechanical & Buildout Sizing Suite, EBITDA mode, 25-yr RE SBA, 5 Acquisition Memos/mo (${CANONICAL_ORIGIN}/pricing)`,
     `- **Broker / Elite ($399/mo):** Unlimited Memos, white-label BOV PDFs, Broker Desk workflows (${CANONICAL_ORIGIN}/pricing)`,
-    `- **Buyer Acquisition Desk:** ${CANONICAL_ORIGIN}/buy-a-laundromat`,
+    `- **Buyer Acquisition Desk:** ${CANONICAL_ORIGIN}/buy`,
     `- **Seller Confidential Valuation Desk:** ${CANONICAL_ORIGIN}/sell-your-laundromat`,
     `- **Commercial Funding & Equipment Hub:** ${CANONICAL_ORIGIN}/funding`,
     `- **U.S. Metro Market Guides (${METRO_MARKET_GUIDES.length} Metros):** ${CANONICAL_ORIGIN}/markets`,
@@ -549,7 +570,7 @@ export const LEGACY_INDEXED_301_REDIRECTS: Readonly<Record<string, string>> = {
   '/water-heater-sizing-calculator': '/laundromat-buildout-calculator',
   '/buildout-calculator': '/laundromat-buildout-calculator',
   '/laundromat-mechanical-calculator': '/laundromat-buildout-calculator',
-  '/buyers': '/buy-a-laundromat',
+  '/buyers': '/marketplace',
   '/listings': '/marketplace',
   '/for-sale': '/marketplace',
   '/sellers': '/sell-your-laundromat',
@@ -604,7 +625,7 @@ export function resolveLegacyRedirect(pathname: string): string | null {
 
   // Legacy WordPress / directory / template-vault crawl capture (exact + nested subpaths)
   if (clean === '/laundromats-for-sale' || clean.startsWith('/laundromats-for-sale/')) {
-    return '/buy-a-laundromat';
+    return '/marketplace';
   }
   if (clean === '/insurance-partners' || clean.startsWith('/insurance-partners/')) {
     return '/pricing';
@@ -889,10 +910,7 @@ export function resolveServerRouteSeo(
       }
       const item = getErrorCodeBySlug(decodedSlug);
       if (item) {
-        const title = clampSeoTitle(`${item.manufacturer} ${item.code}: ${item.title} Fix | WashBizHub`);
-        const description = clampMetaDescription(
-          `Fix ${item.manufacturer} ${item.machineType} error code ${item.code} (${item.title}). Step-by-step troubleshooting, OEM part numbers, and service test mode entry.`
-        );
+        const { title, description } = buildErrorCodeSeo(item);
         return {
           title,
           description,
@@ -930,12 +948,7 @@ export function resolveServerRouteSeo(
       }
       const metro = getMetroMarketBySlug(decodedSlug);
       if (metro) {
-        const title = clampSeoTitle(
-          `Buy a Laundromat in ${metro.city}, ${metro.state} | 2026 Market Guide`
-        );
-        const description = clampMetaDescription(
-          `2026 ${metro.city}, ${metro.state} laundromat market guide: ${metro.sdeMultipleBand}, ${metro.renterSharePct}% renter share, ${metro.avgCommercialRentSqFt} rent, and SBA 7(a) deal math.`
-        );
+        const { title, description } = buildMetroMarketSeo(metro);
         return {
           title,
           description,
@@ -993,7 +1006,7 @@ export function resolveServerRouteSeo(
 
   if (normalizedLower === '/equipment/compare/speed-queen-vs-maytag-commercial') {
     return {
-      title: clampSeoTitle('Speed Queen vs. Maytag Commercial Washers (2026 Guide) | WashBizHub'),
+      title: clampSeoTitle('Speed Queen vs. Maytag Commercial Washers (2026 Guide)'),
       description: clampMetaDescription(
         'Compare Speed Queen vs. Maytag Commercial washers on 5- and 10-year resale value, Texas municipal water/sewer costs, bearing life, and SBA exit multiples.'
       ),
@@ -1050,6 +1063,21 @@ export function resolveServerRouteSeo(
       break;
     case 'blog':
       jsonLd = buildBlogIndexJsonLd(publishedPosts);
+      break;
+    case 'insights':
+      jsonLd = buildInsightsIndexJsonLd(publishedPosts, EXIT_STRATEGY_GUIDE_SLUGS, meta.description);
+      break;
+    case 'storeCommand':
+      jsonLd = buildStoreCommandJsonLd(meta.description);
+      break;
+    case 'utilityBillScanner':
+      jsonLd = buildUtilityBillScannerJsonLd(meta.description);
+      break;
+    case 'superstore':
+      jsonLd = buildSuperstoreJsonLd(meta.description);
+      break;
+    case 'buy':
+      jsonLd = buildBuyerIntakeJsonLd(meta.description);
       break;
     case 'errorCodes':
       jsonLd = buildErrorCodesHubJsonLd();

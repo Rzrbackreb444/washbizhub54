@@ -30,7 +30,7 @@ export interface EmailLogRecord {
   cc?: string[];
   subject: string;
   status: 'sent' | 'failed' | 'queued';
-  provider: 'resend';
+  provider: 'resend' | 'stripe_webhook';
   providerMessageId: string;
   httpStatus?: number;
   errorMessage: string;

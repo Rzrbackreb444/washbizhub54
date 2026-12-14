@@ -39,7 +39,7 @@ import {
   getRelatedErrorCodes,
   PUBLIC_ERROR_CODES,
 } from '../config/error-code-slugs';
-import { SEO_METADATA } from '../config/seoMetadata';
+import { buildErrorCodeSeo, SEO_METADATA } from '../config/seoMetadata';
 import type { EquipmentBrandId } from '../engines/equipmentValuation';
 import type { FixOrReplaceMachineType } from '../engines/fixOrReplace';
 import { useJourneyEntitlements } from '../hooks/useJourneyEntitlements';
@@ -183,8 +183,8 @@ export default function FaultCodesHubPage({
     return (
       <div className="min-h-screen bg-[#07101F] text-slate-100 flex flex-col">
         <SeoHead
-          title={`${activeCode.manufacturer} ${activeCode.code}: ${activeCode.title} Fix | WashBizHub`}
-          description={`Fix ${activeCode.manufacturer} ${activeCode.machineType} error code ${activeCode.code} (${activeCode.title}). Step-by-step repair checklist, OEM part numbers, and test mode entry.`}
+          title={buildErrorCodeSeo(activeCode).title}
+          description={buildErrorCodeSeo(activeCode).description}
           canonicalPath={`/error-codes/${activeCode.slug}`}
           jsonLd={buildErrorCodeDetailJsonLd(activeCode)}
         />

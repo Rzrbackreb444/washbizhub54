@@ -11,6 +11,7 @@ import ErrorBoundary from './components/ErrorBoundary';
 import OfflineIndicator from './components/OfflineIndicator';
 import SeoHead from './components/SeoHead';
 import { SEO_METADATA } from './config/seoMetadata';
+import { buildBuyerIntakeJsonLd, buildSuperstoreJsonLd } from './lib/seo-schemas';
 import {
   extractBlogSlug,
   extractErrorCodeSlug,
@@ -244,7 +245,7 @@ export default function App() {
               title={SEO_METADATA.buy.title}
               description={SEO_METADATA.buy.description}
               canonicalPath={SEO_METADATA.buy.canonicalPath}
-              jsonLd={buildBrokeragePageJsonLd('buyers')}
+              jsonLd={buildBuyerIntakeJsonLd(SEO_METADATA.buy.description)}
             />
             <BuyerIntakePage
               onNavigate={navigateTo}
@@ -490,6 +491,7 @@ export default function App() {
               title={SEO_METADATA.superstore.title}
               description={SEO_METADATA.superstore.description}
               canonicalPath={SEO_METADATA.superstore.canonicalPath}
+              jsonLd={buildSuperstoreJsonLd(SEO_METADATA.superstore.description)}
             />
             <SuperstorePage
               onNavigate={navigateTo}

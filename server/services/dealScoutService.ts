@@ -841,7 +841,10 @@ export async function scoutTerritoryTargets(
   const centerLat = geo.lat;
   const centerLng = geo.lng;
   const stateCode = geo.stateCode || resolveUsStateCode(request.query) || 'TX';
-  const cal = getStateMarketCalibration(stateCode);
+  const cal = getStateMarketCalibration(stateCode) ?? getStateMarketCalibration('TX');
+  if (!cal) {
+    throw new Error('State market calibration data is unavailable.');
+  }
   const utilProfile = getStateUtilityProfile(stateCode);
   const stateBaselineMultiple = parseMultipleRangeMidpoint(cal.medianMultipleRange);
   const stateAvgSalePriceUsd = estimateStateAvgSalePrice(cal);
@@ -857,7 +860,7 @@ export async function scoutTerritoryTargets(
     buyerSignals,
   ] = await Promise.all([
     options.placesOverride
-      ? Promise.resolve({ places: options.placesOverride, live: true })
+      ? Promise.resolve({ places: options.placesOverride, live: true, error: undefined as string | undefined })
       : searchLiveGooglePlacesLaundromats({
           centerLat,
           centerLng,
@@ -870,8 +873,8 @@ export async function scoutTerritoryTargets(
         const res = await fetchTractDemographics(centerLat, centerLng, { fetchImpl });
         return {
           live: true as const,
-          renterPct: Math.round(res.data.renterPercentage),
-          medianIncomeUsd: Math.round(res.data.medianIncome),
+          renterPct: Math.round(res.data.renterOccupiedPct),
+          medianIncomeUsd: Math.round(res.data.medianHouseholdIncome),
         };
       } catch {
         return {
@@ -938,15 +941,15 @@ export async function scoutTerritoryTargets(
   const electricCentsKwh = Number(
     (
       nrelResult.commercialCentsKwh ??
-      eiaResult?.data.electricityCentsPerKwh ??
+      eiaResult?.data.electricCentsPerKwh ??
       utilProfile.electricCentsPerKwh
     ).toFixed(2)
   );
   const gasDollarsMcf = Number(
-    (eiaResult?.data.naturalGasDollarsPerMcf ?? utilProfile.gasDollarsPerMcf).toFixed(2)
+    (eiaResult?.data.gasDollarsPerMcf ?? utilProfile.gasDollarsPerMcf).toFixed(2)
   );
   const tariffTier = deriveTariffTierFromRates(electricCentsKwh, gasDollarsMcf);
-  const utilityTariffsLive = Boolean(nrelResult.live || eiaResult?.data.electricitySource === 'eia_live');
+  const utilityTariffsLive = Boolean(nrelResult.live || eiaResult?.data.electricSource === 'eia_live');
 
   const territoryDemand = aggregateBuyerDemandForMarket(buyerSignals, {
     city: geo.displayName,
@@ -1317,8 +1320,8 @@ export async function scoutTerritoryTargets(
       electricCentsKwh,
       gasDollarsMcf,
       tariffTier,
-      activeBuyerCountInTerritory: territoryDemand.totalMatchingBuyers,
-      readyNowBuyerCount: territoryDemand.readyNowCount,
+      activeBuyerCountInTerritory: territoryDemand.liveMandateCount,
+      readyNowBuyerCount: territoryDemand.readyNowOr90dCount,
       buyerBudgetRangeLabel: summarizeBuyerBudgets(territoryMatchedSignals),
       totalScanned: allPlaces.length,
       totalMatched: ranked.length,

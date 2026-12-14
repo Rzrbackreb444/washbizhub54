@@ -891,7 +891,7 @@ export default function BovValuationCalculatorView({
                         {/* 4 Distilled Institutional Underwriting Indices */}
                         <div className="grid grid-cols-2 gap-2">
                           <div className="rounded-md bg-white border border-slate-200 p-2">
-                            <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">
+                            <div className="text-[10px] font-semibold text-slate-500">
                               Demand &amp; Pricing Power
                             </div>
                             <div className="flex items-baseline justify-between mt-0.5">
@@ -907,7 +907,7 @@ export default function BovValuationCalculatorView({
                           </div>
 
                           <div className="rounded-md bg-white border border-slate-200 p-2">
-                            <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">
+                            <div className="text-[10px] font-semibold text-slate-500">
                               Competitive Moat
                             </div>
                             <div className="flex items-baseline justify-between mt-0.5">
@@ -923,7 +923,7 @@ export default function BovValuationCalculatorView({
                           </div>
 
                           <div className="rounded-md bg-white border border-slate-200 p-2">
-                            <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">
+                            <div className="text-[10px] font-semibold text-slate-500">
                               Utility &amp; Solar Audit
                             </div>
                             <div className="flex items-baseline justify-between mt-0.5">
@@ -937,7 +937,7 @@ export default function BovValuationCalculatorView({
                           </div>
 
                           <div className="rounded-md bg-white border border-slate-200 p-2">
-                            <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">
+                            <div className="text-[10px] font-semibold text-slate-500">
                               Real Estate &amp; Comps
                             </div>
                             <div className="flex items-baseline justify-between mt-0.5">
@@ -1605,7 +1605,7 @@ export default function BovValuationCalculatorView({
                 >
                   <div className="px-3.5 py-2.5 bg-[#0F1E36] text-white flex flex-wrap items-center justify-between gap-2">
                     <div>
-                      <div className="text-[10px] font-bold uppercase tracking-wider text-[#C8A661]">
+                      <div className="text-[10px] font-bold text-[#C8A661]">
                         HUD SAFMR + Census Pricing Power
                       </div>
                       <h3 className="text-xs font-extrabold text-white">
@@ -1701,11 +1701,19 @@ export default function BovValuationCalculatorView({
                     {enrichment?.formattedAddress || result.locationLabel}
                   </div>
                 </div>
-                <span
-                  className={`px-2.5 py-1 rounded-full border text-xs font-semibold whitespace-nowrap ${sbaBadgeClass}`}
-                >
-                  {result.sbaBankabilityStatus} ({result.sbaBankabilityScore}/100)
-                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span
+                    data-testid="bov-cleanbi-grade"
+                    className="px-2.5 py-1 rounded-full bg-white/5 ring-1 ring-white/10 text-xs font-semibold text-[#E5C989] whitespace-nowrap"
+                  >
+                    CLEANBI™ {result.cleanbiGrade} ({result.cleanbiScore})
+                  </span>
+                  <span
+                    className={`px-2.5 py-1 rounded-full border text-xs font-semibold whitespace-nowrap ${sbaBadgeClass}`}
+                  >
+                    {result.sbaBankabilityStatus} ({result.sbaBankabilityScore}/100)
+                  </span>
+                </div>
               </div>
 
               <div
@@ -1895,97 +1903,18 @@ export default function BovValuationCalculatorView({
                 </div>
               )}
 
-              {/* PRIMARY ACTION ROW: Export, Email & 1-Click Shareable Private BOV Link */}
-              <div className="pt-4 border-t border-slate-200 space-y-2.5">
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                  <button
-                    type="button"
-                    data-testid="bov-export-xlsx-btn"
-                    onClick={handleDownloadExcel}
-                    className="min-h-[42px] px-3 py-2 rounded-lg bg-[#0A1628] hover:bg-[#1B365D] text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
-                  >
-                    <FileSpreadsheet className="w-3.5 h-3.5 text-[#C8A661] shrink-0" aria-hidden="true" />
-                    <span>Download .xlsx</span>
-                  </button>
-
+              {/* Actions: one report, one person, then quiet tools */}
+              <div className="pt-5 border-t border-slate-200 space-y-4">
+                <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
                   <button
                     type="button"
                     data-testid="bov-download-pdf"
                     onClick={handleDownloadPdf}
-                    className="min-h-[42px] px-3 py-2 rounded-lg bg-white hover:bg-slate-50 border border-slate-300 text-[#0A1628] text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+                    className="sm:col-span-7 min-h-[48px] px-4 py-2.5 rounded-lg bg-[#C8A661] hover:bg-[#d8b873] text-[#0A1628] text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer whitespace-nowrap"
                   >
-                    <FileDown className="w-3.5 h-3.5 text-[#C8A661] shrink-0" aria-hidden="true" />
-                    <span>Branded PDF</span>
+                    <FileDown className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    <span>Download the valuation report</span>
                   </button>
-
-                  <button
-                    type="button"
-                    data-testid="bov-send-any-recipient-cta"
-                    onClick={() => setSendBovModalOpen(true)}
-                    className="min-h-[42px] px-3 py-2 rounded-lg bg-[#1B7A78] hover:bg-[#14615F] text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
-                  >
-                    <Mail className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                    <span>Email BOV</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    data-testid="bov-copy-shareable-link-btn"
-                    disabled={sharingLink}
-                    onClick={handleCopyShareableBovLink}
-                    className="min-h-[42px] px-2.5 py-2 rounded-lg bg-white hover:bg-amber-50/70 border border-[#C8A661] text-[#0A1628] text-xs font-extrabold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer text-center leading-tight disabled:opacity-60"
-                  >
-                    {sharingLink ? (
-                      <>
-                        <Loader2 className="w-3.5 h-3.5 animate-spin text-[#9A742B] shrink-0" aria-hidden="true" />
-                        <span>Saving Link...</span>
-                      </>
-                    ) : sharedLinkInfo ? (
-                      <>
-                        <Check className="w-3.5 h-3.5 text-emerald-700 shrink-0" aria-hidden="true" />
-                        <span>Link Copied</span>
-                      </>
-                    ) : (
-                      <>
-                        <Link2 className="w-3.5 h-3.5 text-[#9A742B] shrink-0" aria-hidden="true" />
-                        <span>Share BOV Link</span>
-                      </>
-                    )}
-                  </button>
-                </div>
-
-                {/* Grand Stage Exits Auto-Forwarded CRM Intake & Broker Review Bar */}
-                <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
-                  <a
-                    href={crmIntakeUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    data-testid="bov-gse-crm-intake-cta"
-                    className="sm:col-span-6 min-h-[42px] px-3.5 py-2 rounded-lg bg-[#C8A661] hover:bg-[#d8b873] text-[#0A1628] text-xs font-extrabold inline-flex items-center justify-center gap-1.5 transition-colors text-center leading-snug"
-                  >
-                    <span>Start Official Grand Stage Exits Seller Intake →</span>
-                    <ExternalLink className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                  </a>
-
-                  <button
-                    type="button"
-                    data-testid="bov-copy-crm-summary-btn"
-                    onClick={handleCopyCrmSummary}
-                    className="sm:col-span-3 min-h-[42px] px-3 py-2 rounded-lg bg-[#F8FAFC] hover:bg-slate-100 border border-slate-300 text-[#0A1628] text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer text-center leading-tight"
-                  >
-                    {copiedCrmSummary ? (
-                      <>
-                        <Check className="w-3.5 h-3.5 text-emerald-700 shrink-0" aria-hidden="true" />
-                        <span>Copied for CRM</span>
-                      </>
-                    ) : (
-                      <>
-                        <ClipboardCopy className="w-3.5 h-3.5 text-[#1B7A78] shrink-0" aria-hidden="true" />
-                        <span>Copy BOV Summary</span>
-                      </>
-                    )}
-                  </button>
-
                   <button
                     type="button"
                     data-testid="bov-primary-cta-nick"
@@ -1996,10 +1925,95 @@ export default function BovValuationCalculatorView({
                         exitOptimizedTarget: result.exitOptimizedTarget,
                       });
                     }}
-                    className="sm:col-span-3 min-h-[42px] px-3 py-2 rounded-lg bg-[#0A1628] hover:bg-[#1B365D] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer text-center leading-tight"
+                    className="sm:col-span-5 min-h-[48px] px-4 py-2.5 rounded-lg border border-[#0A1628] bg-white hover:bg-slate-50 text-[#0A1628] text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer whitespace-nowrap"
                   >
-                    <PhoneCall className="w-3.5 h-3.5 text-[#C8A661] shrink-0" aria-hidden="true" />
-                    <span>Review With Nick</span>
+                    <PhoneCall className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    <span>Review it with Nick</span>
+                  </button>
+                </div>
+
+                <div
+                  role="group"
+                  aria-label="More ways to use this valuation"
+                  className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm"
+                >
+                  <button
+                    type="button"
+                    data-testid="bov-export-xlsx-btn"
+                    onClick={handleDownloadExcel}
+                    className="inline-flex items-center gap-1.5 font-medium text-slate-600 hover:text-[#0A1628] cursor-pointer"
+                  >
+                    <FileSpreadsheet className="w-4 h-4 text-slate-400" aria-hidden="true" />
+                    <span>Excel</span>
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="bov-export-csv-btn"
+                    onClick={handleDownloadCsv}
+                    className="inline-flex items-center gap-1.5 font-medium text-slate-600 hover:text-[#0A1628] cursor-pointer"
+                  >
+                    <Table2 className="w-4 h-4 text-slate-400" aria-hidden="true" />
+                    <span>CSV</span>
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="bov-send-any-recipient-cta"
+                    onClick={() => setSendBovModalOpen(true)}
+                    className="inline-flex items-center gap-1.5 font-medium text-slate-600 hover:text-[#0A1628] cursor-pointer"
+                  >
+                    <Mail className="w-4 h-4 text-slate-400" aria-hidden="true" />
+                    <span>Email it</span>
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="bov-copy-shareable-link-btn"
+                    disabled={sharingLink}
+                    onClick={handleCopyShareableBovLink}
+                    className="inline-flex items-center gap-1.5 font-medium text-slate-600 hover:text-[#0A1628] cursor-pointer disabled:opacity-60"
+                  >
+                    {sharingLink ? (
+                      <>
+                        <Loader2 className="w-4 h-4 animate-spin text-slate-400" aria-hidden="true" />
+                        <span>Saving link</span>
+                      </>
+                    ) : sharedLinkInfo ? (
+                      <>
+                        <Check className="w-4 h-4 text-emerald-700" aria-hidden="true" />
+                        <span>Link copied</span>
+                      </>
+                    ) : (
+                      <>
+                        <Link2 className="w-4 h-4 text-slate-400" aria-hidden="true" />
+                        <span>Copy share link</span>
+                      </>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="bov-copy-crm-summary-btn"
+                    onClick={handleCopyCrmSummary}
+                    className="inline-flex items-center gap-1.5 font-medium text-slate-600 hover:text-[#0A1628] cursor-pointer"
+                  >
+                    {copiedCrmSummary ? (
+                      <>
+                        <Check className="w-4 h-4 text-emerald-700" aria-hidden="true" />
+                        <span>Summary copied</span>
+                      </>
+                    ) : (
+                      <>
+                        <ClipboardCopy className="w-4 h-4 text-slate-400" aria-hidden="true" />
+                        <span>Copy summary</span>
+                      </>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="bov-load-deal-simulator"
+                    onClick={handleLoadIntoDealSimulator}
+                    className="inline-flex items-center gap-1.5 font-medium text-slate-600 hover:text-[#0A1628] cursor-pointer"
+                  >
+                    <ArrowRight className="w-4 h-4 text-slate-400" aria-hidden="true" />
+                    <span>Open in Deal Simulator</span>
                   </button>
                 </div>
 
@@ -2041,29 +2055,20 @@ export default function BovValuationCalculatorView({
                   </div>
                 )}
 
-                {/* Subtle Secondary Utilities + Export Confirmation */}
-                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
-                  <div className="flex items-center gap-3">
-                    <button
-                      type="button"
-                      data-testid="bov-export-csv-btn"
-                      onClick={handleDownloadCsv}
-                      className="inline-flex items-center gap-1 font-semibold text-slate-600 hover:text-[#0A1628] cursor-pointer"
-                    >
-                      <Table2 className="w-3 h-3 text-[#1B7A78]" aria-hidden="true" />
-                      <span>Export CSV</span>
-                    </button>
-                    <span aria-hidden="true" className="text-slate-300">·</span>
-                    <button
-                      type="button"
-                      data-testid="bov-load-deal-simulator"
-                      onClick={handleLoadIntoDealSimulator}
-                      className="inline-flex items-center gap-1 font-semibold text-[#1D3461] hover:text-[#0A1628] cursor-pointer"
-                    >
-                      <span>Load Into Deal Simulator Pro</span>
-                      <ArrowRight className="w-3 h-3" aria-hidden="true" />
-                    </button>
-                  </div>
+                {/* Listing intake + export confirmation */}
+                <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-slate-600 pt-1">
+                  <a
+                    href={crmIntakeUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    data-testid="bov-gse-crm-intake-cta"
+                    className="inline-flex items-center gap-1.5 hover:text-[#0A1628]"
+                  >
+                    <span>
+                      Ready to list? <span className="font-semibold text-[#0A1628] underline decoration-[#C8A661] underline-offset-4">Start the Grand Stage Exits seller intake</span>
+                    </span>
+                    <ExternalLink className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  </a>
 
                   {(lastExportMessage || pdfDownloadedName) && (
                     <span className="inline-flex items-center gap-1 font-semibold text-emerald-700">
@@ -2078,6 +2083,11 @@ export default function BovValuationCalculatorView({
             </div>
           </div>
 
+        </div>
+      </div>
+
+      {/* Deeper analysis gets the full width, under the inputs and the headline result */}
+      <div data-testid="bov-deeper-analysis" className="mt-8 space-y-6">
           {/* 2. 4-TAB PROGRESSIVE DISCLOSURE RESULTS SECTION */}
           <div className="space-y-4">
             <div
@@ -2206,7 +2216,7 @@ export default function BovValuationCalculatorView({
               >
                 {/* Exact Equation Banner */}
                 <div className="rounded-lg bg-[#0A1628] text-white p-4 space-y-1.5">
-                  <div className="text-[10px] font-bold uppercase tracking-wider text-[#C8A661]">
+                  <div className="text-[10px] font-bold text-[#C8A661]">
                     Exact CLEANBI™-Calibrated BOV Equation
                   </div>
                   <div className="font-mono text-xs sm:text-sm font-bold text-white tabular-nums break-words">
@@ -2445,7 +2455,6 @@ export default function BovValuationCalculatorView({
                     : 5
             }
           />
-        </div>
       </div>
 
       {/* 2-Minute valuation walkthrough: below the calculator so visitors reach the inputs first */}

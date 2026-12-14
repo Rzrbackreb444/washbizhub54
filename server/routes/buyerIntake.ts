@@ -400,26 +400,25 @@ export function createBuyerIntakeRouter(deps: BuyerIntakeRouterDeps): Router {
 
       const crmPayload: GrandStageLeadInput = {
         leadType: 'buyer_mandate',
-        sourceRoute: '/buy',
         leadId: persisted.mandateId,
-        contactName: input.fullName,
-        contactEmail: input.email,
-        contactPhone: input.phone,
-        location: input.cityArea || geo.displayName,
-        state: geo.stateCode,
+        source: 'washbizhub:/buy',
+        name: input.fullName,
+        email: input.email,
+        phone: input.phone,
+        targetState: geo.stateCode || 'US',
+        budget: input.purchaseBudget,
         timeline: input.timeline,
-        notes: [
-          `Travel Radius: ${input.travelRadius}`,
-          `Store Type: ${input.storeType}`,
-          `Experience: ${input.experience}`,
-          `Purchase Budget: ${input.purchaseBudget}`,
-          `Cash Down: ${input.cashAvailable}`,
-          `Financing: ${input.financingPlan}`,
-          `Best Contact: ${input.bestContact}`,
-          input.mustHavesNotes ? `Must-Haves: ${input.mustHavesNotes}` : '',
-        ]
-          .filter(Boolean)
-          .join(' | '),
+        cleanbiGrade: 'N/A',
+        propertyAddress: input.cityArea || geo.displayName,
+        metadata: {
+          travelRadius: input.travelRadius,
+          storeType: input.storeType,
+          experience: input.experience,
+          cashAvailable: input.cashAvailable,
+          financingPlan: input.financingPlan,
+          bestContact: input.bestContact,
+          mustHavesNotes: input.mustHavesNotes || '',
+        },
       };
 
       const [adminEmailResult, buyerReceiptResult, crmResult] = await Promise.allSettled([

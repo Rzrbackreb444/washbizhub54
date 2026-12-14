@@ -39,21 +39,21 @@ export interface BizBuySellBenchmarkRow {
 
 export const BIZBUYSELL_2026_BENCHMARKS: readonly BizBuySellBenchmarkRow[] = [
   {
-    label: 'National Median Sale Price (2025 Closed Sales)',
+    label: 'Median sale price, 2025',
     value: '$287,000',
-    note: 'Verified closed U.S. laundromat transactions',
+    note: 'Laundromats reported sold on BizBuySell in 2025',
     emphasis: 'neutral',
   },
   {
-    label: 'Average Multiple Paid',
+    label: 'Average multiple paid',
     value: '4.12x Cash Flow (SDE)',
-    note: 'Highest Main Street cash-flow multiples',
+    note: 'Average earnings multiple on 2025 reported sales',
     emphasis: 'gold',
   },
   {
-    label: 'Sellers Received on Average',
+    label: 'Sellers received on average',
     value: '91% of Asking Price',
-    note: 'When priced with clean books & SBA readiness',
+    note: 'Average sale-to-asking ratio on 2025 reported sales',
     emphasis: 'emerald',
   },
   {

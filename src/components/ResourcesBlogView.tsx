@@ -47,7 +47,11 @@ import {
   GSE_CONTACT,
   GSE_CRM_INTAKE_URL,
 } from '../config/grand-stage-exits';
-import { buildBlogIndexJsonLd, resolveBlogSocialImageUrl } from '../lib/seo-schemas';
+import {
+  buildBlogIndexJsonLd,
+  buildInsightsIndexJsonLd,
+  resolveBlogSocialImageUrl,
+} from '../lib/seo-schemas';
 
 interface ResourcesBlogViewProps {
   onNavigate: (path: string) => void;
@@ -166,11 +170,15 @@ export default function ResourcesBlogView({
   return (
     <div className="min-h-screen bg-[#F8FAFC] text-[#0A1628] flex flex-col">
       <SeoHead
-        title={SEO_METADATA.blog.title}
-        description={SEO_METADATA.blog.description}
+        title={isInsightsPath ? SEO_METADATA.insights.title : SEO_METADATA.blog.title}
+        description={isInsightsPath ? SEO_METADATA.insights.description : SEO_METADATA.blog.description}
         canonicalPath={activeNavPath}
         ogImage={heroSocialImage}
-        jsonLd={buildBlogIndexJsonLd(posts)}
+        jsonLd={
+          isInsightsPath
+            ? buildInsightsIndexJsonLd(posts, EXIT_STRATEGY_GUIDE_SLUGS, SEO_METADATA.insights.description)
+            : buildBlogIndexJsonLd(posts)
+        }
       />
 
       <PublicMegaMenuHeader

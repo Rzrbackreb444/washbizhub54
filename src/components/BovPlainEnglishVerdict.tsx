@@ -142,7 +142,7 @@ export default function BovPlainEnglishVerdict({
         }`}
       >
         <div className="space-y-0.5">
-          <div className="text-[11px] font-bold uppercase tracking-wider text-[#C8A661] inline-flex items-center gap-1.5">
+          <div className="text-[11px] font-bold text-[#C8A661] inline-flex items-center gap-1.5">
             <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Layman&apos;s Translator · Zero-Jargon Deal Brief</span>
           </div>
@@ -164,7 +164,7 @@ export default function BovPlainEnglishVerdict({
             }`}
           >
             <div className="flex items-center justify-between gap-2">
-              <span className={`text-[11px] font-bold uppercase tracking-wide ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+              <span className={`text-[11px] font-bold ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
                 What It&apos;s Worth Right Now (As-Is)
               </span>
               <span className={`font-mono text-base font-extrabold tabular-nums ${isDark ? 'text-white' : 'text-[#0A1628]'}`}>
@@ -197,7 +197,7 @@ export default function BovPlainEnglishVerdict({
             }`}
           >
             <div className="flex items-center justify-between gap-2">
-              <span className={`text-[11px] font-bold uppercase tracking-wide ${isDark ? 'text-emerald-300' : 'text-emerald-800'}`}>
+              <span className={`text-[11px] font-bold ${isDark ? 'text-emerald-300' : 'text-emerald-800'}`}>
                 After Simple Fixes (Exit-Optimized)
               </span>
               <span className={`font-mono text-base font-extrabold tabular-nums ${isDark ? 'text-emerald-300' : 'text-emerald-800'}`}>
@@ -226,7 +226,7 @@ export default function BovPlainEnglishVerdict({
         {/* 2. Why Buyers or Banks Will Push Back */}
         <div className="space-y-2.5">
           <div className="flex items-center justify-between gap-2">
-            <h4 className={`text-xs font-extrabold uppercase tracking-wider flex items-center gap-1.5 ${isDark ? 'text-[#E5C989]' : 'text-[#0A1628]'}`}>
+            <h4 className={`text-xs font-extrabold flex items-center gap-1.5 ${isDark ? 'text-[#E5C989]' : 'text-[#0A1628]'}`}>
               <ShieldAlert className="w-4 h-4 text-amber-500" aria-hidden="true" />
               <span>Why Buyers or Banks Will Push Back</span>
             </h4>
@@ -295,7 +295,7 @@ export default function BovPlainEnglishVerdict({
         {/* 3. Top 3 Plain-English Moves to Maximize Sale Price */}
         {topMoves.length > 0 && (
           <div className="space-y-2.5">
-            <h4 className={`text-xs font-extrabold uppercase tracking-wider flex items-center gap-1.5 ${isDark ? 'text-emerald-300' : 'text-[#0A1628]'}`}>
+            <h4 className={`text-xs font-extrabold flex items-center gap-1.5 ${isDark ? 'text-emerald-300' : 'text-[#0A1628]'}`}>
               <TrendingUp className="w-4 h-4 text-emerald-600" aria-hidden="true" />
               <span>Top {topMoves.length} Plain-English Moves to Maximize Your Sale Price</span>
             </h4>
