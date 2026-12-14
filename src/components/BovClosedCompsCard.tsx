@@ -200,12 +200,12 @@ export default function BovClosedCompsCard({
       {/* Header */}
       <div className="px-4 sm:px-5 py-3.5 bg-[#0A1628] text-white flex flex-wrap items-center justify-between gap-2.5">
         <div className="min-w-0">
-          <div className="text-[10px] font-bold uppercase tracking-wider text-[#C8A661] flex items-center gap-1.5">
+          <div className="text-[10px] font-bold text-[#C8A661] flex items-center gap-1.5">
             <Scale className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-            <span>Market Comp Triangulation</span>
+            <span>Market comps</span>
           </div>
           <h3 className="text-sm sm:text-base font-extrabold text-white leading-snug mt-0.5">
-            3 Closest Comparable Laundromat Sales
+            How three similar stores price
           </h3>
         </div>
 
@@ -214,7 +214,7 @@ export default function BovClosedCompsCard({
             <Database className="w-3 h-3 text-[#C8A661] shrink-0" aria-hidden="true" />
             {loadingComps
               ? 'Syncing...'
-              : `${summary.totalPoolCount} Comps${summary.liveFirestoreCount > 0 ? ` (${summary.liveFirestoreCount} Live)` : ''}`}
+              : `${summary.totalPoolCount} benchmarks${summary.liveFirestoreCount > 0 ? ` (${summary.liveFirestoreCount} live closings)` : ''}`}
           </span>
 
           {isAdmin && (

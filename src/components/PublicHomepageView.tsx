@@ -2069,68 +2069,68 @@ export default function PublicHomepageView({
               </div>
             </div>
 
-            {/* First & Second Generation Foundation */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-              {FOUNDER_GENERATIONS.slice(0, 2).map((founder) => (
-                <article
-                  key={founder.name}
-                  className="p-5 sm:p-6 rounded-lg border border-slate-200 bg-[#F8FAFC] space-y-2"
-                >
-                  <div className="text-xs font-semibold text-[#1B7A78]">{founder.generation}</div>
-                  <h3 className="text-lg font-bold text-[#0A1628]">{founder.name}</h3>
-                  <div className="text-xs font-medium text-[#1D3461]">{founder.role}</div>
-                  <p className="text-sm text-slate-600 leading-relaxed pt-1">{founder.summary}</p>
-                </article>
-              ))}
-            </div>
+            {/* Three generations, in order: a real sequence, so it reads as a line */}
+            <ol
+              data-testid="founder-generations"
+              className="grid grid-cols-1 md:grid-cols-3 gap-y-8 md:gap-x-10 border-t border-slate-200"
+            >
+              {FOUNDER_GENERATIONS.map((founder, idx) => {
+                const isCurrent = idx === FOUNDER_GENERATIONS.length - 1;
+                return (
+                  <li key={founder.name} className="relative pt-7 space-y-1.5">
+                    <span
+                      aria-hidden="true"
+                      className={`absolute -top-[5px] left-0 h-[9px] w-[9px] rounded-full ${
+                        isCurrent ? 'bg-[#C8A661]' : 'bg-slate-300'
+                      }`}
+                    />
+                    <div className="text-xs font-medium text-slate-500">{founder.generation}</div>
+                    <h3 className="text-lg font-bold text-[#0A1628]">{founder.name}</h3>
+                    <div className="text-sm font-medium text-[#1D3461]">{founder.role}</div>
+                    <p className="text-sm text-slate-600 leading-relaxed pt-1">{founder.summary}</p>
+                  </li>
+                );
+              })}
+            </ol>
 
-            {/* Founder Spotlight: Nicholas Kremers & Grand Stage Exits Valuation Desk */}
+            {/* Working with Nick: what he has actually done, as a plain list */}
             <article
               data-testid="founder-spotlight-nicholas-kremers"
-              className="rounded-xl bg-[#0A1628] text-white border border-slate-800 p-6 sm:p-8 space-y-6"
+              className="rounded-xl bg-[#0A1628] text-white p-6 sm:p-10 grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12"
             >
-              <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 border-b border-slate-800 pb-5">
-                <div className="space-y-2 max-w-3xl">
-                  <h3 className="text-xl sm:text-2xl font-extrabold tracking-tight text-white">
-                    {FOUNDER_SPOTLIGHT.name}
-                  </h3>
-                  <div className="text-xs sm:text-sm font-semibold text-[#2BB5B2]">
-                    {FOUNDER_SPOTLIGHT.title}
-                  </div>
-                  <p className="text-sm text-slate-300 leading-relaxed pt-1">
-                    {FOUNDER_SPOTLIGHT.summary}
-                  </p>
-                </div>
-                <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => onNavigate('/broker')}
-                    className="min-h-[42px] px-4 py-2 rounded-lg bg-[#C8A661] hover:bg-[#d8b873] text-[#0A1628] text-xs font-extrabold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer"
-                  >
-                    <span>Grand Stage Exits Advisory</span>
-                    <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
-                  </button>
+              <div className="lg:col-span-5 space-y-4">
+                <h3 className="text-2xl sm:text-3xl font-bold tracking-tight text-white">
+                  Work the deal with Nick
+                </h3>
+                <p className="text-sm sm:text-base text-slate-300 leading-relaxed">
+                  {FOUNDER_SPOTLIGHT.summary}
+                </p>
+                <div className="flex flex-wrap items-center gap-3 pt-2">
                   <button
                     type="button"
                     onClick={() => onNavigate('/sell')}
-                    className="min-h-[42px] px-4 py-2 rounded-lg border border-slate-700 hover:border-slate-500 text-slate-200 hover:text-white text-xs font-bold whitespace-nowrap transition-colors cursor-pointer"
+                    className="min-h-[44px] px-5 py-2.5 rounded-lg bg-[#C8A661] hover:bg-[#d8b873] text-[#0A1628] text-sm font-bold inline-flex items-center gap-2 whitespace-nowrap transition-colors cursor-pointer"
                   >
-                    Request Store Valuation
+                    <span>Request a store valuation</span>
+                    <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('/broker')}
+                    className="min-h-[44px] px-4 py-2.5 rounded-lg text-slate-200 hover:text-white text-sm font-semibold underline decoration-slate-600 underline-offset-4 hover:decoration-[#C8A661] whitespace-nowrap transition-colors cursor-pointer"
+                  >
+                    How the Grand Stage Exits side works
                   </button>
                 </div>
               </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              <dl className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-x-8">
                 {FOUNDER_SPOTLIGHT.credentials.map((cred) => (
-                  <div
-                    key={cred.label}
-                    className="rounded-lg bg-[#0F172A] border border-slate-800 p-4 space-y-1.5"
-                  >
-                    <div className="text-xs font-bold text-[#C8A661]">{cred.label}</div>
-                    <p className="text-xs text-slate-300 leading-relaxed">{cred.detail}</p>
+                  <div key={cred.label} className="border-t border-slate-700/70 py-4 space-y-1">
+                    <dt className="text-sm font-semibold text-[#E2C98F]">{cred.label}</dt>
+                    <dd className="text-sm text-slate-300 leading-relaxed">{cred.detail}</dd>
                   </div>
                 ))}
-              </div>
+              </dl>
             </article>
           </div>
         </section>
@@ -2206,7 +2206,7 @@ export default function PublicHomepageView({
 
                       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-mono text-[#1D3461] tabular-nums border-y border-slate-100 py-2.5">
                         {study.keyMetrics.map((metric, idx) => (
-                          <span key={metric} className="inline-flex items-center gap-2">
+                          <span key={metric} className="inline-flex items-center gap-2 whitespace-nowrap">
                             {idx > 0 && (
                               <span aria-hidden="true" className="text-slate-300">
                                 &middot;
@@ -2231,10 +2231,10 @@ export default function PublicHomepageView({
                       type="button"
                       data-testid={`case-study-load-${study.id}`}
                       onClick={() => handleLoadCaseStudyIntoSimulator(study)}
-                      className="w-full min-h-[44px] px-4 py-2.5 rounded-lg bg-[#0A1628] hover:bg-[#1B365D] text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C8A661]"
+                      className="w-full min-h-[44px] px-4 py-2.5 rounded-lg border border-slate-300 bg-white hover:border-[#0A1628] text-[#0A1628] text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C8A661]"
                     >
-                      <span>Load Numbers Into Deal Simulator Pro</span>
-                      <ArrowRight className="w-4 h-4 text-[#C8A661] shrink-0" aria-hidden="true" />
+                      <span>Run these numbers yourself</span>
+                      <ArrowRight className="w-4 h-4 shrink-0" aria-hidden="true" />
                     </button>
                   </article>
                 );
@@ -2265,8 +2265,8 @@ export default function PublicHomepageView({
             <div id="templates" className="space-y-5 pt-2">
               <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
                 <div className="space-y-1">
-                  <h3 className="text-xl sm:text-2xl font-extrabold tracking-tight text-[#0A1628]">
-                    3 Lender-Ready Operator Workbooks
+                  <h3 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#0A1628]">
+                    Lender-ready workbooks from the book
                   </h3>
                 </div>
                 <button
@@ -2583,13 +2583,12 @@ export default function PublicHomepageView({
             {/* Compact FAQ Accordion */}
             <div id="faq" className="max-w-4xl mx-auto pt-6 space-y-5">
               <div className="space-y-1">
-                <div className="text-xs font-semibold text-[#1B7A78]">Straight Answers</div>
-                <h3
+                <h2
                   id="faq-heading"
-                  className="text-xl sm:text-2xl font-extrabold tracking-tight text-[#0A1628]"
+                  className="text-3xl sm:text-4xl font-bold tracking-tight text-[#0A1628]"
                 >
-                  Frequently Asked Questions
-                </h3>
+                  Questions people ask first
+                </h2>
               </div>
 
               <div className="divide-y divide-slate-200 border border-slate-200 rounded-xl bg-white overflow-hidden">

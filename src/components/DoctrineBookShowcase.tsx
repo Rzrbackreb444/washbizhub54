@@ -164,7 +164,7 @@ export default function DoctrineBookShowcase({
           {/* Right Column: Title, First Law Pull-Quote, Takeaways, CTAs & Larry Endorsement */}
           <div className="lg:col-span-7 space-y-6">
             <div className="space-y-3">
-              <div className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[#C8A661]">
+              <div className="inline-flex items-center gap-2 text-xs font-semibold text-[#C8A661]">
                 <BookOpen className="w-4 h-4 shrink-0" aria-hidden="true" />
                 <span>{DOCTRINE_EDITION.heritage}</span>
               </div>
@@ -172,8 +172,10 @@ export default function DoctrineBookShowcase({
                 id="doctrine-book-heading"
                 className="text-2xl sm:text-4xl font-extrabold tracking-tight text-[#0A1628] leading-[1.12] [text-wrap:balance]"
               >
-                {DOCTRINE_EDITION.title}:{' '}
-                <span className="text-[#1D3461]">{DOCTRINE_EDITION.subtitle}</span>
+                {DOCTRINE_EDITION.title}
+                <span className="block mt-2 text-lg sm:text-2xl font-semibold text-slate-600 tracking-normal leading-snug">
+                  {DOCTRINE_EDITION.subtitle}
+                </span>
               </h2>
               <p className="text-sm sm:text-base text-slate-600 leading-relaxed">
                 By <strong className="text-[#0A1628]">{DOCTRINE_EDITION.authors}</strong> ({DOCTRINE_EDITION.publisher}). Built on 2026 industry data, this 312-page field manual documents the exact {SCORE_NAME}™ scoring rubric, lease-negotiation red flags, water-bill revenue checks, and operating systems powering WashBizHub.
@@ -182,7 +184,7 @@ export default function DoctrineBookShowcase({
 
             {/* The First Law Pull-Quote from the Book */}
             <div className="border-l-4 border-[#C8A661] bg-[#F8FAFC] px-5 py-4 rounded-r-lg">
-              <div className="text-[11px] font-mono uppercase tracking-wider text-[#1D3461] font-bold">
+              <div className="text-xs text-[#1D3461] font-semibold">
                 The First Law of The Laundromat Doctrine
               </div>
               <p className="mt-1 text-base sm:text-lg font-bold text-[#0A1628] leading-snug">
@@ -192,7 +194,7 @@ export default function DoctrineBookShowcase({
 
             {/* 6 Core Operator Outcomes from the Back Cover */}
             <div className="space-y-2.5">
-              <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+              <div className="text-xs font-semibold text-slate-500">
                 What You Will Master Inside the {DOCTRINE_EDITION.pageCount}-Page Edition
               </div>
               <ul className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-2.5 text-sm text-slate-700">
@@ -261,7 +263,7 @@ export default function DoctrineBookShowcase({
         >
           <div className="bg-[#0A1628] text-white px-5 sm:px-6 py-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
             <div className="min-w-0">
-              <div className="text-[11px] font-mono uppercase tracking-wider text-[#C8A661] font-bold">
+              <div className="text-[11px] text-[#C8A661] font-bold">
                 Look Inside the Revised &amp; Expanded Edition
               </div>
               <h3 className="text-base sm:text-lg font-bold text-white mt-0.5">
@@ -329,7 +331,7 @@ export default function DoctrineBookShowcase({
                         >
                           <div className="min-w-0">
                             <div
-                              className={`text-[11px] font-mono font-bold uppercase tracking-wider ${
+                              className={`text-[11px] font-mono font-bold ${
                                 active ? 'text-[#C8A661]' : 'text-[#2BB5B2]'
                               }`}
                             >
@@ -352,7 +354,7 @@ export default function DoctrineBookShowcase({
                   {/* Active Part Chapters Detail */}
                   <div className="lg:col-span-7 rounded-lg border border-slate-200 bg-[#F8FAFC] p-5 space-y-4">
                     <div className="space-y-1 border-b border-slate-200 pb-3.5">
-                      <div className="inline-flex items-center gap-1.5 text-xs font-mono font-bold uppercase tracking-wider text-[#1D3461]">
+                      <div className="inline-flex items-center gap-1.5 text-xs font-mono font-bold text-[#1D3461]">
                         <Layers className="w-3.5 h-3.5 text-[#C8A661]" aria-hidden="true" />
                         <span>
                           Part {selectedPart.numeral} &middot; {selectedPart.title}
@@ -396,7 +398,7 @@ export default function DoctrineBookShowcase({
                 {/* Live Score Banner + Presets */}
                 <div className="rounded-lg border border-slate-200 bg-[#0A1628] text-white p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-5">
                   <div className="space-y-1.5 max-w-xl">
-                    <div className="inline-flex items-center gap-1.5 text-xs font-mono uppercase tracking-wider text-[#C8A661] font-bold">
+                    <div className="inline-flex items-center gap-1.5 text-xs text-[#C8A661] font-bold">
                       <Scale className="w-3.5 h-3.5" aria-hidden="true" />
                       <span>Chapter 4 · Interactive 100-Point Field Scorecard</span>
                     </div>
@@ -432,7 +434,7 @@ export default function DoctrineBookShowcase({
                         liveScorecard.grade
                       )}`}
                     >
-                      <div className="text-[11px] font-mono uppercase font-bold tracking-wider opacity-80">
+                      <div className="text-xs font-semibold opacity-80">
                         Live Chapter 4 Score
                       </div>
                       <div className="flex items-baseline gap-2 mt-0.5">
@@ -587,7 +589,7 @@ export default function DoctrineBookShowcase({
                   }`}
                 >
                   <div className="space-y-1">
-                    <div className="inline-flex items-center gap-1.5 text-xs font-mono uppercase tracking-wider font-bold">
+                    <div className="inline-flex items-center gap-1.5 text-xs font-bold">
                       {leaseAudit.dealKillerCount > 0 ? (
                         <ShieldAlert className="w-4 h-4 text-red-700" aria-hidden="true" />
                       ) : leaseAudit.flaggedCount > 0 ? (
@@ -633,7 +635,7 @@ export default function DoctrineBookShowcase({
                       }`}
                     >
                       <div className="flex items-center justify-between gap-2 border-b border-slate-200/80 pb-2">
-                        <span className="text-xs font-mono font-extrabold uppercase tracking-wider text-[#0A1628]">
+                        <span className="text-xs font-mono font-extrabold text-[#0A1628]">
                           {tierGroup.label}
                         </span>
                         <span
@@ -691,7 +693,7 @@ export default function DoctrineBookShowcase({
                     data-testid="doctrine-lease-counter-clauses"
                     className="rounded-lg border border-[#0A1628]/20 bg-[#0A1628] text-white p-5 space-y-3"
                   >
-                    <div className="text-xs font-mono uppercase tracking-wider text-[#C8A661] font-bold">
+                    <div className="text-xs text-[#C8A661] font-bold">
                       Negotiation Playbook &middot; Counter-Clauses to Demand Before Signing LOI
                     </div>
                     <ol className="space-y-2.5 text-xs">
@@ -725,7 +727,7 @@ export default function DoctrineBookShowcase({
                 aria-labelledby="doctrine-tab-commandments"
                 className="space-y-4"
               >
-                <div className="inline-flex items-center gap-1.5 text-xs font-mono uppercase tracking-wider text-[#1D3461] font-bold">
+                <div className="inline-flex items-center gap-1.5 text-xs text-[#1D3461] font-bold">
                   <ShieldCheck className="w-4 h-4 text-[#C8A661]" aria-hidden="true" />
                   <span>The Twelve Commandments of Laundromat Operations</span>
                 </div>
@@ -759,7 +761,7 @@ export default function DoctrineBookShowcase({
                 className="space-y-6"
               >
                 <div className="space-y-3">
-                  <div className="inline-flex items-center gap-1.5 text-xs font-mono uppercase tracking-wider text-[#2BB5B2] font-bold">
+                  <div className="inline-flex items-center gap-1.5 text-xs text-[#2BB5B2] font-bold">
                     <Calendar className="w-4 h-4" aria-hidden="true" />
                     <span>The 100-Day Launch &amp; Acquisition Roadmap</span>
                   </div>
@@ -794,7 +796,7 @@ export default function DoctrineBookShowcase({
                 </div>
 
                 <div className="space-y-3 pt-4 border-t border-slate-200">
-                  <div className="text-xs font-mono uppercase tracking-wider text-[#1D3461] font-bold">
+                  <div className="text-xs text-[#1D3461] font-bold">
                     Eight Included Appendices (A–H)
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">

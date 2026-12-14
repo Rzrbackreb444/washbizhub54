@@ -54,18 +54,26 @@ export default function BizBuySellBenchmarksCard({
             />
             <div className="min-w-0">
               <div
-                className={`text-[10px] font-bold uppercase tracking-wider ${
+                className={`text-xs font-semibold ${
                   isDark ? 'text-[#C59B5F]' : 'text-[#9E7C38]'
                 }`}
               >
-                Verified Market Telemetry · BizBuySell Closed Sales &amp; 2026 Data
+                Source:{' '}
+                <a
+                  href="https://www.bizbuysell.com/learning-center/valuation-benchmarks/laundromats-coin-laundry/"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="underline underline-offset-2 hover:no-underline"
+                >
+                  BizBuySell laundromat valuation benchmarks
+                </a>
               </div>
               <h3
                 className={`text-sm sm:text-base font-extrabold leading-tight ${
                   isDark ? 'text-white' : 'text-[#0A1628]'
                 }`}
               >
-                2025/2026 Laundromat Sale Price &amp; Multiple Benchmarks
+                What laundromats actually sold for in 2025
               </h3>
             </div>
           </div>

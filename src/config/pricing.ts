@@ -123,7 +123,7 @@ export const PRICING_TIERS: Record<PricingTierId, PricingTier> = {
     priceDisplay: '$149/mo',
     highlightLabel: 'Most Popular',
     category: 'subscription',
-    summary: 'All 3 WashBizHub doors unlocked: unlimited CLEANBI™ underwriting, full Store Command Center, and unlimited Service Guy AI.',
+    summary: 'Every WashBizHub tool unlocked: unlimited CLEANBI™ underwriting, the full Store Command Center, and unlimited Service Guy AI.',
     features: [
       'Unlimited CLEANBI™ grades & 100-pt dossiers + 5 Acquisition Memos/mo',
       'Deal Simulator Pro (up to $3.5M + 25-yr SBA real estate mode)',
@@ -144,7 +144,7 @@ export const PRICING_TIERS: Record<PricingTierId, PricingTier> = {
     monthlyEquivalentDisplay: '$119/mo',
     highlightLabel: 'Most Popular · Save 20%',
     category: 'subscription',
-    summary: 'All 3 WashBizHub doors unlocked year-round — unlimited CLEANBI™, Store Command Center, Service Guy AI, and Template Vault.',
+    summary: 'Every WashBizHub tool unlocked year-round: unlimited CLEANBI™, Store Command Center, Service Guy AI, and the Template Vault.',
     features: [
       'Unlimited CLEANBI™ grades & 100-pt dossiers + 5 Acquisition Memos/mo',
       'Deal Simulator Pro (up to $3.5M + 25-yr SBA real estate mode)',
