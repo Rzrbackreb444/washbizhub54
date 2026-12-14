@@ -3,6 +3,7 @@
  * Pure logic decoupled from React UI for repeatable underwriting and unit tests.
  */
 
+import { cleanbiLetterGrade } from '../../shared/utils/cleanbiComposite';
 import { getStateMarketCalibration } from '../../shared/data/usMarketCalibration.ts';
 
 export type FreeLetterGrade = 'A' | 'A-' | 'B+' | 'B' | 'B-' | 'C+' | 'C';
@@ -29,13 +30,7 @@ function hashAddress(input: string): number {
 }
 
 export function scoreToFreeGrade(score: number): FreeLetterGrade {
-  if (score >= 90) return 'A';
-  if (score >= 85) return 'A-';
-  if (score >= 80) return 'B+';
-  if (score >= 75) return 'B';
-  if (score >= 70) return 'B-';
-  if (score >= 65) return 'C+';
-  return 'C';
+  return cleanbiLetterGrade(score);
 }
 
 export function evaluateAddressFreeGrade(rawAddress: string): FreeGradeResult {

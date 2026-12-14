@@ -20,6 +20,7 @@ import {
 import { runLiveDealDossierRecon, parseUsAddressParts } from '../dossier-recon.ts';
 import { fetchCommercialUtilityRates } from '../services/eiaUtilityService.ts';
 import { evaluateAddressFreeGrade } from '../../src/engines/cleanbi-free-grade.ts';
+import { cleanbiCompositeScore, cleanbiLetterGrade } from '../../shared/utils/cleanbiComposite.ts';
 import { detectBuildingFormatAndSqFt } from '../../shared/schemas/dealScout.ts';
 
 const ENRICH_CACHE_TTL_MS = 15 * 60 * 1000; // 15 minutes
@@ -852,10 +853,19 @@ export async function runSilentBovEnrichment(
       status: perplexityData ? 'live' : 'benchmark',
     });
 
+    // The badge shows the same blended CLEANBI score the valuation engine uses
+    const compositeScore = cleanbiCompositeScore({
+      catchment: catchmentIndexScore,
+      rivalPressure: rivalIndexScore,
+      utilitySolar: utilitySolarIndexScore,
+      buildingLease: buildingFitScore,
+    });
+    const compositeGrade = cleanbiLetterGrade(compositeScore);
+
     // Single crisp Summary Badge string (zero raw API dumps!)
     const badgeParts: string[] = [
       `${Math.round(renterPct)}% Renters`,
-      hudTwoBrFmr ? `HUD 2BR $${hudTwoBrFmr.toLocaleString()}` : walkScore !== null ? `Walk ${walkScore}` : `CLEANBI ${baseline.grade}·${baseline.score}`,
+      hudTwoBrFmr ? `HUD 2BR $${hudTwoBrFmr.toLocaleString()}` : walkScore !== null ? `Walk ${walkScore}` : `CLEANBI ${compositeGrade} (${compositeScore})`,
       `${competitors15} ${competitors15 === 1 ? 'Rival' : 'Rivals'} (1.5mi)`,
       solarOffsetAnnualUsd ? `$${Math.round(solarOffsetAnnualUsd / 1000)}k/yr Solar` : `${electricCents.toFixed(1)}¢/kWh`,
     ];

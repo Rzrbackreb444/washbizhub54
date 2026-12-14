@@ -1701,11 +1701,19 @@ export default function BovValuationCalculatorView({
                     {enrichment?.formattedAddress || result.locationLabel}
                   </div>
                 </div>
-                <span
-                  className={`px-2.5 py-1 rounded-full border text-xs font-semibold whitespace-nowrap ${sbaBadgeClass}`}
-                >
-                  {result.sbaBankabilityStatus} ({result.sbaBankabilityScore}/100)
-                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span
+                    data-testid="bov-cleanbi-grade"
+                    className="px-2.5 py-1 rounded-full bg-white/5 ring-1 ring-white/10 text-xs font-semibold text-[#E5C989] whitespace-nowrap"
+                  >
+                    CLEANBI™ {result.cleanbiGrade} ({result.cleanbiScore})
+                  </span>
+                  <span
+                    className={`px-2.5 py-1 rounded-full border text-xs font-semibold whitespace-nowrap ${sbaBadgeClass}`}
+                  >
+                    {result.sbaBankabilityStatus} ({result.sbaBankabilityScore}/100)
+                  </span>
+                </div>
               </div>
 
               <div

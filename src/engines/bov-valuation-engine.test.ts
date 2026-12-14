@@ -252,6 +252,9 @@ test('evaluateBovValuation calibrates from 10-API enrichment: competitive moat +
     }
   );
 
+  // The grade shown in results equals the shared composite the market badge uses (91/86/88/90 -> 89, A-)
+  assert.equal(enriched.cleanbiScore, 89);
+  assert.equal(enriched.cleanbiGrade, 'A-');
   assert.equal(enriched.modifiers.find((m) => m.id === 'location_cleanbi')?.deltaMultiple, 0.45);
   assert.equal(enriched.modifiers.find((m) => m.id === 'competitive_moat')?.deltaMultiple, 0.3);
   assert.ok(enriched.modifiers.some((m) => m.label.includes('Below-Market Lease Advantage')));

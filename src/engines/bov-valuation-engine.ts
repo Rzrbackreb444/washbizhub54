@@ -18,6 +18,7 @@
  */
 
 import { evaluateAddressFreeGrade, type FreeLetterGrade } from './cleanbi-free-grade';
+import { cleanbiCompositeScore, cleanbiLetterGrade } from '../../shared/utils/cleanbiComposite';
 import {
   evaluateAssetWeightedFleetDepreciation,
   type AssetWeightedFleetDepreciationResult,
@@ -447,29 +448,16 @@ function runCoreValuationMath(
   const effectiveLocationLabel = enrichment?.formattedAddress || gradeEval.normalizedAddress;
   const effectiveWalkScore = enrichment?.signals.catchment.walkScore ?? null;
   const effectiveCleanbiScore = enrichment
-    ? Math.round(
-        clamp(
-          enrichment.signals.catchment.indexScore * 0.4 +
-            enrichment.signals.rivalPressure.indexScore * 0.3 +
-            enrichment.signals.utilitySolar.indexScore * 0.15 +
-            enrichment.signals.buildingLease.indexScore * 0.15,
-          35,
-          98
-        )
-      )
+    ? cleanbiCompositeScore({
+        catchment: enrichment.signals.catchment.indexScore,
+        rivalPressure: enrichment.signals.rivalPressure.indexScore,
+        utilitySolar: enrichment.signals.utilitySolar.indexScore,
+        buildingLease: enrichment.signals.buildingLease.indexScore,
+      })
     : gradeEval.score;
-  const effectiveCleanbiGrade: FreeLetterGrade =
-    effectiveCleanbiScore >= 90
-      ? 'A'
-      : effectiveCleanbiScore >= 85
-        ? 'A-'
-        : effectiveCleanbiScore >= 78
-          ? 'B+'
-          : effectiveCleanbiScore >= 70
-            ? 'B'
-            : effectiveCleanbiScore >= 60
-              ? 'B-'
-              : 'C';
+  const effectiveCleanbiGrade: FreeLetterGrade = enrichment
+    ? cleanbiLetterGrade(effectiveCleanbiScore)
+    : gradeEval.grade;
 
   const estimatedMachineCount =
     typeof input.totalMachines === 'number' && input.totalMachines >= 10
