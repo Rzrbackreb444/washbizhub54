@@ -4,7 +4,7 @@ export const SITE_ORIGIN = 'https://washbizhub.com';
 export const DEFAULT_OG_IMAGE_URL = `${SITE_ORIGIN}/og-default.png`;
 export const SITE_NAME = 'WashBizHub';
 
-export const SEO_TITLE_MAX_LENGTH = 70;
+export const SEO_TITLE_MAX_LENGTH = 60;
 export const SEO_DESCRIPTION_MAX_LENGTH = 160;
 export const DIRECT_ANSWER_MIN_WORDS = 40;
 export const DIRECT_ANSWER_MAX_WORDS = 60;
@@ -68,6 +68,7 @@ export type SeoRouteKey =
   | 'superstore'
   | 'pricing'
   | 'blog'
+  | 'insights'
   | 'errorCodes'
   | 'markets'
   | 'privacy'
@@ -94,7 +95,7 @@ export const SEO_METADATA: Record<SeoRouteKey, RouteSeoMetadata> = {
   home: {
     key: 'home',
     canonicalPath: '/',
-    title: 'WashBizHub | Laundromat Valuation, CLEANBI™ & SBA 7(a) Underwriting',
+    title: 'Laundromat Valuation & CLEANBI™ Location Grades | WashBizHub',
     description:
       'Grade any U.S. laundromat address with CLEANBI™ (0-100), calculate SBA 7(a) DSCR and equipment depreciation, and underwrite deals before you sign an LOI.',
     ogType: 'website',
@@ -103,7 +104,7 @@ export const SEO_METADATA: Record<SeoRouteKey, RouteSeoMetadata> = {
   calculator: {
     key: 'calculator',
     canonicalPath: '/laundromat-valuation-calculator',
-    title: 'Laundromat Valuation Calculator & SBA 7(a) Deal Simulator | WashBizHub',
+    title: 'Free Laundromat Valuation Calculator | WashBizHub',
     description:
       'Calculate max SBA-bankable laundromat offers at 1.25x DSCR, 11-brand equipment depreciation, Asset Floor value, and 4 SBA underwriting guardrails live.',
     ogType: 'website',
@@ -115,7 +116,7 @@ export const SEO_METADATA: Record<SeoRouteKey, RouteSeoMetadata> = {
   dealAnalyzer: {
     key: 'dealAnalyzer',
     canonicalPath: '/deal-analyzer',
-    title: 'Laundromat Deal Simulator Pro & SBA 7(a) Analyzer | WashBizHub',
+    title: 'Laundromat Deal Analyzer & SBA 7(a) Simulator | WashBizHub',
     description:
       'Run institutional laundromat deal inputs, 4 live SBA underwriting guardrails, 5-tier equipment depreciation & Asset Floor valuation, and 1.25x DSCR math.',
     ogType: 'website',
@@ -139,7 +140,7 @@ export const SEO_METADATA: Record<SeoRouteKey, RouteSeoMetadata> = {
   storeCommand: {
     key: 'storeCommand',
     canonicalPath: '/store-command',
-    title: 'Store Command Center & Laundromat Operations Suite | WashBizHub',
+    title: 'Laundromat Operations & Profit Dashboard | WashBizHub',
     description:
       'Run your laundromat with AI Utility & Water-Bill verification, CLA $160/sq ft TPD tracking, 10-variable What-If sensitivity, and PUD route optimization.',
     ogType: 'website',
@@ -148,7 +149,7 @@ export const SEO_METADATA: Record<SeoRouteKey, RouteSeoMetadata> = {
   utilityBillScanner: {
     key: 'utilityBillScanner',
     canonicalPath: '/utility-bill-scanner',
-    title: 'Unified Utility & Water-Bill Verifier (OCR + UPG) | WashBizHub',
+    title: 'Laundromat Water & Utility Bill Checker | WashBizHub',
     description:
       'Scan laundromat water, electric, and gas bills with AI OCR to calculate cost per load, UPG ratios, leak alerts, and water-implied gross revenue.',
     ogType: 'website',
@@ -157,7 +158,7 @@ export const SEO_METADATA: Record<SeoRouteKey, RouteSeoMetadata> = {
   buildout: {
     key: 'buildout',
     canonicalPath: '/laundromat-buildout-calculator',
-    title: 'Laundromat Water Heater, Vent & Buildout Calculator | WashBizHub',
+    title: 'Laundromat Buildout & Water Heater Calculator | WashBizHub',
     description:
       'Size commercial tankless water heaters, dryer exhaust manifolds, make-up air, gas pipes, 200G concrete slabs, and ADA specs for your laundromat buildout.',
     ogType: 'website',
@@ -169,7 +170,7 @@ export const SEO_METADATA: Record<SeoRouteKey, RouteSeoMetadata> = {
   buy: {
     key: 'buy',
     canonicalPath: '/buy',
-    title: 'Buy a Laundromat | Grand Stage Exits Buyer Intake | WashBizHub',
+    title: 'Buy a Laundromat: Share Your Buying Criteria | WashBizHub',
     description:
       'Submit your laundromat acquisition criteria directly to Nick Kremers at Grand Stage Exits for off-market store auto-matching, blind teasers, and NDA access.',
     ogType: 'website',
@@ -178,7 +179,7 @@ export const SEO_METADATA: Record<SeoRouteKey, RouteSeoMetadata> = {
   buyers: {
     key: 'buyers',
     canonicalPath: '/marketplace',
-    title: 'Laundromat Marketplace | NDA Listings & Smart Match | WashBizHub',
+    title: 'Laundromats for Sale: NDA Listing Marketplace | WashBizHub',
     description:
       'Browse confidential laundromat listings with walkthrough tours, execute instant Mutual NDAs, underwrite fair market value live, and set Smart Match alerts.',
     ogType: 'website',
@@ -190,7 +191,7 @@ export const SEO_METADATA: Record<SeoRouteKey, RouteSeoMetadata> = {
   sellers: {
     key: 'sellers',
     canonicalPath: '/sell-your-laundromat',
-    title: 'Sell Your Laundromat | Confidential Valuation & Exit | WashBizHub',
+    title: 'Sell Your Laundromat Confidentially | WashBizHub',
     description:
       'Get a confidential, data-backed laundromat valuation and connect with pre-qualified buyers and SBA lenders. Protect your asking price with verified math.',
     ogType: 'website',
@@ -202,7 +203,7 @@ export const SEO_METADATA: Record<SeoRouteKey, RouteSeoMetadata> = {
   funding: {
     key: 'funding',
     canonicalPath: '/funding',
-    title: 'Laundromat SBA Financing, Equipment & Retool Hub | WashBizHub',
+    title: 'Laundromat Financing: SBA 7(a) & Equipment | WashBizHub',
     description:
       'Connect with vetted SBA 7(a) acquisition lenders, working capital partners, nationwide Dexter & Continental equipment distributors, and turnkey ATM placement.',
     ogType: 'website',
@@ -214,7 +215,7 @@ export const SEO_METADATA: Record<SeoRouteKey, RouteSeoMetadata> = {
   templates: {
     key: 'templates',
     canonicalPath: '/templates',
-    title: 'Laundromat Business Plan, Budget & Equipment Templates | WashBizHub',
+    title: 'Laundromat Business Plan & Budget Templates | WashBizHub',
     description:
       'Download lender-ready laundromat business plan, startup budget calculator, and equipment planning PDF workbooks ($39–$99 bundle) built for SBA approval.',
     ogType: 'website',
@@ -226,7 +227,7 @@ export const SEO_METADATA: Record<SeoRouteKey, RouteSeoMetadata> = {
   superstore: {
     key: 'superstore',
     canonicalPath: '/superstore',
-    title: 'Laundromat Superstore: Live Parts, Tools & Supplies | WashBizHub',
+    title: 'Laundromat Parts, Tools & Supplies | WashBizHub',
     description:
       'Shop live commercial laundry repair parts, tech tools, vending soap, WDF supplies, coin counters, and turnkey operator kits priced live on WashBizHub.',
     ogType: 'website',
@@ -238,7 +239,7 @@ export const SEO_METADATA: Record<SeoRouteKey, RouteSeoMetadata> = {
   pricing: {
     key: 'pricing',
     canonicalPath: '/pricing',
-    title: 'WashBizHub Pricing | CLEANBI™ Reports, Pro & Broker Underwriting Plans',
+    title: 'Pricing: CLEANBI™ Reports & Pro Plans | WashBizHub',
     description:
       'Start with a free CLEANBI™ laundromat grade. Upgrade to $49 Full Reports, $129 Acquisition Memos, $149/mo Pro, or $399/mo Broker/Elite underwriting.',
     ogType: 'website',
@@ -247,16 +248,25 @@ export const SEO_METADATA: Record<SeoRouteKey, RouteSeoMetadata> = {
   blog: {
     key: 'blog',
     canonicalPath: '/blog',
-    title: 'Laundromat Valuation, SBA 7(a) & Due Diligence Guides | WashBizHub',
+    title: 'Laundromat Buying & Valuation Guides | WashBizHub',
     description:
       'Institutional guides on laundromat SDE multiples, SBA 7(a) 1.25x DSCR rules, Dexter vs. Speed Queen depreciation, and water-bill P&L verification.',
+    ogType: 'website',
+    ogImage: DEFAULT_OG_IMAGE_URL,
+  },
+  insights: {
+    key: 'insights',
+    canonicalPath: '/insights',
+    title: 'Selling a Laundromat: Exit & Pricing Insights | WashBizHub',
+    description:
+      'Seller guides from a third-generation laundromat family: what your store is worth in 2026, how to sell confidentially, the 10-year lease rule and exit planning.',
     ogType: 'website',
     ogImage: DEFAULT_OG_IMAGE_URL,
   },
   errorCodes: {
     key: 'errorCodes',
     canonicalPath: '/error-codes',
-    title: 'Commercial Laundromat Error Codes & Repair Lookup | WashBizHub',
+    title: 'Commercial Laundry Error Codes & Fixes | WashBizHub',
     description:
       'Free diagnostic lookup for 39 Speed Queen, Dexter, Huebsch, Continental Girbau, Electrolux, Wascomat, Maytag, LG, ADC & Nayax error codes with OEM parts.',
     ogType: 'website',
@@ -268,7 +278,7 @@ export const SEO_METADATA: Record<SeoRouteKey, RouteSeoMetadata> = {
   markets: {
     key: 'markets',
     canonicalPath: '/markets',
-    title: 'U.S. Laundromat Market Guides: Rent, SDE & Utility Data | WashBizHub',
+    title: 'U.S. Laundromat Market Guides by City | WashBizHub',
     description:
       'Compare renter density, commercial NNN rent, electricity/gas tariffs, SDE multiples, and SBA 7(a) 1.25x DSCR deal math across top U.S. laundromat metros.',
     ogType: 'website',
@@ -280,7 +290,7 @@ export const SEO_METADATA: Record<SeoRouteKey, RouteSeoMetadata> = {
   privacy: {
     key: 'privacy',
     canonicalPath: '/privacy',
-    title: 'Privacy Policy | WashBizHub Laundromat Intelligence Platform',
+    title: 'Privacy Policy: How WashBizHub Handles Your Data',
     description:
       'Learn how WashBizHub collects, uses, and protects your account, CLEANBI™ address lookups, brokerage intake forms, and Stripe billing information.',
     ogType: 'website',
@@ -289,7 +299,7 @@ export const SEO_METADATA: Record<SeoRouteKey, RouteSeoMetadata> = {
   tos: {
     key: 'tos',
     canonicalPath: '/tos',
-    title: 'Terms of Service | WashBizHub Laundromat Intelligence Platform',
+    title: 'Terms of Service for WashBizHub Tools and Reports',
     description:
       'Review WashBizHub terms of use, informational underwriting disclaimers, Stripe subscription billing policies, and commercial brokerage disclosures.',
     ogType: 'website',
@@ -298,7 +308,7 @@ export const SEO_METADATA: Record<SeoRouteKey, RouteSeoMetadata> = {
   refundPolicy: {
     key: 'refundPolicy',
     canonicalPath: '/refund-policy',
-    title: '30-Day Money-Back Guarantee & Refund Policy | WashBizHub',
+    title: '30-Day Money-Back Guarantee & Refunds | WashBizHub',
     description:
       "Read WashBizHub's 30-day money-back guarantee on reports and subscriptions, 3-day refund processing, and self-serve Stripe Billing Portal cancellation.",
     ogType: 'website',
@@ -307,7 +317,7 @@ export const SEO_METADATA: Record<SeoRouteKey, RouteSeoMetadata> = {
   contact: {
     key: 'contact',
     canonicalPath: '/contact',
-    title: 'Contact WashBizHub | Laundromat Brokerage, Support & Lender Intros',
+    title: 'Contact WashBizHub: Valuations, Support & Lenders',
     description:
       'Contact WashBizHub for confidential laundromat brokerage inquiries, CLEANBI™ support, billing help, or SBA and commercial equipment lender introductions.',
     ogType: 'website',
@@ -576,8 +586,9 @@ export function getRouteSeoMetadataByPath(pathname: string): RouteSeoMetadata {
     case '/pricing':
       return SEO_METADATA.pricing;
     case '/blog':
-    case '/insights':
       return SEO_METADATA.blog;
+    case '/insights':
+      return SEO_METADATA.insights;
     case '/error-codes':
       return SEO_METADATA.errorCodes;
     case '/markets':

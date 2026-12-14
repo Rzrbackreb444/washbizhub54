@@ -14,7 +14,7 @@ import {
 } from '../lib/seo-schemas';
 
 export const EQUIPMENT_COMPARE_SEO = {
-  title: 'Speed Queen vs. Maytag Commercial Washers (2026 Guide) | WashBizHub',
+  title: 'Speed Queen vs. Maytag Commercial Washers (2026 Guide)',
   description:
     'Compare Speed Queen vs. Maytag Commercial washers on 5- and 10-year resale value, Texas municipal water/sewer costs, bearing life, and SBA exit multiples.',
   canonicalPath: '/equipment/compare/speed-queen-vs-maytag-commercial',

@@ -138,7 +138,7 @@ test('validateBlogSeoGuardrails enforces all Zod publish constraints', () => {
   ];
 
   const pass = validateBlogSeoGuardrails({
-    seoTitle: 'Laundromat Valuation & SBA 7(a) 1.25x DSCR Guide | WashBizHub',
+    seoTitle: 'Laundromat Valuation & SBA 1.25x DSCR Guide | WashBizHub',
     metaDescription:
       'Calculate SBA 7(a) 1.25x DSCR ceilings, verified SDE multiples, and 11-brand commercial laundry equipment depreciation before signing an LOI.',
     slug: 'laundromat-valuation-sba-dscr-guide',
@@ -149,7 +149,7 @@ test('validateBlogSeoGuardrails enforces all Zod publish constraints', () => {
 
   const fail = validateBlogSeoGuardrails({
     seoTitle:
-      'This SEO Title Is Deliberately Far Too Long For Google SERP Truncation Limits Exceeding 70 Characters',
+      'This SEO Title Is Deliberately Far Too Long For Google SERP Truncation Limits Exceeding 60 Characters',
     metaDescription:
       'This meta description is deliberately far too long and exceeds the strict one hundred sixty character limit enforced by WashBizHub technical SEO guardrails to protect SERP click-through rate.',
     slug: 'how-to-buy-a-laundromat-in-the-united-states-today',

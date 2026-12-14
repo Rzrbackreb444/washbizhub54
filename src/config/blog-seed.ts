@@ -140,7 +140,7 @@ export const SEEDED_BLOG_POSTS: readonly BlogPostRecord[] = [
     slug: 'what-is-my-laundromat-worth-2026',
     title:
       'What Is My Laundromat Worth in 2026? Real Multiples (4.12x SDE), Texas/Florida/NY Benchmarks & CLEANBI™ Math',
-    seoTitle: 'What Is My Laundromat Worth in 2026? 4.12x SDE & State Benchmarks',
+    seoTitle: 'What Is My Laundromat Worth in 2026? Multiples by State',
     metaDescription:
       'Discover what laundromats actually sold for in 2025/2026: $287k median sale, 4.12x SDE multiple, 91% of asking price, TX/FL/NY medians, and CLEANBI™ BOV math.',
     directAnswer:
@@ -257,7 +257,7 @@ Ready for a confidential, broker-verified opinion of value? [Start your Official
     slug: 'how-to-sell-a-laundromat-confidentially',
     title:
       'How to Sell a Laundromat Confidentially Without Alerting Employees, Customers, or Your Landlord',
-    seoTitle: 'How to Sell a Laundromat Confidentially (Zero Leaks Playbook)',
+    seoTitle: 'How to Sell a Laundromat Confidentially: Zero-Leak Playbook',
     metaDescription:
       'Learn the exact 5-step confidential laundromat sale protocol: blind teasers, Mutual NDAs, proof-of-funds vetting, after-hours tours, and landlord timing.',
     directAnswer:
@@ -970,7 +970,7 @@ Paste the property address into CLEANBI™ to verify renter demand, plug the sel
     slug: 'water-bill-revenue-audit-and-day-count-due-diligence',
     title:
       'Water-Bill Revenue Audit & 14-Day Coin Count: How to Verify Laundromat Cash Flow Before Escrow',
-    seoTitle: 'Water-Bill Revenue Audit & 14-Day Laundromat Coin Count Guide',
+    seoTitle: 'Water-Bill Revenue Audit & 14-Day Laundromat Coin Count',
     metaDescription:
       'Learn the exact municipal water-bill gallons-per-wash formula, worked CCF audit table, and 14-day physical coin count protocol to verify laundromat revenue.',
     directAnswer:

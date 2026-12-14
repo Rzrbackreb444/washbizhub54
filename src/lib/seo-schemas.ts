@@ -169,6 +169,19 @@ export const TEMPLATES_AEO_FAQS: readonly SchemaFaqPair[] = [
   },
 ];
 
+/** One Person entity for Nick, shared by the Organization founder and the book author. */
+function buildFounderPersonNode(): Record<string, unknown> {
+  return {
+    '@type': 'Person',
+    '@id': `${CANONICAL_SITE_URL}/#founder`,
+    name: OPERATOR_NAME,
+    jobTitle: 'Founder & Managing Operator',
+    telephone: '+1-833-473-9487 ext. 1008',
+    worksFor: { '@id': `${CANONICAL_SITE_URL}/#organization` },
+    knowsAbout: ['Laundromat ownership', 'Laundromat buildouts', 'Laundromat valuation'],
+  };
+}
+
 function buildOrganizationNode(): Record<string, unknown> {
   return {
     '@type': 'Organization',
@@ -180,12 +193,16 @@ function buildOrganizationNode(): Record<string, unknown> {
       url: BRAND_LOGO_URL,
     },
     image: DEFAULT_SOCIAL_IMAGE_URL,
-    founder: {
-      '@type': 'Person',
-      name: OPERATOR_NAME,
-      jobTitle: 'Founder & Managing Operator',
-      telephone: '+1-833-473-9487 ext. 1008',
-    },
+    founder: buildFounderPersonNode(),
+    areaServed: { '@type': 'Country', name: 'United States' },
+    knowsAbout: [
+      'Laundromat valuation',
+      'Laundromat location analysis',
+      'SBA 7(a) laundromat financing',
+      'Commercial laundry equipment',
+      'Laundromat due diligence',
+      'Selling a laundromat',
+    ],
     email: SUPPORT_EMAIL,
     telephone: '+1-833-473-9487 ext. 1008',
     contactPoint: [
@@ -282,10 +299,7 @@ export function buildHomepageJsonLd(): Record<string, unknown> {
         description:
           '312-page revised and expanded field manual covering the 100-point CLEANBI location scoring system, 50 lease red flags, SBA SOP 50 10 8.1 funding, water-bill revenue audits, equipment sizing, and the 100-Day Launch Plan.',
         author: [
-          {
-            '@type': 'Person',
-            name: OPERATOR_NAME,
-          },
+          { '@id': `${CANONICAL_SITE_URL}/#founder` },
           {
             '@type': 'Person',
             name: 'Lawrence "Laundromat Larry" Larsen',
@@ -939,6 +953,9 @@ export function buildBlogArticleJsonLd(post: BlogPostRecord): Record<string, unk
       dateModified: post.updatedAt || post.publishedAt,
       author: {
         '@type': 'Person',
+        ...(!post.authorName || post.authorName === OPERATOR_NAME
+          ? { '@id': `${CANONICAL_SITE_URL}/#founder` }
+          : {}),
         name: post.authorName || OPERATOR_NAME,
         jobTitle: post.authorRole || 'Founder & Managing Operator',
         telephone: '+1-833-473-9487 ext. 1008',
@@ -1291,3 +1308,121 @@ export function buildEquipmentComparisonJsonLd(): Record<string, unknown> {
   };
 }
 
+
+function buildTwoLevelBreadcrumb(name: string, path: string): Record<string, unknown> {
+  return {
+    '@type': 'BreadcrumbList',
+    itemListElement: [
+      { '@type': 'ListItem', position: 1, name: 'Home', item: `${CANONICAL_SITE_URL}/` },
+      { '@type': 'ListItem', position: 2, name, item: `${CANONICAL_SITE_URL}${path}` },
+    ],
+  };
+}
+
+/** Free in-browser tool pages (operations dashboard, utility bill checker). */
+export function buildToolPageJsonLd(params: {
+  path: string;
+  name: string;
+  breadcrumbName: string;
+  description: string;
+}): Record<string, unknown> {
+  const pageUrl = `${CANONICAL_SITE_URL}${params.path}`;
+  return {
+    '@context': 'https://schema.org',
+    '@graph': [
+      buildOrganizationNode(),
+      {
+        '@type': 'WebApplication',
+        '@id': `${pageUrl}#webapp`,
+        name: params.name,
+        url: pageUrl,
+        applicationCategory: 'BusinessApplication',
+        operatingSystem: 'Web',
+        description: params.description,
+        creator: { '@id': `${CANONICAL_SITE_URL}/#organization` },
+        offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
+      },
+      buildTwoLevelBreadcrumb(params.breadcrumbName, params.path),
+    ],
+  };
+}
+
+/** Laundromat parts, tools and supplies catalog. */
+export function buildSuperstoreJsonLd(description: string): Record<string, unknown> {
+  const pageUrl = `${CANONICAL_SITE_URL}/superstore`;
+  return {
+    '@context': 'https://schema.org',
+    '@graph': [
+      buildOrganizationNode(),
+      {
+        '@type': 'CollectionPage',
+        '@id': `${pageUrl}#collection`,
+        url: pageUrl,
+        name: 'Laundromat Parts, Tools and Supplies',
+        description,
+        isPartOf: { '@id': `${CANONICAL_SITE_URL}/#website` },
+        publisher: { '@id': `${CANONICAL_SITE_URL}/#organization` },
+      },
+      buildTwoLevelBreadcrumb('Parts & Supplies', '/superstore'),
+    ],
+  };
+}
+
+/** Buyer criteria intake page. */
+export function buildBuyerIntakeJsonLd(description: string): Record<string, unknown> {
+  const pageUrl = `${CANONICAL_SITE_URL}/buy`;
+  return {
+    '@context': 'https://schema.org',
+    '@graph': [
+      buildOrganizationNode(),
+      {
+        '@type': 'WebPage',
+        '@id': `${pageUrl}#webpage`,
+        url: pageUrl,
+        name: 'Buy a Laundromat: Share Your Buying Criteria',
+        description,
+        isPartOf: { '@id': `${CANONICAL_SITE_URL}/#website` },
+        publisher: { '@id': `${CANONICAL_SITE_URL}/#organization` },
+        potentialAction: { '@type': 'CommunicateAction', target: pageUrl, name: 'Share buying criteria' },
+      },
+      buildTwoLevelBreadcrumb('Buy a Laundromat', '/buy'),
+    ],
+  };
+}
+
+/** Seller-side exit guides index (/insights). */
+export function buildInsightsIndexJsonLd(
+  posts: readonly BlogPostRecord[],
+  guideSlugs: readonly string[],
+  description: string
+): Record<string, unknown> {
+  const pageUrl = `${CANONICAL_SITE_URL}/insights`;
+  const guides = guideSlugs
+    .map((slug) => posts.find((post) => post.slug === slug))
+    .filter((post): post is BlogPostRecord => Boolean(post));
+  return {
+    '@context': 'https://schema.org',
+    '@graph': [
+      buildOrganizationNode(),
+      {
+        '@type': 'CollectionPage',
+        '@id': `${pageUrl}#collection`,
+        url: pageUrl,
+        name: 'Selling a Laundromat: Exit & Pricing Insights',
+        description,
+        inLanguage: 'en-US',
+        publisher: { '@id': `${CANONICAL_SITE_URL}/#organization` },
+        mainEntity: {
+          '@type': 'ItemList',
+          itemListElement: guides.map((post, index) => ({
+            '@type': 'ListItem',
+            position: index + 1,
+            url: `${CANONICAL_SITE_URL}${getArticleCanonicalPath(post.slug)}`,
+            name: post.seoTitle || post.title,
+          })),
+        },
+      },
+      buildTwoLevelBreadcrumb('Insights', '/insights'),
+    ],
+  };
+}

@@ -41,6 +41,7 @@ import {
   PRICING_TIERS,
 } from '../../src/config/pricing.ts';
 import { SEO_METADATA } from '../../src/config/seoMetadata.ts';
+import { EXIT_STRATEGY_GUIDE_SLUGS, getArticleCanonicalPath } from '../../src/config/grand-stage-exits.ts';
 import {
   BUILDOUT_AEO_FAQS,
   CALCULATOR_AEO_FAQS,
@@ -477,7 +478,11 @@ function renderBlogIndexSsr(publishedPosts: readonly BlogPostRecord[]): string {
   ].join('\n');
 }
 
-function renderBlogArticleSsr(post: BlogPostRecord, publishedPosts: readonly BlogPostRecord[]): string {
+function renderBlogArticleSsr(
+  post: BlogPostRecord,
+  publishedPosts: readonly BlogPostRecord[],
+  section: { label: string; path: string } = { label: 'Blog', path: '/blog' }
+): string {
   const related = publishedPosts
     .filter((p) => p.status === 'published' && p.slug !== post.slug)
     .slice(0, 4);
@@ -490,7 +495,7 @@ function renderBlogArticleSsr(post: BlogPostRecord, publishedPosts: readonly Blo
 
   return [
     '<article>',
-    '  <nav aria-label="Breadcrumb"><a href="/">Home</a> / <a href="/blog">Blog</a></nav>',
+    `  <nav aria-label="Breadcrumb"><a href="/">Home</a> / <a href="${section.path}">${escapeHtml(section.label)}</a></nav>`,
     `  <h1>${escapeHtml(post.title)}</h1>`,
     `  <p>By <strong>${escapeHtml(post.authorName || OPERATOR_NAME)}</strong> (${escapeHtml(post.authorRole || 'Founder & Managing Operator')}) &middot; ${escapeHtml(post.category)} &middot; ${Math.max(1, Math.round(post.readTimeMinutes || 6))} min read</p>`,
     post.directAnswer
@@ -506,7 +511,7 @@ function renderBlogArticleSsr(post: BlogPostRecord, publishedPosts: readonly Blo
           '  <ul>',
           ...related.map(
             (r) =>
-              `    <li><a href="/blog/${encodeURIComponent(r.slug)}">${escapeHtml(r.seoTitle || r.title)}</a></li>`
+              `    <li><a href="${getArticleCanonicalPath(r.slug)}">${escapeHtml(r.seoTitle || r.title)}</a></li>`
           ),
           '  </ul>',
           '</aside>',
@@ -514,6 +519,254 @@ function renderBlogArticleSsr(post: BlogPostRecord, publishedPosts: readonly Blo
       : '',
   ].join('\n');
 }
+
+function renderInsightsIndexSsr(publishedPosts: readonly BlogPostRecord[]): string {
+  const guides = EXIT_STRATEGY_GUIDE_SLUGS.map((slug) =>
+    publishedPosts.find((p) => p.status === 'published' && p.slug === slug)
+  ).filter((p): p is BlogPostRecord => Boolean(p));
+  return [
+    '<section>',
+    '  <h1>Selling a Laundromat: Exit &amp; Pricing Insights</h1>',
+    `  <p>${escapeHtml(SEO_METADATA.insights.description)}</p>`,
+    '  <p>Each guide is written from three generations of buying, building and selling real stores, and uses the same valuation rules as the free <a href="/laundromat-valuation-calculator">laundromat valuation calculator</a>. If you are on the buying side, start with the <a href="/blog">buying and valuation guides</a> instead.</p>',
+    '</section>',
+    '<section>',
+    '  <h2>Seller guides</h2>',
+    ...guides.map(
+      (post) =>
+        `  <article><h3><a href="${getArticleCanonicalPath(post.slug)}">${escapeHtml(post.seoTitle || post.title)}</a></h3><p>${escapeHtml(post.metaDescription || post.excerpt)}</p></article>`
+    ),
+    '</section>',
+    '<section>',
+    '  <h2>Before you list</h2>',
+    '  <ul>',
+    '    <li><a href="/laundromat-valuation-calculator">Value your store</a>: a bank-ready range, the value after fixes, and the fixes that add the most.</li>',
+    '    <li><a href="/utility-bill-scanner">Check your water and utility bills</a>: buyers will test your reported revenue against them.</li>',
+    '    <li><a href="/sell-your-laundromat">Sell confidentially</a>: how a private sale works, with no listing pressure.</li>',
+    '  </ul>',
+    '</section>',
+  ].join('\n');
+}
+
+function renderToolPageSsr(page: {
+  h1: string;
+  intro: string;
+  checksHeading: string;
+  checks: readonly string[];
+  steps: readonly string[];
+  faqs: readonly SchemaFaqPair[];
+  related: ReadonlyArray<{ href: string; label: string }>;
+}): string {
+  return [
+    '<section>',
+    `  <h1>${escapeHtml(page.h1)}</h1>`,
+    `  <p>${escapeHtml(page.intro)}</p>`,
+    '</section>',
+    '<section>',
+    `  <h2>${escapeHtml(page.checksHeading)}</h2>`,
+    '  <ul>',
+    ...page.checks.map((item) => `    <li>${escapeHtml(item)}</li>`),
+    '  </ul>',
+    '</section>',
+    '<section>',
+    '  <h2>How to use it</h2>',
+    '  <ol>',
+    ...page.steps.map((step) => `    <li>${escapeHtml(step)}</li>`),
+    '  </ol>',
+    '</section>',
+    renderFaqSection(`${page.h1}: common questions`, page.faqs),
+    '<nav aria-label="Related tools">',
+    '  <h2>Related tools</h2>',
+    '  <ul>',
+    ...page.related.map((link) => `    <li><a href="${link.href}">${escapeHtml(link.label)}</a></li>`),
+    '  </ul>',
+    '</nav>',
+  ].join('\n');
+}
+
+const TOOL_PAGES = {
+  '/due-diligence': {
+    h1: 'Laundromat Due Diligence and Lease Trap Auditor',
+    intro: SEO_METADATA.dueDiligence.directAnswer || SEO_METADATA.dueDiligence.description,
+    checksHeading: 'What the auditor checks',
+    checks: [
+      'Lease terms: remaining years plus guaranteed renewal options, relocation or demolition clauses, and NNN or CAM pass-throughs that eat into cash flow.',
+      'Building mechanicals: water heater capacity, dryer venting, gas supply, electrical service and drains, priced as deductions from the offer.',
+      'Equipment age from serial plates, so the price reflects replacement cost instead of the seller description.',
+      'Local competition and new permits within a mile that could split the customer base after you close.',
+      'Metered water and sewer bills against the reported revenue in three years of tax returns, the fastest way to catch inflated books.',
+    ],
+    steps: [
+      'Enter the asking price and the reported revenue and cash flow.',
+      'Work through each risk category and mark what you have verified.',
+      'Review the capital expense deductions the auditor calculates.',
+      'Use the deductions to set your offer or a retrade before you waive contingencies.',
+    ],
+    faqs: [
+      {
+        question: 'What should I check before buying a laundromat?',
+        answer:
+          'Start with the lease, because a bank will not finance a store without enough guaranteed term. Then verify revenue against metered water bills, date the equipment from serial plates, inspect the mechanicals, and look for new competition nearby.',
+      },
+      {
+        question: 'How do water bills verify laundromat revenue?',
+        answer:
+          'Every wash uses a predictable amount of water, so metered usage implies roughly how many loads ran and what they should have earned. A large gap between that and the reported revenue is a red flag worth resolving before closing.',
+      },
+    ],
+    related: [
+      { href: '/laundromat-valuation-calculator', label: 'Laundromat valuation calculator' },
+      { href: '/utility-bill-scanner', label: 'Water and utility bill checker' },
+      { href: '/deal-analyzer', label: 'Deal analyzer and SBA 7(a) simulator' },
+      { href: '/blog/laundromat-due-diligence-checklist-30-day-schedule', label: '30-day laundromat due diligence checklist' },
+    ],
+  },
+  '/deal-analyzer': {
+    h1: 'Laundromat Deal Analyzer and SBA 7(a) Simulator',
+    intro:
+      'Model a laundromat purchase the way a lender will: price, cash flow, financing structure and equipment value in one place, with the SBA guardrails that decide whether the deal gets funded.',
+    checksHeading: 'What the analyzer models',
+    checks: [
+      'SBA 7(a) and 504 financing with seller standby notes, for capital stacks up to $3.5 million.',
+      'Debt coverage at the asking price against the 1.25x minimum most SBA lenders require.',
+      'Valuation from SDE and EBITDA multiples, cross-checked against an equipment-based asset floor.',
+      'Business-only deals on 10-year terms and real estate deals on 25-year amortization.',
+      'Water-bill revenue checks and a five-year projection of cash flow and equity.',
+    ],
+    steps: [
+      'Load an example deal or enter the asking price, revenue, cash flow and rent.',
+      'Choose the financing structure and down payment.',
+      'Adjust the lease term and equipment age to see how the bankable price moves.',
+      'Export the results for your lender or broker.',
+    ],
+    faqs: [
+      {
+        question: 'What debt coverage do SBA lenders want for a laundromat?',
+        answer:
+          'Most SBA 7(a) lenders look for cash flow of at least 1.25 times the annual debt payments. The analyzer solves for the highest price that still clears that line.',
+      },
+      {
+        question: 'Can I finance the real estate with the business?',
+        answer:
+          'Yes. When the building is included, the real estate portion can typically be amortized over 25 years, which lowers the payment and raises the price a buyer can support.',
+      },
+    ],
+    related: [
+      { href: '/laundromat-valuation-calculator', label: 'Laundromat valuation calculator' },
+      { href: '/due-diligence', label: 'Due diligence and lease trap auditor' },
+      { href: '/funding', label: 'Laundromat financing options' },
+      { href: '/blog/how-to-buy-a-laundromat-sba-7a-seller-financing-guide', label: 'How to buy a laundromat with SBA 7(a) and seller financing' },
+    ],
+  },
+  '/store-command': {
+    h1: 'Laundromat Operations and Profit Dashboard',
+    intro: SEO_METADATA.storeCommand.description,
+    checksHeading: 'What it tracks',
+    checks: [
+      'Revenue per square foot against the $160 per square foot benchmark used for top-performing stores.',
+      'Water, electric and gas bills, scanned and turned into cost per load and leak alerts.',
+      'Ten what-if levers, such as vend prices, dryer time and hours, to see which one moves profit most.',
+      'Wash-dry-fold break-even, including the pounds per shift a paid attendant needs to cover.',
+      'Pickup and delivery route density, so each added stop earns more than it costs.',
+    ],
+    steps: [
+      'Add your store and its monthly revenue and expenses.',
+      'Upload recent utility bills to set your cost per load.',
+      'Test the what-if levers to find your best next change.',
+      'Track the same numbers month to month to see what changed.',
+    ],
+    faqs: [
+      {
+        question: 'What is a good revenue per square foot for a laundromat?',
+        answer:
+          'Strong stores often produce around $160 per square foot per year. The dashboard shows where your store sits against that benchmark and which levers close the gap.',
+      },
+      {
+        question: 'Is wash-dry-fold worth adding?',
+        answer:
+          'It depends on volume. The break-even calculator shows how many pounds per shift an attendant must process before the service adds profit instead of payroll.',
+      },
+    ],
+    related: [
+      { href: '/utility-bill-scanner', label: 'Water and utility bill checker' },
+      { href: '/error-codes', label: 'Commercial laundry error codes' },
+      { href: '/superstore', label: 'Laundromat parts and supplies' },
+      { href: '/blog/wash-dry-fold-pricing-profit-margin-guide-laundromats', label: 'Wash-dry-fold pricing and margin guide' },
+    ],
+  },
+  '/utility-bill-scanner': {
+    h1: 'Laundromat Water and Utility Bill Checker',
+    intro: SEO_METADATA.utilityBillScanner.description,
+    checksHeading: 'What it calculates',
+    checks: [
+      'Cost per load from your water, sewer, electric and gas charges.',
+      'Utility cost as a share of revenue, compared with the range healthy stores run at.',
+      'The gross revenue implied by metered water use, to test reported sales.',
+      'Leak alerts when usage jumps without a matching rise in revenue.',
+    ],
+    steps: [
+      'Upload a photo or PDF of a recent water, electric or gas bill.',
+      'Confirm the usage and charges the scanner reads.',
+      'Enter the revenue for the same period.',
+      'Review cost per load, the implied revenue and any alerts.',
+    ],
+    faqs: [
+      {
+        question: 'What share of revenue should laundromat utilities be?',
+        answer:
+          'Combined water, sewer, gas and electricity commonly run in the high teens to mid twenties as a percentage of revenue. A store well outside that range deserves a closer look.',
+      },
+      {
+        question: 'Can I check a seller\'s numbers with water bills?',
+        answer:
+          'Yes. Metered water use implies roughly how many loads ran. Comparing that with the reported revenue is one of the most reliable checks a buyer can make.',
+      },
+    ],
+    related: [
+      { href: '/due-diligence', label: 'Due diligence and lease trap auditor' },
+      { href: '/store-command', label: 'Operations and profit dashboard' },
+      { href: '/blog/water-bill-revenue-audit-and-day-count-due-diligence', label: 'Water-bill revenue audit guide' },
+    ],
+  },
+  '/buy': {
+    h1: 'Buy a Laundromat: Share Your Buying Criteria',
+    intro:
+      'Tell us what you are looking for, including location, budget, store type and timeline, and Nick Kremers, a third-generation operator and independently contracted broker with Grand Stage Exits, will reach out when a store fits.',
+    checksHeading: 'What to include',
+    checks: [
+      'Target states or metro areas, and whether you would relocate.',
+      'Purchase budget and how you plan to finance it, such as SBA 7(a) or cash.',
+      'Attended or unattended stores, and any interest in wash-dry-fold or delivery.',
+      'Your timeline to close.',
+    ],
+    steps: [
+      'Fill out the short buyer form.',
+      'Grade any store you are considering with the free CLEANBI location grade.',
+      'Check the numbers with the valuation calculator and deal analyzer before you make an offer.',
+    ],
+    faqs: [
+      {
+        question: 'How much money do I need to buy a laundromat?',
+        answer:
+          'With SBA 7(a) financing, buyers typically put down around 10 to 20 percent of the price plus working capital. The deal analyzer shows the down payment and debt coverage for a specific store.',
+      },
+      {
+        question: 'Is WashBizHub a broker?',
+        answer:
+          'WashBizHub is independently owned by Nick Kremers, who is also an independently contracted broker with Grand Stage Exits and may earn a commission on its listings. The valuation tools apply the same published method to every deal.',
+      },
+    ],
+    related: [
+      { href: '/marketplace', label: 'Laundromats for sale' },
+      { href: '/laundromat-valuation-calculator', label: 'Laundromat valuation calculator' },
+      { href: '/deal-analyzer', label: 'Deal analyzer and SBA 7(a) simulator' },
+      { href: '/blog/how-to-buy-a-laundromat-sba-7a-seller-financing-guide', label: 'How to buy a laundromat' },
+    ],
+  },
+} as const;
+
+const GSE_DESK_PHONE_DISPLAY = '(833) 473-9487 ext. 1008';
+const GSE_DESK_TEL_HREF = 'tel:+1-833-473-9487;ext=1008';
 
 function renderTrustPageSsr(route: 'contact' | 'privacy' | 'tos' | 'refund-policy'): string {
   if (route === 'contact') {
@@ -523,6 +776,16 @@ function renderTrustPageSsr(route: 'contact' | 'privacy' | 'tos' | 'refund-polic
       `  <p>${escapeHtml(SEO_METADATA.contact.description)}</p>`,
       `  <p>Direct Email: <a href="mailto:${escapeHtml(SUPPORT_EMAIL)}">${escapeHtml(SUPPORT_EMAIL)}</a></p>`,
       '  <p>Reach out for confidential laundromat valuations, buyer acquisition matching, SBA lender introductions, Excel Template Vault licensing, or enterprise Broker/Elite subscriptions.</p>',
+      `  <p>Valuation desk: <a href="${GSE_DESK_TEL_HREF}">${GSE_DESK_PHONE_DISPLAY}</a>. Nick Kremers answers valuation and buying questions personally.</p>`,
+      '</section>',
+      '<section>',
+      '  <h2>What to contact us about</h2>',
+      '  <ul>',
+      '    <li><strong>Selling a store:</strong> a confidential valuation and a plan to raise the price before you list. Start with the <a href="/laundromat-valuation-calculator">free valuation calculator</a>.</li>',
+      '    <li><strong>Buying a store:</strong> share your criteria on the <a href="/buy">buyer page</a> and check any listing with the <a href="/due-diligence">due diligence auditor</a>.</li>',
+      '    <li><strong>Financing:</strong> SBA 7(a), equipment and retool financing introductions on the <a href="/funding">financing page</a>.</li>',
+      '    <li><strong>Billing and refunds:</strong> every paid report and plan carries a 30-day money-back guarantee; see the <a href="/refund-policy">refund policy</a>.</li>',
+      '  </ul>',
       '</section>',
     ].join('\n');
   }
@@ -833,6 +1096,25 @@ export function buildSsrBodyHtml(
     return renderSiteShell(renderNotFoundSsr(clean));
   }
 
+  if (lower.startsWith('/insights/') && lower.length > '/insights/'.length) {
+    const remainder = clean.slice('/insights/'.length);
+    let decodedSlug = remainder.toLowerCase();
+    try {
+      decodedSlug = decodeURIComponent(remainder).toLowerCase();
+    } catch {
+      decodedSlug = remainder.toLowerCase();
+    }
+    const post = publishedPosts.find(
+      (p) => p.status === 'published' && p.slug.toLowerCase() === decodedSlug
+    );
+    if (post) {
+      return renderSiteShell(
+        renderBlogArticleSsr(post, publishedPosts, { label: 'Insights', path: '/insights' })
+      );
+    }
+    return renderSiteShell(renderNotFoundSsr(clean));
+  }
+
   if (lower.startsWith('/error-codes/') && lower.length > '/error-codes/'.length) {
     const remainder = clean.slice('/error-codes/'.length);
     let decodedSlug = remainder.toLowerCase();
@@ -897,6 +1179,14 @@ export function buildSsrBodyHtml(
       return renderSiteShell(renderPricingSsr());
     case '/blog':
       return renderSiteShell(renderBlogIndexSsr(publishedPosts));
+    case '/insights':
+      return renderSiteShell(renderInsightsIndexSsr(publishedPosts));
+    case '/due-diligence':
+    case '/deal-analyzer':
+    case '/store-command':
+    case '/utility-bill-scanner':
+    case '/buy':
+      return renderSiteShell(renderToolPageSsr(TOOL_PAGES[lower]));
     case '/error-codes':
       return renderSiteShell(renderErrorCodesHubSsr());
     case '/markets':
