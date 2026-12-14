@@ -2037,14 +2037,11 @@ export default function PublicHomepageView({
           <div className="max-w-6xl mx-auto px-4 sm:px-6 py-14 sm:py-16 space-y-10">
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
               <div className="lg:col-span-7 space-y-3">
-                <div className="text-xs font-semibold text-[#9E7C38]">
-                  Three Generations · Bare Concrete to Brokerage
-                </div>
                 <h2
                   id="operator-authority-heading"
-                  className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[#0A1628] text-balance"
+                  className="text-3xl sm:text-4xl font-bold tracking-tight text-[#0A1628] text-balance"
                 >
-                  Built By Three Generations of Real Floor Operators
+                  Three generations on the laundromat floor
                 </h2>
                 <p className="text-sm sm:text-base text-slate-600 leading-relaxed">
                   WashBizHub puts three generations of real laundromat ownership, bare-concrete buildouts, hands-on equipment rebuilds, and institutional underwriting directly in your hands, endorsed by Laundromat Larry Larsen. When you are ready to buy or sell, Nick works the deal personally as an independently contracted broker with Grand Stage Exits.
@@ -2094,9 +2091,6 @@ export default function PublicHomepageView({
             >
               <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 border-b border-slate-800 pb-5">
                 <div className="space-y-2 max-w-3xl">
-                  <div className="text-xs font-semibold text-[#C8A661]">
-                    {FOUNDER_SPOTLIGHT.eyebrow}
-                  </div>
                   <h3 className="text-xl sm:text-2xl font-extrabold tracking-tight text-white">
                     {FOUNDER_SPOTLIGHT.name}
                   </h3>
@@ -2150,14 +2144,11 @@ export default function PublicHomepageView({
         >
           <div className="max-w-6xl mx-auto px-4 sm:px-6 py-14 sm:py-16 space-y-8">
             <div className="max-w-3xl space-y-2">
-              <div className="text-xs font-semibold text-[#1B7A78]">
-                Proof Before Purchase · Anonymized CLEANBI™ Underwriting
-              </div>
               <h2
                 id="case-studies-heading"
-                className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[#0A1628]"
+                className="text-3xl sm:text-4xl font-bold tracking-tight text-[#0A1628]"
               >
-                Proven Deal Underwriting Case Studies
+                How three asking prices hold up
               </h2>
               <p className="text-sm sm:text-base text-slate-600 leading-relaxed">
                 See how real asking prices look once CLEANBI™ red-flag caps, SBA 1.25x DSCR math, and competitor weaknesses are applied—then load any deal straight into Deal Simulator Pro.
@@ -2195,7 +2186,7 @@ export default function PublicHomepageView({
                       <div className="flex items-start justify-between gap-3">
                         <div className="space-y-1">
                           <div
-                            className={`text-[11px] font-mono font-extrabold uppercase tracking-wider ${verdictTextColor}`}
+                            className={`text-xs font-semibold ${verdictTextColor}`}
                           >
                             {study.verdictBadge}
                           </div>
@@ -2274,9 +2265,6 @@ export default function PublicHomepageView({
             <div id="templates" className="space-y-5 pt-2">
               <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
                 <div className="space-y-1">
-                  <div className="text-xs font-semibold text-[#1B7A78]">
-                    Instant PDF Downloads · Built from The Laundromat Doctrine
-                  </div>
                   <h3 className="text-xl sm:text-2xl font-extrabold tracking-tight text-[#0A1628]">
                     3 Lender-Ready Operator Workbooks
                   </h3>
@@ -2385,14 +2373,11 @@ export default function PublicHomepageView({
           <div className="max-w-6xl mx-auto px-4 sm:px-6 py-14 sm:py-16 space-y-8">
             <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-5">
               <div className="max-w-2xl space-y-2">
-                <div className="text-xs font-semibold text-[#9E7C38]">
-                  Official Equipment &amp; Retool Partner · AAdvantage Laundry Systems (Dexter, Continental Girbau &amp; More)
-                </div>
                 <h2
                   id="equipment-retools-heading"
-                  className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[#0A1628] text-balance"
+                  className="text-3xl sm:text-4xl font-bold tracking-tight text-[#0A1628] text-balance"
                 >
-                  Commercial Equipment Retools &amp; AAdvantage Quote Exporter
+                  Plan an equipment retool and price it
                 </h2>
                 <p className="text-sm text-slate-600 leading-relaxed">
                   AAdvantage Laundry Systems carries <strong className="text-[#0A1628]">Dexter Laundry, Continental Girbau, LG Commercial, B&amp;C Technologies</strong>, and full ancillary store systems nationwide. Configure your fleet with estimated planning prices, model CapEx, financing, and Section 179 tax savings, then export your itemized schedule to AAdvantage for exact distributor pricing.
@@ -2467,14 +2452,11 @@ export default function PublicHomepageView({
           <div className="max-w-6xl mx-auto px-4 sm:px-6 py-14 sm:py-16 space-y-8">
             <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-5">
               <div className="max-w-2xl space-y-2">
-                <div className="text-xs font-semibold text-[#C8A661]">
-                  Live Commercial Parts Catalog · 2,000+ Machine Fault Codes
-                </div>
                 <h2
                   id="superstore-spotlight-heading"
-                  className="text-2xl sm:text-3xl font-extrabold tracking-tight text-white text-balance"
+                  className="text-3xl sm:text-4xl font-bold tracking-tight text-white text-balance"
                 >
-                  Operator Superstore &amp; Service Guy AI — Keep Every Washer Earning
+                  Keep every washer earning
                 </h2>
                 <p className="text-sm text-slate-300 leading-relaxed">
                   Diagnose Speed Queen, Dexter, Huebsch, ADC, and Wascomat fault codes in seconds, then order live OEM wear parts, True-RMS diagnostic tools, and vending soap with one-click Supply Cart kits.
@@ -2567,14 +2549,11 @@ export default function PublicHomepageView({
         >
           <div className="max-w-6xl mx-auto px-4 sm:px-6 py-14 sm:py-16 space-y-10">
             <div className="text-center max-w-2xl mx-auto space-y-2">
-              <div className="text-xs font-semibold text-[#1B7A78]">
-                Transparent Institutional Pricing
-              </div>
               <h2
                 id="pricing-heading"
-                className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[#0A1628]"
+                className="text-3xl sm:text-4xl font-bold tracking-tight text-[#0A1628]"
               >
-                Start free across all 3 doors. Upgrade only when the deal earns it.
+                Start free. Pay only when a deal is worth it.
               </h2>
               <p className="text-sm text-slate-600">
                 Free Scout ($0), Operator Pro ($149/mo), Broker Elite ($399/mo), or standalone Service Guy AI Pro ($49/mo).
@@ -2652,9 +2631,9 @@ export default function PublicHomepageView({
               <div className="space-y-2">
                 <h2
                   id="final-cta-heading"
-                  className="text-2xl sm:text-3xl font-extrabold tracking-tight"
+                  className="text-3xl sm:text-4xl font-bold tracking-tight"
                 >
-                  Check the location in 30 seconds before you tour it.
+                  Grade the location before you tour it.
                 </h2>
                 <p className="text-sm sm:text-base text-slate-300">
                   Paste any U.S. address for a free A–C {SCORE_NAME}™ grade. No signup. No credit card.

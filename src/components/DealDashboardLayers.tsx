@@ -761,7 +761,7 @@ export function DealAnalyticsChartsRow() {
                   tick={{
                     fill: '#94A3B8',
                     fontSize: 11,
-                    fontFamily: 'IBM Plex Mono, monospace',
+                    fontFamily: 'Schibsted Grotesk Variable, system-ui, sans-serif',
                   }}
                   axisLine={false}
                   tickLine={false}
@@ -817,7 +817,7 @@ export function DealAnalyticsChartsRow() {
                         fill={waterfallBarValueColor(item.kind, isZero)}
                         fontSize={11}
                         fontWeight={700}
-                        fontFamily="IBM Plex Mono, monospace"
+                        fontFamily="Schibsted Grotesk Variable, system-ui, sans-serif"
                       >
                         {text}
                       </text>

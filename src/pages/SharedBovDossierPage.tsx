@@ -723,7 +723,7 @@ export default function SharedBovDossierPage({
                       tick={{
                         fontSize: 11,
                         fill: '#0A1628',
-                        fontFamily: 'IBM Plex Mono, monospace',
+                        fontFamily: 'Schibsted Grotesk Variable, system-ui, sans-serif',
                       }}
                       axisLine={false}
                       tickLine={false}

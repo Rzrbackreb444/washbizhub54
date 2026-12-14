@@ -1,8 +1,32 @@
 @import "tailwindcss";
+@import "@fontsource-variable/schibsted-grotesk";
 
+/*
+ * WashBizHub design tokens
+ * One typeface (Schibsted Grotesk, self-hosted variable) for display, UI and figures.
+ * `font-mono` maps to the same family with tabular, slashed-zero figures, so every
+ * number on the site lines up like a financial statement instead of a code editor.
+ */
 @theme {
-  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
-  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+  --font-sans: "Schibsted Grotesk Variable", "Schibsted Grotesk", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "Schibsted Grotesk Variable", "Schibsted Grotesk", ui-sans-serif, system-ui, sans-serif;
+
+  --color-ink: #0a1628;
+  --color-ink-2: #12233d;
+  --color-ink-3: #1d3352;
+  --color-brass: #c8a661;
+  --color-brass-light: #e5c989;
+  --color-brass-deep: #9e7c38;
+  --color-rinse: #1b7a78;
+  --color-rinse-light: #2bb5b2;
+  --color-steel-50: #f5f7f9;
+  --color-steel-100: #ebeff3;
+  --color-steel-200: #dce2e8;
+  --color-steel-300: #c3ccd5;
+  --color-steel-500: #7a8896;
+  --color-steel-700: #46576a;
+
+  --ease-instrument: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 @layer base {
@@ -10,6 +34,10 @@
     font-family: var(--font-sans);
     color: #0f172a;
     background-color: #ffffff;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+    font-optical-sizing: auto;
     overflow-x: clip;
     -webkit-text-size-adjust: 100%;
   }
@@ -39,6 +67,27 @@
 
   .tabular-nums {
     font-variant-numeric: tabular-nums;
+  }
+
+  /* Figures use the UI family so money reads like a statement, not a code editor */
+  .font-mono {
+    letter-spacing: -0.005em;
+  }
+
+  h1,
+  h2 {
+    letter-spacing: -0.025em;
+    font-feature-settings: "kern" 1;
+  }
+
+  ::selection {
+    background: rgb(200 166 97 / 0.35);
+    color: #0a1628;
+  }
+
+  :focus-visible {
+    outline: 2px solid #c8a661;
+    outline-offset: 2px;
   }
 
   .text-balance {
@@ -420,3 +469,13 @@
   }
 }
 
+
+/*
+ * Schibsted Grotesk's tabular figures widen commas and periods to full figure width
+ * ("$573 , 000"), so dollar amounts read best with its proportional lining figures.
+ * Unlayered so it wins over Tailwind's tabular-nums utility everywhere.
+ */
+.tabular-nums,
+.font-mono {
+  font-variant-numeric: lining-nums proportional-nums !important;
+}

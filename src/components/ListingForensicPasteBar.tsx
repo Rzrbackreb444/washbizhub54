@@ -92,7 +92,7 @@ export default function ListingForensicPasteBar({
                   {audit.extractedCount} fields loaded
                 </span>
               ) : (
-                'Instant deterministic audit — extracts numbers & flags broker BS in milliseconds.'
+                'Pulls out the numbers and flags anything that does not add up.'
               )}
             </div>
           </div>

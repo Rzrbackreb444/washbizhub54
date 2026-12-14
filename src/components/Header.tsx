@@ -383,10 +383,10 @@ export default function Header({
   }
 
   function navItemClass(active: boolean): string {
-    return `relative h-16 px-2 xl:px-3 inline-flex items-center gap-1 text-[13px] xl:text-sm font-semibold whitespace-nowrap shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C8A661] rounded-sm ${
+    return `relative h-16 px-2.5 xl:px-3.5 inline-flex items-center gap-1 text-sm font-medium whitespace-nowrap shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C8A661] rounded-sm ${
       active
         ? 'text-white after:content-[""] after:absolute after:left-2 after:right-2 after:bottom-0 after:h-[2px] after:bg-[#C8A661] after:rounded-full'
-        : 'text-slate-300 hover:text-white'
+        : 'text-slate-400 hover:text-white'
     }`;
   }
 
@@ -398,7 +398,7 @@ export default function Header({
       <header
         ref={headerRef}
         data-testid="site-header"
-        className="sticky top-0 z-40 h-16 bg-[#0A1628]/95 backdrop-blur-md border-b border-slate-800/90 text-white"
+        className="sticky top-0 z-40 h-16 bg-[#0A1628]/95 backdrop-blur-xl backdrop-saturate-150 border-b border-white/[0.07] text-white"
       >
         <div className="max-w-7xl mx-auto h-full px-3 sm:px-5 lg:px-6 flex items-center justify-between gap-2 lg:gap-4">
           {/* Left: Single-Line Brand Mark + Wordmark */}
@@ -433,7 +433,7 @@ export default function Header({
               onClick={() => handleNav('/laundromat-valuation-calculator')}
               className={navItemClass(isValuationActive)}
             >
-              Valuation &amp; BOV
+              Value a store
             </button>
 
             <button
@@ -442,7 +442,7 @@ export default function Header({
               onClick={() => handleNav('/sell')}
               className={navItemClass(isSellAdvisoryActive)}
             >
-              Sell / Grand Stage Exits
+              Sell a store
             </button>
 
             {/* Single Organized Deal Tools Dropdown */}
@@ -458,7 +458,7 @@ export default function Header({
                 }}
                 className={navItemClass(isDealToolsActive || dealToolsOpen)}
               >
-                <span>Deal Tools</span>
+                <span>Tools</span>
                 <ChevronDown
                   className={`w-3.5 h-3.5 text-slate-400 transition-transform ${
                     dealToolsOpen ? 'rotate-180 text-[#C8A661]' : ''
@@ -679,9 +679,9 @@ export default function Header({
                   type="button"
                   data-testid="header-free-bov-cta"
                   onClick={() => handleNav('/laundromat-valuation-calculator')}
-                  className="h-9 px-4 rounded-md bg-[#C8A661] hover:bg-[#d8b873] text-[#0A1628] text-[13px] font-extrabold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white cursor-pointer"
+                  className="h-9 px-4 rounded-lg bg-[#C8A661] hover:bg-[#D6B573] text-[#0A1628] text-sm font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors shadow-[inset_0_1px_0_rgba(255,255,255,0.35)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white cursor-pointer"
                 >
-                  <span>Get Free BOV</span>
+                  <span>Free valuation</span>
                   <ArrowRight className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                 </button>
               </div>
@@ -692,9 +692,9 @@ export default function Header({
               <button
                 type="button"
                 onClick={() => handleNav('/laundromat-valuation-calculator')}
-                className="lg:hidden min-h-[40px] px-3 py-1.5 rounded-md bg-[#C8A661] hover:bg-[#d8b873] text-[#0A1628] text-xs font-extrabold whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+                className="lg:hidden min-h-[40px] px-3.5 py-1.5 rounded-lg bg-[#C8A661] hover:bg-[#D6B573] text-[#0A1628] text-sm font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer"
               >
-                Get Free BOV
+                Free valuation
               </button>
             )}
             <button
@@ -793,7 +793,7 @@ export default function Header({
                       : 'text-slate-200 hover:bg-slate-800/80 border border-transparent'
                   }`}
                 >
-                  <span>Valuation &amp; BOV</span>
+                  <span>Value a store</span>
                   {isValuationActive && (
                     <span className="w-1.5 h-1.5 rounded-full bg-[#C8A661]" aria-hidden="true" />
                   )}
@@ -808,7 +808,7 @@ export default function Header({
                       : 'text-slate-200 hover:bg-slate-800/80 border border-transparent'
                   }`}
                 >
-                  <span>Sell / Grand Stage Exits</span>
+                  <span>Sell a store</span>
                   {isSellAdvisoryActive && (
                     <span className="w-1.5 h-1.5 rounded-full bg-[#C8A661]" aria-hidden="true" />
                   )}
@@ -942,7 +942,7 @@ export default function Header({
                       onClick={() => handleNav('/laundromat-valuation-calculator')}
                       className="w-full min-h-[44px] px-4 py-2.5 rounded-lg bg-[#C8A661] hover:bg-[#d8b873] text-[#0A1628] text-sm font-extrabold flex items-center justify-center gap-2 transition-colors"
                     >
-                      <span>Get Free BOV</span>
+                      <span>Free valuation</span>
                       <ArrowRight className="w-4 h-4" aria-hidden="true" />
                     </button>
                     <button
