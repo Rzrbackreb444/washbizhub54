@@ -53,6 +53,45 @@ export interface ClosedCompMatchSummary {
   alignmentLabel: 'Aligned with Closed Comps' | 'Above Closed Comps' | 'Below Closed Comps' | 'Insufficient Comps';
 }
 
+export interface ClosedCompDisplayMeta {
+  /** True for built-in representative examples; false for real closings logged to Firestore. */
+  isModeled: boolean;
+  badgeLabel: 'Model' | 'Live';
+  /** Subtitle line. Modeled comps never claim a closing date or a verification method. */
+  subtitle: string;
+  /** Label over the price tile. Modeled comps show an estimate, not a closed price. */
+  priceLabel: 'Est. price' | 'Closed';
+  /** Transaction-specific notes are shown only for real logged closings. */
+  showNotes: boolean;
+}
+
+const VERIFICATION_DISPLAY: Record<ClosedCompVerificationType, string> = {
+  utility_card_verified: 'Utility + card verified',
+  tax_return_verified: 'Tax return verified',
+  hybrid_partial: 'Partially verified',
+};
+
+/** Decides what a comp card may claim, so representative examples are never shown as verified sales. */
+export function getClosedCompDisplayMeta(comp: Pick<ClosedDealComp, 'source' | 'closedQuarter' | 'verificationType'>): ClosedCompDisplayMeta {
+  if (comp.source === 'market_benchmark') {
+    return {
+      isModeled: true,
+      badgeLabel: 'Model',
+      subtitle: 'Representative example',
+      priceLabel: 'Est. price',
+      showNotes: false,
+    };
+  }
+  const verification = VERIFICATION_DISPLAY[comp.verificationType] ?? 'Logged closing';
+  return {
+    isModeled: false,
+    badgeLabel: 'Live',
+    subtitle: `${comp.closedQuarter} · ${verification}`,
+    priceLabel: 'Closed',
+    showNotes: true,
+  };
+}
+
 /**
  * Representative market comps: typical closed-sale ranges by market archetype.
  * These are NOT specific verified transactions. Real logged comps (closed_comps in Firestore)

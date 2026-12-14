@@ -14,6 +14,7 @@ import {
   type ClosedCompDealStructure,
   type ClosedCompVerificationType,
   type ClosedDealComp,
+  getClosedCompDisplayMeta,
 } from '../../shared/data/closedComps';
 import {
   getStateMarketCalibration,
@@ -51,12 +52,6 @@ function fmtCompactUsd(val: number): string {
   if (val >= 1_000) return `$${Math.round(val / 1_000)}k`;
   return fmtUsd(val);
 }
-
-const VERIFICATION_LABELS: Record<ClosedCompVerificationType, string> = {
-  utility_card_verified: 'Utility + Card',
-  tax_return_verified: 'IRS Tax Return',
-  hybrid_partial: 'Hybrid Audit',
-};
 
 export default function BovClosedCompsCard({
   locationQuery,
@@ -248,7 +243,7 @@ export default function BovClosedCompsCard({
       <div className="px-4 sm:px-5 py-3 bg-[#F8FAFC] border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
           <span className="text-slate-600">
-            Median Closed Multiple:{' '}
+            Median Comp Multiple:{' '}
             <strong className="font-mono text-[#0A1628] tabular-nums">
               {summary.medianCompMultiple !== null ? `${summary.medianCompMultiple.toFixed(2)}x` : '—'}
             </strong>
@@ -486,7 +481,9 @@ export default function BovClosedCompsCard({
 
       {/* Top 3 Matched Comps Grid */}
       <div className="p-4 sm:p-5 grid grid-cols-1 md:grid-cols-3 gap-3">
-        {summary.matches.map((comp) => (
+        {summary.matches.map((comp) => {
+          const display = getClosedCompDisplayMeta(comp);
+          return (
           <div
             key={comp.id}
             className="rounded-lg border border-slate-200 bg-[#F8FAFC] p-3.5 flex flex-col justify-between gap-2.5 min-w-0"
@@ -497,8 +494,17 @@ export default function BovClosedCompsCard({
                   <div className="text-xs font-extrabold text-[#0A1628] leading-snug break-words">
                     {comp.regionLabel}
                   </div>
-                  <div className="text-[11px] text-slate-500 font-mono">
-                    {comp.closedQuarter} · {VERIFICATION_LABELS[comp.verificationType]}
+                  <div className="text-[11px] text-slate-500 font-mono flex items-center gap-1.5">
+                    <span
+                      className={`px-1 rounded text-[9px] font-bold uppercase tracking-wider ${
+                        display.isModeled
+                          ? 'bg-slate-200 text-slate-600'
+                          : 'bg-emerald-100 text-emerald-800'
+                      }`}
+                    >
+                      {display.badgeLabel}
+                    </span>
+                    <span>{display.subtitle}</span>
                   </div>
                 </div>
                 <span className="px-1.5 py-0.5 rounded bg-[#0A1628] text-[#E5C989] font-mono text-[10px] font-extrabold tabular-nums shrink-0">
@@ -520,16 +526,18 @@ export default function BovClosedCompsCard({
                   </div>
                 </div>
                 <div className="rounded bg-white border border-slate-200 px-1.5 py-1.5 min-w-0">
-                  <div className="text-[10px] text-slate-500">Closed</div>
+                  <div className="text-[10px] text-slate-500">{display.priceLabel}</div>
                   <div className="font-mono text-[11px] font-extrabold text-[#0A1628] tabular-nums truncate">
                     {fmtCompactUsd(comp.salePrice)}
                   </div>
                 </div>
               </div>
 
-              <p className="text-[11px] text-slate-600 leading-snug">
-                {comp.notes}
-              </p>
+              {display.showNotes && (
+                <p className="text-[11px] text-slate-600 leading-snug">
+                  {comp.notes}
+                </p>
+              )}
             </div>
 
             <div className="pt-2 border-t border-slate-200/80 flex flex-wrap items-center justify-between gap-1.5 text-[10px] text-slate-500">
@@ -542,7 +550,8 @@ export default function BovClosedCompsCard({
               </span>
             </div>
           </div>
-        ))}
+          );
+        })}
       </div>
     </div>
   );

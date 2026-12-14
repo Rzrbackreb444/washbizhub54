@@ -73,3 +73,29 @@ test('matchComparableClosedDeals merges and deduplicates live Firestore closed c
   assert.equal(res.totalPoolCount, VERIFIED_BASELINE_CLOSED_COMPS.length + 1);
   assert.equal(res.matches[0].id, 'comp_ky_bowling_green_live');
 });
+
+test('representative benchmark comps never claim a closing date, verification method or closed price', async () => {
+  const { getClosedCompDisplayMeta, VERIFIED_BASELINE_CLOSED_COMPS } = await import('./closedComps.ts');
+  for (const comp of VERIFIED_BASELINE_CLOSED_COMPS) {
+    assert.equal(comp.source, 'market_benchmark', `${comp.id} must be labeled a benchmark`);
+    const meta = getClosedCompDisplayMeta(comp);
+    assert.equal(meta.isModeled, true);
+    assert.equal(meta.priceLabel, 'Est. price');
+    assert.equal(meta.showNotes, false);
+    assert.doesNotMatch(meta.subtitle, /verified|tax|utility|Q[1-4]|20\d\d/i);
+  }
+});
+
+test('real logged closings keep their quarter, verification method and notes', async () => {
+  const { getClosedCompDisplayMeta } = await import('./closedComps.ts');
+  const meta = getClosedCompDisplayMeta({
+    source: 'gse_verified',
+    closedQuarter: '2026 Q2',
+    verificationType: 'tax_return_verified',
+  });
+  assert.equal(meta.isModeled, false);
+  assert.equal(meta.badgeLabel, 'Live');
+  assert.equal(meta.subtitle, '2026 Q2 · Tax return verified');
+  assert.equal(meta.priceLabel, 'Closed');
+  assert.equal(meta.showNotes, true);
+});
