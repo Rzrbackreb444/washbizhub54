@@ -794,13 +794,6 @@ export default function BovValuationCalculatorView({
         </button>
       </div>
 
-      {/* Collapsible 2-Minute Muse.ai Valuation Walkthrough Drawer (Zero Clutter by Default) */}
-      <NickWalkthroughPlayerCard
-        collapsibleDrawer
-        variant="light"
-        crmIntakeUrl={crmIntakeUrl}
-      />
-
       {/* Unified Sticky 2-Column Workspace */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* LEFT COLUMN (5 cols): Block A (Compact Upload Bar) -> Block B (4 Core Store Inputs) -> Collapsible Fine-Tune Accordion */}
@@ -2557,6 +2550,13 @@ export default function BovValuationCalculatorView({
           />
         </div>
       </div>
+
+      {/* 2-Minute valuation walkthrough: below the calculator so visitors reach the inputs first */}
+      <NickWalkthroughPlayerCard
+        collapsibleDrawer
+        variant="light"
+        crmIntakeUrl={crmIntakeUrl}
+      />
 
       {/* Verified 2025/2026 BizBuySell Market Benchmarks & Official Grand Stage Exits Intake */}
       <BizBuySellBenchmarksCard
