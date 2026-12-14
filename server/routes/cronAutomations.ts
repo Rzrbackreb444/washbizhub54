@@ -151,7 +151,7 @@ export async function runAutomationCycle(params: {
       onRecordUpdated: async (record, log) => {
         upsertServerDripSequence(record);
         if (persist) {
-          await updateDripSequenceInFirestore(record);
+          await updateDripSequenceInFirestore(record, token);
           if (log) {
             await recordEmailLogInFirestore(log, token || undefined);
           }

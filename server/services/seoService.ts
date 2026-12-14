@@ -11,6 +11,7 @@
  * - Server-side HTML meta + JSON-LD injection for non-JS crawlers
  */
 
+import type { Request, Response } from 'express';
 import {
   resolveBlogFeaturedImage,
   type BlogPostRecord,
@@ -21,7 +22,6 @@ import {
   buildMetroMarketSeo,
   clampMetaDescription,
   clampSeoTitle,
-  SEO_TITLE_MAX_LENGTH,
   DEFAULT_OG_IMAGE_URL,
   getRouteSeoMetadataByPath,
   PUBLIC_INDEXABLE_SEO_ROUTES,

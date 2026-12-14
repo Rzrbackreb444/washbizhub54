@@ -3382,7 +3382,16 @@ async function startServer() {
   app.use(
     '/api/broker',
     createDealScoutRouter({
-      verifyAdmin: verifyAdminBearerToken,
+      // Deal Scout expects { authorized }; the shared check returns { ok }. Only admin or
+      // master roles may scout or send outreach (a plain verified_user session may not).
+      verifyAdmin: async (req) => {
+        const result = await verifyAdminBearerToken(req);
+        if (!result.ok) return { authorized: false, error: result.error };
+        if (result.role !== 'admin' && result.role !== 'master') {
+          return { authorized: false, error: 'Broker admin access required.' };
+        }
+        return { authorized: true, uid: result.uid, email: result.email };
+      },
       onEmailLogged: async (log) => {
         await recordEmailLogInFirestore(log);
       },

@@ -17,6 +17,7 @@ import {
 } from '../webhook-dispatcher.ts';
 
 export type GrandStageLeadType =
+  | 'buyer_mandate'
   | 'buyer_match'
   | 'seller_valuation'
   | 'broker_elite_inquiry';
