@@ -135,13 +135,13 @@ const EQUIPMENT_ANCILLARY_PARTNERS: readonly PartnerCardSpec[] = [
     name: 'AAdvantage Laundry Systems',
     badge: 'Official Partner · All 50 States',
     summary:
-      'Official Dexter Laundry & Continental Girbau commercial distributor providing nationwide store retools, custom equipment packages, OEM parts, and manufacturer-backed financing.',
+      'Official commercial distributor for Dexter Laundry, Continental Girbau, LG Commercial, B&C Technologies, and ancillary store equipment—providing nationwide retools, parts, and financing.',
     highlights: [
-      'Direct Dexter X-Series 350G & Continental Girbau factory-authorized pricing',
+      'Factory-authorized quotes across Dexter, Continental Girbau, LG & B&C lines',
       'Turnkey store retools, CAD layout planning & 200G+ slab verification',
-      'Fast commercial equipment financing & Section 179 accelerated tax planning',
+      'Exact distributor pricing, freight, installation & Section 179 financing options',
     ],
-    ctaLabel: 'Get Dexter & Retool Quote (AAdvantage)',
+    ctaLabel: 'Get Official Retool Quote (AAdvantage)',
     outboundUrl: AADVANTAGE_DISTRIBUTOR_URL,
     defaultPurpose: 'Retool',
   },
@@ -615,7 +615,7 @@ export default function FundingPage({
               </h2>
             </div>
             <p className="text-xs text-slate-400 max-w-md">
-              Build your Dexter &amp; Continental fleet mix, calculate Section 179 &amp; monthly payments, and export straight to AAdvantage Laundry Systems.
+              Build your Dexter, Continental Girbau, LG &amp; ancillary fleet mix with estimated planning prices, then export straight to AAdvantage for official quotes.
             </p>
           </div>
 
@@ -630,6 +630,17 @@ export default function FundingPage({
                 specSheetSummary
               )
             }
+            onSubmitOtherBrandsToNick={(estimatedCapex, specSheetSummary, brandsLabel) => {
+              const rawTag = brandsLabel
+                ? `Other Brands Quote (${brandsLabel})`
+                : 'Other Brands Equipment Quote';
+              openInquiryModal(
+                rawTag.slice(0, 120),
+                'Equipment',
+                estimatedCapex,
+                specSheetSummary
+              );
+            }}
           />
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -755,7 +766,11 @@ export default function FundingPage({
                   <span>Partner Tag: {partnerTag}</span>
                 </div>
                 <h2 id="funding-modal-title" className="text-lg font-extrabold text-white">
-                  Match Me With a Commercial Lender
+                  {partnerTag.startsWith('Other Brands')
+                    ? 'Email Equipment Quote Schedule to Nick'
+                    : partnerTag === 'AAdvantage Laundry Systems'
+                      ? 'Submit Equipment Spec Sheet (AAdvantage Desk)'
+                      : 'Match Me With a Commercial Lender'}
                 </h2>
               </div>
               <button
@@ -935,7 +950,15 @@ export default function FundingPage({
                       className="w-full sm:w-auto min-h-[42px] px-5 py-2 rounded-lg bg-[#C8A661] hover:bg-[#d8b873] disabled:opacity-60 text-[#0A1628] text-xs font-extrabold inline-flex items-center justify-center gap-2 transition-colors"
                     >
                       {submitting && <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />}
-                      <span>{submitting ? 'Submitting Brief...' : 'Submit Lender Request'}</span>
+                      <span>
+                        {submitting
+                          ? 'Sending Schedule...'
+                          : partnerTag.startsWith('Other Brands')
+                            ? 'Email Equipment Schedule to Nick'
+                            : partnerTag === 'AAdvantage Laundry Systems'
+                              ? 'Submit AAdvantage Spec Sheet'
+                              : 'Submit Lender Request'}
+                      </span>
                     </button>
                   </div>
                 </form>

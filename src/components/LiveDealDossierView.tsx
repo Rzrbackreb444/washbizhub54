@@ -1636,7 +1636,7 @@ export default function LiveDealDossierView({
                           className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md bg-[#C8A661] hover:bg-[#B8964F] text-[#0A1628] text-xs font-bold whitespace-nowrap transition-colors"
                         >
                           <Wrench className="w-3.5 h-3.5" aria-hidden="true" />
-                          <span>Get Dexter Retool Quote (AAdvantage)</span>
+                          <span>Get Retool Quote — Dexter, Continental &amp; More (AAdvantage)</span>
                           <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
                         </a>
                         <a

@@ -6,6 +6,7 @@ import {
   ClipboardCopy,
   Download,
   FileSpreadsheet,
+  Mail,
   Minus,
   Plus,
   RotateCcw,
@@ -32,6 +33,33 @@ export interface EquipmentRetoolBuilderProps {
   id?: string;
   activePropertyLabel?: string;
   onSubmitToAAdvantageDesk?: (totalCapex: number, specSheetSummary: string) => void;
+  onSubmitOtherBrandsToNick?: (
+    estimatedCapex: number,
+    specSheetSummary: string,
+    brandsLabel: string
+  ) => void;
+}
+
+const AADVANTAGE_MACHINERY_BRANDS = new Set([
+  'dexter',
+  'continental girbau',
+  'lg',
+  'lg commercial',
+  'b&c',
+  'b&c technologies',
+]);
+
+const MACHINERY_TYPES = new Set(['washer', 'dryer', 'stack', 'combo']);
+
+export type EquipmentQuoteRoute = 'aadvantage' | 'email-nick';
+
+function getEquipmentQuoteRoute(item: EquipmentItem2025): EquipmentQuoteRoute {
+  if (!MACHINERY_TYPES.has(item.type)) {
+    return 'aadvantage';
+  }
+  return AADVANTAGE_MACHINERY_BRANDS.has(item.brand.trim().toLowerCase())
+    ? 'aadvantage'
+    : 'email-nick';
 }
 
 interface PresetSpec {
@@ -177,6 +205,7 @@ export default function EquipmentRetoolBuilder({
   id = 'equipment-retool-builder',
   activePropertyLabel,
   onSubmitToAAdvantageDesk,
+  onSubmitOtherBrandsToNick,
 }: EquipmentRetoolBuilderProps) {
   const [activePreset, setActivePreset] = useState<PresetSpec['id'] | 'custom'>('dexter-retool');
   const [selection, setSelection] = useState<Record<string, number>>(() =>
@@ -248,6 +277,7 @@ export default function EquipmentRetoolBuilder({
       unitPrice: number;
       lineTotal: number;
       monthlyRevenue: number;
+      route: EquipmentQuoteRoute;
     }[] = [];
 
     for (const [equipmentId, quantity] of Object.entries(selection)) {
@@ -261,6 +291,7 @@ export default function EquipmentRetoolBuilder({
         unitPrice,
         lineTotal: unitPrice * quantity,
         monthlyRevenue: item.monthlyRevenue * quantity,
+        route: getEquipmentQuoteRoute(item),
       });
     }
 
@@ -277,6 +308,22 @@ export default function EquipmentRetoolBuilder({
       return b.lineTotal - a.lineTotal;
     });
   }, [selection, pricingTier]);
+
+  const routingSplit = useMemo(() => {
+    const aadvantageLines = selectedLines.filter((l) => l.route === 'aadvantage');
+    const otherBrandLines = selectedLines.filter((l) => l.route === 'email-nick');
+    const aadvantageTotal = aadvantageLines.reduce((sum, l) => sum + l.lineTotal, 0);
+    const otherBrandsTotal = otherBrandLines.reduce((sum, l) => sum + l.lineTotal, 0);
+    const otherBrandNames = Array.from(new Set(otherBrandLines.map((l) => l.item.brand))).sort();
+    return {
+      aadvantageLines,
+      otherBrandLines,
+      aadvantageTotal,
+      otherBrandsTotal,
+      otherBrandNames,
+      otherBrandsLabel: otherBrandNames.join(', '),
+    };
+  }, [selectedLines]);
 
   const metrics = useMemo(() => {
     let totalCapex = 0;
@@ -394,47 +441,100 @@ export default function EquipmentRetoolBuilder({
     setCopiedState('idle');
   }
 
-  const formattedBillOfMaterials = useMemo(() => {
+  const buildBomText = (
+    lines: typeof selectedLines,
+    channelHeading: string,
+    channelNote: string
+  ) => {
     const tierLabel =
       pricingTier === 'new'
         ? 'New Commercial'
         : pricingTier === 'refurb'
           ? 'Factory Refurbished'
           : 'Used Commercial';
+    const subtotal = lines.reduce((sum, l) => sum + l.lineTotal, 0);
+    const units = lines.reduce((sum, l) => sum + l.quantity, 0);
     const headerLines = [
-      'WASHBIZHUB — AADVANTAGE LAUNDRY SYSTEMS EQUIPMENT RETOOL SCHEDULE',
-      `Partner Portal: ${AADVANTAGE_DISTRIBUTOR_URL}`,
+      channelHeading,
+      channelNote,
+      'NOTE: All unit prices and totals below are planning estimates only (excl. freight, rigging, install & tax). Final pricing confirmed on official quote.',
       `Store / Property: ${storeLabel.trim() || 'Not specified'}`,
-      `Pricing Tier: ${tierLabel}`,
-      `Summary: ${metrics.totalUnits} total units | ${metrics.washerCount} washers (${metrics.washerLbs} lbs) | ${metrics.dryerAndStackCount} dryers/stacks (${metrics.dryerLbs} lbs) | Est. CapEx ${fmtUsd(metrics.totalCapex)}`,
-      `Est. Financing (${financeTermYears}yr @ ${financeAprPct}%): ${fmtUsd(metrics.monthlyPayment)}/mo | Est. Yr-1 Sec. 179 Tax Shield (${taxBracketPct}%): ${fmtUsd(metrics.section179TaxSavings)}`,
+      `Pricing Tier: ${tierLabel} (Estimated)`,
+      `Subtotal: ${units} units | Est. Equipment CapEx ${fmtUsd(subtotal)}`,
+      `Full Schedule Financing Ref (${financeTermYears}yr @ ${financeAprPct}%): ${fmtUsd(metrics.monthlyPayment)}/mo | Est. Yr-1 Sec. 179 Shield (${taxBracketPct}%): ${fmtUsd(metrics.section179TaxSavings)}`,
       '--------------------------------------------------------------------',
     ];
 
-    const itemLines = selectedLines.map(
+    const itemLines = lines.map(
       (line) =>
-        `${line.quantity}x ${line.item.brand} ${line.item.model} (${line.item.capacity}) @ ${fmtUsd(line.unitPrice)} = ${fmtUsd(line.lineTotal)}`
+        `${line.quantity}x ${line.item.brand} ${line.item.model} (${line.item.capacity}) @ ~${fmtUsd(line.unitPrice)} = ~${fmtUsd(line.lineTotal)} [${line.route === 'aadvantage' ? 'AAdvantage' : 'Email Nick'}]`
     );
 
     return [...headerLines, ...itemLines].join('\n');
-  }, [
-    pricingTier,
-    storeLabel,
-    metrics,
-    financeTermYears,
-    financeAprPct,
-    taxBracketPct,
-    selectedLines,
-  ]);
+  };
 
-  async function copyScheduleToClipboard(mode: 'copied' | 'exported') {
-    if (selectedLines.length === 0) return;
+  const formattedBillOfMaterials = useMemo(
+    () =>
+      buildBomText(
+        selectedLines,
+        'WASHBIZHUB — COMMERCIAL EQUIPMENT RETOOL SCHEDULE (ESTIMATED)',
+        `AAdvantage Lines (Dexter, Continental Girbau, LG, B&C & Ancillary): ${AADVANTAGE_DISTRIBUTOR_URL} | Other Brands Direct Email: nick@washbizhub.com`
+      ),
+    [selectedLines, pricingTier, storeLabel, metrics, financeTermYears, financeAprPct, taxBracketPct]
+  );
+
+  const aadvantageBomText = useMemo(
+    () =>
+      buildBomText(
+        routingSplit.aadvantageLines,
+        'WASHBIZHUB — AADVANTAGE LAUNDRY SYSTEMS QUOTE SCHEDULE (ESTIMATED)',
+        `Authorized Brands: Dexter Laundry, Continental Girbau, LG Commercial, B&C Technologies & Ancillary | Portal: ${AADVANTAGE_DISTRIBUTOR_URL}`
+      ),
+    [
+      routingSplit.aadvantageLines,
+      pricingTier,
+      storeLabel,
+      metrics,
+      financeTermYears,
+      financeAprPct,
+      taxBracketPct,
+    ]
+  );
+
+  const otherBrandsBomText = useMemo(
+    () =>
+      buildBomText(
+        routingSplit.otherBrandLines,
+        `WASHBIZHUB — DIRECT QUOTE REQUEST FOR OTHER BRANDS (${routingSplit.otherBrandsLabel || 'Custom'})`,
+        'Routed directly to Nicholas Kremers (nick@washbizhub.com) for non-AAdvantage commercial brand sourcing.'
+      ),
+    [
+      routingSplit.otherBrandLines,
+      routingSplit.otherBrandsLabel,
+      pricingTier,
+      storeLabel,
+      metrics,
+      financeTermYears,
+      financeAprPct,
+      taxBracketPct,
+    ]
+  );
+
+  const otherBrandsMailtoHref = useMemo(() => {
+    const subject = encodeURIComponent(
+      `Equipment Quote Request (${routingSplit.otherBrandsLabel || 'Other Brands'}) — ${storeLabel.trim() || 'WashBizHub Retool'}`
+    );
+    const body = encodeURIComponent(otherBrandsBomText.slice(0, 1750));
+    return `mailto:nick@washbizhub.com?subject=${subject}&body=${body}`;
+  }, [routingSplit.otherBrandsLabel, storeLabel, otherBrandsBomText]);
+
+  async function copyTextToClipboard(text: string, mode: 'copied' | 'exported') {
+    if (!text.trim()) return;
     try {
-      await navigator.clipboard.writeText(formattedBillOfMaterials);
+      await navigator.clipboard.writeText(text);
     } catch {
-      // Fallback textarea copy if clipboard API is restricted inside iframe
       const el = document.createElement('textarea');
-      el.value = formattedBillOfMaterials;
+      el.value = text;
       el.setAttribute('readonly', '');
       el.style.position = 'fixed';
       el.style.opacity = '0';
@@ -456,6 +556,7 @@ export default function EquipmentRetoolBuilder({
       'Brand',
       'Model',
       'Equipment Name',
+      'Quote Routing',
       'Type',
       'Capacity',
       'Width (in)',
@@ -463,15 +564,16 @@ export default function EquipmentRetoolBuilder({
       'G-Force',
       'Pricing Tier',
       'Quantity',
-      'Unit Price (USD)',
-      'Line Subtotal (USD)',
-      'Est Monthly Revenue (USD)',
+      'Est. Unit Price (USD)',
+      'Est. Line Subtotal (USD)',
+      'Est. Monthly Revenue (USD)',
     ];
 
     const rows = selectedLines.map((line) => [
       line.item.brand,
       line.item.model,
       line.item.name,
+      line.route === 'aadvantage' ? 'AAdvantage Laundry Systems' : 'Email Nick (nick@washbizhub.com)',
       line.item.type,
       line.item.capacity,
       line.item.width,
@@ -485,9 +587,14 @@ export default function EquipmentRetoolBuilder({
     ]);
 
     rows.push([
-      'TOTAL',
+      'ESTIMATED TOTAL',
       '',
-      storeLabel.trim() || 'WashBizHub Retool Schedule',
+      storeLabel.trim() || 'WashBizHub Retool Schedule (Estimated Prices Only)',
+      routingSplit.otherBrandLines.length > 0 && routingSplit.aadvantageLines.length > 0
+        ? 'Split: AAdvantage + Email Nick'
+        : routingSplit.otherBrandLines.length > 0
+          ? 'Email Nick (nick@washbizhub.com)'
+          : 'AAdvantage Laundry Systems',
       '',
       `${metrics.washerLbs}lb W / ${metrics.dryerLbs}lb D`,
       '',
@@ -508,7 +615,7 @@ export default function EquipmentRetoolBuilder({
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = 'washbizhub-aadvantage-retool-schedule.csv';
+    link.download = 'washbizhub-equipment-retool-schedule-estimated.csv';
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -517,13 +624,29 @@ export default function EquipmentRetoolBuilder({
 
   function handleSubmitToDesk() {
     if (!onSubmitToAAdvantageDesk) return;
+    const sourceText =
+      routingSplit.aadvantageLines.length > 0 ? aadvantageBomText : formattedBillOfMaterials;
     const truncatedNotes =
-      formattedBillOfMaterials.length > 1800
-        ? `${formattedBillOfMaterials.slice(0, 1797)}...`
-        : formattedBillOfMaterials;
-    onSubmitToAAdvantageDesk(
-      metrics.totalCapex >= 5_000 ? metrics.totalCapex : 150_000,
-      truncatedNotes
+      sourceText.length > 1800 ? `${sourceText.slice(0, 1797)}...` : sourceText;
+    const capex =
+      routingSplit.aadvantageTotal >= 5_000
+        ? routingSplit.aadvantageTotal
+        : metrics.totalCapex >= 5_000
+          ? metrics.totalCapex
+          : 150_000;
+    onSubmitToAAdvantageDesk(capex, truncatedNotes);
+  }
+
+  function handleSubmitOtherBrands() {
+    if (!onSubmitOtherBrandsToNick || routingSplit.otherBrandLines.length === 0) return;
+    const truncatedNotes =
+      otherBrandsBomText.length > 1800
+        ? `${otherBrandsBomText.slice(0, 1797)}...`
+        : otherBrandsBomText;
+    onSubmitOtherBrandsToNick(
+      routingSplit.otherBrandsTotal >= 5_000 ? routingSplit.otherBrandsTotal : 25_000,
+      truncatedNotes,
+      routingSplit.otherBrandsLabel
     );
   }
 
@@ -553,13 +676,13 @@ export default function EquipmentRetoolBuilder({
           <div className="space-y-1.5 max-w-2xl">
             <div className="inline-flex items-center gap-2 text-[11px] font-mono font-bold uppercase tracking-wider text-[#E5C989]">
               <Wrench className="w-3.5 h-3.5 text-[#C8A661] shrink-0" aria-hidden="true" />
-              <span>Official Partners · Dexter Laundry × AAdvantage Laundry Systems</span>
+              <span>Official Partners · AAdvantage Laundry Systems (Dexter, Continental Girbau &amp; More)</span>
             </div>
             <h3 className="text-xl sm:text-2xl font-extrabold text-white tracking-tight">
               Interactive Equipment Retool Builder &amp; AAdvantage Quote Exporter
             </h3>
             <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-              Load a turnkey store package or pick commercial Dexter, Continental Girbau, Speed Queen, ADC, and ancillary machines line by line—then export your exact Bill of Materials straight to AAdvantage Laundry Systems.
+              AAdvantage Laundry Systems supplies <strong className="text-white">Dexter Laundry, Continental Girbau, LG Commercial, B&amp;C Technologies</strong>, and full ancillary store systems nationwide. Load a package or pick machines below using estimated planning prices, then export your schedule for an official AAdvantage quote.
             </p>
           </div>
 
@@ -715,7 +838,7 @@ export default function EquipmentRetoolBuilder({
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-slate-800 border-b border-slate-800 bg-[#0F172A]">
         <div className="p-4 sm:p-5 space-y-1">
           <div className="text-[11px] font-mono uppercase tracking-wider text-slate-400">
-            Equipment Schedule CapEx
+            Est. Equipment Schedule CapEx
           </div>
           <div
             data-testid="retool-total-capex"
@@ -775,6 +898,18 @@ export default function EquipmentRetoolBuilder({
         </div>
       </div>
 
+      {/* Estimated Pricing & Brand Representation Notice */}
+      <div
+        data-testid="retool-estimated-pricing-notice"
+        className="px-5 sm:px-6 py-3 bg-[#07101F] border-b border-slate-800 flex flex-col lg:flex-row lg:items-center justify-between gap-2 text-xs text-slate-300"
+      >
+        <p>
+          <strong className="text-[#E5C989]">Estimated Prices Only:</strong> All unit figures and totals are planning estimates (excl. freight, rigging, installation &amp; tax).{' '}
+          <strong className="text-white">Dexter, Continental Girbau, LG, B&amp;C &amp; ancillary</strong> export to AAdvantage;{' '}
+          <strong className="text-white">all other brands</strong> route directly by email to Nick (<span className="font-mono text-[#E5C989]">nick@washbizhub.com</span>).
+        </p>
+      </div>
+
       {/* Main 2-Column Workspace: Equipment Picker (Left) + AAdvantage Quote Schedule (Right) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 divide-y lg:divide-y-0 lg:divide-x divide-slate-800">
         {/* Left: Interactive Equipment Picker */}
@@ -782,10 +917,10 @@ export default function EquipmentRetoolBuilder({
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div>
               <h4 className="text-sm sm:text-base font-extrabold text-white">
-                1. Pick Commercial Equipment ({filteredCatalog.length} Models)
+                1. Pick Commercial Equipment ({filteredCatalog.length} Models · Est. Pricing)
               </h4>
               <p className="text-xs text-slate-400">
-                Add or adjust Dexter, Continental Girbau, Speed Queen, Electrolux, ADC &amp; ancillary units.
+                AAdvantage distributes Dexter, Continental Girbau, LG Commercial, B&amp;C &amp; ancillary systems (plus multi-brand reference specs for comparison).
               </p>
             </div>
           </div>
@@ -867,6 +1002,18 @@ export default function EquipmentRetoolBuilder({
                         <div className="text-[11px] text-slate-400 flex flex-wrap items-center gap-x-2 gap-y-0.5">
                           <span className="text-slate-300 font-medium">{item.brand}</span>
                           <span>·</span>
+                          <span
+                            className={`font-mono ${
+                              getEquipmentQuoteRoute(item) === 'aadvantage'
+                                ? 'text-[#E5C989]'
+                                : 'text-sky-300'
+                            }`}
+                          >
+                            {getEquipmentQuoteRoute(item) === 'aadvantage'
+                              ? 'AAdvantage'
+                              : 'Email Nick'}
+                          </span>
+                          <span>·</span>
                           <span className="font-mono tabular-nums">
                             {item.width}&quot;W × {item.depth}&quot;D
                           </span>
@@ -890,10 +1037,10 @@ export default function EquipmentRetoolBuilder({
                       <div className="flex items-center gap-3 shrink-0">
                         <div className="text-right">
                           <div className="text-xs sm:text-sm font-bold font-mono tabular-nums text-white">
-                            {fmtUsd(unitPrice)}
+                            ~{fmtUsd(unitPrice)}
                           </div>
                           <div className="text-[10px] font-mono uppercase text-slate-500">
-                            {pricingTier}
+                            est. {pricingTier}
                           </div>
                         </div>
 
@@ -943,7 +1090,7 @@ export default function EquipmentRetoolBuilder({
           <div className="space-y-4">
             <div className="flex items-center justify-between gap-2">
               <h4 className="text-sm sm:text-base font-extrabold text-white">
-                2. Export to AAdvantage ({metrics.totalUnits} Units)
+                2. Export &amp; Quote Routing ({metrics.totalUnits} Units)
               </h4>
 
               <div className="inline-flex items-center p-0.5 rounded-lg bg-[#0F172A] border border-slate-800">
@@ -1009,7 +1156,14 @@ export default function EquipmentRetoolBuilder({
                               {line.quantity}× {line.item.brand} {line.item.model}
                             </div>
                             <div className="text-[11px] text-slate-400 font-mono tabular-nums">
-                              {line.item.capacity} · {fmtUsd(line.unitPrice)} ea
+                              {line.item.capacity} · ~{fmtUsd(line.unitPrice)} ea ·{' '}
+                              <span
+                                className={
+                                  line.route === 'aadvantage' ? 'text-[#E5C989]' : 'text-sky-300'
+                                }
+                              >
+                                {line.route === 'aadvantage' ? 'AAdvantage' : 'Email Nick'}
+                              </span>
                             </div>
                           </div>
 
@@ -1054,8 +1208,31 @@ export default function EquipmentRetoolBuilder({
             )}
           </div>
 
-          {/* AAdvantage Export Action Suite */}
+          {/* Smart Brand-Aware Export & Email Routing Suite */}
           <div className="space-y-2.5 pt-3 border-t border-slate-800">
+            {selectedLines.length > 0 && (
+              <div className="rounded-lg bg-[#0F172A] border border-slate-800 px-3 py-2 text-[11px] text-slate-300 space-y-1">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-slate-400">AAdvantage Lines (Dexter, Continental, Ancillary)</span>
+                  <span className="font-mono font-bold tabular-nums text-[#E5C989]">
+                    {routingSplit.aadvantageLines.reduce((s, l) => s + l.quantity, 0)} units · ~
+                    {fmtUsd(routingSplit.aadvantageTotal)}
+                  </span>
+                </div>
+                {routingSplit.otherBrandLines.length > 0 && (
+                  <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-800">
+                    <span className="text-sky-300 truncate">
+                      Other Brands → Email Nick ({routingSplit.otherBrandsLabel})
+                    </span>
+                    <span className="font-mono font-bold tabular-nums text-white shrink-0">
+                      {routingSplit.otherBrandLines.reduce((s, l) => s + l.quantity, 0)} units · ~
+                      {fmtUsd(routingSplit.otherBrandsTotal)}
+                    </span>
+                  </div>
+                )}
+              </div>
+            )}
+
             {copiedState !== 'idle' && (
               <div
                 role="status"
@@ -1065,40 +1242,83 @@ export default function EquipmentRetoolBuilder({
                 <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" aria-hidden="true" />
                 <span>
                   {copiedState === 'exported'
-                    ? 'Full equipment schedule copied to clipboard — paste it straight into AAdvantage Laundry Systems’ quote form.'
-                    : 'Itemized Bill of Materials copied to clipboard.'}
+                    ? 'AAdvantage equipment schedule copied to clipboard — paste it straight into AAdvantage Laundry Systems’ quote form.'
+                    : 'Full estimated Bill of Materials copied to clipboard.'}
                 </span>
               </div>
             )}
 
-            <a
-              href={AADVANTAGE_DISTRIBUTOR_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-              data-testid="export-open-aadvantage-btn"
-              onClick={() => {
-                void copyScheduleToClipboard('exported');
-              }}
-              className={`w-full min-h-[44px] px-4 py-2.5 rounded-lg text-xs sm:text-sm font-extrabold inline-flex items-center justify-center gap-2 transition-colors ${
-                selectedLines.length > 0
-                  ? 'bg-[#C8A661] hover:bg-[#d8b873] text-[#0A1628]'
-                  : 'bg-slate-800 text-slate-400 pointer-events-none'
-              }`}
-            >
-              <span>Export Schedule &amp; Open AAdvantage Portal</span>
-              <ArrowUpRight className="w-4 h-4 shrink-0" aria-hidden="true" />
-            </a>
+            {/* AAdvantage Export CTA (shown whenever AAdvantage/ancillary items are selected, or when empty) */}
+            {(routingSplit.aadvantageLines.length > 0 || selectedLines.length === 0) && (
+              <a
+                href={AADVANTAGE_DISTRIBUTOR_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                data-testid="export-open-aadvantage-btn"
+                onClick={() => {
+                  void copyTextToClipboard(aadvantageBomText, 'exported');
+                }}
+                className={`w-full min-h-[44px] px-4 py-2.5 rounded-lg text-xs sm:text-sm font-extrabold inline-flex items-center justify-center gap-2 transition-colors ${
+                  routingSplit.aadvantageLines.length > 0
+                    ? 'bg-[#C8A661] hover:bg-[#d8b873] text-[#0A1628]'
+                    : 'bg-slate-800 text-slate-400 pointer-events-none'
+                }`}
+              >
+                <span>
+                  {routingSplit.otherBrandLines.length > 0
+                    ? 'Export AAdvantage Items & Open Portal'
+                    : 'Export Schedule & Open AAdvantage Portal'}
+                </span>
+                <ArrowUpRight className="w-4 h-4 shrink-0" aria-hidden="true" />
+              </a>
+            )}
 
-            {onSubmitToAAdvantageDesk && (
+            {/* Direct Email-to-Nick CTA for ANY Other Brand (Speed Queen, Electrolux, UniMac, ADC, etc.) */}
+            {routingSplit.otherBrandLines.length > 0 && (
+              <div className="space-y-2">
+                {onSubmitOtherBrandsToNick ? (
+                  <button
+                    type="button"
+                    data-testid="email-other-brands-to-nick-btn"
+                    onClick={handleSubmitOtherBrands}
+                    className={`w-full min-h-[44px] px-4 py-2.5 rounded-lg text-xs sm:text-sm font-extrabold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer ${
+                      routingSplit.aadvantageLines.length === 0
+                        ? 'bg-[#C8A661] hover:bg-[#d8b873] text-[#0A1628]'
+                        : 'bg-[#0F172A] hover:bg-[#16233B] border border-sky-400/60 hover:border-sky-300 text-white'
+                    }`}
+                  >
+                    <Mail
+                      className={`w-4 h-4 shrink-0 ${
+                        routingSplit.aadvantageLines.length === 0 ? 'text-[#0A1628]' : 'text-sky-300'
+                      }`}
+                      aria-hidden="true"
+                    />
+                    <span>
+                      Email {routingSplit.otherBrandsLabel} Schedule to Nick
+                    </span>
+                  </button>
+                ) : null}
+
+                <a
+                  href={otherBrandsMailtoHref}
+                  data-testid="mailto-other-brands-nick-link"
+                  className="w-full min-h-[36px] px-3 py-1.5 rounded-lg bg-[#07101F] hover:bg-[#0F172A] border border-slate-800 hover:border-slate-600 text-[11px] font-semibold text-slate-300 hover:text-white inline-flex items-center justify-center gap-1.5 transition-colors"
+                >
+                  <Mail className="w-3.5 h-3.5 text-sky-300 shrink-0" aria-hidden="true" />
+                  <span>Or Open Mail App → nick@washbizhub.com</span>
+                </a>
+              </div>
+            )}
+
+            {onSubmitToAAdvantageDesk && routingSplit.aadvantageLines.length > 0 && (
               <button
                 type="button"
                 data-testid="submit-spec-to-aadvantage-desk-btn"
-                disabled={selectedLines.length === 0}
                 onClick={handleSubmitToDesk}
-                className="w-full min-h-[42px] px-4 py-2 rounded-lg bg-[#0F172A] hover:bg-[#16233B] border border-[#C8A661]/60 hover:border-[#C8A661] disabled:opacity-50 text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                className="w-full min-h-[40px] px-4 py-2 rounded-lg bg-[#0F172A] hover:bg-[#16233B] border border-[#C8A661]/60 hover:border-[#C8A661] text-white text-xs font-bold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
               >
                 <Send className="w-3.5 h-3.5 text-[#C8A661] shrink-0" aria-hidden="true" />
-                <span>Submit Spec Sheet to AAdvantage Desk</span>
+                <span>Submit AAdvantage Spec Sheet via Desk</span>
               </button>
             )}
 
@@ -1118,7 +1338,7 @@ export default function EquipmentRetoolBuilder({
                 type="button"
                 data-testid="copy-retool-bom-btn"
                 disabled={selectedLines.length === 0}
-                onClick={() => void copyScheduleToClipboard('copied')}
+                onClick={() => void copyTextToClipboard(formattedBillOfMaterials, 'copied')}
                 className="min-h-[38px] px-3 py-2 rounded-lg bg-[#0F172A] hover:bg-slate-800 border border-slate-700 disabled:opacity-50 text-slate-200 text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer"
               >
                 {copiedState === 'copied' ? (
@@ -1126,7 +1346,7 @@ export default function EquipmentRetoolBuilder({
                 ) : (
                   <ClipboardCopy className="w-3.5 h-3.5 text-[#C8A661] shrink-0" aria-hidden="true" />
                 )}
-                <span>{copiedState === 'copied' ? 'Copied BOM' : 'Copy Spec Sheet'}</span>
+                <span>{copiedState === 'copied' ? 'Copied BOM' : 'Copy Full Spec Sheet'}</span>
               </button>
             </div>
           </div>

@@ -2150,7 +2150,7 @@ export default function PublicHomepageView({
             <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-5">
               <div className="max-w-2xl space-y-2">
                 <div className="text-xs font-semibold text-[#9E7C38]">
-                  Official Equipment &amp; Retool Partner · Dexter Laundry × AAdvantage Laundry Systems
+                  Official Equipment &amp; Retool Partner · AAdvantage Laundry Systems (Dexter, Continental Girbau &amp; More)
                 </div>
                 <h2
                   id="equipment-retools-heading"
@@ -2159,7 +2159,7 @@ export default function PublicHomepageView({
                   Commercial Equipment Retools &amp; AAdvantage Quote Exporter
                 </h2>
                 <p className="text-sm text-slate-600 leading-relaxed">
-                  Configure a full Dexter X-Series retool or turnkey Micro-to-Mega store package line by line, model live CapEx, financing payments, dryer-to-washer balance, and Section 179 tax savings, then export your itemized schedule straight to AAdvantage Laundry Systems.
+                  AAdvantage Laundry Systems carries <strong className="text-[#0A1628]">Dexter Laundry, Continental Girbau, LG Commercial, B&amp;C Technologies</strong>, and full ancillary store systems nationwide. Configure your fleet with estimated planning prices, model CapEx, financing, and Section 179 tax savings, then export your itemized schedule to AAdvantage for exact distributor pricing.
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2.5 shrink-0">
@@ -2201,19 +2201,19 @@ export default function PublicHomepageView({
                 <div>
                   <div className="font-mono font-bold text-[#E5C989]">01 · Pick Your Fleet</div>
                   <div className="mt-0.5 text-slate-300">
-                    Load Dexter High-Spin or Micro–Mega turnkey packages, or customize 40+ commercial models.
+                    Load turnkey packages or mix Dexter, Continental Girbau, LG, B&amp;C &amp; ancillary models.
                   </div>
                 </div>
                 <div>
-                  <div className="font-mono font-bold text-[#E5C989]">02 · Model Retool ROI</div>
+                  <div className="font-mono font-bold text-[#E5C989]">02 · Model Est. Retool ROI</div>
                   <div className="mt-0.5 text-slate-300">
-                    Live New / Refurb / Used CapEx, monthly payment, dryer poundage balance &amp; Section 179 shield.
+                    Estimated New / Refurb / Used CapEx, monthly payment, dryer balance &amp; Section 179 shield.
                   </div>
                 </div>
                 <div>
-                  <div className="font-mono font-bold text-[#E5C989]">03 · Export to AAdvantage</div>
+                  <div className="font-mono font-bold text-[#E5C989]">03 · Smart Brand Routing</div>
                   <div className="mt-0.5 text-slate-300">
-                    One-click clipboard &amp; portal handoff, CSV spec sheet download, or direct AAdvantage Desk routing.
+                    Dexter, Continental, LG &amp; B&amp;C export to AAdvantage; any other brand emails directly to Nick.
                   </div>
                 </div>
               </figcaption>

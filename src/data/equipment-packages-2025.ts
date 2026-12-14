@@ -19,7 +19,7 @@ export const PARTNER_LINKS = {
   aadvantage: {
     name: "AAdvantage Laundry Systems",
     url: AADVANTAGE_DISTRIBUTOR_URL,
-    description: "Official Dexter Laundry & Continental Girbau commercial distributor — nationwide equipment retools, parts & financing",
+    description: "Official distributor for Dexter Laundry, Continental Girbau, LG Commercial, B&C Technologies & ancillary equipment — nationwide retools, parts & financing",
     commission: "Official Partner",
     trackingParam: "source=equipment-packages"
   },

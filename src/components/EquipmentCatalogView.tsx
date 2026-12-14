@@ -75,7 +75,7 @@ export default function EquipmentCatalogView() {
             2025 Commercial Equipment &amp; Turnkey Packages
           </h1>
           <p className="mt-1 text-sm text-slate-600">
-            CAD-ready washer/dryer specs, 3-tier pricing, turnkey store packages, and direct AAdvantage Laundry Systems quoting.
+            CAD-ready specs, estimated 3-tier planning prices, turnkey store packages, and direct AAdvantage Laundry Systems quoting (Dexter, Continental Girbau, LG Commercial, B&amp;C &amp; more).
           </p>
         </div>
 
@@ -175,7 +175,7 @@ export default function EquipmentCatalogView() {
             </div>
             <div className="p-5">
               <div className="text-xs text-slate-500">
-                Equipment Budget ({pricingTier === 'new' ? 'New' : 'Refurb'})
+                Est. Equipment Budget ({pricingTier === 'new' ? 'New' : 'Refurb'})
               </div>
               <div className="mt-1.5 text-lg font-semibold font-mono tabular-nums text-[#C8A661]">
                 {pkgSummary.total > 0
@@ -295,9 +295,9 @@ export default function EquipmentCatalogView() {
                 <tr className="border-b border-slate-200 bg-slate-50 text-xs font-medium text-slate-500">
                   <th className="py-3 px-4">Equipment</th>
                   <th className="py-3 px-4">Specs</th>
-                  <th className="py-3 px-4 text-right">New</th>
-                  <th className="py-3 px-4 text-right">Refurb</th>
-                  <th className="py-3 px-4 text-right">Used</th>
+                  <th className="py-3 px-4 text-right">Est. New</th>
+                  <th className="py-3 px-4 text-right">Est. Refurb</th>
+                  <th className="py-3 px-4 text-right">Est. Used</th>
                   <th className="py-3 px-4 text-right">Est. Monthly Rev</th>
                 </tr>
               </thead>
