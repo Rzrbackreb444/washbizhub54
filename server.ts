@@ -85,11 +85,13 @@ import {
 } from './server/services/grandStageWebhook.ts';
 import {
   buildIndexNowUrlList,
+  buildSectionSitemapXml,
+  buildSitemapIndexXml,
+  SITEMAP_SECTIONS,
   buildLlmsFullTxt,
   buildLlmsTxt,
   buildRobotsTxt,
   buildRssXml,
-  buildSitemapXml,
   createApiNotFoundMiddleware,
   createLegacyRedirectMiddleware,
   injectRouteSeoIntoHtml,
@@ -3035,11 +3037,24 @@ async function startServer() {
   }
 
   // Dynamic Technical SEO, AEO & GEO Endpoints
+  // /sitemap.xml is a sitemap index; each site section has its own child sitemap so
+  // Search Console and Bing report indexing per section.
   app.get('/sitemap.xml', async (_req, res) => {
     const publishedPosts = await getMergedPublishedPosts();
-    const xml = buildSitemapXml(publishedPosts);
     res.setHeader('Cache-Control', 'public, max-age=900');
-    res.type('application/xml; charset=utf-8').send(xml);
+    res.type('application/xml; charset=utf-8').send(buildSitemapIndexXml(publishedPosts));
+  });
+
+  app.get('/sitemaps/:file', async (req, res, next) => {
+    const match = /^([a-z-]+)\.xml$/.exec(String(req.params.file));
+    const section = SITEMAP_SECTIONS.find((s) => s.id === match?.[1]);
+    if (!section) {
+      next();
+      return;
+    }
+    const publishedPosts = await getMergedPublishedPosts();
+    res.setHeader('Cache-Control', 'public, max-age=900');
+    res.type('application/xml; charset=utf-8').send(buildSectionSitemapXml(section.id, publishedPosts));
   });
 
   app.get('/robots.txt', (_req, res) => {

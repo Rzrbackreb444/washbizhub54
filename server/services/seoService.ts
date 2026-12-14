@@ -72,27 +72,27 @@ export interface StaticSitemapRoute {
 }
 
 export const STATIC_SITEMAP_ROUTES: readonly StaticSitemapRoute[] = [
-  { path: '/', changefreq: 'weekly', priority: '1.0', lastmod: '2026-12-01' },
-  { path: '/due-diligence', changefreq: 'weekly', priority: '0.95', lastmod: '2026-12-05' },
-  { path: '/deal-analyzer', changefreq: 'weekly', priority: '0.95', lastmod: '2026-12-05' },
-  { path: '/store-command', changefreq: 'weekly', priority: '0.95', lastmod: '2026-12-05' },
-  { path: '/utility-bill-scanner', changefreq: 'weekly', priority: '0.95', lastmod: '2026-12-05' },
-  { path: '/laundromat-valuation-calculator', changefreq: 'weekly', priority: '0.95', lastmod: '2026-11-28' },
+  { path: '/', changefreq: 'weekly', priority: '1.0', lastmod: '2026-12-14' },
+  { path: '/due-diligence', changefreq: 'weekly', priority: '0.95', lastmod: '2026-12-14' },
+  { path: '/deal-analyzer', changefreq: 'weekly', priority: '0.95', lastmod: '2026-12-14' },
+  { path: '/store-command', changefreq: 'weekly', priority: '0.95', lastmod: '2026-12-14' },
+  { path: '/utility-bill-scanner', changefreq: 'weekly', priority: '0.95', lastmod: '2026-12-14' },
+  { path: '/laundromat-valuation-calculator', changefreq: 'weekly', priority: '0.95', lastmod: '2026-12-14' },
   { path: '/laundromat-buildout-calculator', changefreq: 'weekly', priority: '0.95', lastmod: '2026-11-28' },
   { path: '/templates', changefreq: 'weekly', priority: '0.95', lastmod: '2026-12-01' },
-  { path: '/superstore', changefreq: 'daily', priority: '0.92', lastmod: '2026-12-06' },
+  { path: '/superstore', changefreq: 'daily', priority: '0.92', lastmod: '2026-12-14' },
   { path: '/marketplace', changefreq: 'daily', priority: '0.95', lastmod: '2026-12-01' },
-  { path: '/buy', changefreq: 'weekly', priority: '0.95', lastmod: '2026-12-09' },
+  { path: '/buy', changefreq: 'weekly', priority: '0.95', lastmod: '2026-12-14' },
   { path: '/sell-your-laundromat', changefreq: 'weekly', priority: '0.9', lastmod: '2026-11-28' },
-  { path: '/funding', changefreq: 'weekly', priority: '0.9', lastmod: '2026-11-20' },
-  { path: '/pricing', changefreq: 'weekly', priority: '0.9', lastmod: '2026-11-30' },
-  { path: '/insights', changefreq: 'daily', priority: '0.92', lastmod: '2026-12-08' },
+  { path: '/funding', changefreq: 'weekly', priority: '0.9', lastmod: '2026-12-14' },
+  { path: '/pricing', changefreq: 'weekly', priority: '0.9', lastmod: '2026-12-14' },
+  { path: '/insights', changefreq: 'daily', priority: '0.92', lastmod: '2026-12-14' },
   { path: '/blog', changefreq: 'daily', priority: '0.9', lastmod: '2026-12-08' },
   { path: '/markets', changefreq: 'weekly', priority: '0.9', lastmod: '2026-12-01' },
   { path: '/error-codes', changefreq: 'weekly', priority: '0.9', lastmod: '2026-12-01' },
   { path: '/machine-scanner', changefreq: 'weekly', priority: '0.88', lastmod: '2026-12-01' },
   { path: '/equipment/compare/speed-queen-vs-maytag-commercial', changefreq: 'monthly', priority: '0.85', lastmod: '2026-12-01' },
-  { path: '/contact', changefreq: 'monthly', priority: '0.6', lastmod: '2026-10-15' },
+  { path: '/contact', changefreq: 'monthly', priority: '0.6', lastmod: '2026-12-14' },
   { path: '/privacy', changefreq: 'monthly', priority: '0.4', lastmod: '2026-10-15' },
   { path: '/tos', changefreq: 'monthly', priority: '0.4', lastmod: '2026-10-15' },
   { path: '/refund-policy', changefreq: 'monthly', priority: '0.5', lastmod: '2026-10-15' },
@@ -160,16 +160,54 @@ function toIsoDate(input?: string): string {
  * Generates a valid XML Sitemap covering every canonical public WashBizHub route
  * and every published `/blog/:slug` article with lastmod timestamps.
  */
-export function buildSitemapXml(
-  publishedPosts: readonly BlogPostRecord[],
-  nowIso: string = new Date().toISOString()
-): string {
-  const defaultLastMod = toIsoDate(nowIso);
-  const lines: string[] = [
-    '<?xml version="1.0" encoding="UTF-8"?>',
-    '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">',
-  ];
+/** Site sections, one child sitemap each, so Search Console reports indexing per section. */
+export type SitemapSectionId = 'valuation' | 'selling' | 'buying' | 'operator-tools';
 
+export const SITEMAP_SECTIONS: readonly { id: SitemapSectionId; label: string }[] = [
+  { id: 'valuation', label: 'Valuation, CLEANBI grades and calculators' },
+  { id: 'selling', label: 'Selling a laundromat, seller guides and articles' },
+  { id: 'buying', label: 'Buying a laundromat, deal tools and market guides' },
+  { id: 'operator-tools', label: 'Operator tools, equipment and error codes' },
+];
+
+/**
+ * Which section a canonical path belongs to. Operator tools are slated to move to
+ * washbizpro.com, so they get their own sitemap that can be retired in one step.
+ * Returns null for a path no rule covers (the sitemap test requires every URL to match).
+ */
+export function sitemapSectionForPath(path: string): SitemapSectionId | null {
+  const p = path.split('?')[0].replace(/\/+$/, '') || '/';
+  const under = (prefix: string) => p === prefix || p.startsWith(`${prefix}/`);
+  if (
+    ['/', '/laundromat-valuation-calculator', '/laundromat-buildout-calculator', '/pricing', '/contact', '/privacy', '/tos', '/refund-policy'].includes(p)
+  ) {
+    return 'valuation';
+  }
+  if (p === '/sell-your-laundromat' || under('/insights') || under('/blog')) return 'selling';
+  if (['/buy', '/marketplace', '/due-diligence', '/deal-analyzer', '/funding'].includes(p) || under('/markets')) {
+    return 'buying';
+  }
+  if (
+    ['/store-command', '/utility-bill-scanner', '/templates', '/superstore', '/machine-scanner'].includes(p) ||
+    under('/error-codes') ||
+    under('/equipment')
+  ) {
+    return 'operator-tools';
+  }
+  return null;
+}
+
+interface SitemapEntry {
+  path: string;
+  /** Last real content change. Omitted when unknown: a lastmod of "today" on every request teaches Google to ignore it. */
+  lastmod?: string;
+  changefreq: string;
+  priority: string;
+  image?: { loc: string; title: string; caption: string };
+}
+
+function buildSitemapEntries(publishedPosts: readonly BlogPostRecord[], nowIso: string): SitemapEntry[] {
+  const entries: SitemapEntry[] = [];
   const newestPostDate = publishedPosts
     .filter((p) => p.status === 'published')
     .map((p) => toIsoDate(p.updatedAt || p.publishedAt || nowIso))
@@ -177,61 +215,124 @@ export function buildSitemapXml(
     .pop();
 
   for (const route of STATIC_SITEMAP_ROUTES) {
-    const loc = route.path === '/' ? `${CANONICAL_ORIGIN}/` : `${CANONICAL_ORIGIN}${route.path}`;
-    const routeLastMod =
-      (route.path === '/blog' || route.path === '/insights') && newestPostDate
-        ? newestPostDate
-        : route.lastmod || defaultLastMod;
-    lines.push('  <url>');
-    lines.push(`    <loc>${escapeXml(loc)}</loc>`);
-    lines.push(`    <lastmod>${routeLastMod}</lastmod>`);
-    lines.push(`    <changefreq>${route.changefreq}</changefreq>`);
-    lines.push(`    <priority>${route.priority}</priority>`);
-    lines.push('  </url>');
+    entries.push({
+      path: route.path,
+      lastmod:
+        (route.path === '/blog' || route.path === '/insights') && newestPostDate && newestPostDate > route.lastmod
+          ? newestPostDate
+          : route.lastmod,
+      changefreq: route.changefreq,
+      priority: route.priority,
+    });
   }
 
   const seenSlugs = new Set<string>();
   for (const post of publishedPosts) {
     if (post.status !== 'published' || !post.slug || seenSlugs.has(post.slug)) continue;
     seenSlugs.add(post.slug);
-    const loc = `${CANONICAL_ORIGIN}${getArticleCanonicalPath(encodeURIComponent(post.slug))}`;
-    const lastmod = toIsoDate(post.updatedAt || post.publishedAt || nowIso);
-    const imageUrl = resolveBlogSocialImageUrl(post);
     const imageMeta = resolveBlogFeaturedImage(post);
-    lines.push('  <url>');
-    lines.push(`    <loc>${escapeXml(loc)}</loc>`);
-    lines.push(`    <lastmod>${lastmod}</lastmod>`);
-    lines.push('    <changefreq>monthly</changefreq>');
-    lines.push('    <priority>0.8</priority>');
-    lines.push('    <image:image>');
-    lines.push(`      <image:loc>${escapeXml(imageUrl)}</image:loc>`);
-    lines.push(`      <image:title>${escapeXml(post.seoTitle || post.title)}</image:title>`);
-    lines.push(`      <image:caption>${escapeXml(imageMeta.alt)}</image:caption>`);
-    lines.push('    </image:image>');
-    lines.push('  </url>');
+    entries.push({
+      path: getArticleCanonicalPath(encodeURIComponent(post.slug)),
+      lastmod: toIsoDate(post.updatedAt || post.publishedAt || nowIso),
+      changefreq: 'monthly',
+      priority: '0.8',
+      image: {
+        loc: resolveBlogSocialImageUrl(post),
+        title: post.seoTitle || post.title,
+        caption: imageMeta.alt,
+      },
+    });
   }
 
   for (const metro of METRO_MARKET_GUIDES) {
-    const loc = `${CANONICAL_ORIGIN}/markets/${encodeURIComponent(metro.slug)}`;
-    lines.push('  <url>');
-    lines.push(`    <loc>${escapeXml(loc)}</loc>`);
-    lines.push(`    <lastmod>${toIsoDate(metro.updatedAt || nowIso)}</lastmod>`);
-    lines.push('    <changefreq>monthly</changefreq>');
-    lines.push('    <priority>0.85</priority>');
-    lines.push('  </url>');
+    entries.push({
+      path: `/markets/${encodeURIComponent(metro.slug)}`,
+      lastmod: metro.updatedAt ? toIsoDate(metro.updatedAt) : undefined,
+      changefreq: 'monthly',
+      priority: '0.85',
+    });
   }
 
   for (const code of PUBLIC_ERROR_CODES) {
-    const loc = `${CANONICAL_ORIGIN}/error-codes/${encodeURIComponent(code.slug)}`;
-    lines.push('  <url>');
-    lines.push(`    <loc>${escapeXml(loc)}</loc>`);
-    lines.push(`    <lastmod>${defaultLastMod}</lastmod>`);
-    lines.push('    <changefreq>monthly</changefreq>');
-    lines.push('    <priority>0.75</priority>');
-    lines.push('  </url>');
+    entries.push({
+      path: `/error-codes/${encodeURIComponent(code.slug)}`,
+      changefreq: 'monthly',
+      priority: '0.75',
+    });
   }
 
+  return entries;
+}
+
+function renderUrlset(entries: readonly SitemapEntry[]): string {
+  const lines: string[] = [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">',
+  ];
+  for (const entry of entries) {
+    const loc = entry.path === '/' ? `${CANONICAL_ORIGIN}/` : `${CANONICAL_ORIGIN}${entry.path}`;
+    lines.push('  <url>');
+    lines.push(`    <loc>${escapeXml(loc)}</loc>`);
+    if (entry.lastmod) lines.push(`    <lastmod>${entry.lastmod}</lastmod>`);
+    lines.push(`    <changefreq>${entry.changefreq}</changefreq>`);
+    lines.push(`    <priority>${entry.priority}</priority>`);
+    if (entry.image) {
+      lines.push('    <image:image>');
+      lines.push(`      <image:loc>${escapeXml(entry.image.loc)}</image:loc>`);
+      lines.push(`      <image:title>${escapeXml(entry.image.title)}</image:title>`);
+      lines.push(`      <image:caption>${escapeXml(entry.image.caption)}</image:caption>`);
+      lines.push('    </image:image>');
+    }
+    lines.push('  </url>');
+  }
   lines.push('</urlset>');
+  return lines.join('\n');
+}
+
+/** Every canonical URL in one urlset (used by tests, IndexNow and anything needing the full list). */
+export function buildSitemapXml(
+  publishedPosts: readonly BlogPostRecord[],
+  nowIso: string = new Date().toISOString()
+): string {
+  return renderUrlset(buildSitemapEntries(publishedPosts, nowIso));
+}
+
+/** One section's urlset, served at /sitemaps/{section}.xml. */
+export function buildSectionSitemapXml(
+  section: SitemapSectionId,
+  publishedPosts: readonly BlogPostRecord[],
+  nowIso: string = new Date().toISOString()
+): string {
+  return renderUrlset(
+    buildSitemapEntries(publishedPosts, nowIso).filter(
+      (entry) => (sitemapSectionForPath(entry.path) ?? 'valuation') === section
+    )
+  );
+}
+
+/** Sitemap index served at /sitemap.xml: one child sitemap per section. */
+export function buildSitemapIndexXml(
+  publishedPosts: readonly BlogPostRecord[],
+  nowIso: string = new Date().toISOString()
+): string {
+  const entries = buildSitemapEntries(publishedPosts, nowIso);
+  const lines: string[] = [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    '<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
+  ];
+  for (const section of SITEMAP_SECTIONS) {
+    const newest = entries
+      .filter((entry) => (sitemapSectionForPath(entry.path) ?? 'valuation') === section.id)
+      .map((entry) => entry.lastmod)
+      .filter((d): d is string => Boolean(d))
+      .sort()
+      .pop();
+    lines.push('  <sitemap>');
+    lines.push(`    <loc>${CANONICAL_ORIGIN}/sitemaps/${section.id}.xml</loc>`);
+    if (newest) lines.push(`    <lastmod>${newest}</lastmod>`);
+    lines.push('  </sitemap>');
+  }
+  lines.push('</sitemapindex>');
   return lines.join('\n');
 }
 

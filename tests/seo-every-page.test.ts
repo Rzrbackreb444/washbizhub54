@@ -128,3 +128,50 @@ test('structured data on every sitemap page is valid JSON-LD with a schema.org c
   }
   assert.deepEqual(problems, []);
 });
+
+test('the sitemap index points at one child sitemap per section, and every URL sits in exactly one', async () => {
+  const { buildSitemapIndexXml, buildSectionSitemapXml, SITEMAP_SECTIONS, sitemapSectionForPath } = await import(
+    '../server/services/seoService.ts'
+  );
+  const index = buildSitemapIndexXml(published);
+  assert.match(index, /<sitemapindex xmlns="http:\/\/www\.sitemaps\.org\/schemas\/sitemap\/0\.9">/);
+  const childLocs = Array.from(index.matchAll(/<loc>([^<]+)<\/loc>/g)).map((m) => m[1]);
+  assert.deepEqual(
+    childLocs,
+    SITEMAP_SECTIONS.map((s) => `${ORIGIN}/sitemaps/${s.id}.xml`)
+  );
+
+  const unclassified = sitemapPaths.filter((path) => sitemapSectionForPath(path) === null);
+  assert.deepEqual(unclassified, [], 'every sitemap URL must belong to a section');
+
+  const seen = new Map<string, string>();
+  for (const section of SITEMAP_SECTIONS) {
+    const xml = buildSectionSitemapXml(section.id, published);
+    const locs = Array.from(xml.matchAll(/<loc>([^<]+)<\/loc>/g))
+      .map((m) => m[1])
+      .filter((loc) => !loc.includes('/assets/') && !/\.(png|jpe?g|webp)$/i.test(loc));
+    assert.ok(locs.length > 0, `${section.id} sitemap is empty`);
+    for (const loc of locs) {
+      const path = loc.replace(ORIGIN, '') || '/';
+      assert.ok(!seen.has(path), `${path} is in both ${seen.get(path)} and ${section.id}`);
+      seen.set(path, section.id);
+    }
+  }
+  assert.equal(seen.size, sitemapPaths.length, 'section sitemaps must cover the full sitemap exactly');
+});
+
+test('operator tools sit together in their own sitemap, ready to move to washbizpro.com', async () => {
+  const { sitemapSectionForPath } = await import('../server/services/seoService.ts');
+  for (const path of ['/store-command', '/utility-bill-scanner', '/superstore', '/templates', '/error-codes']) {
+    assert.equal(sitemapSectionForPath(path), 'operator-tools', path);
+  }
+  for (const path of ['/', '/laundromat-valuation-calculator', '/sell-your-laundromat', '/insights', '/buy', '/deal-analyzer']) {
+    assert.notEqual(sitemapSectionForPath(path), 'operator-tools', path);
+  }
+});
+
+test('sitemap lastmod is a real content date, never stamped with the request date', () => {
+  const fakeNow = '2031-01-01T00:00:00.000Z';
+  const xml = buildSitemapXml(published, fakeNow);
+  assert.ok(!xml.includes('<lastmod>2031-01-01</lastmod>'), 'a lastmod echoed the request date');
+});
