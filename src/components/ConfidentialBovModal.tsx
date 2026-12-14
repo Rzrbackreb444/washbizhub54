@@ -28,7 +28,7 @@ import type { BrokerInquiryTimeline } from '../../shared/schemas/brokerInquiry';
 import type { ParsedDealPacket } from '../../shared/schemas/dealPacket';
 import { buildBrokerInquiryBovSnapshot } from '../lib/bovBrokerSnapshot';
 import { downloadBovDossierPdf } from '../lib/bovPdfExport';
-import { downloadBovExcelWorkbook } from '../lib/bovSpreadsheetExport';
+import { downloadBovExcelWorkbookLazy } from '../lib/bovExportsLazy';
 
 export interface ConfidentialBovModalProps {
   open: boolean;
@@ -371,7 +371,7 @@ export default function ConfidentialBovModal({
             <div className="flex flex-col sm:flex-row gap-2.5">
               <button
                 type="button"
-                onClick={() => downloadBovExcelWorkbook(bovInput, bovResult, enrichment, dealPacket)}
+                onClick={() => void downloadBovExcelWorkbookLazy(bovInput, bovResult, enrichment, dealPacket)}
                 className="flex-1 min-h-[44px] px-4 py-2.5 rounded-lg bg-[#0A1628] hover:bg-[#1B365D] text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
               >
                 <FileDown className="w-4 h-4 text-[#C8A661]" aria-hidden="true" />

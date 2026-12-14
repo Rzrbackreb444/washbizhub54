@@ -611,7 +611,8 @@ export function aggregateBuyerDemandForMarket(
     .slice(0, 3)
     .map(([tier, count]) => ({ tier, count }));
 
-  const regionalNetworkBuyers = cal?.activeSbaBuyers ?? 64;
+  // Only real, live buyer intake signals are ever reported. No modeled or hardcoded buyer counts.
+  const regionalNetworkBuyers = 0;
   const liveMandateCount = matchedItems.length;
 
   return {
@@ -629,7 +630,7 @@ export function aggregateBuyerDemandForMarket(
     unattendedPreferenceCount,
     eitherStoreTypeCount,
     regionalNetworkBuyers,
-    totalVerifiedBuyerPool: regionalNetworkBuyers + liveMandateCount,
+    totalVerifiedBuyerPool: liveMandateCount,
     medianMultipleRange: cal?.medianMultipleRange ?? '3.6x–4.7x SDE',
     avgDaysToLoi: cal?.avgDaysToLoi ?? 31,
     sbaDemandSharePct: cal?.sbaDemandSharePct ?? 72,

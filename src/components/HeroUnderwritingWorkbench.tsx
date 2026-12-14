@@ -19,7 +19,7 @@ import PlacesAddressInput from './PlacesAddressInput';
 import ConfidentialBovModal from './ConfidentialBovModal';
 import { saveBovHandoffSession } from './BovValuationCalculatorView';
 import { saveBovEnrichmentSession } from '../lib/bovBrokerSnapshot';
-import heroCommercialWashersImg from '../assets/images/hero_commercial_washers_arch_1796730065001.jpg';
+import heroCommercialWashersImg from '../assets/images/hero_commercial_washers_arch_1796730065001.webp';
 import { SCORE_NAME } from '../config/brand-constants';
 import { usePlatformTelemetry } from '../lib/platform-telemetry';
 import {
@@ -361,7 +361,7 @@ export default function HeroUnderwritingWorkbench({
           <div className="lg:col-span-7 flex flex-col justify-between space-y-5">
             <div className="space-y-3">
               <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-[#C59B5F]">
-                <span>Grand Stage Exits × WashBizHub</span>
+                <span>Built by a third-generation laundromat family</span>
                 <span aria-hidden="true" className="text-slate-600">·</span>
                 <span className="text-slate-300">
                   {telemetry.mappedStoresFormatted} Mapped Stores · {telemetry.auditsRunFormatted}
@@ -372,12 +372,26 @@ export default function HeroUnderwritingWorkbench({
                 id="hero-bov-heading"
                 className="text-3xl sm:text-4xl xl:text-[42px] font-extrabold tracking-tight leading-[1.1] text-white text-balance"
               >
-                Know What Your Laundromat Is Really Worth—Before You Talk to a Buyer.
+                Know What Your Laundromat Is Really Worth Before You Talk to a Buyer.
               </h1>
 
-              <p className="text-sm sm:text-[15px] text-slate-300 leading-relaxed max-w-2xl">
-                The most accurate and reliable laundromat valuation platform in the industry—built by three generations of operators and backed by a <strong className="text-white">30-day no-questions-asked money-back guarantee</strong>.
+              <p className="text-sm sm:text-base text-slate-300 leading-relaxed max-w-2xl">
+                A bank-ready value range in about a minute, built on the same rules our family used to
+                buy, build and sell real stores for three generations. Free to start, no signup.
               </p>
+              <ul
+                aria-label="Why owners trust this valuation"
+                className="flex flex-wrap gap-x-4 gap-y-1.5 text-xs text-slate-300"
+              >
+                {['Free, no signup', 'Same published method on every deal', '30-day money-back on paid reports'].map(
+                  (point) => (
+                    <li key={point} className="inline-flex items-center gap-1.5">
+                      <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-[#C59B5F]" />
+                      {point}
+                    </li>
+                  )
+                )}
+              </ul>
             </div>
 
             {/* 3-TAB SELLER & DEAL INTERACTIVE WORKBENCH */}
@@ -389,9 +403,9 @@ export default function HeroUnderwritingWorkbench({
                 className="grid grid-cols-3 border-b border-slate-800 bg-[#081121]"
               >
                 {[
-                  { id: 'bov' as const, label: 'Instant BOV & Exit Range' },
-                  { id: 'value_add' as const, label: 'Pre-Listing Value-Add' },
-                  { id: 'red_flags' as const, label: 'Buyer Red-Flag Audit' },
+                  { id: 'bov' as const, label: "What It's Worth" },
+                  { id: 'value_add' as const, label: 'Raise the Price' },
+                  { id: 'red_flags' as const, label: 'What Buyers Will Flag' },
                 ].map((tab) => {
                   const isActive = activeTab === tab.id;
                   return (

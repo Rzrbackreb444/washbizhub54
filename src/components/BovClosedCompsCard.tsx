@@ -207,10 +207,10 @@ export default function BovClosedCompsCard({
         <div className="min-w-0">
           <div className="text-[10px] font-bold uppercase tracking-wider text-[#C8A661] flex items-center gap-1.5">
             <Scale className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-            <span>Closed Transaction Comp Triangulation</span>
+            <span>Market Comp Triangulation</span>
           </div>
           <h3 className="text-sm sm:text-base font-extrabold text-white leading-snug mt-0.5">
-            Top 3 Comparable Closed Laundromat Sales
+            3 Closest Comparable Laundromat Sales
           </h3>
         </div>
 
@@ -234,6 +234,15 @@ export default function BovClosedCompsCard({
           )}
         </div>
       </div>
+
+      <p
+        data-testid="comps-source-note"
+        className="px-4 sm:px-5 py-2 bg-white border-b border-slate-200 text-[11px] text-slate-500 leading-snug"
+      >
+        Representative market comps built from typical closed-sale ranges for similar stores, not
+        specific verified transactions.
+        {summary.liveFirestoreCount > 0 ? ' Comps marked Live are logged real closings.' : ''}
+      </p>
 
       {/* Median Comparison Strip */}
       <div className="px-4 sm:px-5 py-3 bg-[#F8FAFC] border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">

@@ -63,8 +63,16 @@ export default defineConfig(({ mode }) => {
           skipWaiting: true,
           clientsClaim: true,
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
-          globPatterns: ['**/*.{js,css,html,ico,png,svg,webp,woff,woff2}'],
-          globIgnores: ['**/assets/aistudio/**', '**/*.map'],
+          // Precache only the app shell (code, styles, fonts, icons). Photos and media load on
+          // demand and are cached at runtime, so a first visit doesn't download every image.
+          globPatterns: ['**/*.{js,css,html,ico,svg,woff,woff2}', 'pwa-*.png', 'apple-touch-icon.png'],
+          // On-click export libraries and the admin-only broker workspace load when needed, not up front
+          globIgnores: [
+            '**/assets/aistudio/**',
+            '**/*.map',
+            '**/assets/bovSpreadsheetExport-*.js',
+            '**/assets/BrokerWorkspaceApp-*.js',
+          ],
           navigateFallback: '/index.html',
           navigateFallbackDenylist: [
             /^\/api\//,
@@ -74,6 +82,19 @@ export default defineConfig(({ mode }) => {
             /^\/llms.*\.txt$/,
           ],
           runtimeCaching: [
+            {
+              urlPattern: ({ request, sameOrigin }) => sameOrigin && request.destination === 'script',
+              handler: 'StaleWhileRevalidate',
+              options: { cacheName: 'wbh-lazy-scripts', expiration: { maxEntries: 60 } },
+            },
+            {
+              urlPattern: ({ request, sameOrigin }) => sameOrigin && request.destination === 'image',
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'wbh-images',
+                expiration: { maxEntries: 120, maxAgeSeconds: 60 * 60 * 24 * 30 },
+              },
+            },
             {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
               handler: 'StaleWhileRevalidate',

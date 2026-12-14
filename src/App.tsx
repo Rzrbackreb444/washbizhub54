@@ -554,13 +554,7 @@ export default function App() {
               isAdmin={isAdmin}
               userEmail={effectiveUserEmail}
             />
-            <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-8 space-y-6">
-              {simMeta.directAnswer && (
-                <DirectAnswerBox
-                  heading={simMeta.directAnswerHeading}
-                  summary={simMeta.directAnswer}
-                />
-              )}
+            <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-10 space-y-8">
               <CalculatorsView
                 defaultTab={isDealAnalyzerRoute ? 'deal_pro' : 'valuation'}
                 onOpenBrokerDossier={() => navigateTo('/broker?tab=deal-dossier')}
@@ -570,6 +564,13 @@ export default function App() {
                 emailVerified={effectiveEmailVerified}
                 userRole={effectiveUserRole}
               />
+              {/* Plain-language answer stays crawlable for search/AI, but sits below the tool so visitors land on the calculator */}
+              {simMeta.directAnswer && (
+                <DirectAnswerBox
+                  heading={simMeta.directAnswerHeading}
+                  summary={simMeta.directAnswer}
+                />
+              )}
             </main>
             <GlobalPublicFooter onNavigate={navigateTo} />
           </div>

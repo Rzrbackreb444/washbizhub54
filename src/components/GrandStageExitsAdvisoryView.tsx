@@ -28,7 +28,6 @@ import DealPacketDropzone from './DealPacketDropzone';
 import BovPlainEnglishVerdict from './BovPlainEnglishVerdict';
 import NickWalkthroughPlayerCard from './NickWalkthroughPlayerCard';
 import BizBuySellBenchmarksCard from './BizBuySellBenchmarksCard';
-import VerifiedBuyerDemandCard from './VerifiedBuyerDemandCard';
 import {
   EXIT_STRATEGY_GUIDE_SLUGS,
   GSE_CONTACT,
@@ -50,7 +49,7 @@ import {
   copyTextToClipboard,
 } from '../lib/gseCrmHandoff';
 import { downloadBovDossierPdf } from '../lib/bovPdfExport';
-import { downloadBovCsv, downloadBovExcelWorkbook } from '../lib/bovSpreadsheetExport';
+import { downloadBovCsvLazy, downloadBovExcelWorkbookLazy } from '../lib/bovExportsLazy';
 import {
   DEFAULT_BOV_VALUATION_INPUT,
   evaluateBovValuation,
@@ -63,10 +62,10 @@ import type {
   BrokerInquiryPropertyType,
   BrokerInquiryTimeline,
 } from '../../shared/schemas/brokerInquiry';
-import heroCommercialWashersImg from '../assets/images/hero_commercial_washers_arch_1796730065001.jpg';
-import pillarValuationFloorImg from '../assets/images/gse_pillar_valuation_floor_1796730064462.jpg';
-import pillarExitStorefrontImg from '../assets/images/gse_pillar_exit_storefront_1796730066054.jpg';
-import pillarDiscreetPlazaImg from '../assets/images/gse_pillar_discreet_plaza_1796730066189.jpg';
+import heroCommercialWashersImg from '../assets/images/hero_commercial_washers_arch_1796730065001.webp';
+import pillarValuationFloorImg from '../assets/images/gse_pillar_valuation_floor_1796730064462.webp';
+import pillarExitStorefrontImg from '../assets/images/gse_pillar_exit_storefront_1796730066054.webp';
+import pillarDiscreetPlazaImg from '../assets/images/gse_pillar_discreet_plaza_1796730066189.webp';
 
 export interface GrandStageExitsAdvisoryViewProps {
   activePath: string;
@@ -936,8 +935,9 @@ export default function GrandStageExitsAdvisoryView({
                     <button
                       type="button"
                       data-testid="sell-export-xlsx-btn"
-                      onClick={() => {
-                        const fn = downloadBovExcelWorkbook(
+                      onClick={async () => {
+                        setExportNotice('Preparing Excel workbook...');
+                        const fn = await downloadBovExcelWorkbookLazy(
                           liveBovEvaluation.input,
                           liveBovEvaluation.result,
                           syncedEnrichment,
@@ -952,8 +952,8 @@ export default function GrandStageExitsAdvisoryView({
                     </button>
                     <button
                       type="button"
-                      onClick={() => {
-                        const fn = downloadBovCsv(
+                      onClick={async () => {
+                        const fn = await downloadBovCsvLazy(
                           liveBovEvaluation.input,
                           liveBovEvaluation.result,
                           syncedEnrichment,
@@ -1179,18 +1179,6 @@ export default function GrandStageExitsAdvisoryView({
                     )}
                   </div>
                 </div>
-
-                {/* VERIFIED GRAND STAGE EXITS BUYER DEMAND (Live /buy Mandates Matched by Radius & Budget) */}
-                <VerifiedBuyerDemandCard
-                  compact
-                  location={storeLocation.trim() || syncedEnrichment?.formattedAddress || ''}
-                  city={resolvedDemandMarket.city}
-                  state={demandTelemetry?.stateCode || resolvedDemandMarket.state}
-                  lat={syncedEnrichment?.coordinates?.lat ?? null}
-                  lng={syncedEnrichment?.coordinates?.lng ?? null}
-                  askingPrice={liveBovEvaluation.result.asIsTarget}
-                  onNavigate={onNavigate}
-                />
               </div>
 
               {/* Right 8 cols: Clean Validated Form OR Immediate Confirmation Card */}
