@@ -1,23 +1,48 @@
 /**
  * Institutional SBA 7(a) Blended Amortization & Guaranty Fee Engine.
  *
- * Implements exact deterministic SBA SOP 50 10 8.1 loan sizing and debt-service math:
- *  - Base Rate: WSJ Prime (7.50%) + 2.75% SBA 7(a) spread = 10.25% default variable rate
+ * Implements deterministic SBA 7(a) loan sizing and debt-service math:
+ *  - Base Rate: WSJ Prime (7.25% effective Dec 10, 2026) + the SBA maximum variable spread for the
+ *    loan size (Prime + 3.00% for loans over $350,000) = 10.25% default variable rate
  *  - Equity Injection: Standard 10%–15% buyer cash/standby equity injection validation
- *  - Tiered SBA Guaranty Fee Schedule (on the guaranteed portion: 85% up to $150k, 75% >$150k):
+ *  - FY2027 SBA Guaranty (upfront) Fee, loans approved Oct 1, 2026 – Sep 30, 2027
+ *    (SBA Information Notice 5000-881797), on the guaranteed portion (85% up to $150k, 75% above):
  *      - ≤ $150,000 gross loan: 2.00% of guaranteed portion
  *      - $150,001 – $700,000 gross loan: 3.00% of guaranteed portion
- *      - $700,001 – $1,000,000 gross loan: 3.50% of guaranteed portion
- *      - > $1,000,000 gross loan: 3.50% on first $1M guaranteed + 3.75% on guaranteed portion above $1M
+ *      - $700,001 – $5,000,000 gross loan: 3.50% of the guaranteed portion up to $1,000,000
+ *        + 3.75% of the guaranteed portion above $1,000,000
+ *      - 0% for loans ≤ $700,000 to manufacturers, food-supply-chain businesses and businesses
+ *        in rural areas (pass feeWaiverEligible)
  *  - Exact Blended Amortization Term:
  *      - Business / equipment only: 120 months (10 years)
  *      - Real estate ≥ 51% of total project cost: 300 months (25 years)
  *      - Real estate included (< 51% of total project cost): weighted blend between 120 and 300 months
  */
 
-export const WSJ_PRIME_RATE_PCT = 7.5;
-export const SBA_7A_MAX_SPREAD_PCT = 2.75;
+/** WSJ Prime Rate. Update when the Fed moves (banks reset prime the next business day). */
+export const WSJ_PRIME_RATE_PCT = 7.25;
+export const WSJ_PRIME_RATE_AS_OF = '2026-12-10';
+
+/**
+ * SBA 7(a) maximum variable-rate spread over Prime by loan size (SOP 50 10, in force since 2023):
+ * ≤ $50k: +6.5% · $50,001–$250k: +6.0% · $250,001–$350k: +4.5% · > $350k: +3.0%.
+ */
+export function sba7aMaxVariableSpreadPct(loanAmount: number): number {
+  const loan = Math.max(0, Number.isFinite(loanAmount) ? loanAmount : 0);
+  if (loan <= 50_000) return 6.5;
+  if (loan <= 250_000) return 6.0;
+  if (loan <= 350_000) return 4.5;
+  return 3.0;
+}
+
+/** Max spread for a typical laundromat acquisition loan (> $350,000) */
+export const SBA_7A_MAX_SPREAD_PCT = 3.0;
 export const SBA_7A_DEFAULT_RATE_PCT = Number((WSJ_PRIME_RATE_PCT + SBA_7A_MAX_SPREAD_PCT).toFixed(2)); // 10.25%
+
+/** SBA maximum variable rate for a given loan amount at today's Prime */
+export function sba7aMaxVariableRatePct(loanAmount: number): number {
+  return Number((WSJ_PRIME_RATE_PCT + sba7aMaxVariableSpreadPct(loanAmount)).toFixed(2));
+}
 export const SBA_BUSINESS_AMORT_MONTHS = 120;
 export const SBA_REAL_ESTATE_AMORT_MONTHS = 300;
 export const SBA_MIN_EQUITY_INJECTION_PCT = 10;
@@ -40,7 +65,7 @@ export interface BlendedSba7aInput {
   equityInjectionPct?: number;
   /** Seller standby note % of total project cost (optional) */
   sellerNotePct?: number;
-  /** Annual interest rate % (defaults to WSJ Prime 7.50% + 2.75% = 10.25%) */
+  /** Annual interest rate % (defaults to WSJ Prime + SBA max spread for the loan size) */
   annualRatePct?: number;
   /** Whether the SBA guaranty fee is rolled into the financed principal (standard SBA practice = true) */
   financeGuarantyFee?: boolean;
@@ -118,10 +143,15 @@ export function calculateMaxSbaLoanPrincipalByMonths(
 }
 
 /**
- * Calculates exact SBA 7(a) upfront guaranty fee on the guaranteed portion of the loan
- * for maturities > 12 months per SBA SOP 50 10 schedule.
+ * SBA 7(a) upfront guaranty fee on the guaranteed portion, maturities > 12 months, FY2027
+ * schedule (SBA Information Notice 5000-881797). The $1,000,000 breakpoint applies to the
+ * guaranteed portion, not the loan: a $2,000,000 loan (75% = $1,500,000 guaranteed) pays
+ * 3.5% x $1,000,000 + 3.75% x $500,000 = $53,750.
  */
-export function calculateSba7aGuarantyFee(baseLoanAmount: number): SbaGuarantyFeeBreakdown {
+export function calculateSba7aGuarantyFee(
+  baseLoanAmount: number,
+  options: { feeWaiverEligible?: boolean } = {}
+): SbaGuarantyFeeBreakdown {
   const loan = Math.max(0, Math.round(Number.isFinite(baseLoanAmount) ? baseLoanAmount : 0));
   if (loan === 0) {
     return {
@@ -138,17 +168,16 @@ export function calculateSba7aGuarantyFee(baseLoanAmount: number): SbaGuarantyFe
   const guaranteedPortion = loan * guarantyShare;
 
   let fee = 0;
-  if (loan <= 150_000) {
+  if (options.feeWaiverEligible && loan <= 700_000) {
+    fee = 0;
+  } else if (loan <= 150_000) {
     fee = guaranteedPortion * 0.02;
   } else if (loan <= 700_000) {
     fee = guaranteedPortion * 0.03;
-  } else if (loan <= 1_000_000) {
-    fee = guaranteedPortion * 0.035;
   } else {
-    // 3.50% on guaranteed portion up to $1M ($750k guaranteed) + 3.75% on guaranteed portion above $1M
-    const firstMillionGuaranteed = 1_000_000 * 0.75;
-    const excessGuaranteed = Math.max(0, guaranteedPortion - firstMillionGuaranteed);
-    fee = firstMillionGuaranteed * 0.035 + excessGuaranteed * 0.0375;
+    const guaranteedUpToOneMillion = Math.min(guaranteedPortion, 1_000_000);
+    const guaranteedAboveOneMillion = Math.max(0, guaranteedPortion - 1_000_000);
+    fee = guaranteedUpToOneMillion * 0.035 + guaranteedAboveOneMillion * 0.0375;
   }
 
   const guarantyFeeUsd = Math.round(fee);
@@ -235,7 +264,9 @@ export function calculateBlendedSba7aAmortization(input: BlendedSba7aInput): Ble
   const annualRatePct = Number(
     Math.max(
       0,
-      Number.isFinite(input.annualRatePct) ? (input.annualRatePct as number) : SBA_7A_DEFAULT_RATE_PCT
+      Number.isFinite(input.annualRatePct)
+        ? (input.annualRatePct as number)
+        : sba7aMaxVariableRatePct(baseLoanPrincipalUsd)
     ).toFixed(2)
   );
   const spreadPct = Number(Math.max(0, annualRatePct - WSJ_PRIME_RATE_PCT).toFixed(2));

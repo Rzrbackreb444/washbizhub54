@@ -74,8 +74,10 @@ export interface SyncedCleanbiLocation {
   score: number;
   renterDensityPercent: number;
   medianHouseholdIncome: number;
-  competitorsWithin1_5Miles: number;
-  estimatedPopulation1Mile: number;
+  /** null until a live Google Places scan has run */
+  competitorsWithin1_5Miles: number | null;
+  /** null until live ACS 1-mile ring data has run */
+  estimatedPopulation1Mile: number | null;
   marketSignal: string;
   regionalBenchmarkMonthlyGross: number;
   regionalBenchmarkMonthlyRent: number;
@@ -334,9 +336,16 @@ export function deriveRegionalBenchmarks(gradeResult: FreeGradeResult): {
   const demandFactor =
     0.78 +
     Math.min(0.45, Math.max(0, (gradeResult.renterDensityPercent - 35) / 100)) +
-    Math.min(0.25, Math.max(0, (gradeResult.estimatedPopulation1Mile - 12_000) / 100_000));
+    // Unknown 1-mile population adds no demand lift (never assumed)
+    (gradeResult.estimatedPopulation1Mile === null
+      ? 0
+      : Math.min(0.25, Math.max(0, (gradeResult.estimatedPopulation1Mile - 12_000) / 100_000)));
 
-  const competitionDrag = Math.max(0.8, 1.06 - gradeResult.competitorsWithin1_5Miles * 0.045);
+  // Unknown competitor count applies no competition adjustment
+  const competitionDrag =
+    gradeResult.competitorsWithin1_5Miles === null
+      ? 1
+      : Math.max(0.8, 1.06 - gradeResult.competitorsWithin1_5Miles * 0.045);
   const regionalBenchmarkMonthlyGross =
     Math.round((24_500 * demandFactor * competitionDrag) / 500) * 500;
 

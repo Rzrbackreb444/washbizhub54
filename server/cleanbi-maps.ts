@@ -19,6 +19,12 @@ import {
   fetchTractDemographics,
   geocodeAddressWithCensus,
 } from './services/censusService.ts';
+import {
+  fetchTradeAreaDemographics,
+  ringFor,
+  type TradeAreaDemographics,
+} from './services/tradeAreaDemographics.ts';
+import { lookupCensusGeography, type CensusPointGeography } from './services/censusGeography.ts';
 import { getStateMarketCalibration } from '../shared/data/usMarketCalibration.ts';
 
 export interface GeoCoordinates {
@@ -54,6 +60,20 @@ export interface CleanbiLiveDataSources {
   censusAcs: boolean;
 }
 
+/**
+ * How precisely the address resolved. `area` means Google only matched a ZIP,
+ * city or region centroid, so radius counts and ring demographics describe the
+ * area around that centroid rather than a storefront.
+ */
+export type LocationPrecision = 'rooftop' | 'street' | 'place' | 'area' | 'census_street';
+
+export interface CompetitorScanMeta {
+  pagesFetched: number;
+  /** true when Google still had more results after the page limit (counts are a floor) */
+  capped: boolean;
+  serviceAreaOnlyExcluded: number;
+}
+
 export interface CleanbiLiveLookupResponse {
   enrichmentMode: CleanbiEnrichmentMode;
   statusMessage: string;
@@ -63,6 +83,12 @@ export interface CleanbiLiveLookupResponse {
   competitors: NearbyCompetitor[];
   gradeResult: FreeGradeResult;
   censusDemographics?: CensusDemographicsResult | null;
+  /** 1-mile and 3-mile ACS block-group trade-area demographics */
+  tradeArea?: TradeAreaDemographics | null;
+  /** Census geographies for the point (county, town, tract, block group) */
+  censusGeography?: CensusPointGeography | null;
+  locationPrecision?: LocationPrecision | null;
+  competitorScan?: CompetitorScanMeta | null;
   liveSources?: CleanbiLiveDataSources;
 }
 
@@ -81,10 +107,10 @@ interface RawNearbyPlace {
   userRatingCount?: number;
   businessStatus?: string;
   types?: string[];
+  pureServiceAreaBusiness?: boolean;
 }
 
 const EARTH_RADIUS_MILES = 3958.7613;
-const FIVE_MILES_IN_METERS = 8047.0;
 
 const NON_LAUNDROMAT_SERVICE_RE =
   /(\bcarpet\b|\bgutter\b|\binsulation\b|\bduct\b|\bpressure\s*wash|\broof\b|\bwindow\s*clean|\bjanitorial\b|\bmaid\b|\bhouse\s*clean|\bhome\s*clean|\boffice\s*clean|\bcommercial\s*clean|\bauto\s*detail|\bcar\s*wash|\bpest\b|\bplumb|\bhvac\b|\brestoration\b|\bchimney\b|\bpool\s*clean|\bjunk\b|\bhandyman\b|\bcontractor\b|\brug\s*clean|\bupholstery\b|\bcleaning\s*service|\buniform\s*rental|\blinen\s*supply|\bshoe\s*repair|\btailor|\balteration)/i;
@@ -166,14 +192,24 @@ export function bucketCompetitorsByRadius(
   origin: GeoCoordinates,
   rawPlaces: RawNearbyPlace[],
   options: BucketCompetitorsOptions = {}
-): { competitors: NearbyCompetitor[]; radiusCounts: CompetitorRadiusCounts } {
+): {
+  competitors: NearbyCompetitor[];
+  radiusCounts: CompetitorRadiusCounts;
+  serviceAreaOnlyExcluded: number;
+} {
   const competitors: NearbyCompetitor[] = [];
   const seenIds = new Set<string>();
   const subjectRadius = options.excludeSubjectRadiusMiles ?? 0.06;
   const subjectStreetNorm = normalizeStreetPrefix(options.subjectAddress);
+  let serviceAreaOnlyExcluded = 0;
 
   for (const place of rawPlaces) {
     if (place.businessStatus === 'CLOSED_PERMANENTLY') continue;
+    // Pickup-and-delivery-only operators have no storefront customers can walk into
+    if (place.pureServiceAreaBusiness === true) {
+      serviceAreaOnlyExcluded += 1;
+      continue;
+    }
     const lat = place.location?.latitude;
     const lng = place.location?.longitude;
     if (typeof lat !== 'number' || typeof lng !== 'number') continue;
@@ -221,7 +257,7 @@ export function bucketCompetitorsByRadius(
     within5Miles: competitors.length,
   };
 
-  return { competitors, radiusCounts };
+  return { competitors, radiusCounts, serviceAreaOnlyExcluded };
 }
 
 /**
@@ -233,14 +269,28 @@ export function computeEnrichedCleanbiGrade(
   baseGrade: FreeGradeResult,
   radiusCounts: CompetitorRadiusCounts | null,
   competitors: NearbyCompetitor[],
-  censusDemographics?: CensusDemographicsResult | null
+  censusDemographics?: CensusDemographicsResult | null,
+  tradeArea?: TradeAreaDemographics | null
 ): FreeGradeResult {
-  const renterDensityPercent = censusDemographics
-    ? Math.round(censusDemographics.renterOccupiedPct)
-    : baseGrade.renterDensityPercent;
-  const medianHouseholdIncome = censusDemographics
-    ? censusDemographics.medianHouseholdIncome
-    : baseGrade.medianHouseholdIncome;
+  // Demand inputs, best source first: 1-mile ACS block-group ring, then the store's census tract,
+  // then the state benchmark baked into the base grade.
+  const ring1 = ringFor(tradeArea, 1);
+  const ringRenter = ring1?.renterOccupiedPct ?? null;
+  const ringIncome = ring1?.medianHouseholdIncome ?? null;
+  const renterDensityPercent =
+    ringRenter !== null
+      ? Math.round(ringRenter)
+      : censusDemographics
+        ? Math.round(censusDemographics.renterOccupiedPct)
+        : baseGrade.renterDensityPercent;
+  const medianHouseholdIncome =
+    ringIncome !== null
+      ? ringIncome
+      : censusDemographics
+        ? censusDemographics.medianHouseholdIncome
+        : baseGrade.medianHouseholdIncome;
+  const population1Mile = ring1 && ring1.population > 0 ? ring1.population : null;
+  const demandIsLive = ring1 !== null || Boolean(censusDemographics);
 
   const competitorsWithin1_5Miles = radiusCounts
     ? competitors.filter((c) => c.distanceMiles <= 1.5).length
@@ -297,6 +347,9 @@ export function computeEnrichedCleanbiGrade(
     else if (radiusCounts.within1Mile <= 2 && radiusCounts.within3Miles <= 7) score += 7;
     else if (radiusCounts.within1Mile <= 4) score += 1;
     else score -= 5;
+  } else if (competitorsWithin1_5Miles === null) {
+    // No live competitor scan: neutral (no points either way)
+    score += 4;
   } else if (competitorsWithin1_5Miles <= 2) {
     score += 8;
   } else if (competitorsWithin1_5Miles <= 4) {
@@ -305,17 +358,20 @@ export function computeEnrichedCleanbiGrade(
     score -= 2;
   }
 
+  // Real 1-mile population from ACS block groups; no points when it is unknown
   const popTarget = stateCal?.marketArchetype === 'rural_regional' ? 14_000 : 24_000;
-  if (baseGrade.estimatedPopulation1Mile >= popTarget) score += 4;
-  else if (baseGrade.estimatedPopulation1Mile >= Math.round(popTarget * 0.75)) score += 2;
+  if (population1Mile !== null && population1Mile >= popTarget) score += 4;
+  else if (population1Mile !== null && population1Mile >= Math.round(popTarget * 0.75)) score += 2;
 
   const clampedScore = Math.max(55, Math.min(96, score));
   const grade = scoreToFreeGrade(clampedScore);
 
   const closest = competitors[0];
-  const tractSuffix = censusDemographics
-    ? ` Live ${censusDemographics.vintage} Tract ${censusDemographics.tractFips}: ${censusDemographics.renterOccupiedPct.toFixed(1)}% renters, $${censusDemographics.medianHouseholdIncome.toLocaleString('en-US')} median income.`
-    : '';
+  const tractSuffix = ring1
+    ? ` ${tradeArea?.vintageLabel ?? 'ACS'} 1-mile ring: ${ring1.population.toLocaleString('en-US')} residents, ${ring1.renterOccupiedPct ?? '?'}% renters, ${ring1.medianHouseholdIncome !== null ? `$${ring1.medianHouseholdIncome.toLocaleString('en-US')}${ring1.medianHouseholdIncomeIsTopCoded ? '+' : ''}` : 'n/a'} median income.`
+    : censusDemographics
+      ? ` ${censusDemographics.vintage} Tract ${censusDemographics.tractFips}: ${censusDemographics.renterOccupiedPct.toFixed(1)}% renters, $${censusDemographics.medianHouseholdIncome.toLocaleString('en-US')} median income.`
+      : '';
 
   const marketSignal = radiusCounts
     ? (radiusCounts.within1Mile <= 1
@@ -341,6 +397,8 @@ export function computeEnrichedCleanbiGrade(
     renterDensityPercent,
     medianHouseholdIncome,
     competitorsWithin1_5Miles,
+    estimatedPopulation1Mile: population1Mile ?? baseGrade.estimatedPopulation1Mile,
+    dataBasis: demandIsLive || radiusCounts ? 'live' : baseGrade.dataBasis,
     marketSignal,
     verifyNext,
   };
@@ -350,10 +408,39 @@ interface SingleKeyMapsAttempt {
   ok: boolean;
   coordinates: GeoCoordinates | null;
   formattedAddress: string;
+  precision: LocationPrecision | null;
   competitors: NearbyCompetitor[];
   radiusCounts: CompetitorRadiusCounts | null;
+  scan: CompetitorScanMeta | null;
   errorMessage: string;
   retryableAuthError: boolean;
+}
+
+const PLACES_FIELD_MASK =
+  'places.id,places.displayName,places.formattedAddress,places.location,places.rating,places.userRatingCount,places.businessStatus,places.types,places.pureServiceAreaBusiness,nextPageToken';
+const MAX_PLACES_PAGES = 3; // Google returns at most 60 results (3 pages of 20)
+
+/**
+ * Bounding rectangle that contains a circle of `radiusMiles` (Text Search only
+ * accepts rectangles as a hard restriction; distances are filtered exactly afterwards).
+ */
+export function boundingRectangle(center: GeoCoordinates, radiusMiles: number) {
+  const dLat = radiusMiles / 69.0;
+  const dLng = radiusMiles / (69.172 * Math.max(0.01, Math.cos((center.lat * Math.PI) / 180)));
+  return {
+    low: { latitude: center.lat - dLat, longitude: center.lng - dLng },
+    high: { latitude: center.lat + dLat, longitude: center.lng + dLng },
+  };
+}
+
+function precisionFromGoogleGeocode(locationType: string | undefined, types: string[] | undefined): LocationPrecision {
+  const t = new Set(types ?? []);
+  if (t.has('street_address') || t.has('premise') || t.has('subpremise') || t.has('establishment')) {
+    return locationType === 'ROOFTOP' ? 'rooftop' : 'street';
+  }
+  if (locationType === 'ROOFTOP') return 'rooftop';
+  if (locationType === 'RANGE_INTERPOLATED') return 'street';
+  return 'area';
 }
 
 async function attemptGoogleMapsWithKey(
@@ -375,6 +462,7 @@ async function attemptGoogleMapsWithKey(
   let lat: number | undefined;
   let lng: number | undefined;
   let formattedAddress = baseFormattedAddress;
+  let precision: LocationPrecision | null = null;
   let geocodeStatus = '';
   let geocodeErrorMessage = '';
 
@@ -384,7 +472,8 @@ async function attemptGoogleMapsWithKey(
       error_message?: string;
       results?: Array<{
         formatted_address?: string;
-        geometry?: { location?: { lat?: number; lng?: number } };
+        types?: string[];
+        geometry?: { location?: { lat?: number; lng?: number }; location_type?: string };
       }>;
     };
     geocodeStatus = geocodeJson.status || '';
@@ -394,6 +483,7 @@ async function attemptGoogleMapsWithKey(
       lat = topGeo.geometry.location.lat;
       lng = topGeo.geometry.location.lng;
       formattedAddress = topGeo.formatted_address?.trim() || baseFormattedAddress;
+      precision = precisionFromGoogleGeocode(topGeo.geometry.location_type, topGeo.types);
     }
   } else {
     geocodeStatus = `HTTP_${geocodeResp.status}`;
@@ -413,7 +503,7 @@ async function attemptGoogleMapsWithKey(
         },
         body: JSON.stringify({
           textQuery: cleanedAddress,
-          maxResultCount: 1,
+          pageSize: 1,
           regionCode: 'US',
         }),
       }
@@ -434,6 +524,7 @@ async function attemptGoogleMapsWithKey(
         lat = first.location.latitude;
         lng = first.location.longitude;
         formattedAddress = first.formattedAddress?.trim() || baseFormattedAddress;
+        precision = 'place';
       }
     } else {
       placesGeoErr = (await geoFallbackResp.text().catch(() => '')).slice(0, 200);
@@ -448,8 +539,10 @@ async function attemptGoogleMapsWithKey(
       ok: false,
       coordinates: null,
       formattedAddress: baseFormattedAddress,
+      precision: null,
       competitors: [],
       radiusCounts: null,
+      scan: null,
       errorMessage: combinedMsg,
       retryableAuthError:
         geocodeStatus === 'REQUEST_DENIED' ||
@@ -460,53 +553,65 @@ async function attemptGoogleMapsWithKey(
 
   const coordinates: GeoCoordinates = { lat, lng };
 
-  // 2. Query Places API (New) Text Search for laundromats within 5 miles (8,047 meters)
-  const placesResp = await fetchImpl(
-    'https://places.googleapis.com/v1/places:searchText',
-    {
+  // 2. Places API (New) Text Search for laundromats, restricted to a box around the 5-mile circle,
+  //    nearest first, following page tokens so dense metros are not capped at 20 stores.
+  const rawPlaces: RawNearbyPlace[] = [];
+  let pageToken: string | undefined;
+  let pagesFetched = 0;
+  let capped = false;
+  const restriction = { rectangle: boundingRectangle(coordinates, 5) };
+
+  while (pagesFetched < MAX_PLACES_PAGES) {
+    const placesResp = await fetchImpl('https://places.googleapis.com/v1/places:searchText', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         'X-Goog-Api-Key': key,
-        'X-Goog-FieldMask':
-          'places.id,places.displayName,places.formattedAddress,places.location,places.rating,places.userRatingCount,places.businessStatus,places.types',
+        'X-Goog-FieldMask': PLACES_FIELD_MASK,
       },
       body: JSON.stringify({
         textQuery: 'laundromat',
-        maxResultCount: 20,
+        pageSize: 20,
         rankPreference: 'DISTANCE',
-        locationBias: {
-          circle: {
-            center: { latitude: lat, longitude: lng },
-            radius: FIVE_MILES_IN_METERS,
-          },
-        },
+        regionCode: 'US',
+        locationRestriction: restriction,
+        ...(pageToken ? { pageToken } : {}),
       }),
-    }
-  );
+    });
 
-  if (!placesResp.ok) {
-    const errSnippet = (await placesResp.text().catch(() => '')).slice(0, 200);
-    return {
-      ok: false,
-      coordinates,
-      formattedAddress,
-      competitors: [],
-      radiusCounts: null,
-      errorMessage: `Address geocoded, but Google Places API (New) returned HTTP ${placesResp.status}${
-        errSnippet ? `: ${errSnippet}` : ''
-      }`,
-      retryableAuthError: placesResp.status === 403 || /disabled|denied|permission/i.test(errSnippet),
-    };
+    if (!placesResp.ok) {
+      if (pagesFetched > 0) {
+        // Keep what we have; mark the count as a floor
+        capped = true;
+        break;
+      }
+      const errSnippet = (await placesResp.text().catch(() => '')).slice(0, 200);
+      return {
+        ok: false,
+        coordinates,
+        formattedAddress,
+        precision,
+        competitors: [],
+        radiusCounts: null,
+        scan: null,
+        errorMessage: `Address geocoded, but Google Places API (New) returned HTTP ${placesResp.status}${
+          errSnippet ? `: ${errSnippet}` : ''
+        }`,
+        retryableAuthError: placesResp.status === 403 || /disabled|denied|permission/i.test(errSnippet),
+      };
+    }
+
+    const placesJson = (await placesResp.json()) as { places?: RawNearbyPlace[]; nextPageToken?: string };
+    pagesFetched += 1;
+    rawPlaces.push(...(placesJson.places ?? []));
+    pageToken = placesJson.nextPageToken || undefined;
+    if (!pageToken) break;
+    if (pagesFetched >= MAX_PLACES_PAGES) capped = true;
   }
 
-  const placesJson = (await placesResp.json()) as {
-    places?: RawNearbyPlace[];
-  };
-
-  const { competitors, radiusCounts } = bucketCompetitorsByRadius(
+  const { competitors, radiusCounts, serviceAreaOnlyExcluded } = bucketCompetitorsByRadius(
     coordinates,
-    placesJson.places ?? [],
+    rawPlaces,
     { subjectAddress: formattedAddress }
   );
 
@@ -514,8 +619,10 @@ async function attemptGoogleMapsWithKey(
     ok: true,
     coordinates,
     formattedAddress,
+    precision,
     competitors,
     radiusCounts,
+    scan: { pagesFetched, capped, serviceAreaOnlyExcluded },
     errorMessage: '',
     retryableAuthError: false,
   };
@@ -551,6 +658,7 @@ export async function runLiveCleanbiLookup(
   let lastMapsError = '';
   let fallbackCoordinates: GeoCoordinates | null = null;
   let fallbackFormattedAddress = baseGrade.normalizedAddress;
+  let fallbackPrecision: LocationPrecision | null = null;
 
   for (const key of candidateKeys) {
     try {
@@ -568,6 +676,7 @@ export async function runLiveCleanbiLookup(
       if (attempt.coordinates) {
         fallbackCoordinates = attempt.coordinates;
         fallbackFormattedAddress = attempt.formattedAddress;
+        fallbackPrecision = attempt.precision;
       }
       if (!attempt.retryableAuthError) {
         break;
@@ -579,31 +688,51 @@ export async function runLiveCleanbiLookup(
     }
   }
 
-  // Resolve coordinates even if Maps failed/unconfigured via free U.S. Census Address Geocoder
+  // Resolve coordinates even if Maps failed/unconfigured via the free U.S. Census Address Geocoder
   let coordinates = mapsSuccess?.coordinates ?? fallbackCoordinates;
   let formattedAddress = mapsSuccess?.formattedAddress ?? fallbackFormattedAddress;
+  let locationPrecision: LocationPrecision | null = mapsSuccess?.precision ?? fallbackPrecision;
 
-  if (!coordinates && censusApiKey) {
+  if (!coordinates) {
     const censusGeo = await geocodeAddressWithCensus(cleaned, { fetchImpl });
     if (censusGeo) {
       coordinates = { lat: censusGeo.lat, lng: censusGeo.lng };
       formattedAddress = censusGeo.formattedAddress || formattedAddress;
+      locationPrecision = 'census_street';
     }
   }
 
-  // Pull live U.S. Census ACS 5-Year tract demographics whenever coordinates + CENSUS_API_KEY exist
+  // Census geography (county/town/tract/block group), trade-area rings and the tract profile, in parallel
   let censusDemographics: CensusDemographicsResult | null = null;
-  if (coordinates && censusApiKey) {
-    try {
-      const res = await fetchTractDemographics(coordinates.lat, coordinates.lng, {
-        apiKey: censusApiKey,
-        fetchImpl,
-      });
-      censusDemographics = res.data;
-    } catch {
-      censusDemographics = null;
+  let tradeArea: TradeAreaDemographics | null = null;
+  let censusGeography: CensusPointGeography | null = null;
+  if (coordinates) {
+    const point = coordinates;
+    censusGeography = await lookupCensusGeography(point.lat, point.lng, { fetchImpl });
+    if (censusApiKey) {
+      const [tractSettled, ringSettled] = await Promise.allSettled([
+        fetchTractDemographics(point.lat, point.lng, { apiKey: censusApiKey, fetchImpl }),
+        fetchTradeAreaDemographics(point.lat, point.lng, {
+          apiKey: censusApiKey,
+          fetchImpl,
+          subjectBlockGroupGeoid: censusGeography?.blockGroupGeoid ?? null,
+        }),
+      ]);
+      censusDemographics = tractSettled.status === 'fulfilled' ? tractSettled.value.data : null;
+      tradeArea = ringSettled.status === 'fulfilled' ? ringSettled.value : null;
     }
   }
+
+  const ring1 = ringFor(tradeArea, 1);
+  const demandMsg = ring1
+    ? ` + ${tradeArea?.vintageLabel} 1-mile ring (${ring1.population.toLocaleString('en-US')} residents, ${ring1.renterOccupiedPct ?? '?'}% renters, ${ring1.medianHouseholdIncome !== null ? `$${ring1.medianHouseholdIncome.toLocaleString('en-US')}` : 'n/a'} median income)`
+    : censusDemographics
+      ? ` + ${censusDemographics.vintage} Census tract (${censusDemographics.renterOccupiedPct.toFixed(1)}% renters, $${censusDemographics.medianHouseholdIncome.toLocaleString('en-US')} income)`
+      : '';
+  const precisionNote =
+    locationPrecision === 'area'
+      ? ' Address matched only to an area centroid (ZIP/city), so radius figures describe that area, not a storefront.'
+      : '';
 
   if (mapsSuccess) {
     const enrichedGrade = computeEnrichedCleanbiGrade(
@@ -611,72 +740,77 @@ export async function runLiveCleanbiLookup(
       baseGrade,
       mapsSuccess.radiusCounts,
       mapsSuccess.competitors,
-      censusDemographics
+      censusDemographics,
+      tradeArea
     );
-
-    const censusMsg = censusDemographics
-      ? ` + Live ${censusDemographics.vintage} Census ACS (${censusDemographics.renterOccupiedPct.toFixed(1)}% renters, $${censusDemographics.medianHouseholdIncome.toLocaleString('en-US')} income)`
-      : '';
+    const capNote = mapsSuccess.scan?.capped ? ' (Google result limit reached; counts are a minimum)' : '';
 
     return {
       enrichmentMode: 'live_google_maps',
-      statusMessage: `Verified via Google Maps Geocoding & Places API (New): ${mapsSuccess.radiusCounts!.within1Mile} within 1 mi · ${mapsSuccess.radiusCounts!.within3Miles} within 3 mi · ${mapsSuccess.radiusCounts!.within5Miles} within 5 mi${censusMsg}.`,
+      statusMessage: `Verified via Google Maps Geocoding & Places API (New): ${mapsSuccess.radiusCounts!.within1Mile} within 1 mi · ${mapsSuccess.radiusCounts!.within3Miles} within 3 mi · ${mapsSuccess.radiusCounts!.within5Miles} within 5 mi${capNote}${demandMsg}.${precisionNote}`,
       formattedAddress,
       coordinates,
       radiusCounts: mapsSuccess.radiusCounts,
       competitors: mapsSuccess.competitors,
       gradeResult: enrichedGrade,
       censusDemographics,
+      tradeArea,
+      censusGeography,
+      locationPrecision,
+      competitorScan: mapsSuccess.scan,
       liveSources: {
         googleMaps: true,
-        censusAcs: Boolean(censusDemographics),
+        censusAcs: Boolean(censusDemographics || tradeArea),
       },
     };
   }
 
-  const enrichedFallbackGrade = censusDemographics
-    ? computeEnrichedCleanbiGrade(
-        formattedAddress,
-        baseGrade,
-        null,
-        [],
-        censusDemographics
-      )
-    : { ...baseGrade, normalizedAddress: formattedAddress };
+  const enrichedFallbackGrade =
+    censusDemographics || tradeArea
+      ? computeEnrichedCleanbiGrade(formattedAddress, baseGrade, null, [], censusDemographics, tradeArea)
+      : { ...baseGrade, normalizedAddress: formattedAddress };
 
   if (candidateKeys.length === 0) {
     return {
       enrichmentMode: 'fallback_no_key',
-      statusMessage: censusDemographics
-        ? `GOOGLE_MAPS_API_KEY is not configured on the server; scored with live ${censusDemographics.vintage} U.S. Census ACS tract demographics.`
-        : 'GOOGLE_MAPS_API_KEY is not configured on the server. Showing baseline CLEANBI™ address estimate; configure GOOGLE_MAPS_API_KEY to enable live geocoding and 1/3/5-mile competitor verification.',
+      statusMessage: demandMsg
+        ? `GOOGLE_MAPS_API_KEY is not configured on the server; competitor counts are unavailable. Scored with${demandMsg.replace(/^ \+/, '')}.`
+        : 'GOOGLE_MAPS_API_KEY is not configured on the server. Showing the state benchmark grade; configure GOOGLE_MAPS_API_KEY to enable live geocoding and 1/3/5-mile competitor verification.',
       formattedAddress,
       coordinates,
       radiusCounts: null,
       competitors: [],
       gradeResult: enrichedFallbackGrade,
       censusDemographics,
+      tradeArea,
+      censusGeography,
+      locationPrecision,
+      competitorScan: null,
       liveSources: {
         googleMaps: false,
-        censusAcs: Boolean(censusDemographics),
+        censusAcs: Boolean(censusDemographics || tradeArea),
       },
     };
   }
 
   return {
     enrichmentMode: 'fallback_api_error',
-    statusMessage: censusDemographics
-      ? `${lastMapsError}. Scored using live ${censusDemographics.vintage} U.S. Census ACS tract demographics.`
-      : `${lastMapsError}. Showing baseline CLEANBI™ estimate.`,
+    statusMessage: demandMsg
+      ? `${lastMapsError}. Competitor counts are unavailable; scored with${demandMsg.replace(/^ \+/, '')}.`
+      : `${lastMapsError}. Showing the state benchmark grade.`,
     formattedAddress,
     coordinates,
     radiusCounts: null,
     competitors: [],
     gradeResult: enrichedFallbackGrade,
     censusDemographics,
+    tradeArea,
+    censusGeography,
+    locationPrecision,
+    competitorScan: null,
     liveSources: {
       googleMaps: false,
-      censusAcs: Boolean(censusDemographics),
+      censusAcs: Boolean(censusDemographics || tradeArea),
     },
   };
 }

@@ -19,12 +19,13 @@ import {
 } from '../../shared/data/usMarketCalibration.ts';
 import { runLiveDealDossierRecon, parseUsAddressParts } from '../dossier-recon.ts';
 import { fetchCommercialUtilityRates } from '../services/eiaUtilityService.ts';
+import { resolveMapsApiKeyCandidates } from '../cleanbi-maps.ts';
+import { fetchDriveTime, type DriveTimeResult } from '../services/driveTime.ts';
 import { evaluateAddressFreeGrade } from '../../src/engines/cleanbi-free-grade.ts';
 import { cleanbiCompositeScore, cleanbiLetterGrade } from '../../shared/utils/cleanbiComposite.ts';
 import { detectBuildingFormatAndSqFt } from '../../shared/schemas/dealScout.ts';
 
 const ENRICH_CACHE_TTL_MS = 15 * 60 * 1000; // 15 minutes
-const DISTANCE_MATRIX_TIMEOUT_MS = 4_500;
 const GEMINI_TIMEOUT_MS = 7_500;
 const GEMINI_QUOTA_COOLDOWN_MS = 15 * 60 * 1000; // Avoid hammering depleted billing keys
 const GEMINI_MODEL = 'gemini-2.5-flash';
@@ -164,71 +165,6 @@ function buildStateDemandTelemetry(rawState?: string, rawCity?: string) {
 function clamp(val: number, min: number, max: number): number {
   if (!Number.isFinite(val)) return min;
   return Math.min(max, Math.max(min, val));
-}
-
-function getMapsApiKey(): string {
-  return (
-    process.env.GOOGLE_MAPS_API_KEY?.trim() ||
-    process.env.VITE_GOOGLE_MAPS_API_KEY?.trim() ||
-    ''
-  );
-}
-
-interface DistanceMatrixResult {
-  driveMinutes: number | null;
-  driveMiles: number | null;
-  live: boolean;
-}
-
-async function fetchDistanceMatrixDriveTime(
-  origin: { lat: number; lng: number },
-  dest: { lat: number; lng: number },
-  apiKey: string,
-  fetchImpl: typeof fetch = fetch
-): Promise<DistanceMatrixResult> {
-  if (!apiKey) {
-    return { driveMinutes: null, driveMiles: null, live: false };
-  }
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), DISTANCE_MATRIX_TIMEOUT_MS);
-  try {
-    const params = new URLSearchParams({
-      origins: `${origin.lat},${origin.lng}`,
-      destinations: `${dest.lat},${dest.lng}`,
-      mode: 'driving',
-      units: 'imperial',
-      key: apiKey,
-    });
-    const resp = await fetchImpl(
-      `https://maps.googleapis.com/maps/api/distancematrix/json?${params.toString()}`,
-      { signal: controller.signal }
-    );
-    if (!resp.ok) return { driveMinutes: null, driveMiles: null, live: false };
-    const json = (await resp.json()) as {
-      status?: string;
-      rows?: Array<{
-        elements?: Array<{
-          status?: string;
-          duration?: { value?: number };
-          distance?: { value?: number };
-        }>;
-      }>;
-    };
-    const elem = json.rows?.[0]?.elements?.[0];
-    if (json.status === 'OK' && elem?.status === 'OK' && typeof elem.duration?.value === 'number') {
-      const driveMinutes = Math.max(1, Math.round(elem.duration.value / 60));
-      const driveMiles =
-        typeof elem.distance?.value === 'number'
-          ? Number((elem.distance.value / 1609.344).toFixed(1))
-          : null;
-      return { driveMinutes, driveMiles, live: true };
-    }
-    return { driveMinutes: null, driveMiles: null, live: false };
-  } catch {
-    return { driveMinutes: null, driveMiles: null, live: false };
-  } finally {
-    clearTimeout(timer);
-  }
 }
 
 function estimateBenchmarkRentPerSqFt(state: string, medianIncome: number): number {
@@ -455,7 +391,9 @@ export async function runSilentBovEnrichment(
     basePayload = cachedBase.payload;
     wasCached = true;
   } else {
-    const mapsKey = getMapsApiKey();
+    // Every configured Maps key, tried in order: one key can be restricted while another works
+    const mapsKeys = resolveMapsApiKeyCandidates();
+    const mapsKey = mapsKeys[0] ?? '';
     const baseline = evaluateAddressFreeGrade(cleanAddr);
     const initialState = extractUsStateCode(cleanAddr) ?? parseUsAddressParts(cleanAddr).state;
     const hasPerplexityKey = Boolean(process.env.PERPLEXITY_API_KEY?.trim());
@@ -466,6 +404,7 @@ export async function runSilentBovEnrichment(
         cleanAddr,
         {
           googleMapsApiKey: mapsKey,
+          googleMapsApiKeys: mapsKeys,
           streetViewStaticApiKey: process.env.STREET_VIEW_STATIC_API_KEY?.trim() || mapsKey,
           mapsStaticApiKey: process.env.MAPS_STATIC_API_KEY?.trim() || mapsKey,
           aerialViewApiKey: process.env.AERIAL_VIEW_API_KEY?.trim() || mapsKey,
@@ -473,7 +412,8 @@ export async function runSilentBovEnrichment(
           censusApiKey: process.env.CENSUS_API_KEY?.trim(),
           hudApiKey: process.env.HUD_API_KEY?.trim(),
           walkScoreApiKey: process.env.WALK_SCORE_API_KEY?.trim(),
-          utilityRateApiKey: process.env.UTILITY_RATE_API_KEY?.trim(),
+          utilityRateApiKey: (process.env.UTILITY_RATE_API_KEY || process.env.NREL_API_KEY || '').trim(),
+          attomApiKey: process.env.ATTOM_API_KEY?.trim(),
           perplexityApiKey: process.env.PERPLEXITY_API_KEY?.trim(),
         },
         { includePerplexityResearch: hasPerplexityKey, fetchImpl }
@@ -525,25 +465,27 @@ export async function runSilentBovEnrichment(
       .sort((a, b) => a.distanceMiles - b.distanceMiles);
     const nearestTopRival = topRatedRivals[0] ?? competitors[0] ?? null;
 
-    let distanceResult: DistanceMatrixResult = { driveMinutes: null, driveMiles: null, live: false };
+    let distanceResult: DriveTimeResult = { driveMinutes: null, driveMiles: null, live: false, provider: null };
     if (
       recon?.coordinates &&
       nearestTopRival &&
       Number.isFinite(nearestTopRival.lat) &&
       Number.isFinite(nearestTopRival.lng) &&
-      mapsKey
+      mapsKeys.length > 0
     ) {
-      distanceResult = await fetchDistanceMatrixDriveTime(
+      distanceResult = await fetchDriveTime(
         recon.coordinates,
         { lat: nearestTopRival.lat, lng: nearestTopRival.lng },
-        mapsKey,
+        mapsKeys,
         fetchImpl
       );
     }
 
     const telemetryRows: BovTelemetryRow[] = [];
     let liveProvidersCount = 0;
-    const totalProvidersChecked = 10; // Maps Places/Distance, Census, HUD SAFMR, Walk Score, Aerial 3D/Street, NREL/EIA Utility, Google Solar Footprint, Google Solar Offset, Perplexity Sonar, Gemini
+    // Maps Places/Routes, Census, HUD FMR, Walk Score, Aerial/Street View, EIA rates, Solar offset,
+    // Solar footprint, ATTOM records, FEMA flood zone, FHWA traffic counts, Perplexity Sonar, Gemini
+    const totalProvidersChecked = 13;
 
     // ------------------------------------------------------------------
     // INDEX 1: Demand & Pricing Power (Census ACS + HUD SAFMR + Walk Score)
@@ -556,15 +498,20 @@ export async function runSilentBovEnrichment(
     if (hudData && (hudData.twoBr || hudData.oneBr)) liveProvidersCount += 1;
     if (walkData && typeof walkData.walkScore === 'number') liveProvidersCount += 1;
 
+    // 1-mile ACS block-group ring when live; otherwise the state averages (labeled as such)
     const renterPct = censusData?.renterOccupiedPercent ?? baseline.renterDensityPercent;
-    const medianIncome = censusData?.medianHouseholdIncome ?? baseline.medianHouseholdIncome;
+    const medianIncome =
+      censusData && censusData.medianHouseholdIncome > 0
+        ? censusData.medianHouseholdIncome
+        : baseline.medianHouseholdIncome;
+    const population1Mile = censusData && censusData.totalPopulation > 0 ? censusData.totalPopulation : null;
+    const population3Mile = censusData?.population3Mile ?? null;
+    const multifamily5PlusPct = censusData?.multifamily5PlusPct ?? null;
+    const demographicsVintage = censusData?.datasetYear ?? 'State benchmark';
     const walkScore = walkData?.walkScore ?? null;
     const transitScore = walkData?.transitScore ?? null;
     const walkDescription =
       walkData?.walkDescription || (walkScore !== null ? 'Verified Walk Score' : 'Metro benchmark');
-    const drive5MinPopulation = censusData?.totalPopulation
-      ? Math.round(censusData.totalPopulation * 1.15)
-      : Math.round(baseline.estimatedPopulation1Mile * 2.1);
 
     const hudOneBrFmr = hudData?.oneBr ?? null;
     const hudTwoBrFmr = hudData?.twoBr ?? null;
@@ -590,13 +537,13 @@ export async function runSilentBovEnrichment(
 
     const catchmentLiveSources: string[] = [];
     if (censusData) catchmentLiveSources.push('U.S. Census ACS');
-    if (hudLive) catchmentLiveSources.push('HUD SAFMR');
+    if (hudLive) catchmentLiveSources.push('HUD FMR');
     if (walkData && walkScore !== null) catchmentLiveSources.push('Walk Score');
 
     // Dual-Mode Nationwide Catchment Scoring (50 States + DC):
     // - Urban Pedestrian Mode (walkScore >= 65): weights walkability, transit, and dense renter ratio.
     // - Suburban / Regional Drive-Up Mode (walkScore < 65 or null): calibrates renter share against
-    //   the state's own renter baseline + 5-min drive-time population so strip-center laundromats in
+    //   the state's own renter baseline + 1-mile ACS population so strip-center laundromats in
     //   Midwest, South, Mountain West, and rural markets score accurately alongside coastal cities.
     const isUrbanPedestrian = walkScore !== null && walkScore >= 65;
     const hudPricingSubScore =
@@ -621,8 +568,11 @@ export async function runSilentBovEnrichment(
     } else {
       const targetSuburbanRenter = clamp(stateRenterBase + 8, 38, 56);
       const suburbanRenterSubScore = clamp((renterPct / targetSuburbanRenter) * 40, 15, 40);
-      const drivePopTarget = stateCal?.marketArchetype === 'rural_regional' ? 16_000 : 24_000;
-      const drivePopSubScore = clamp((drive5MinPopulation / drivePopTarget) * 24, 10, 24);
+      // Rule of thumb: a self-serve store wants ~12,000+ residents within 1 mile (5,000+ in rural markets).
+      // Unknown population scores the midpoint rather than an assumed figure.
+      const popTarget1Mile = stateCal?.marketArchetype === 'rural_regional' ? 5_000 : 12_000;
+      const drivePopSubScore =
+        population1Mile === null ? 17 : clamp((population1Mile / popTarget1Mile) * 24, 10, 24);
       const driveIngressBonus = walkScore !== null && walkScore >= 45 ? 4 : 2;
       catchmentIndexScore = Math.round(
         clamp(
@@ -639,15 +589,17 @@ export async function runSilentBovEnrichment(
 
     telemetryRows.push({
       provider: 'U.S. Census ACS',
-      signal: 'Renter Density & Household Income',
-      value: `${Math.round(renterPct)}% renters · $${Math.round(medianIncome).toLocaleString()} median · ${drive5MinPopulation.toLocaleString()} 5-min pop`,
+      signal: 'Renter Density, Income & Population (1 & 3 mi)',
+      value: censusData
+        ? `1 mi: ${population1Mile?.toLocaleString() ?? 'N/A'} residents · ${Math.round(renterPct)}% renters · $${Math.round(medianIncome).toLocaleString()} median${multifamily5PlusPct !== null ? ` · ${multifamily5PlusPct}% in 5+ unit buildings` : ''}${population3Mile !== null ? ` | 3 mi: ${population3Mile.toLocaleString()} residents` : ''} (${demographicsVintage})`
+        : `State averages: ${Math.round(renterPct)}% renters · $${Math.round(medianIncome).toLocaleString()} median (no address-level Census data)`,
       status: censusData ? 'live' : 'benchmark',
     });
     telemetryRows.push({
-      provider: 'HUD SAFMR',
+      provider: 'HUD Fair Market Rent',
       signal: '1BR/2BR Fair Market Rent (Vend Ceiling)',
       value: hudLive
-        ? `${hudOneBrFmr ? `$${hudOneBrFmr.toLocaleString()}` : '—'} 1BR · ${hudTwoBrFmr ? `$${hudTwoBrFmr.toLocaleString()}` : '—'} 2BR (${vendPriceCeilingIndex} vend ceiling)`
+        ? `${hudOneBrFmr ? `$${hudOneBrFmr.toLocaleString()}` : 'N/A'} 1BR · ${hudTwoBrFmr ? `$${hudTwoBrFmr.toLocaleString()}` : 'N/A'} 2BR, ${hudAreaName ?? 'local area'} (${vendPriceCeilingIndex} vend ceiling)`
         : `${vendPriceCeilingIndex} vend ceiling · ${wdfDemandTier} WDF tier (income proxy)`,
       status: hudLive ? 'live' : 'benchmark',
     });
@@ -671,20 +623,22 @@ export async function runSilentBovEnrichment(
     if (placesLive || distanceResult.live) liveProvidersCount += 1;
     if (aerialData || streetData) liveProvidersCount += 1;
 
-    const radiusCounts = recon?.cleanbi?.radiusCounts;
-    const competitorsWithin1Mile = placesLive
+    const radiusCounts = recon?.cleanbi?.radiusCounts ?? null;
+    const competitorCountsCapped = Boolean(recon?.cleanbi?.competitorScan?.capped);
+    // Live Google Places counts only. With no scan the counts stay null and the index stays neutral.
+    const competitorsWithin1Mile: number | null = placesLive
       ? (radiusCounts?.within1Mile ?? competitors.filter((c) => c.distanceMiles <= 1.0).length)
-      : Math.max(0, baseline.competitorsWithin1_5Miles - 1);
-    const competitors15 = placesLive
+      : null;
+    const competitors15: number | null = placesLive
       ? competitors.filter((c) => c.distanceMiles <= 1.5).length
-      : baseline.competitorsWithin1_5Miles;
-    const competitorsWithin3Miles = placesLive
+      : null;
+    const competitorsWithin3Miles: number | null = placesLive
       ? (radiusCounts?.within3Miles ?? competitors.filter((c) => c.distanceMiles <= 3.0).length)
-      : baseline.competitorsWithin1_5Miles + 2;
-    const competitorsWithin5Miles = placesLive
+      : null;
+    const competitorsWithin5Miles: number | null = placesLive
       ? (radiusCounts?.within5Miles ?? competitors.length)
-      : baseline.competitorsWithin1_5Miles + 5;
-    const totalNearby = placesLive ? competitors.length : competitorsWithin5Miles;
+      : null;
+    const totalNearby: number | null = placesLive ? competitors.length : null;
 
     const ratedCompetitors = competitors.filter(
       (c) => typeof c.rating === 'number' && Number.isFinite(c.rating) && c.rating > 0
@@ -699,40 +653,46 @@ export async function runSilentBovEnrichment(
           )
         : null;
 
-    const nearestDriveMin =
-      distanceResult.driveMinutes ??
-      (nearestTopRival ? Math.max(2, Math.round(nearestTopRival.distanceMiles * 2.6)) : null);
+    // Drive time only from a live routing call; straight-line distance is reported separately
+    const nearestDriveMin = distanceResult.driveMinutes;
     const nearestDistMiles =
       distanceResult.driveMiles ??
       (nearestTopRival ? Number(nearestTopRival.distanceMiles.toFixed(1)) : null);
 
-    const pressureLabel: 'Low Pressure' | 'Moderate Pressure' | 'High Saturation' =
-      competitors15 <= 2
-        ? 'Low Pressure'
-        : competitors15 <= 4
-          ? 'Moderate Pressure'
-          : 'High Saturation';
+    const pressureLabel: BovEnrichmentResponse['signals']['rivalPressure']['pressureLabel'] =
+      competitors15 === null
+        ? 'Not Scanned'
+        : competitors15 <= 2
+          ? 'Low Pressure'
+          : competitors15 <= 4
+            ? 'Moderate Pressure'
+            : 'High Saturation';
 
     const weakRivalsBonus = avgRivalRating !== null && avgRivalRating < 3.9 ? 6 : 0;
-    const rivalIndexScore = Math.round(
-      clamp(
-        90 -
-          competitors15 * 10 -
-          Math.max(0, competitorsWithin3Miles - 5) * 2 +
-          (nearestDriveMin && nearestDriveMin >= 6 ? 8 : 0) +
-          weakRivalsBonus,
-        28,
-        96
-      )
-    );
+    const rivalIndexScore =
+      competitors15 === null || competitorsWithin3Miles === null
+        ? 60
+        : Math.round(
+            clamp(
+              90 -
+                competitors15 * 10 -
+                Math.max(0, competitorsWithin3Miles - 5) * 2 +
+                (nearestDriveMin && nearestDriveMin >= 6 ? 8 : 0) +
+                weakRivalsBonus,
+              28,
+              96
+            )
+          );
 
     telemetryRows.push({
-      provider: 'Google Maps Places & Distance Matrix',
+      provider: 'Google Maps Places & Routes',
       signal: '1/3/5-mi Competitive Moat & Drive Time',
-      value: nearestTopRival
-        ? `${competitorsWithin1Mile}/${competitorsWithin3Miles}/${competitorsWithin5Miles} rivals (1/3/5 mi)${avgRivalRating ? ` · ${avgRivalRating}★ avg` : ''} · Nearest ${nearestTopRival.name} (~${nearestDriveMin ?? '?'} min)`
-        : `${competitorsWithin1Mile}/${competitorsWithin3Miles}/${competitorsWithin5Miles} rivals estimated (1/3/5 mi)`,
-      status: placesLive || distanceResult.live ? 'live' : 'benchmark',
+      value: !placesLive
+        ? 'Competitor scan unavailable for this address (not scored)'
+        : nearestTopRival
+          ? `${competitorsWithin1Mile}/${competitorsWithin3Miles}/${competitorsWithin5Miles}${competitorCountsCapped ? '+' : ''} rivals (1/3/5 mi)${avgRivalRating ? ` · ${avgRivalRating}★ avg` : ''} · Nearest ${nearestTopRival.name} (${nearestDriveMin !== null ? `${nearestDriveMin} min drive` : `${nearestTopRival.distanceMiles.toFixed(1)} mi`})`
+          : `${competitorsWithin1Mile}/${competitorsWithin3Miles}/${competitorsWithin5Miles} rivals (1/3/5 mi)`,
+      status: placesLive ? 'live' : 'benchmark',
     });
     telemetryRows.push({
       provider: 'Google Aerial View 3D & Street View',
@@ -751,16 +711,15 @@ export async function runSilentBovEnrichment(
     const solarData = recon?.solar?.status === 'live' ? recon.solar.data : null;
     const nrelData = recon?.utilityRates?.status === 'live' ? recon.utilityRates.data : null;
     const eiaLive = Boolean(eia && (eia.source === 'eia_live' || eia.source === 'eia_partial_live'));
-    const nrelLive = Boolean(nrelData && typeof nrelData.commercialElectricCentsKwh === 'number');
+    // NREL identifies the serving utility; its rate table dates from 2012, so the rate itself
+    // always comes from the current EIA state commercial average (or the published EIA baseline).
+    const nrelLive = Boolean(nrelData?.utilityName);
 
-    if (nrelLive || eiaLive) liveProvidersCount += 1;
+    if (eiaLive) liveProvidersCount += 1;
     if (solarData) liveProvidersCount += 1;
 
     const stateUtilityFallback = getStateUtilityProfile(resolvedStateCode || formattedAddress);
-    const electricCents =
-      nrelData?.commercialElectricCentsKwh ??
-      eia?.electricCentsPerKwh ??
-      stateUtilityFallback.electricCentsPerKwh;
+    const electricCents = eia?.electricCentsPerKwh ?? stateUtilityFallback.electricCentsPerKwh;
     const gasDollarsMcf =
       eia?.gasDollarsPerMcf ?? stateUtilityFallback.gasDollarsPerMcf;
 
@@ -771,7 +730,8 @@ export async function runSilentBovEnrichment(
       ? Number(((solarData.maxArrayPanelsCount * 0.4) || (solarData.yearlyEnergyKwh / 1450)).toFixed(1))
       : null;
     const solarYearlyKwh = solarData?.yearlyEnergyKwh ?? null;
-    const solarOffsetAnnualUsd = solarData?.estimatedAnnualUtilityOffsetUsd ?? null;
+    const solarOffsetAnnualUsd =
+      solarYearlyKwh !== null ? Math.round(solarYearlyKwh * (electricCents / 100)) : null;
     const solarTier: 'High Solar Offset' | 'Moderate Solar Offset' | 'Standard Roof' =
       solarOffsetAnnualUsd !== null && solarOffsetAnnualUsd >= 12_000
         ? 'High Solar Offset'
@@ -789,10 +749,10 @@ export async function runSilentBovEnrichment(
     );
 
     telemetryRows.push({
-      provider: nrelLive ? 'NREL Commercial Utility Rates' : 'U.S. EIA / NREL Tariffs',
-      signal: 'Local Commercial Electric & Gas',
-      value: `${electricCents.toFixed(1)}¢/kWh${nrelData?.utilityName ? ` (${nrelData.utilityName})` : ''} · $${gasDollarsMcf.toFixed(2)}/Mcf gas (${tariffTier})`,
-      status: nrelLive || eiaLive ? 'live' : 'benchmark',
+      provider: 'U.S. EIA Commercial Rates',
+      signal: 'Commercial Electric & Gas (state average)',
+      value: `${electricCents.toFixed(1)}¢/kWh electric${eia?.electricPeriod ? ` (${eia.electricPeriod})` : ''} · $${gasDollarsMcf.toFixed(2)}/Mcf gas${eia?.gasPeriod ? ` (${eia.gasPeriod})` : ''} · ${tariffTier}${nrelData?.utilityName ? ` · Serving utility: ${nrelData.utilityName}` : ''}`,
+      status: eiaLive ? 'live' : 'benchmark',
     });
     telemetryRows.push({
       provider: 'Google Solar API',
@@ -818,8 +778,15 @@ export async function runSilentBovEnrichment(
     if (solarFootprintLive) liveProvidersCount += 1;
     if (perplexityData) liveProvidersCount += 1;
 
-    const buildingSqFt = footprintAnalysis.estimatedSqFt;
-    const yearBuilt: number | null = null;
+    // ATTOM county records (when ATTOM_API_KEY is set) beat the roof-footprint estimate
+    const attomData = recon?.attomParcel?.status === 'live' ? recon.attomParcel.data : null;
+    if (attomData) liveProvidersCount += 1;
+    const attomSqFt =
+      attomData && typeof attomData.buildingSqFt === 'number' && attomData.buildingSqFt > 0
+        ? Math.round(attomData.buildingSqFt)
+        : null;
+    const buildingSqFt = attomSqFt ?? footprintAnalysis.estimatedSqFt;
+    const yearBuilt: number | null = attomData?.yearBuilt ?? null;
     const perplexityRentRange = perplexityData?.retailNnnRentRange ?? null;
     const perplexityMidpoint = parsePerplexityRentMidpoint(perplexityRentRange);
     const benchmarkRentPerSqFtAnnual =
@@ -850,6 +817,32 @@ export async function runSilentBovEnrichment(
         : `~$${benchmarkRentPerSqFtAnnual}/sq ft regional retail NNN baseline`,
       status: solarFootprintLive ? 'live' : 'benchmark',
     });
+    // FHWA HPMS traffic counts (keyless): reported, never used to move the multiple
+    const trafficData = recon?.trafficCounts?.status === 'live' ? recon.trafficCounts.data : null;
+    if (trafficData) liveProvidersCount += 1;
+    telemetryRows.push({
+      provider: 'FHWA Highway Performance Monitoring System',
+      signal: 'Road Traffic Near the Site (AADT)',
+      value: trafficData
+        ? recon?.trafficCounts?.message ?? 'Counts loaded'
+        : 'USDOT traffic counts not reached; count cars on the site visit',
+      status: trafficData ? 'live' : 'benchmark',
+    });
+
+    // FEMA flood zone (keyless). SBA requires flood insurance on financed equipment in an SFHA.
+    const floodData = recon?.floodZone?.status === 'live' ? recon.floodZone.data : null;
+    if (floodData) liveProvidersCount += 1;
+    telemetryRows.push({
+      provider: 'FEMA National Flood Hazard Layer',
+      signal: 'Flood Zone & SBA Flood Insurance Rule',
+      value: floodData
+        ? `Zone ${floodData.floodZone ?? 'not mapped'}${
+            floodData.inSpecialFloodHazardArea ? ' (SFHA: flood insurance required)' : ''
+          }${floodData.firmPanel ? `, FIRM ${floodData.firmPanel}` : ''}`
+        : 'FEMA flood map not reached; check msc.fema.gov before setting the offer',
+      status: floodData ? 'live' : 'benchmark',
+    });
+
     telemetryRows.push({
       provider: 'Perplexity Sonar Market Comps',
       signal: 'Local Strip-Center NNN Rent Comps',
@@ -872,7 +865,9 @@ export async function runSilentBovEnrichment(
     const badgeParts: string[] = [
       `${Math.round(renterPct)}% Renters`,
       hudTwoBrFmr ? `HUD 2BR $${hudTwoBrFmr.toLocaleString()}` : walkScore !== null ? `Walk ${walkScore}` : `CLEANBI ${compositeGrade} (${compositeScore})`,
-      `${competitors15} ${competitors15 === 1 ? 'Rival' : 'Rivals'} (1.5mi)`,
+      competitors15 === null
+        ? 'Rivals not scanned'
+        : `${competitors15} ${competitors15 === 1 ? 'Rival' : 'Rivals'} (1.5mi)`,
       solarOffsetAnnualUsd ? `$${Math.round(solarOffsetAnnualUsd / 1000)}k/yr Solar` : `${electricCents.toFixed(1)}¢/kWh`,
     ];
 
@@ -895,12 +890,19 @@ export async function runSilentBovEnrichment(
           walkScore,
           walkDescription,
           transitScore,
-          drive5MinPopulation,
+          population1Mile,
+          population3Mile,
+          multifamily5PlusPct,
+          demographicsVintage,
           medianHouseholdIncome: Math.round(medianIncome),
           hudOneBrFmr,
           hudTwoBrFmr,
           hudAreaName,
           hudLive,
+          trafficAadtWithin500Ft: trafficData?.busiestWithin500Ft?.aadt ?? null,
+          trafficAadtWithinQuarterMile: trafficData?.busiestWithinQuarterMile?.aadt ?? null,
+          trafficSummary: trafficData ? (recon?.trafficCounts?.message ?? null) : null,
+          trafficLive: Boolean(trafficData),
           vendPriceCeilingIndex,
           wdfDemandTier,
           liveSources: catchmentLiveSources,
@@ -912,6 +914,8 @@ export async function runSilentBovEnrichment(
           competitorsWithin3Miles,
           competitorsWithin5Miles,
           totalNearbyCompetitors: totalNearby,
+          competitorCountsCapped,
+          placesLive,
           avgRivalRating,
           nearestTopRivalName: nearestTopRival?.name ?? null,
           nearestTopRivalRating: nearestTopRival?.rating ?? null,
@@ -949,14 +953,20 @@ export async function runSilentBovEnrichment(
           roofAreaSqFt: solarData?.roofAreaSqFt ?? null,
           buildingFormat: footprintAnalysis.buildingFormat,
           yearBuilt,
-          assessedTotalValue: null,
-          marketTotalValue: null,
+          assessedTotalValue: attomData?.assessedTotalValue ?? null,
+          marketTotalValue: attomData?.marketTotalValue ?? null,
           benchmarkRentPerSqFtAnnual,
           perplexityRentRange,
           perplexitySummary: perplexityData?.summary ?? null,
           localDemandSignals: perplexityData?.localDemandSignals ?? [],
           solarFootprintLive,
           perplexityLive: Boolean(perplexityData),
+          floodZone: floodData?.floodZone ?? null,
+          floodRiskLabel: floodData?.riskLabel ?? null,
+          inSpecialFloodHazardArea: floodData?.inSpecialFloodHazardArea ?? null,
+          floodLenderNote: floodData?.lenderNote ?? null,
+          femaFloodMapUrl: floodData?.femaMapUrl ?? null,
+          floodLive: Boolean(floodData),
         },
       },
       telemetryRows,
@@ -1001,7 +1011,12 @@ export async function runSilentBovEnrichment(
   };
 }
 
-export function createBovEnrichmentRouter(): Router {
+export interface BovEnrichmentRouterDeps {
+  /** Shared per-IP limiter (15-minute window). Each enrichment calls several paid Google APIs. */
+  checkRateLimit?: (ip: string, limit?: number, scope?: string) => Promise<boolean>;
+}
+
+export function createBovEnrichmentRouter(deps: BovEnrichmentRouterDeps = {}): Router {
   const router = Router();
 
   router.get('/demand-telemetry', (req: Request, res: Response) => {
@@ -1013,6 +1028,13 @@ export function createBovEnrichmentRouter(): Router {
   });
 
   router.post('/enrich', async (req: Request, res: Response) => {
+    if (deps.checkRateLimit) {
+      const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
+      if (!(await deps.checkRateLimit(clientIp, 30, 'bov_enrich'))) {
+        res.status(429).json({ error: 'Too many valuation lookups from this connection. Please wait a few minutes.' });
+        return;
+      }
+    }
     const parsed = bovEnrichRequestSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({

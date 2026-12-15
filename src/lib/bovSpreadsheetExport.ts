@@ -519,10 +519,12 @@ export function buildBovExcelWorkbook(
       `${result.renterDensityPercent}% Renters · Median HH Income ${fmtUsd(result.medianHouseholdIncome)} · HUD 2BR FMR ${fmtUsd(result.upsideSimulator.hudTwoBrFmrUsed)}/mo`,
     ],
     [
-      'Competitive Moat (Google Places + Distance Matrix)',
+      'Competitive Moat (Google Places + Routes)',
       enrichment ? `${enrichment.signals.rivalPressure.indexScore}/100` : 'Benchmarked',
       enrichment
-        ? `${enrichment.signals.rivalPressure.competitorsWithin1Mile} rivals (1mi) · ${enrichment.signals.rivalPressure.competitorsWithin3Miles} (3mi) · ${enrichment.signals.rivalPressure.competitorsWithin5Miles} (5mi)`
+        ? enrichment.signals.rivalPressure.competitorsWithin1Mile === null
+          ? 'Competitor scan unavailable for this address (not scored)'
+          : `${enrichment.signals.rivalPressure.competitorsWithin1Mile} rivals (1mi) · ${enrichment.signals.rivalPressure.competitorsWithin3Miles} (3mi) · ${enrichment.signals.rivalPressure.competitorsWithin5Miles}${enrichment.signals.rivalPressure.competitorCountsCapped ? '+' : ''} (5mi)`
         : 'Local radius benchmarked via CLEANBI™ engine',
     ],
     [

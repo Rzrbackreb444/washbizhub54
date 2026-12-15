@@ -3,10 +3,10 @@ import {
   demographicsQuerySchema,
   type CensusDemographicsResult,
 } from '../../shared/schemas/underwritingIntel.ts';
+import { resolveLatestAcs5Year } from './tradeAreaDemographics.ts';
 
 const CENSUS_CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
 const CENSUS_TIMEOUT_MS = 10_000;
-const ACS_VINTAGES = ['2023', '2022'] as const;
 
 interface TractCacheEntry {
   data: CensusDemographicsResult;
@@ -161,12 +161,14 @@ export async function fetchTractDemographics(
     return { data: cachedEntry.data, cached: true };
   }
 
-  // Step 3: Query U.S. Census ACS 5-Year API
+  // Step 3: Query the newest published U.S. Census ACS 5-Year release (falls back one year)
+  const latestYear = await resolveLatestAcs5Year(fetchImpl, now);
+  const acsVintages = [String(latestYear), String(latestYear - 1)];
   let acsRows: string[][] | null = null;
-  let resolvedVintage = 'ACS 5-Year 2023';
+  let resolvedVintage = `ACS 5-Year ${latestYear}`;
   let lastStatus = 502;
 
-  for (const year of ACS_VINTAGES) {
+  for (const year of acsVintages) {
     const acsParams = new URLSearchParams({
       get: 'B25003_001E,B25003_003E,B19013_001E,B25010_001E',
       for: `tract:${tractCode}`,

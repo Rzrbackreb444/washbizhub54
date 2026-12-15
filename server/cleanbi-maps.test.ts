@@ -191,10 +191,21 @@ test('runLiveCleanbiLookup executes geocoding + Places API (New) Text Search and
   assert.equal(result.competitors.length, 1);
   assert.equal(result.competitors[0].name, 'Dallas Spin & Fold Laundromat');
   assert.ok(result.gradeResult.verifyNext.some((v) => v.includes('Dallas Spin & Fold Laundromat')));
-  assert.equal(calls.length, 2);
-  assert.ok(calls[1].url.includes('places:searchText'));
-  assert.ok(calls[1].fieldMask?.includes('places.displayName'));
-  assert.ok(calls[1].body?.includes('"textQuery":"laundromat"'));
+  const googleCalls = calls.filter((c) => /googleapis\.com/.test(c.url));
+  assert.equal(googleCalls.length, 2);
+  assert.ok(googleCalls[1].url.includes('places:searchText'));
+  assert.ok(googleCalls[1].fieldMask?.includes('places.displayName'));
+  assert.ok(googleCalls[1].fieldMask?.includes('places.pureServiceAreaBusiness'));
+  assert.ok(googleCalls[1].fieldMask?.includes('nextPageToken'));
+  const placesBody = JSON.parse(googleCalls[1].body ?? '{}');
+  assert.equal(placesBody.textQuery, 'laundromat');
+  assert.equal(placesBody.pageSize, 20);
+  assert.equal(placesBody.rankPreference, 'DISTANCE');
+  assert.ok(placesBody.locationRestriction?.rectangle, 'restricts results to a box around the 5-mile circle');
+  // The free Census Geocoder resolves county/tract/block group for the point (no key)
+  assert.ok(calls.some((c) => c.url.includes('geocoding.geo.census.gov/geocoder/geographies/coordinates')));
+  assert.equal(result.competitorScan?.pagesFetched, 1);
+  assert.equal(result.competitorScan?.capped, false);
 });
 
 test('computeEnrichedCleanbiGrade penalizes hyper-saturated 1-mile markets vs low-saturation markets', () => {

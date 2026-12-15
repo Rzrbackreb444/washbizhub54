@@ -120,7 +120,8 @@ export function calculateROI(paramsInput: z.infer<typeof roiInputSchema>): Calcu
   const totalInvestment = params.purchasePrice + totalFinancingCost;
   
   const roi = ((totalNetIncome - totalInvestment) / totalInvestment) * 100;
-  const paybackYears = params.purchasePrice / annualNetIncome;
+  // No payback when the store does not net positive cash
+  const paybackYears = annualNetIncome > 0 ? params.purchasePrice / annualNetIncome : Infinity;
 
   const breakdown = {
     totalInvestment,
@@ -130,8 +131,10 @@ export function calculateROI(paramsInput: z.infer<typeof roiInputSchema>): Calcu
   };
 
   const insights = [
-    `Payback period: ${paybackYears.toFixed(1)} years`,
-    `Annual return: ${(roi / (params.years || 5)).toFixed(1)}%`,
+    Number.isFinite(paybackYears)
+      ? `Payback period: ${paybackYears.toFixed(1)} years`
+      : 'No payback: annual expenses meet or exceed revenue',
+    `Average annual return: ${(roi / (params.years || 5)).toFixed(1)}%`,
   ];
 
   const warnings: string[] = [];
@@ -635,7 +638,7 @@ export function calculateLoan(paramsInput: z.infer<typeof loanInputSchema>): Cal
     totalPayments,
     totalInterest,
     principal,
-    effectiveRate: (totalInterest / principal) * 100,
+    interestPercentOfPrincipal: principal > 0 ? (totalInterest / principal) * 100 : 0,
   };
   
   const insights = [

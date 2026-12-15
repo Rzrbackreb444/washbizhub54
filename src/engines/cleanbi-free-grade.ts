@@ -14,94 +14,58 @@ export interface FreeGradeResult {
   score: number; // 58–94
   renterDensityPercent: number;
   medianHouseholdIncome: number;
-  competitorsWithin1_5Miles: number;
-  estimatedPopulation1Mile: number;
+  /** Live Google Places count; null until a live competitor scan has run */
+  competitorsWithin1_5Miles: number | null;
+  /** Live ACS 1-mile ring population; null until live Census data has run */
+  estimatedPopulation1Mile: number | null;
+  /**
+   * `live`: renter %, income, competitors and population come from live lookups.
+   * `state_benchmark`: renter % and income are the state averages and the grade is the
+   * state benchmark; nothing address-specific has been measured yet.
+   */
+  dataBasis: 'live' | 'state_benchmark';
   marketSignal: string;
   verifyNext: string[];
-}
-
-function hashAddress(input: string): number {
-  let hash = 2166136261;
-  for (let i = 0; i < input.length; i += 1) {
-    hash ^= input.charCodeAt(i);
-    hash = Math.imul(hash, 16777619);
-  }
-  return hash >>> 0;
 }
 
 export function scoreToFreeGrade(score: number): FreeLetterGrade {
   return cleanbiLetterGrade(score);
 }
 
+/**
+ * State benchmark grade for an address before any live lookup has run.
+ *
+ * It uses only the state's published renter share and median household income
+ * (from the state calibration table) and never invents address-level figures:
+ * competitor count and 1-mile population stay null until Google Places and the
+ * Census trade-area lookup supply real ones.
+ */
 export function evaluateAddressFreeGrade(rawAddress: string): FreeGradeResult {
   const normalizedAddress = rawAddress.trim().replace(/\s+/g, ' ');
-  const seed = hashAddress(normalizedAddress.toLowerCase());
   const stateCal = getStateMarketCalibration(normalizedAddress);
 
-  // State-anchored deterministic U.S. laundromat trade-area profile (all 50 states + DC)
-  const renterBase = stateCal?.baselineRenterPct ?? 44;
-  const renterOffset = (seed % 29) - 8; // -8% to +20% around state baseline
-  const renterDensityPercent = Math.max(24, Math.min(78, Math.round(renterBase + renterOffset)));
+  const renterDensityPercent = Math.round(stateCal?.baselineRenterPct ?? 44);
+  const medianHouseholdIncome = Math.round((stateCal?.baselineMedianIncome ?? 66_000) / 1000) * 1000;
 
-  const incomeBase = stateCal?.baselineMedianIncome ?? 66_000;
-  const incomeFactor = 0.78 + (((seed >>> 6) % 45) / 100); // 0.78x–1.22x state median
-  const medianHouseholdIncome = Math.max(
-    36_000,
-    Math.min(125_000, Math.round((incomeBase * incomeFactor) / 1000) * 1000)
-  );
-
-  const competitorsWithin1_5Miles = 1 + ((seed >>> 12) % 6); // 1–6 stores
-  const popBase =
-    stateCal?.marketArchetype === 'urban_coastal'
-      ? 22_000
-      : stateCal?.marketArchetype === 'rural_regional'
-        ? 9_500
-        : 14_500;
-  const estimatedPopulation1Mile = popBase + (((seed >>> 16) % 26) * 1000);
-
-  // Weighted CLEANBI™ location score calibrated relative to state renter & income norms
+  // Neutral state-benchmark score: state-average renters and income, competition unknown
   let score = 56;
-  const renterDeltaVsState = renterDensityPercent - renterBase;
-  if (renterDensityPercent >= 60 || renterDeltaVsState >= 10) score += 20;
-  else if (renterDensityPercent >= 46 || renterDeltaVsState >= 2) score += 14;
-  else if (renterDeltaVsState >= -4) score += 10;
-  else score += 7;
-
-  const incomeRatioVsState = medianHouseholdIncome / incomeBase;
-  if (
-    (medianHouseholdIncome >= 42_000 && medianHouseholdIncome <= 75_000) ||
-    (incomeRatioVsState >= 0.72 && incomeRatioVsState <= 1.15)
-  ) {
-    score += 12;
-  } else if (incomeRatioVsState < 0.72) {
-    score += 8;
-  } else {
-    score += 5;
-  }
-
-  if (competitorsWithin1_5Miles <= 2) score += 10;
-  else if (competitorsWithin1_5Miles <= 4) score += 5;
-  else score -= 2;
-
-  const popTarget = stateCal?.marketArchetype === 'rural_regional' ? 14_000 : 24_000;
-  if (estimatedPopulation1Mile >= popTarget) score += 4;
-  else if (estimatedPopulation1Mile >= Math.round(popTarget * 0.75)) score += 2;
+  if (renterDensityPercent >= 60) score += 20;
+  else if (renterDensityPercent >= 46) score += 14;
+  else score += 10;
+  if (medianHouseholdIncome >= 42_000 && medianHouseholdIncome <= 75_000) score += 12;
+  else score += 10;
+  score += 5; // competition unknown: midpoint
 
   const clampedScore = Math.max(58, Math.min(94, score));
   const grade = scoreToFreeGrade(clampedScore);
 
-  const marketSignal =
-    clampedScore >= 85
-      ? 'Strong renter concentration with manageable nearby store density.'
-      : clampedScore >= 75
-        ? 'Solid neighborhood demand; lease terms and equipment age will decide the multiple.'
-        : 'Competitive or lower-renter trade area; verify water bills and lease protection carefully.';
+  const marketSignal = stateCal
+    ? `State benchmark for ${stateCal.stateName}: ${renterDensityPercent}% renters, $${medianHouseholdIncome.toLocaleString('en-US')} median income. Run the live lookup for this address's own trade area and competitors.`
+    : 'State benchmark only. Run the live lookup for this address\'s trade area and competitors.';
 
   const verifyNext: string[] = [
     `Request 24 months of municipal water & sewer bills to cross-check seller-claimed turns per day.`,
-    competitorsWithin1_5Miles >= 4
-      ? `Audit the ${competitorsWithin1_5Miles} nearby laundromats for vend pricing, parking access, and machine mix.`
-      : `Confirm remaining lease term (target 10+ years with options) and keep total rent under 20% of gross.`,
+    `Confirm remaining lease term (target 10+ years with options) and keep total rent under 20% of gross.`,
     `Inspect boiler age, drain capacity, and washer extract G-force before locking an offer price.`,
   ];
 
@@ -111,8 +75,9 @@ export function evaluateAddressFreeGrade(rawAddress: string): FreeGradeResult {
     score: clampedScore,
     renterDensityPercent,
     medianHouseholdIncome,
-    competitorsWithin1_5Miles,
-    estimatedPopulation1Mile,
+    competitorsWithin1_5Miles: null,
+    estimatedPopulation1Mile: null,
+    dataBasis: 'state_benchmark',
     marketSignal,
     verifyNext,
   };

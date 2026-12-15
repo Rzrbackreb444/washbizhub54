@@ -618,10 +618,17 @@ export default function CalculatorsView({
           cycleTime: Math.max(1, tpdCycle),
           utilizationRate: Math.min(1, Math.max(0, tpdUtil)),
         });
+        // res.value is total turns across all machines; TPD is per machine
+        const perMachine = Number(res.breakdown?.turnsPerMachine ?? 0);
         return {
           primaryLabel: 'Turns Per Machine Per Day',
-          primaryDisplay: `${res.value.toFixed(2)} TPD`,
+          primaryDisplay: `${perMachine.toFixed(2)} TPD`,
           result: res,
+          secondary: {
+            label: 'Total Turns Per Day (all machines)',
+            value: `${res.value.toFixed(0)} turns`,
+            result: res,
+          },
           error: null,
         };
       }
@@ -2573,14 +2580,20 @@ export default function CalculatorsView({
                           </dt>
                           <dd className="font-mono font-medium tabular-nums text-[#1B365D]">
                             {typeof val === 'number'
-                              ? key.toLowerCase().includes('rate') || key.toLowerCase().includes('percent')
-                                ? `${val.toFixed(1)}%`
-                                : key.toLowerCase().includes('year') ||
-                                    key.toLowerCase().includes('mult') ||
-                                    key.toLowerCase().includes('tpd') ||
-                                    key.toLowerCase().includes('dscr')
-                                  ? val.toFixed(2)
-                                  : fmtUSD(val, 2)
+                              ? !Number.isFinite(val)
+                                ? 'N/A'
+                                : key.toLowerCase().includes('rate') || key.toLowerCase().includes('percent')
+                                  ? `${val.toFixed(1)}%`
+                                  : key.toLowerCase().includes('capacity')
+                                    ? `${Math.round(val).toLocaleString('en-US')} lbs`
+                                    : key.toLowerCase().includes('turn')
+                                      ? val.toFixed(2)
+                                      : key.toLowerCase().includes('year') ||
+                                          key.toLowerCase().includes('mult') ||
+                                          key.toLowerCase().includes('tpd') ||
+                                          key.toLowerCase().includes('dscr')
+                                        ? val.toFixed(2)
+                                        : fmtUSD(val, 2)
                               : String(val)}
                           </dd>
                         </div>

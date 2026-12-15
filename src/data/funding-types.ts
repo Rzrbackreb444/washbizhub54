@@ -76,7 +76,7 @@ export const fundingTypes: FundingType[] = [
     ],
     fundingRange: { min: "$50,000", max: "$5,000,000+" },
     timeline: "30-90 days",
-    interestRates: "Prime + 2.25% to Prime + 2.75%",
+    interestRates: "Prime + 2.25% to Prime + 3.00% (SBA cap for 7(a) loans over $350,000)",
     termLength: "10-25 years",
     requirements: [
       { label: "Credit Score", value: "680+ (ideal 700+)" },

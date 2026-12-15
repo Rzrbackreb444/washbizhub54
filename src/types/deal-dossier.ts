@@ -1,3 +1,10 @@
+import type { TradeAreaRing } from '../../shared/types/tradeArea';
+import type { FloodZoneData } from '../../shared/types/floodZone';
+import type { TrafficCountData } from '../../shared/types/trafficCounts';
+
+export type { FloodZoneData } from '../../shared/types/floodZone';
+export type { TrafficCountData, TrafficRoadSegment } from '../../shared/types/trafficCounts';
+
 import type { CrmSyncStatus } from '../engines/broker-underwriting';
 import type { CleanbiLiveLookupResponse } from './cleanbi-live';
 
@@ -31,24 +38,44 @@ export interface SolarBuildingData {
   roofAreaSqFt: number;
   maxArrayPanelsCount: number;
   maxArrayAreaSqFt: number;
+  /** Max-array yearly energy, AC (Google's DC estimate x 0.85 inverter/wiring derate) */
   yearlyEnergyKwh: number;
   estimatedAnnualUtilityOffsetUsd: number;
   imageryQuality: string;
   imageryDate: string | null;
+  /** Distance from the geocoded point to the building Google matched (large = possibly a neighbor) */
+  buildingDistanceFeet: number | null;
 }
 
+/**
+ * Trade-area demographics. Headline fields describe the 1-mile ring around the
+ * store (ACS 5-Year block groups); 3-mile figures and full rings sit alongside.
+ */
 export interface CensusDemographicsData {
   zipCode: string;
+  geography: '1_mile_ring';
+  /** 1-mile ring population */
   totalPopulation: number;
   renterOccupiedPercent: number;
   medianHouseholdIncome: number;
+  /** Renter-weighted average of block-group median gross rents, 1-mile ring */
   medianGrossRent: number;
   datasetYear: string;
+  population3Mile: number | null;
+  renterOccupiedPercent3Mile: number | null;
+  medianHouseholdIncome3Mile: number | null;
+  multifamily5PlusPct: number | null;
+  renterNoVehiclePct: number | null;
+  avgHouseholdSize: number | null;
+  populationPerSqMi: number | null;
+  rings: TradeAreaRing[];
 }
 
 export interface HudSafmrData {
   zipCode: string;
   areaName: string;
+  /** small_area_zip = ZIP-level Small Area FMR; otherwise the metro/county/town FMR */
+  areaType: 'small_area_zip' | 'metro' | 'county' | 'town';
   year: string;
   efficiency: number;
   oneBr: number;
@@ -69,9 +96,12 @@ export interface WalkScoreData {
 
 export interface UtilityRatesData {
   utilityName: string;
+  /** NREL's per-utility averages; the dataset was last updated with 2012 figures */
   commercialElectricCentsKwh: number | null;
   residentialElectricCentsKwh: number | null;
   industrialElectricCentsKwh: number | null;
+  /** Year of the rate figures above (2012 for NREL Utility Rates v3) */
+  rateDataYear: number;
   sourceNote: string;
 }
 
@@ -85,6 +115,15 @@ export interface AttomParcelData {
   marketTotalValue: number | null;
   lastSalePrice: number | null;
   lastSaleDate: string | null;
+}
+
+export interface StateEnergyRates {
+  state: string;
+  electricCentsPerKwh: number;
+  gasDollarsPerMcf: number;
+  period: string;
+  /** 'eia_live' when pulled from the EIA API now; 'eia_published_baseline' otherwise */
+  source: 'eia_live' | 'eia_published_baseline';
 }
 
 export interface PerplexityResearchData {
@@ -113,6 +152,12 @@ export interface DossierReconResponse {
   walkScore: DossierSourceEnvelope<WalkScoreData>;
   utilityRates: DossierSourceEnvelope<UtilityRatesData>;
   attomParcel: DossierSourceEnvelope<AttomParcelData>;
+  /** FEMA National Flood Hazard Layer zone for the point (keyless) */
+  floodZone: DossierSourceEnvelope<FloodZoneData>;
+  /** FHWA HPMS road traffic counts within a quarter mile (keyless) */
+  trafficCounts: DossierSourceEnvelope<TrafficCountData>;
+  /** Current state commercial electric and gas rates from EIA (live, or EIA's published baseline) */
+  stateEnergyRates: StateEnergyRates | null;
   perplexityResearch: DossierSourceEnvelope<PerplexityResearchData>;
 }
 

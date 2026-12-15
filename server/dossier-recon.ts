@@ -6,7 +6,17 @@
  * an integration key is missing or unavailable.
  */
 
-import { runLiveCleanbiLookup } from './cleanbi-maps.ts';
+import { runLiveCleanbiLookup, haversineMiles } from './cleanbi-maps.ts';
+import { ringFor, type TradeAreaDemographics } from './services/tradeAreaDemographics.ts';
+import type { CensusPointGeography } from './services/censusGeography.ts';
+import { fetchHudFairMarketRents, HudFmrError } from './services/hudFmrService.ts';
+import { fetchCommercialUtilityRates } from './services/eiaUtilityService.ts';
+import { getEiaStateBaseline } from '../shared/data/eiaStateBaselines.ts';
+import { fetchFemaFloodZone } from './services/femaFloodZone.ts';
+import type { FloodZoneData } from '../shared/types/floodZone.ts';
+import { fetchTrafficCounts } from './services/trafficCounts.ts';
+import type { TrafficCountData, TrafficRoadSegment } from '../shared/types/trafficCounts.ts';
+import { usStateCodeSchema } from '../shared/schemas/underwritingIntel.ts';
 import type {
   AerialViewReconData,
   AttomParcelData,
@@ -16,6 +26,7 @@ import type {
   HudSafmrData,
   PerplexityResearchData,
   SolarBuildingData,
+  StateEnergyRates,
   StreetViewReconData,
   UtilityRatesData,
   WalkScoreData,
@@ -23,6 +34,8 @@ import type {
 
 export interface DossierEnvKeys {
   googleMapsApiKey?: string;
+  /** All configured Maps keys, tried in order (one key can be restricted while another works) */
+  googleMapsApiKeys?: string[];
   streetViewStaticApiKey?: string;
   mapsStaticApiKey?: string;
   aerialViewApiKey?: string;
@@ -44,6 +57,24 @@ export interface ParsedUsAddress {
 
 const SQ_METERS_TO_SQ_FT = 10.7639104;
 const DEFAULT_TIMEOUT_MS = 7500;
+/** Google's Solar API cost examples convert panel DC output to delivered AC with an 85% derate */
+const SOLAR_DC_TO_AC_DERATE = 0.85;
+/** If Google's matched building is farther than this from the geocoded point, flag it */
+const SOLAR_BUILDING_MATCH_WARN_FEET = 150;
+/** NREL Utility Rates v3 is built on 2012 EIA/Ventyx figures (per NREL's API documentation) */
+const NREL_RATE_DATA_YEAR = 2012;
+
+/**
+ * Initial compass bearing (0 = north, clockwise) from point 1 to point 2.
+ */
+export function bearingDegrees(lat1: number, lng1: number, lat2: number, lng2: number): number {
+  const toRad = (d: number) => (d * Math.PI) / 180;
+  const y = Math.sin(toRad(lng2 - lng1)) * Math.cos(toRad(lat2));
+  const x =
+    Math.cos(toRad(lat1)) * Math.sin(toRad(lat2)) -
+    Math.sin(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.cos(toRad(lng2 - lng1));
+  return ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360;
+}
 
 export function parseUsAddressParts(formattedAddress: string): ParsedUsAddress {
   const cleaned = formattedAddress.trim();
@@ -116,7 +147,7 @@ function notConfigured<T>(
     status: 'not_configured',
     envKey,
     label,
-    message: `${envKey} not configured — add to server secrets to enable ${purpose}.`,
+    message: `${envKey} not configured. Add it to server secrets to enable ${purpose}.`,
     data: null,
   };
 }
@@ -170,6 +201,7 @@ async function fetchStreetViewRecon(
       status?: string;
       date?: string;
       pano_id?: string;
+      location?: { lat?: number; lng?: number };
     };
     if (metaJson.status !== 'OK') {
       return {
@@ -188,15 +220,27 @@ async function fetchStreetViewRecon(
       };
     }
 
+    // Point the camera from the panorama (on the street) toward the storefront
+    const panoLat = metaJson.location?.lat;
+    const panoLng = metaJson.location?.lng;
+    const heading =
+      typeof panoLat === 'number' && typeof panoLng === 'number'
+        ? Math.round(bearingDegrees(panoLat, panoLng, lat, lng))
+        : null;
+
     const imgParams = new URLSearchParams({
       size: '640x360',
-      location: `${lat},${lng}`,
-      fov: '85',
+      fov: '80',
       pitch: '4',
-      source: 'outdoor',
       return_error_code: 'true',
       key,
     });
+    if (metaJson.pano_id) imgParams.set('pano', metaJson.pano_id);
+    else {
+      imgParams.set('location', `${lat},${lng}`);
+      imgParams.set('source', 'outdoor');
+    }
+    if (heading !== null) imgParams.set('heading', String(heading));
     const imageDataUrl = await fetchImageAsDataUrl(
       fetchImpl,
       `https://maps.googleapis.com/maps/api/streetview?${imgParams.toString()}`
@@ -222,8 +266,11 @@ async function fetchStreetViewRecon(
         available: true,
         captureDate: metaJson.date ?? null,
         panoId: metaJson.pano_id ?? null,
-        heading: 0,
-        googleMapsUrl,
+        heading: heading ?? 0,
+        googleMapsUrl:
+          metaJson.pano_id && heading !== null
+            ? `https://www.google.com/maps/@?api=1&map_action=pano&pano=${encodeURIComponent(metaJson.pano_id)}&heading=${heading}`
+            : googleMapsUrl,
       },
     };
   } catch (err) {
@@ -379,7 +426,8 @@ async function fetchSolarBuildingRecon(
   lat: number,
   lng: number,
   key: string,
-  fetchImpl: typeof fetch
+  fetchImpl: typeof fetch,
+  electricDollarsPerKwh = 0.14
 ): Promise<DossierSourceEnvelope<SolarBuildingData>> {
   const envKey = 'SOLAR_API_KEY';
   const label = 'Google Solar & Building Footprint';
@@ -387,61 +435,87 @@ async function fetchSolarBuildingRecon(
     return notConfigured(envKey, label, 'commercial roof sq ft and solar utility offset');
   }
 
+  type SolarJson = {
+    center?: { latitude?: number; longitude?: number };
+    imageryQuality?: string;
+    imageryDate?: { year?: number; month?: number; day?: number };
+    solarPotential?: {
+      maxArrayPanelsCount?: number;
+      maxArrayAreaMeters2?: number;
+      wholeRoofStats?: { areaMeters2?: number };
+      solarPanelConfigs?: Array<{ yearlyEnergyDcKwh?: number }>;
+    };
+  };
+
   try {
-    const params = new URLSearchParams({
-      'location.latitude': String(lat),
-      'location.longitude': String(lng),
-      requiredQuality: 'MEDIUM',
-      key,
-    });
-    const resp = await fetchWithTimeout(
-      fetchImpl,
-      `https://solar.googleapis.com/v1/buildingInsights:findClosest?${params.toString()}`
-    );
-    if (!resp.ok) {
+    // HIGH/MEDIUM imagery first; fall back to LOW so less-covered areas still get a roof outline
+    let json: SolarJson | null = null;
+    let lastStatus = 0;
+    for (const quality of ['MEDIUM', 'LOW'] as const) {
+      const params = new URLSearchParams({
+        'location.latitude': String(lat),
+        'location.longitude': String(lng),
+        requiredQuality: quality,
+        key,
+      });
+      const resp = await fetchWithTimeout(
+        fetchImpl,
+        `https://solar.googleapis.com/v1/buildingInsights:findClosest?${params.toString()}`
+      );
+      lastStatus = resp.status;
+      if (resp.ok) {
+        json = (await resp.json()) as SolarJson;
+        break;
+      }
+      if (resp.status !== 404) break;
+    }
+    if (!json) {
       return unavailable(
         envKey,
         label,
-        `Google Solar API returned HTTP ${resp.status} (building imagery may not cover this parcel).`
+        `Google Solar API returned HTTP ${lastStatus} (building imagery may not cover this parcel).`
       );
     }
-    const json = (await resp.json()) as {
-      imageryQuality?: string;
-      imageryDate?: { year?: number; month?: number; day?: number };
-      solarPotential?: {
-        maxArrayPanelsCount?: number;
-        maxArrayAreaMeters2?: number;
-        wholeRoofStats?: { areaMeters2?: number };
-        solarPanelConfigs?: Array<{ yearlyEnergyDcKwh?: number }>;
-      };
-    };
 
     const sp = json.solarPotential;
     const roofM2 = sp?.wholeRoofStats?.areaMeters2 ?? 0;
     const maxArrM2 = sp?.maxArrayAreaMeters2 ?? 0;
     const configs = sp?.solarPanelConfigs ?? [];
-    const maxKwh = configs.reduce(
+    const maxDcKwh = configs.reduce(
       (max, c) => Math.max(max, Number(c.yearlyEnergyDcKwh ?? 0)),
       0
     );
 
-    if (roofM2 <= 0 && maxKwh <= 0) {
+    if (roofM2 <= 0 && maxDcKwh <= 0) {
       return unavailable(envKey, label, 'No commercial roof geometry found at these coordinates.');
     }
 
+    const bLat = json.center?.latitude;
+    const bLng = json.center?.longitude;
+    const buildingDistanceFeet =
+      typeof bLat === 'number' && typeof bLng === 'number'
+        ? Math.round(haversineMiles(lat, lng, bLat, bLng) * 5280)
+        : null;
+
     const roofAreaSqFt = Math.round(roofM2 * SQ_METERS_TO_SQ_FT);
     const maxArrayAreaSqFt = Math.round(maxArrM2 * SQ_METERS_TO_SQ_FT);
-    const yearlyEnergyKwh = Math.round(maxKwh);
-    const estimatedAnnualUtilityOffsetUsd = Math.round(yearlyEnergyKwh * 0.14);
+    const yearlyEnergyKwh = Math.round(maxDcKwh * SOLAR_DC_TO_AC_DERATE);
+    const estimatedAnnualUtilityOffsetUsd = Math.round(yearlyEnergyKwh * electricDollarsPerKwh);
     const d = json.imageryDate;
     const imageryDate =
       d?.year && d?.month ? `${d.year}-${String(d.month).padStart(2, '0')}` : null;
+    const farMatch =
+      buildingDistanceFeet !== null && buildingDistanceFeet > SOLAR_BUILDING_MATCH_WARN_FEET;
 
     return {
       status: 'live',
       envKey,
       label,
-      message: `Live Google Solar API (${json.imageryQuality || 'MEDIUM'} resolution).`,
+      message: `Live Google Solar API (${json.imageryQuality || 'MEDIUM'} imagery${imageryDate ? `, ${imageryDate}` : ''}).${
+        farMatch
+          ? ` Matched building is ~${buildingDistanceFeet} ft from the address; confirm it is the subject before relying on roof size.`
+          : ''
+      }`,
       data: {
         roofAreaSqFt,
         maxArrayPanelsCount: Math.round(sp?.maxArrayPanelsCount ?? 0),
@@ -450,6 +524,7 @@ async function fetchSolarBuildingRecon(
         estimatedAnnualUtilityOffsetUsd,
         imageryQuality: json.imageryQuality || 'MEDIUM',
         imageryDate,
+        buildingDistanceFeet,
       },
     };
   } catch (err) {
@@ -461,154 +536,194 @@ async function fetchSolarBuildingRecon(
   }
 }
 
-async function fetchCensusDemographicsRecon(
+/**
+ * Builds the Census envelope from the 1-mile / 3-mile ACS block-group rings
+ * already computed during the CLEANBI lookup (no second round of Census calls).
+ */
+export function buildCensusEnvelopeFromTradeArea(
+  tradeArea: TradeAreaDemographics | null | undefined,
   zipCode: string,
-  key: string,
-  fetchImpl: typeof fetch
-): Promise<DossierSourceEnvelope<CensusDemographicsData>> {
+  keyConfigured: boolean
+): DossierSourceEnvelope<CensusDemographicsData> {
   const envKey = 'CENSUS_API_KEY';
-  const label = 'U.S. Census ACS Demographics';
-  if (!key) {
-    return notConfigured(envKey, label, 'verified ZIP renter density and household income');
+  const label = 'U.S. Census ACS Trade Area (1 & 3 mi)';
+  if (!keyConfigured) {
+    return notConfigured(envKey, label, 'verified 1-mile and 3-mile renter density, population and income');
   }
-  if (!/^\d{5}$/.test(zipCode)) {
-    return unavailable(envKey, label, 'A 5-digit U.S. ZIP code is required for Census ACS lookup.');
+  const r1 = ringFor(tradeArea, 1);
+  const r3 = ringFor(tradeArea, 3);
+  if (!tradeArea || !r1 || r1.population <= 0) {
+    return unavailable(envKey, label, 'Census ACS block-group data was unavailable for this location.');
   }
+  return {
+    status: 'live',
+    envKey,
+    label,
+    message: `Live ${tradeArea.vintageLabel}: ${r1.blockGroupCount} block groups within 1 mi, ${r3?.blockGroupCount ?? 0} within 3 mi.`,
+    data: {
+      zipCode,
+      geography: '1_mile_ring',
+      totalPopulation: r1.population,
+      renterOccupiedPercent: r1.renterOccupiedPct ?? 0,
+      medianHouseholdIncome: r1.medianHouseholdIncome ?? 0,
+      medianGrossRent: r1.renterWeightedMedianGrossRent ?? 0,
+      datasetYear: tradeArea.vintageLabel,
+      population3Mile: r3?.population ?? null,
+      renterOccupiedPercent3Mile: r3?.renterOccupiedPct ?? null,
+      medianHouseholdIncome3Mile: r3?.medianHouseholdIncome ?? null,
+      multifamily5PlusPct: r1.multifamily5PlusPct,
+      renterNoVehiclePct: r1.renterNoVehiclePct,
+      avgHouseholdSize: r1.avgHouseholdSize,
+      populationPerSqMi: r1.populationPerSqMi,
+      rings: tradeArea.rings,
+    },
+  };
+}
 
+/**
+ * Current state commercial energy rates: the live EIA pull when it succeeded, otherwise
+ * EIA's own published state baseline (labeled as such). Null only for unknown states.
+ */
+function buildStateEnergyRates(
+  state: string,
+  live: { electricCentsPerKwh: number; gasDollarsPerMcf: number; period: string; source: string } | null
+): StateEnergyRates | null {
+  const parsed = usStateCodeSchema.safeParse(state);
+  if (!parsed.success) return null;
+  if (live && live.source === 'eia_live' && live.electricCentsPerKwh > 0) {
+    return {
+      state: parsed.data,
+      electricCentsPerKwh: live.electricCentsPerKwh,
+      gasDollarsPerMcf: live.gasDollarsPerMcf,
+      period: live.period,
+      source: 'eia_live',
+    };
+  }
+  const baseline = getEiaStateBaseline(parsed.data);
+  return {
+    state: parsed.data,
+    electricCentsPerKwh: baseline.electricCentsPerKwh,
+    gasDollarsPerMcf: baseline.gasDollarsPerMcf,
+    period: baseline.period,
+    source: 'eia_published_baseline',
+  };
+}
+
+const TRAFFIC_ENV_KEY = 'NONE (FHWA HPMS is keyless)';
+const TRAFFIC_LABEL = 'Traffic Counts (FHWA HPMS)';
+
+export function describeRoadSegment(seg: TrafficRoadSegment): string {
+  const name = seg.routeName ? `${seg.routeName}, ` : '';
+  const lanes = seg.throughLanes ? `, ${seg.throughLanes} lanes` : '';
+  return `${seg.aadt.toLocaleString('en-US')} vehicles/day on ${name}a ${seg.functionalClassLabel.toLowerCase()}${lanes}, ${seg.distanceFeet.toLocaleString('en-US')} ft away`;
+}
+
+async function fetchTrafficCountsRecon(
+  lat: number,
+  lng: number,
+  state: string,
+  fetchImpl: typeof fetch
+): Promise<DossierSourceEnvelope<TrafficCountData>> {
+  if (!/^[A-Z]{2}$/.test(state)) {
+    return unavailable(TRAFFIC_ENV_KEY, TRAFFIC_LABEL, 'Traffic counts need a U.S. state from the geocoded address.');
+  }
   try {
-    const url = `https://api.census.gov/data/2023/acs/acs5?get=NAME,B01003_001E,B19013_001E,B25003_001E,B25003_003E,B25064_001E&for=zip%20code%20tabulation%20area:${encodeURIComponent(
-      zipCode
-    )}&key=${encodeURIComponent(key)}`;
-    const resp = await fetchWithTimeout(fetchImpl, url);
-    if (!resp.ok) {
-      return unavailable(envKey, label, `Census ACS API returned HTTP ${resp.status}.`);
-    }
-    const rows = (await resp.json()) as string[][];
-    const dataRow = rows?.[1];
-    if (!dataRow || dataRow.length < 6) {
-      return unavailable(envKey, label, `No ACS ZCTA record found for ZIP ${zipCode}.`);
-    }
+    const { data } = await fetchTrafficCounts(lat, lng, state, { fetchImpl });
+    const near = data.busiestWithin500Ft;
+    const message = near
+      ? `Busiest counted road within 500 ft: ${describeRoadSegment(near)} (HPMS ${data.dataYear}).`
+      : data.nearestCountedRoad
+        ? `No road with a published count within 500 ft. Nearest counted road: ${describeRoadSegment(data.nearestCountedRoad)} (HPMS ${data.dataYear}).`
+        : `No road with a published count within a quarter mile (HPMS ${data.dataYear}). Count cars on the site visit.`;
+    return { status: 'live', envKey: TRAFFIC_ENV_KEY, label: TRAFFIC_LABEL, message, data };
+  } catch {
+    return unavailable(
+      TRAFFIC_ENV_KEY,
+      TRAFFIC_LABEL,
+      'USDOT road traffic service did not respond. Check the state DOT traffic count map.'
+    );
+  }
+}
 
-    const totalPopulation = Math.max(0, Number(dataRow[1]) || 0);
-    const medianHouseholdIncome = Math.max(0, Number(dataRow[2]) || 0);
-    const occupiedTotal = Math.max(0, Number(dataRow[3]) || 0);
-    const renterOccupied = Math.max(0, Number(dataRow[4]) || 0);
-    const medianGrossRent = Math.max(0, Number(dataRow[5]) || 0);
-    const renterOccupiedPercent =
-      occupiedTotal > 0 ? Number(((renterOccupied / occupiedTotal) * 100).toFixed(1)) : 0;
+const FLOOD_ENV_KEY = 'NONE (FEMA NFHL is keyless)';
+const FLOOD_LABEL = 'FEMA Flood Zone (NFHL)';
 
+async function fetchFloodZoneRecon(
+  lat: number,
+  lng: number,
+  address: string,
+  fetchImpl: typeof fetch
+): Promise<DossierSourceEnvelope<FloodZoneData>> {
+  try {
+    const { data } = await fetchFemaFloodZone(lat, lng, { address, fetchImpl });
+    const zoneText = data.floodZone
+      ? `Zone ${data.floodZone}${data.firmPanel ? ` on FIRM panel ${data.firmPanel}` : ''}`
+      : 'No digital flood map at this point';
     return {
       status: 'live',
-      envKey,
-      label,
-      message: `Live U.S. Census ACS 5-Year (ZCTA ${zipCode}).`,
-      data: {
-        zipCode,
-        totalPopulation,
-        renterOccupiedPercent,
-        medianHouseholdIncome,
-        medianGrossRent,
-        datasetYear: '2023 ACS 5-Year',
-      },
+      envKey: FLOOD_ENV_KEY,
+      label: FLOOD_LABEL,
+      message: `${zoneText}. ${data.riskLabel}.`,
+      data,
     };
-  } catch (err) {
+  } catch {
     return unavailable(
-      envKey,
-      label,
-      `Census ACS lookup failed (${err instanceof Error ? err.message : 'timeout'}).`
+      FLOOD_ENV_KEY,
+      FLOOD_LABEL,
+      'FEMA flood map service did not respond. Check the FEMA Map Service Center before you set the offer.'
     );
   }
 }
 
 async function fetchHudSafmrRecon(
   zipCode: string,
-  stateCode: string,
+  geography: CensusPointGeography | null | undefined,
   key: string,
   fetchImpl: typeof fetch
 ): Promise<DossierSourceEnvelope<HudSafmrData>> {
   const envKey = 'HUD_API_KEY';
-  const label = 'HUD Small Area FMR (SAFMR)';
+  const label = 'HUD Fair Market Rent (county / ZIP SAFMR)';
   if (!key) {
-    return notConfigured(envKey, label, 'ZIP-level apartment rent pressure benchmarks');
+    return notConfigured(envKey, label, 'county and ZIP-level apartment rent benchmarks');
   }
-  if (!/^\d{5}$/.test(zipCode)) {
-    return unavailable(envKey, label, 'A 5-digit ZIP code is required for HUD SAFMR lookup.');
+  if (!geography) {
+    return unavailable(envKey, label, 'County could not be resolved for this address, so HUD rents were not looked up.');
   }
 
   try {
-    // Query HUD FMR state data or direct entity endpoint with Bearer token
-    const entityPath = stateCode
-      ? `https://www.huduser.gov/hudapi/public/fmr/statedata/${encodeURIComponent(stateCode)}`
-      : `https://www.huduser.gov/hudapi/public/fmr/data/${encodeURIComponent(zipCode)}`;
-
-    const resp = await fetchWithTimeout(fetchImpl, entityPath, {
-      headers: { Authorization: `Bearer ${key}` },
+    const fmr = await fetchHudFairMarketRents({
+      stateFips: geography.stateFips,
+      countyFips: geography.countyFips,
+      countySubdivisionFips: geography.countySubdivisionFips,
+      zipCode,
+      apiKey: key,
+      fetchImpl,
     });
-    if (!resp.ok) {
-      return unavailable(envKey, label, `HUD API returned HTTP ${resp.status}.`);
-    }
-
-    const json = (await resp.json()) as {
-      data?: {
-        year?: string | number;
-        metroareas?: Array<Record<string, unknown>>;
-        counties?: Array<Record<string, unknown>>;
-        basicdata?: Array<Record<string, unknown>> | Record<string, unknown>;
-        area_name?: string;
-      };
-    };
-
-    const rawBasic = json.data?.basicdata;
-    let match: Record<string, unknown> | undefined;
-
-    if (Array.isArray(rawBasic)) {
-      match =
-        rawBasic.find((r) => String(r.zip_code ?? '') === zipCode) ?? rawBasic[0];
-    } else if (rawBasic && typeof rawBasic === 'object') {
-      match = rawBasic;
-    } else {
-      const metros = json.data?.metroareas ?? [];
-      const counties = json.data?.counties ?? [];
-      match = metros[0] ?? counties[0];
-    }
-
-    if (!match) {
-      return unavailable(envKey, label, `No HUD FMR schedule returned for ZIP ${zipCode}.`);
-    }
-
-    const efficiency = Number(match['Efficiency'] ?? match['efficiency'] ?? 0) || 0;
-    const oneBr = Number(match['One-Bedroom'] ?? match['one_br'] ?? 0) || 0;
-    const twoBr = Number(match['Two-Bedroom'] ?? match['two_br'] ?? 0) || 0;
-    const threeBr = Number(match['Three-Bedroom'] ?? match['three_br'] ?? 0) || 0;
-    const fourBr = Number(match['Four-Bedroom'] ?? match['four_br'] ?? 0) || 0;
-
-    if (twoBr <= 0 && oneBr <= 0) {
-      return unavailable(envKey, label, `HUD returned incomplete rent figures for ZIP ${zipCode}.`);
-    }
-
     return {
       status: 'live',
       envKey,
       label,
-      message: `Live HUD Fair Market Rent benchmark (${stateCode || zipCode}).`,
+      message:
+        fmr.areaType === 'small_area_zip'
+          ? `Live HUD FY${fmr.fiscalYear ?? ''} Small Area FMR for ZIP ${fmr.zipCode}.`
+          : `Live HUD FY${fmr.fiscalYear ?? ''} Fair Market Rent for ${fmr.areaName}.`,
       data: {
         zipCode,
-        areaName: String(
-          match.metro_name ?? match.county_name ?? json.data?.area_name ?? `ZIP ${zipCode}`
-        ),
-        year: String(json.data?.year ?? new Date().getFullYear()),
-        efficiency,
-        oneBr,
-        twoBr,
-        threeBr,
-        fourBr,
+        areaName: fmr.areaName,
+        areaType: fmr.areaType,
+        year: fmr.fiscalYear ?? '',
+        efficiency: fmr.efficiency ?? 0,
+        oneBr: fmr.oneBr ?? 0,
+        twoBr: fmr.twoBr ?? 0,
+        threeBr: fmr.threeBr ?? 0,
+        fourBr: fmr.fourBr ?? 0,
       },
     };
   } catch (err) {
     return unavailable(
       envKey,
       label,
-      `HUD SAFMR lookup failed (${err instanceof Error ? err.message : 'timeout'}).`
+      err instanceof HudFmrError ? err.message : `HUD FMR lookup failed (${err instanceof Error ? err.message : 'timeout'}).`
     );
   }
 }
@@ -691,7 +806,7 @@ async function fetchUtilityRatesRecon(
   fetchImpl: typeof fetch
 ): Promise<DossierSourceEnvelope<UtilityRatesData>> {
   const envKey = 'UTILITY_RATE_API_KEY';
-  const label = 'Local Utility Rate Benchmark (NREL)';
+  const label = 'Serving Electric Utility (NREL)';
   if (!key) {
     return notConfigured(envKey, label, 'local commercial electricity & utility rate benchmarks');
   }
@@ -737,13 +852,14 @@ async function fetchUtilityRatesRecon(
       status: 'live',
       envKey,
       label,
-      message: `Live NREL Utility Rate benchmark (${out?.utility_name || 'Local Utility'}).`,
+      message: `Serving utility identified: ${out?.utility_name || 'local utility'}. Rate figures are NREL's ${NREL_RATE_DATA_YEAR} averages; use the current EIA state rate or the store's bills for underwriting.`,
       data: {
         utilityName: out?.utility_name || 'Local Electric Utility',
         commercialElectricCentsKwh,
         residentialElectricCentsKwh,
         industrialElectricCentsKwh,
-        sourceNote: 'NREL / OpenEI Utility Rates v3 (commercial tariff benchmark)',
+        rateDataYear: NREL_RATE_DATA_YEAR,
+        sourceNote: `NREL Utility Rates v3 (utility identification; ${NREL_RATE_DATA_YEAR} average rates)`,
       },
     };
   } catch (err) {
@@ -862,7 +978,7 @@ async function fetchPerplexityCompResearch(
       envKey,
       label,
       message:
-        'Configured & ready — click "Run Retail NNN & Parcel Research" to query public comps on demand.',
+        'Configured and ready. Click "Run Retail NNN & Parcel Research" to query public comps on demand.',
       data: null,
     };
   }
@@ -957,16 +1073,29 @@ export async function runLiveDealDossierRecon(
   options: { includePerplexityResearch?: boolean; fetchImpl?: typeof fetch } = {}
 ): Promise<DossierReconResponse> {
   const fetchImpl = options.fetchImpl ?? fetch;
-  const mapsKey = keys.googleMapsApiKey?.trim() || '';
+  const mapsKeys = Array.from(
+    new Set(
+      [...(keys.googleMapsApiKeys ?? []), keys.googleMapsApiKey ?? '']
+        .map((k) => (k ?? '').trim())
+        .filter(Boolean)
+    )
+  );
+  const mapsKey = mapsKeys[0] ?? '';
   const streetViewKey = keys.streetViewStaticApiKey?.trim() || mapsKey;
   const staticMapKey = keys.mapsStaticApiKey?.trim() || mapsKey;
   const aerialKey = keys.aerialViewApiKey?.trim() || '';
+  const censusKey = keys.censusApiKey?.trim() || '';
 
-  // Step 1: Geocode + 1/3/5-mile laundromat competitor scan via Google Maps
-  const cleanbi = await runLiveCleanbiLookup(address, mapsKey, fetchImpl);
+  // Step 1: Geocode, 1/3/5-mile competitor scan, Census geography and ACS trade-area rings
+  const cleanbi = await runLiveCleanbiLookup(address, {
+    apiKeys: mapsKeys,
+    censusApiKey: censusKey,
+    fetchImpl,
+  });
   const formattedAddress = cleanbi.formattedAddress || address.trim();
   const parsedAddr = parseUsAddressParts(formattedAddress);
   const coords = cleanbi.coordinates;
+  const census = buildCensusEnvelopeFromTradeArea(cleanbi.tradeArea, parsedAddr.zipCode, Boolean(censusKey));
 
   if (!coords) {
     return {
@@ -990,24 +1119,31 @@ export async function runLiveDealDossierRecon(
         'satellite plaza layout (requires geocoded coordinates)'
       ),
       solar: notConfigured('SOLAR_API_KEY', 'Google Solar & Building Footprint', 'roof footprint'),
-      census: await fetchCensusDemographicsRecon(
-        parsedAddr.zipCode,
-        keys.censusApiKey?.trim() || '',
-        fetchImpl
-      ),
+      census,
       hudSafmr: await fetchHudSafmrRecon(
         parsedAddr.zipCode,
-        parsedAddr.state,
+        cleanbi.censusGeography,
         keys.hudApiKey?.trim() || '',
         fetchImpl
       ),
       walkScore: notConfigured('WALK_SCORE_API_KEY', 'Walk & Transit Score', 'walkability scores'),
-      utilityRates: notConfigured('UTILITY_RATE_API_KEY', 'Local Utility Rate Benchmark (NREL)', 'utility benchmarks'),
+      utilityRates: notConfigured('UTILITY_RATE_API_KEY', 'Serving Electric Utility (NREL)', 'utility identification'),
       attomParcel: await fetchAttomParcelRecon(
         parsedAddr,
         keys.attomApiKey?.trim() || '',
         fetchImpl
       ),
+      floodZone: unavailable(
+        FLOOD_ENV_KEY,
+        FLOOD_LABEL,
+        'Flood zone needs a geocoded address. Check the FEMA Map Service Center by hand.'
+      ),
+      trafficCounts: unavailable(
+        TRAFFIC_ENV_KEY,
+        TRAFFIC_LABEL,
+        'Traffic counts need a geocoded address.'
+      ),
+      stateEnergyRates: buildStateEnergyRates(parsedAddr.state, null),
       perplexityResearch: await fetchPerplexityCompResearch(
         formattedAddress,
         parsedAddr.zipCode,
@@ -1023,12 +1159,14 @@ export async function runLiveDealDossierRecon(
     streetView,
     aerialResult,
     solar,
-    census,
     hudSafmr,
     walkScore,
     utilityRates,
     attomParcel,
     perplexityResearch,
+    eiaRates,
+    floodZone,
+    trafficCounts,
   ] = await Promise.all([
     fetchStreetViewRecon(coords.lat, coords.lng, streetViewKey, fetchImpl),
     fetchAerialAndSatelliteRecon(
@@ -1040,10 +1178,9 @@ export async function runLiveDealDossierRecon(
       fetchImpl
     ),
     fetchSolarBuildingRecon(coords.lat, coords.lng, keys.solarApiKey?.trim() || '', fetchImpl),
-    fetchCensusDemographicsRecon(parsedAddr.zipCode, keys.censusApiKey?.trim() || '', fetchImpl),
     fetchHudSafmrRecon(
       parsedAddr.zipCode,
-      parsedAddr.state,
+      cleanbi.censusGeography,
       keys.hudApiKey?.trim() || '',
       fetchImpl
     ),
@@ -1068,19 +1205,19 @@ export async function runLiveDealDossierRecon(
       Boolean(options.includePerplexityResearch),
       fetchImpl
     ),
+    /^[A-Z]{2}$/.test(parsedAddr.state)
+      ? fetchCommercialUtilityRates(parsedAddr.state, { fetchImpl }).catch(() => null)
+      : Promise.resolve(null),
+    fetchFloodZoneRecon(coords.lat, coords.lng, formattedAddress, fetchImpl),
+    fetchTrafficCountsRecon(coords.lat, coords.lng, parsedAddr.state, fetchImpl),
   ]);
 
-  // Recalibrate solar annual dollar offset if live NREL commercial rate returned
-  if (
-    solar.status === 'live' &&
-    solar.data &&
-    utilityRates.status === 'live' &&
-    utilityRates.data?.commercialElectricCentsKwh
-  ) {
-    const rateDollars = utilityRates.data.commercialElectricCentsKwh / 100;
-    solar.data.estimatedAnnualUtilityOffsetUsd = Math.round(
-      solar.data.yearlyEnergyKwh * rateDollars
-    );
+  // Price the roof's solar output at the current EIA commercial rate for the state
+  // (published EIA state baseline when the live EIA feed is unavailable)
+  const stateEnergyRates = buildStateEnergyRates(parsedAddr.state, eiaRates?.data ?? null);
+  const eiaCents = stateEnergyRates?.electricCentsPerKwh;
+  if (solar.status === 'live' && solar.data && typeof eiaCents === 'number' && eiaCents > 0) {
+    solar.data.estimatedAnnualUtilityOffsetUsd = Math.round(solar.data.yearlyEnergyKwh * (eiaCents / 100));
   }
 
   return {
@@ -1101,6 +1238,9 @@ export async function runLiveDealDossierRecon(
     walkScore,
     utilityRates,
     attomParcel,
+    floodZone,
+    trafficCounts,
+    stateEnergyRates,
     perplexityResearch,
   };
 }

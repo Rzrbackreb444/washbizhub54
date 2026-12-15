@@ -915,9 +915,9 @@ export default function BovValuationCalculatorView({
                                 {enrichment.signals.rivalPressure.indexScore}/100
                               </span>
                               <span className="text-[11px] text-slate-600 truncate tabular-nums">
-                                {enrichment.signals.rivalPressure.competitorsWithin1Mile}/
-                                {enrichment.signals.rivalPressure.competitorsWithin3Miles}/
-                                {enrichment.signals.rivalPressure.competitorsWithin5Miles} (1/3/5m)
+                                {enrichment.signals.rivalPressure.competitorsWithin1Mile === null
+                                  ? 'Not scanned'
+                                  : `${enrichment.signals.rivalPressure.competitorsWithin1Mile}/${enrichment.signals.rivalPressure.competitorsWithin3Miles}/${enrichment.signals.rivalPressure.competitorsWithin5Miles}${enrichment.signals.rivalPressure.competitorCountsCapped ? '+' : ''} (1/3/5m)`}
                               </span>
                             </div>
                           </div>
@@ -950,6 +950,43 @@ export default function BovValuationCalculatorView({
                             </div>
                           </div>
                         </div>
+
+                        {enrichment.signals.catchment.trafficLive && enrichment.signals.catchment.trafficSummary && (
+                          <div className="rounded-md border border-slate-200 bg-white p-2 text-[11px] leading-relaxed text-slate-700">
+                            <div className="font-semibold text-[#0A1628]">Road traffic (FHWA)</div>
+                            <p className="mt-0.5">{enrichment.signals.catchment.trafficSummary}</p>
+                          </div>
+                        )}
+
+                        {enrichment.signals.buildingLease.floodLive && (
+                          <div
+                            className={`rounded-md border p-2 text-[11px] leading-relaxed ${
+                              enrichment.signals.buildingLease.inSpecialFloodHazardArea
+                                ? 'border-red-200 bg-red-50 text-red-900'
+                                : 'border-slate-200 bg-white text-slate-700'
+                            }`}
+                          >
+                            <div className="font-semibold text-[#0A1628]">
+                              FEMA flood zone {enrichment.signals.buildingLease.floodZone ?? 'not mapped'}
+                              {enrichment.signals.buildingLease.floodRiskLabel
+                                ? `: ${enrichment.signals.buildingLease.floodRiskLabel}`
+                                : ''}
+                            </div>
+                            {enrichment.signals.buildingLease.floodLenderNote && (
+                              <p className="mt-0.5">{enrichment.signals.buildingLease.floodLenderNote}</p>
+                            )}
+                            {enrichment.signals.buildingLease.femaFloodMapUrl && (
+                              <a
+                                href={enrichment.signals.buildingLease.femaFloodMapUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="mt-1 inline-block font-semibold text-[#1D3461] underline underline-offset-2"
+                              >
+                                Open the official FEMA flood map
+                              </a>
+                            )}
+                          </div>
+                        )}
 
                         {/* Compact 3D Aerial / Street View Visual Recon (Only Inside Expandable Accordion) */}
                         {(enrichment.signals.rivalPressure.satelliteImageDataUrl ||

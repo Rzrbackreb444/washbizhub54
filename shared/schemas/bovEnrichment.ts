@@ -43,30 +43,48 @@ export interface BovCatchmentSignal {
   walkScore: number | null;
   walkDescription: string;
   transitScore: number | null;
-  drive5MinPopulation: number;
+  /** ACS block-group population inside 1 mile (null when Census data is unavailable) */
+  population1Mile: number | null;
+  /** ACS block-group population inside 3 miles */
+  population3Mile: number | null;
+  /** Share of housing units in 5+ unit buildings inside 1 mile */
+  multifamily5PlusPct: number | null;
+  /** Census vintage behind the demand figures, e.g. "ACS 2020-2024 5-Year", or "State benchmark" */
+  demographicsVintage: string;
   medianHouseholdIncome: number;
   hudOneBrFmr: number | null;
   hudTwoBrFmr: number | null;
   hudAreaName: string | null;
   hudLive: boolean;
+  /** Busiest FHWA-counted road within 500 ft, vehicles/day (null when none is counted) */
+  trafficAadtWithin500Ft?: number | null;
+  /** Busiest FHWA-counted road within a quarter mile, vehicles/day */
+  trafficAadtWithinQuarterMile?: number | null;
+  /** Plain-English traffic summary with distances */
+  trafficSummary?: string | null;
+  trafficLive?: boolean;
   vendPriceCeilingIndex: 'Premium' | 'Strong' | 'Moderate';
   wdfDemandTier: 'High' | 'Moderate' | 'Standard';
   liveSources: string[];
 }
 
 export interface BovRivalPressureSignal {
-  indexScore: number; // 0-100 (higher = better / less saturated)
-  competitorsWithin1Mile: number;
-  competitorsWithin1_5Miles: number;
-  competitorsWithin3Miles: number;
-  competitorsWithin5Miles: number;
-  totalNearbyCompetitors: number;
+  indexScore: number; // 0-100 (higher = better / less saturated); 60 = neutral when not scanned
+  /** Counts are null when no live Google Places scan ran (never estimated) */
+  competitorsWithin1Mile: number | null;
+  competitorsWithin1_5Miles: number | null;
+  competitorsWithin3Miles: number | null;
+  competitorsWithin5Miles: number | null;
+  totalNearbyCompetitors: number | null;
+  /** true when Google's result limit was reached, so counts are a minimum */
+  competitorCountsCapped: boolean;
+  placesLive: boolean;
   avgRivalRating: number | null;
   nearestTopRivalName: string | null;
   nearestTopRivalRating: number | null;
   nearestTopRivalDriveMinutes: number | null;
   nearestTopRivalDistanceMiles: number | null;
-  pressureLabel: 'Low Pressure' | 'Moderate Pressure' | 'High Saturation';
+  pressureLabel: 'Low Pressure' | 'Moderate Pressure' | 'High Saturation' | 'Not Scanned';
   distanceMatrixLive: boolean;
   aerialVideoUrl: string | null;
   satelliteImageDataUrl: string | null;
@@ -108,6 +126,14 @@ export interface BovBuildingLeaseSignal {
   localDemandSignals: string[];
   solarFootprintLive: boolean;
   perplexityLive: boolean;
+  /** FEMA NFHL flood zone code (X, AE, VE, ...); null when FEMA could not be reached */
+  floodZone?: string | null;
+  floodRiskLabel?: string | null;
+  /** True inside a Special Flood Hazard Area: SBA requires flood insurance on financed equipment */
+  inSpecialFloodHazardArea?: boolean | null;
+  floodLenderNote?: string | null;
+  femaFloodMapUrl?: string | null;
+  floodLive?: boolean;
 }
 
 export interface BovEnrichmentResponse {

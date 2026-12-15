@@ -259,7 +259,7 @@ export interface BovValuationResult {
   exitRoadmap: BovExitActionStep[];
   /** Institutional 4-class asset-weighted fleet depreciation & 24-month CapEx reserve audit */
   fleetDepreciationAudit: AssetWeightedFleetDepreciationResult;
-  /** Institutional blended SBA 7(a) amortization (Prime + 2.75%, guaranty fee, 120m/300m term) */
+  /** Institutional blended SBA 7(a) amortization (Prime + SBA max spread, guaranty fee, 120m/300m term) */
   sbaAmortizationAudit: BlendedSba7aResult;
   /** Matched intra-state metro/CBSA overlay label when resolved (e.g., "Seattle–Tacoma–Bellevue") */
   metroCalibrationLabel: string | null;
@@ -541,14 +541,23 @@ function runCoreValuationMath(
   // +0.30x when nearest 4.0★+ rival is >7 min drive OR nearby rivals average <3.5★
   // −0.35x when 3+ modern rivals sit within 1.5 miles
   const rivalSignal = enrichment?.signals.rivalPressure ?? null;
-  const rivalsWithin15 = rivalSignal?.competitorsWithin1_5Miles ?? gradeEval.competitorsWithin1_5Miles;
+  // Only a live Google Places count drives this modifier; with no scan it stays neutral
+  const rivalsWithin15: number | null =
+    rivalSignal?.competitorsWithin1_5Miles ?? gradeEval.competitorsWithin1_5Miles ?? null;
   const nearestDriveMin = rivalSignal?.nearestTopRivalDriveMinutes ?? null;
   const avgRivalRating = rivalSignal?.avgRivalRating ?? null;
   let moatDelta = 0;
   let moatLabel = 'Competitive Moat (Balanced Local Footprint)';
   let moatDetail = `${rivalsWithin15} rivals within 1.5 miles; standard neighborhood competitive balance.`;
 
-  if (rivalsWithin15 >= 3 && (avgRivalRating === null || avgRivalRating >= 3.7)) {
+  if (rivalsWithin15 === null) {
+    // No live scan: value conservatively, as if the store faces 3+ nearby rivals, until Google Places
+    // confirms otherwise. A buyer's lender will not credit a moat nobody has verified.
+    moatDelta = -0.35;
+    moatLabel = 'Competition Not Yet Scanned (Conservative Saturation Assumption)';
+    moatDetail =
+      'No live competitor scan for this address yet, so the multiple assumes 3+ rivals within 1.5 miles. Run the address lookup to replace this assumption with the real Google Places count.';
+  } else if (rivalsWithin15 >= 3 && (avgRivalRating === null || avgRivalRating >= 3.7)) {
     moatDelta = -0.35;
     moatLabel = `Competitive Saturation (${rivalsWithin15} Rivals ≤ 1.5 mi)`;
     moatDetail = `3+ modern rivals within 1.5 miles compress pricing power and buyer exit multiples.`;
@@ -1251,7 +1260,7 @@ export function evaluateBovValuation(
 
   // 4. Exact Blended SBA 7(a) Amortization & Max Supportable Loan at 1.25x DSCR
   const includesRealEstate = input.dealStructure === 'business_and_real_estate';
-  const sbaRatePct = SBA_7A_DEFAULT_RATE_PCT; // WSJ Prime (7.50%) + 2.75% = 10.25%
+  const sbaRatePct = SBA_7A_DEFAULT_RATE_PCT; // WSJ Prime 7.25% + 3.00% SBA max spread (> $350k) = 10.25%
   const sbaAmortizationAudit = calculateBlendedSba7aAmortization({
     totalProjectCost: core.asIsTarget,
     realEstateValue: includesRealEstate ? core.realEstateValue : 0,

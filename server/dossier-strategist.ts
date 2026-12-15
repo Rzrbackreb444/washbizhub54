@@ -35,6 +35,12 @@ export interface DossierStrategistContext {
   hudTwoBrRent: number | null;
   walkScore: number | null;
   commercialElectricCentsKwh: number | null;
+  /** Where the electric rate came from, e.g. "EIA TX 2026-09" */
+  electricRateSource?: string | null;
+  /** FEMA flood zone summary, e.g. "Zone AE (SFHA, flood insurance required for SBA)" */
+  floodZoneSummary?: string | null;
+  /** FHWA HPMS traffic summary near the site */
+  trafficSummary?: string | null;
   attomSummary: string | null;
   perplexityNnnSummary: string | null;
   inputs: LiveCallBusinessInputs;
@@ -77,7 +83,9 @@ export function buildStrategistPrompt(ctx: DossierStrategistContext): string {
     `Roof / Building Footprint (Solar API): ${ctx.roofAreaSqFt ? `${ctx.roofAreaSqFt.toLocaleString()} sq ft (est. $${ctx.solarAnnualOffsetUsd?.toLocaleString() ?? 'N/A'}/yr solar offset)` : 'Not loaded'}`,
     `Census ACS Demographics: Renter Share=${ctx.censusRenterPercent !== null ? `${ctx.censusRenterPercent}%` : 'Not loaded'} | Median HH Income=${ctx.censusMedianIncome !== null ? `$${ctx.censusMedianIncome.toLocaleString()}` : 'Not loaded'}`,
     `HUD SAFMR 2BR Benchmark: ${ctx.hudTwoBrRent !== null ? `$${ctx.hudTwoBrRent.toLocaleString()}/mo` : 'Not loaded'}`,
-    `Walk Score: ${ctx.walkScore !== null ? ctx.walkScore : 'Not loaded'} | Local Commercial Electric Rate: ${ctx.commercialElectricCentsKwh !== null ? `${ctx.commercialElectricCentsKwh}¢/kWh` : 'Not loaded'}`,
+    `Walk Score: ${ctx.walkScore !== null ? ctx.walkScore : 'Not loaded'} | State Commercial Electric Rate: ${ctx.commercialElectricCentsKwh !== null ? `${ctx.commercialElectricCentsKwh}¢/kWh${ctx.electricRateSource ? ` (${ctx.electricRateSource})` : ''}` : 'Not loaded'}`,
+    `FEMA Flood Zone: ${ctx.floodZoneSummary ?? 'Not loaded'}`,
+    `Road Traffic (FHWA HPMS): ${ctx.trafficSummary ?? 'Not loaded'}`,
     ctx.attomSummary ? `ATTOM Parcel: ${ctx.attomSummary}` : null,
     ctx.perplexityNnnSummary ? `Public Retail NNN Comps: ${ctx.perplexityNnnSummary}` : null,
     '',

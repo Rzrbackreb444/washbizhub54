@@ -380,10 +380,16 @@ describe('Underwriting Intel API routes — Fail-loud 503/400 & live parsing', (
   });
 
   it('resolves Census Geocoder + ACS 5-Year tract demographics and caches for 7 days', async () => {
+    // Counts geocoder + ACS data calls only. The ACS vintage probe (keyless variables
+    // endpoint, cached 12h process-wide) is counted separately because an earlier test
+    // in this process may already have resolved it.
     let fetchCalls = 0;
     const stubFetch: typeof fetch = async (input) => {
-      fetchCalls += 1;
       const url = String(input);
+      if (url.includes('/variables/')) {
+        return new Response('{"name":"B01003_001E"}', { status: 200 });
+      }
+      fetchCalls += 1;
       if (url.includes('geocoding.geo.census.gov')) {
         return new Response(
           JSON.stringify({
