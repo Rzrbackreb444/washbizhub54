@@ -111,7 +111,8 @@ export interface UnderwritingPdfPayload {
   waterImpliedMonthlyRevenue: number;
   waterClaimedMonthlyRevenue: number;
   waterVariancePercent: number;
-  competitorsWithin1_5Miles: number;
+  /** null when no live competitor scan ran and no rival pins were captured (never shown as 0) */
+  competitorsWithin1_5Miles: number | null;
   competitors: PdfCompetitorRow[];
   // Page 3 — SBA 7(a) DSCR, Cash-Flow & 45-Point Checklist
   askingPrice: number;
@@ -418,15 +419,13 @@ export function buildUnderwritingPdfPayload(
     ? `U.S. EIA Commercial Tariff (${eiaStateCode} · ${safeStr(input.utilityRates.period, 'Latest')})`
     : 'National Commercial Utility Baseline';
 
-  const competitorsWithin1_5Miles = Math.max(
-    0,
-    Math.round(
-      safeNum(
-        input.syncedLocation?.competitorsWithin1_5Miles,
-        input.competitors?.length ?? 0
-      )
-    )
-  );
+  const syncedRivalCount = input.syncedLocation?.competitorsWithin1_5Miles;
+  const competitorsWithin1_5Miles: number | null =
+    typeof syncedRivalCount === 'number' && Number.isFinite(syncedRivalCount)
+      ? Math.max(0, Math.round(syncedRivalCount))
+      : input.competitors && input.competitors.length > 0
+        ? input.competitors.length
+        : null;
 
   // 7-Factor CLEANBI 100-Point Allocation
   const scoreRatio = cleanbiScore / 100;
@@ -477,11 +476,18 @@ export function buildUnderwritingPdfPayload(
       code: 'I',
       label: 'Improving Corridor & Rivals',
       maxPoints: 8,
-      estimatedPoints: Math.max(
-        2,
-        Math.min(8, competitorsWithin1_5Miles <= 2 ? 7 : competitorsWithin1_5Miles <= 4 ? 5 : 3)
-      ),
-      note: `${competitorsWithin1_5Miles} rivals within 1.5 miles`,
+      // Unscanned competition gets the middle score, never the "few rivals" score
+      estimatedPoints:
+        competitorsWithin1_5Miles === null
+          ? 5
+          : Math.max(
+              2,
+              Math.min(8, competitorsWithin1_5Miles <= 2 ? 7 : competitorsWithin1_5Miles <= 4 ? 5 : 3)
+            ),
+      note:
+        competitorsWithin1_5Miles === null
+          ? 'Rivals not scanned yet; run the live CLEANBI competitor map'
+          : `${competitorsWithin1_5Miles} rivals within 1.5 miles`,
     },
   ];
 
@@ -1035,7 +1041,9 @@ function buildPage2(payload: UnderwritingPdfPayload): string {
     },
     {
       label: 'HOUSEHOLDS / RIVAL COUNT',
-      value: `${payload.totalHouseholds ? payload.totalHouseholds.toLocaleString('en-US') : 'Tract'} / ${payload.competitorsWithin1_5Miles} Rivals`,
+      value: `${payload.totalHouseholds ? payload.totalHouseholds.toLocaleString('en-US') : 'Tract'} / ${
+        payload.competitorsWithin1_5Miles === null ? 'Rivals not scanned' : `${payload.competitorsWithin1_5Miles} Rivals`
+      }`,
       note: 'Self-serve rivals inside 1.5 miles',
     },
   ];
@@ -1175,7 +1183,9 @@ function buildPage2(payload: UnderwritingPdfPayload): string {
     p.text(
       48,
       310,
-      `No individual rival pins captured in current session (${payload.competitorsWithin1_5Miles} estimated within 1.5 mi).`,
+      payload.competitorsWithin1_5Miles === null
+        ? 'Competitors have not been scanned for this address yet.'
+        : `No individual rival pins captured in current session (${payload.competitorsWithin1_5Miles} counted within 1.5 mi).`,
       { font: 'F2', size: 8.5, rgb: NAVY }
     );
     p.text(

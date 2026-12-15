@@ -16,7 +16,8 @@ export interface ComparedStoreRecord {
   cleanbiGrade: string;
   renterDensityPercent: number;
   medianHouseholdIncome: number;
-  competitorsWithin1_5Miles: number;
+  /** null when no live competitor scan has run for this store */
+  competitorsWithin1_5Miles: number | null;
   googleRating: number | null;
   googleReviewCount: number | null;
   /** Live EIA commercial electricity rate in cents/kWh (e.g. 12.4 -> $0.124/kWh) */
@@ -43,7 +44,7 @@ export interface ComparedStoreUpsertInput {
   cleanbiGrade: string;
   renterDensityPercent: number;
   medianHouseholdIncome: number;
-  competitorsWithin1_5Miles: number;
+  competitorsWithin1_5Miles: number | null;
   googleRating?: number | null;
   googleReviewCount?: number | null;
   electricRateCentsKwh?: number | null;
@@ -167,10 +168,10 @@ export function upsertComparedStore(
       Math.min(100, Math.round(safeFinite(incoming.renterDensityPercent, 0)))
     ),
     medianHouseholdIncome: Math.max(0, Math.round(safeFinite(incoming.medianHouseholdIncome, 0))),
-    competitorsWithin1_5Miles: Math.max(
-      0,
-      Math.round(safeFinite(incoming.competitorsWithin1_5Miles, 0))
-    ),
+    competitorsWithin1_5Miles:
+      typeof incoming.competitorsWithin1_5Miles === 'number' && Number.isFinite(incoming.competitorsWithin1_5Miles)
+        ? Math.max(0, Math.round(incoming.competitorsWithin1_5Miles))
+        : null,
     googleRating:
       incoming.googleRating !== undefined
         ? safeNullableFinite(incoming.googleRating)

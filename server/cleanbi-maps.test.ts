@@ -191,10 +191,21 @@ test('runLiveCleanbiLookup executes geocoding + Places API (New) Text Search and
   assert.equal(result.competitors.length, 1);
   assert.equal(result.competitors[0].name, 'Dallas Spin & Fold Laundromat');
   assert.ok(result.gradeResult.verifyNext.some((v) => v.includes('Dallas Spin & Fold Laundromat')));
-  assert.equal(calls.length, 2);
-  assert.ok(calls[1].url.includes('places:searchText'));
-  assert.ok(calls[1].fieldMask?.includes('places.displayName'));
-  assert.ok(calls[1].body?.includes('"textQuery":"laundromat"'));
+  const googleCalls = calls.filter((c) => /googleapis\.com/.test(c.url));
+  assert.equal(googleCalls.length, 2);
+  assert.ok(googleCalls[1].url.includes('places:searchText'));
+  assert.ok(googleCalls[1].fieldMask?.includes('places.displayName'));
+  assert.ok(googleCalls[1].fieldMask?.includes('places.pureServiceAreaBusiness'));
+  assert.ok(googleCalls[1].fieldMask?.includes('nextPageToken'));
+  const placesBody = JSON.parse(googleCalls[1].body ?? '{}');
+  assert.equal(placesBody.textQuery, 'laundromat');
+  assert.equal(placesBody.pageSize, 20);
+  assert.equal(placesBody.rankPreference, 'DISTANCE');
+  assert.ok(placesBody.locationRestriction?.rectangle, 'restricts results to a box around the 5-mile circle');
+  // The free Census Geocoder resolves county/tract/block group for the point (no key)
+  assert.ok(calls.some((c) => c.url.includes('geocoding.geo.census.gov/geocoder/geographies/coordinates')));
+  assert.equal(result.competitorScan?.pagesFetched, 1);
+  assert.equal(result.competitorScan?.capped, false);
 });
 
 test('computeEnrichedCleanbiGrade penalizes hyper-saturated 1-mile markets vs low-saturation markets', () => {
@@ -212,6 +223,8 @@ test('computeEnrichedCleanbiGrade penalizes hyper-saturated 1-mile markets vs lo
     []
   );
   assert.ok(lowSat.score > highSat.score);
+  // A competitor scan alone does not make state-average renter % and income address-specific
+  assert.equal(lowSat.dataBasis, 'state_benchmark');
 });
 
 test('resolveMapsApiKeyCandidates prioritizes VITE_GOOGLE_MAPS_API_KEY and deduplicates', () => {
@@ -322,4 +335,45 @@ test('runLiveCleanbiLookup falls back across Maps keys on REQUEST_DENIED and int
   assert.equal(result.gradeResult.medianHouseholdIncome, 62000);
   assert.equal(result.censusDemographics?.tractFips, '48113002100');
   assert.equal(result.competitors.length, 1);
+});
+
+test('computeEnrichedCleanbiGrade marks income as state average when the ring has no ACS income', () => {
+  const base = evaluateAddressFreeGrade('100 Test St, Austin, TX 78701');
+  const ring = {
+    radiusMiles: 1,
+    blockGroupCount: 5,
+    population: 9000,
+    populationMoe: 600,
+    households: 4000,
+    renterHouseholds: 2600,
+    renterHouseholdsMoe: 200,
+    ownerHouseholds: 1400,
+    renterOccupiedPct: 65,
+    medianHouseholdIncome: null,
+    medianHouseholdIncomeIsTopCoded: false,
+    avgHouseholdSize: 2.1,
+    housingUnits: 4300,
+    multifamily5PlusPct: 60,
+    renterNoVehiclePct: 9,
+    renterWeightedMedianGrossRent: 1400,
+    landAreaSqMi: 2,
+    populationPerSqMi: 4500,
+  };
+  const graded = computeEnrichedCleanbiGrade('100 Test St, Austin, TX 78701', base, null, [], null, {
+    source: 'census_acs_block_groups',
+    acsYear: 2024,
+    vintageLabel: 'ACS 2020-2024 5-Year',
+    method: 'test',
+    center: { lat: 30.27, lng: -97.74 },
+    rings: [ring, { ...ring, radiusMiles: 3 }],
+    subjectBlockGroupGeoid: null,
+    subjectBlockGroupMedianIncome: null,
+    countyFips: '48453',
+    fetchedAt: '2026-12-14T00:00:00.000Z',
+  });
+  assert.equal(graded.renterIsLive, true);
+  assert.equal(graded.renterDensityPercent, 65);
+  assert.equal(graded.incomeIsLive, false);
+  assert.equal(graded.medianHouseholdIncome, base.medianHouseholdIncome);
+  assert.equal(graded.dataBasis, 'state_benchmark');
 });

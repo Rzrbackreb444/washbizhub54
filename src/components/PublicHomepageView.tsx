@@ -1439,20 +1439,35 @@ export default function PublicHomepageView({
                 {/* Key Metrics Grid */}
                 <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
                   <div className="p-4 rounded-md bg-[#F8FAFC] border border-slate-200">
-                    <div className="text-xs text-slate-500">Renter Density</div>
+                    <div className="text-xs text-slate-500">
+                      Renter Density
+                      {!(gradeResult.renterIsLive ?? gradeResult.dataBasis === 'live') && !censusDemographics && (
+                        <span className="ml-1 text-[10px] text-slate-400">(state avg)</span>
+                      )}
+                    </div>
                     <div className="mt-1 text-xl font-bold font-mono tabular-nums text-[#0A1628]">
-                      {censusDemographics
-                        ? `${censusDemographics.renterOccupiedPct.toFixed(1)}%`
-                        : `${gradeResult.renterDensityPercent}%`}
+                      {(gradeResult.renterIsLive ?? gradeResult.dataBasis === 'live')
+                        ? `${gradeResult.renterDensityPercent}%`
+                        : censusDemographics
+                          ? `${censusDemographics.renterOccupiedPct.toFixed(1)}%`
+                          : `${gradeResult.renterDensityPercent}%`}
                     </div>
                   </div>
                   <div className="p-4 rounded-md bg-[#F8FAFC] border border-slate-200">
-                    <div className="text-xs text-slate-500">Median Household Income</div>
+                    <div className="text-xs text-slate-500">
+                      Median Household Income
+                      {!(gradeResult.incomeIsLive ?? gradeResult.dataBasis === 'live') &&
+                        !(censusDemographics && censusDemographics.medianHouseholdIncome > 0) && (
+                          <span className="ml-1 text-[10px] text-slate-400">(state avg)</span>
+                        )}
+                    </div>
                     <div className="mt-1 text-xl font-bold font-mono tabular-nums text-[#0A1628]">
                       {fmtUsd(
-                        censusDemographics
-                          ? censusDemographics.medianHouseholdIncome
-                          : gradeResult.medianHouseholdIncome
+                        (gradeResult.incomeIsLive ?? gradeResult.dataBasis === 'live')
+                          ? gradeResult.medianHouseholdIncome
+                          : censusDemographics && censusDemographics.medianHouseholdIncome > 0
+                            ? censusDemographics.medianHouseholdIncome
+                            : gradeResult.medianHouseholdIncome
                       )}
                     </div>
                   </div>
@@ -1468,13 +1483,22 @@ export default function PublicHomepageView({
                     <div className="mt-1 text-xl font-bold font-mono tabular-nums text-[#0A1628]">
                       {liveCompetitorCount !== null
                         ? liveCompetitorCount
-                        : gradeResult.competitorsWithin1_5Miles}
+                        : (gradeResult.competitorsWithin1_5Miles ?? 'N/A')}
                     </div>
                   </div>
                   <div className="p-4 rounded-md bg-[#F8FAFC] border border-slate-200">
-                    <div className="text-xs text-slate-500">Est. 1-Mile Population</div>
+                    <div className="text-xs text-slate-500">
+                      1-Mile Population
+                      {gradeResult.estimatedPopulation1Mile !== null && (
+                        <span className="ml-1 text-[10px] font-semibold text-[#2BB5B2]">
+                          Census
+                        </span>
+                      )}
+                    </div>
                     <div className="mt-1 text-xl font-bold font-mono tabular-nums text-[#0A1628]">
-                      {gradeResult.estimatedPopulation1Mile.toLocaleString()}
+                      {gradeResult.estimatedPopulation1Mile !== null
+                        ? gradeResult.estimatedPopulation1Mile.toLocaleString()
+                        : 'N/A'}
                     </div>
                   </div>
                 </div>
@@ -1485,12 +1509,16 @@ export default function PublicHomepageView({
                     liveCompetitorCount !== null
                       ? liveCompetitorCount
                       : gradeResult.competitorsWithin1_5Miles;
-                  const activeRenterPct = censusDemographics
-                    ? censusDemographics.renterOccupiedPct
-                    : gradeResult.renterDensityPercent;
-                  const activeIncome = censusDemographics
-                    ? censusDemographics.medianHouseholdIncome
-                    : gradeResult.medianHouseholdIncome;
+                  const activeRenterPct =
+                    (gradeResult.renterIsLive ?? gradeResult.dataBasis === 'live') || !censusDemographics
+                      ? gradeResult.renterDensityPercent
+                      : censusDemographics.renterOccupiedPct;
+                  const activeIncome =
+                    (gradeResult.incomeIsLive ?? gradeResult.dataBasis === 'live') ||
+                    !censusDemographics ||
+                    !(censusDemographics.medianHouseholdIncome > 0)
+                      ? gradeResult.medianHouseholdIncome
+                      : censusDemographics.medianHouseholdIncome;
                   const compIntelPreview = analyzeCompetitorIntelligence({
                     address: gradeResult.normalizedAddress,
                     competitorsWithin1_5Miles: activeRivalsCount,

@@ -54,19 +54,27 @@ export interface CleanbiPlainEnglishInput {
   grade: string;
   renterDensityPercent: number;
   medianHouseholdIncome: number;
-  competitorsWithin1_5Miles: number;
-  avgRivalRating?: number;
-  topComplaintTheme?: string;
+  /** null when no live competitor scan has run */
+  competitorsWithin1_5Miles: number | null;
+  avgRivalRating?: number | null;
+  topComplaintTheme?: string | null;
 }
 
 export function translateCleanbiResult(input: CleanbiPlainEnglishInput): PlainEnglishSummaryBlock {
   const address = input.address.trim() || 'Subject Laundromat';
   const renterPct = Math.round(input.renterDensityPercent);
   const income = Math.round(input.medianHouseholdIncome);
-  const rivals = Math.max(0, Math.round(input.competitorsWithin1_5Miles));
-  const avgRating = input.avgRivalRating ?? 3.5;
-  const complaint =
-    input.topComplaintTheme ?? 'Cleanliness & Broken Dryers — 34% of negative reviews';
+  const rivalsKnown =
+    typeof input.competitorsWithin1_5Miles === 'number' && Number.isFinite(input.competitorsWithin1_5Miles);
+  const rivals = rivalsKnown ? Math.max(0, Math.round(input.competitorsWithin1_5Miles as number)) : 0;
+  const avgRating =
+    typeof input.avgRivalRating === 'number' && Number.isFinite(input.avgRivalRating) ? input.avgRivalRating : null;
+  const complaint = input.topComplaintTheme?.trim() || null;
+  // Only real, measured competitor facts make it into the sentence
+  const rivalClause = !rivalsKnown
+    ? 'Competitors have not been scanned for this address yet'
+    : `${rivals} nearby ${rivals === 1 ? 'rival' : 'rivals'}${avgRating !== null ? ` ${rivals === 1 ? 'averages' : 'average'} ${avgRating.toFixed(1)}★` : ''}${complaint ? ` (most common complaint: ${complaint.toLowerCase()})` : ''}`;
+  const rivalsPhrase = rivalsKnown ? `${rivals} nearby rivals` : 'unscanned local competition';
 
   const tone: MetricSignalTone =
     input.score >= 85 ? 'strong' : input.score >= 72 ? 'caution' : 'risk';
@@ -87,10 +95,10 @@ export function translateCleanbiResult(input: CleanbiPlainEnglishInput): PlainEn
 
   const plainEnglishVerdict =
     tone === 'strong'
-      ? `Strong renter density (${renterPct}%) and ${fmtUsd(income)} median income support ${tpdEstimate}. ${rivals} nearby ${rivals === 1 ? 'rival averages' : 'rivals average'} ${avgRating.toFixed(1)}★ with ${complaint.toLowerCase()}—win immediately by adding cashless card readers and a 200G high-extract retool.`
+      ? `Strong renter density (${renterPct}%) and ${fmtUsd(income)} median income support ${tpdEstimate}. ${rivalClause}. Cashless card readers and a 200G high-extract retool are the fastest ways to take share.`
       : tone === 'caution'
-        ? `Solid neighborhood demand (${renterPct}% renters, ${fmtUsd(income)} median income) supports ${tpdEstimate}, but ${rivals} nearby rivals mean your lease terms and machine condition will make or break returns.`
-        : `Tighter demand (${renterPct}% renters) against ${rivals} nearby competitors limits easy walk-in volume. Do not pay top multiples unless metered water bills prove steady turns and rent stays under 18% of gross.`;
+        ? `Solid neighborhood demand (${renterPct}% renters, ${fmtUsd(income)} median income) supports ${tpdEstimate}, but with ${rivalsPhrase} your lease terms and machine condition will make or break returns.`
+        : `Tighter demand (${renterPct}% renters) against ${rivalsPhrase} limits easy walk-in volume. Do not pay top multiples unless metered water bills prove steady turns and rent stays under 18% of gross.`;
 
   const exactNextMove =
     tone === 'strong'
@@ -159,15 +167,25 @@ export function translateCleanbiResult(input: CleanbiPlainEnglishInput): PlainEn
     {
       id: 'competitor_density',
       metricLabel: '1.5-Mile Rivals',
-      metricValue: `${rivals} stores (${avgRating.toFixed(1)}★ avg)`,
-      statusLabel: rivals <= 2 ? 'Light Competition' : rivals <= 4 ? 'Winnable Market' : 'Crowded Corridor',
-      tone: rivals <= 2 ? 'strong' : rivals <= 4 ? 'caution' : 'risk',
+      metricValue: !rivalsKnown
+        ? 'Not scanned yet'
+        : `${rivals} stores${avgRating !== null ? ` (${avgRating.toFixed(1)}★ avg)` : ''}`,
+      statusLabel: !rivalsKnown
+        ? 'Run Live Scan'
+        : rivals <= 2
+          ? 'Light Competition'
+          : rivals <= 4
+            ? 'Winnable Market'
+            : 'Crowded Corridor',
+      tone: !rivalsKnown ? 'caution' : rivals <= 2 ? 'strong' : rivals <= 4 ? 'caution' : 'risk',
       whyItMatters:
         'More nearby stores only hurt you if they are clean, card-enabled, and well-maintained—weak rivals are a takeover opportunity.',
       riskOrUpside:
-        avgRating <= 3.7
-          ? `Rivals average ${avgRating.toFixed(1)}★—their maintenance and cleanliness failures leave easy share on the table.`
-          : 'Well-reviewed rivals defend their regulars, so you need clear differentiation in machine size, speed, or WDF.',
+        avgRating === null
+          ? 'Check the nearest stores\' Google ratings and recent reviews before pricing your offer.'
+          : avgRating <= 3.7
+            ? `Rivals average ${avgRating.toFixed(1)}★; their maintenance and cleanliness failures leave easy share on the table.`
+            : 'Well-reviewed rivals defend their regulars, so you need clear differentiation in machine size, speed, or WDF.',
       exactNextMove:
         'Mystery-shop the 2 closest stores on Saturday afternoon to verify vend prices, machine downtime, and parking friction.',
     },
@@ -176,7 +194,9 @@ export function translateCleanbiResult(input: CleanbiPlainEnglishInput): PlainEn
   const prioritizedActionPlan = [
     `1. Verify True Revenue First: Pull 12–24 months of municipal water & sewer bills for ${address} and confirm implied wash turns match seller-claimed gross within 15%.`,
     `2. Lock SBA-Bankable Lease Terms: Require at least 10+ years of total lease + options, cap total rent + NNN at ≤20% of gross, and eliminate any demolition or relocation clause.`,
-    `3. Exploit Rival Review Weaknesses: Nearby stores average ${avgRating.toFixed(1)}★ (${complaint}). Install tap-to-pay card readers, 5000K LED lighting, and zero-downtime servicing from Week 1.`,
+    avgRating !== null
+      ? `3. Exploit Rival Review Weaknesses: Nearby stores average ${avgRating.toFixed(1)}★${complaint ? ` (${complaint})` : ''}. Install tap-to-pay card readers, 5000K LED lighting, and zero-downtime servicing from Week 1.`
+      : `3. Read Rival Reviews: Check the nearest stores' recent Google reviews for cleanliness and broken-machine complaints, then install tap-to-pay card readers, 5000K LED lighting, and zero-downtime servicing from Week 1.`,
     `4. Upgrade High-Margin Capacity: Replace worn top-loaders with 40–80 lb 200G high-extract washers to lift vend price by $0.50–$1.00 and cut dryer gas cost by ~12%.`,
     `5. Build Recurring Exit Equity: Launch attended Wash-Dry-Fold above 115 lbs/shift and verify all deposits through card/POS statements so the store commands a 4.2x–4.8x SDE exit multiple.`,
   ];
@@ -189,7 +209,7 @@ export function translateCleanbiResult(input: CleanbiPlainEnglishInput): PlainEn
   const executiveBriefText = [
     `WASHBIZHUB PLAIN-ENGLISH LOCATION BRIEFING — ${address}`,
     `CLEANBI Grade: ${input.grade} (${Math.round(input.score)}/100) · ${verdictLabel}`,
-    `Renter Density: ${renterPct}% · Median Income: ${fmtUsd(income)} · 1.5-Mi Rivals: ${rivals} (${avgRating.toFixed(1)}★ avg)`,
+    `Renter Density: ${renterPct}% · Median Income: ${fmtUsd(income)} · 1.5-Mi Rivals: ${rivalsKnown ? `${rivals}${avgRating !== null ? ` (${avgRating.toFixed(1)}★ avg)` : ''}` : 'not scanned'}`,
     '',
     `PLAIN-ENGLISH VERDICT:`,
     plainEnglishVerdict,

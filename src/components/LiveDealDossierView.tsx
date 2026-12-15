@@ -509,6 +509,8 @@ export default function LiveDealDossierView({
       recon.walkScore.status,
       recon.utilityRates.status,
       recon.attomParcel.status,
+      recon.floodZone?.status ?? 'unavailable',
+      recon.trafficCounts?.status ?? 'unavailable',
       recon.perplexityResearch.status,
     ];
     return statuses.filter((s) => s === 'live').length;
@@ -623,7 +625,22 @@ export default function LiveDealDossierView({
           hudTwoBrRent: recon?.hudSafmr.data?.twoBr ?? null,
           walkScore: recon?.walkScore.data?.walkScore ?? null,
           commercialElectricCentsKwh:
-            recon?.utilityRates.data?.commercialElectricCentsKwh ?? null,
+            recon?.stateEnergyRates?.electricCentsPerKwh ??
+            recon?.utilityRates.data?.commercialElectricCentsKwh ??
+            null,
+          electricRateSource: recon?.stateEnergyRates
+            ? `EIA ${recon.stateEnergyRates.state} ${recon.stateEnergyRates.period}`
+            : recon?.utilityRates.data
+              ? `NREL ${recon.utilityRates.data.rateDataYear ?? 2012} average`
+              : null,
+          trafficSummary: recon?.trafficCounts?.status === 'live' ? recon.trafficCounts.message.slice(0, 240) : null,
+          floodZoneSummary: recon?.floodZone?.data
+            ? `Zone ${recon.floodZone.data.floodZone ?? 'not mapped'}: ${recon.floodZone.data.riskLabel}${
+                recon.floodZone.data.inSpecialFloodHazardArea
+                  ? '. SBA requires flood insurance on equipment bought with loan proceeds.'
+                  : ''
+              }`.slice(0, 240)
+            : null,
           attomSummary: attomSummary ? attomSummary.slice(0, 500) : null,
           perplexityNnnSummary: perplexityNnnSummary
             ? perplexityNnnSummary.slice(0, 800)
@@ -1049,7 +1066,7 @@ export default function LiveDealDossierView({
                       Verified Live Sources
                     </div>
                     <div className="font-mono text-sm font-bold text-[#2BB5B2] tabular-nums">
-                      {liveSourceCount} / 10 Live
+                      {liveSourceCount} / 12 Live
                     </div>
                   </div>
                 </div>
@@ -1160,7 +1177,7 @@ export default function LiveDealDossierView({
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2 text-xs font-bold text-[#0A1628]">
                       <Users className="w-4 h-4 text-[#2BB5B2]" aria-hidden="true" />
-                      <span>Census ACS Demographics</span>
+                      <span>Census ACS Trade Area</span>
                     </div>
                     <SourceStatusBadge
                       status={recon.census.status}
@@ -1170,21 +1187,42 @@ export default function LiveDealDossierView({
                   {recon.census.data ? (
                     <div className="grid grid-cols-2 gap-2.5 text-xs pt-1">
                       <div className="bg-slate-50 rounded p-2.5 border border-slate-100">
-                        <div className="text-[11px] text-slate-500">Renter Density</div>
+                        <div className="text-[11px] text-slate-500">Renters (1 mi)</div>
                         <div className="font-mono font-bold text-[#0A1628] tabular-nums mt-0.5">
-                          {recon.census.data.renterOccupiedPercent}%
+                          {recon.census.data.renterOccupiedPercent !== null
+                            ? `${recon.census.data.renterOccupiedPercent}%`
+                            : 'Not published'}
                         </div>
                       </div>
                       <div className="bg-slate-50 rounded p-2.5 border border-slate-100">
-                        <div className="text-[11px] text-slate-500">Median HH Income</div>
+                        <div className="text-[11px] text-slate-500">Median HH Income (1 mi)</div>
                         <div className="font-mono font-bold text-[#0A1628] tabular-nums mt-0.5">
-                          {fmtUsd(recon.census.data.medianHouseholdIncome)}
+                          {recon.census.data.medianHouseholdIncome !== null
+                            ? fmtUsd(recon.census.data.medianHouseholdIncome)
+                            : 'Not published'}
                         </div>
                       </div>
                       <div className="col-span-2 text-[11px] text-slate-600">
-                        ZIP {recon.census.data.zipCode} · Pop{' '}
-                        {recon.census.data.totalPopulation.toLocaleString()} · Median Gross Rent{' '}
-                        {fmtUsd(recon.census.data.medianGrossRent)}/mo
+                        1 mi: {recon.census.data.totalPopulation.toLocaleString()} residents
+                        {recon.census.data.multifamily5PlusPct !== null &&
+                          ` · ${recon.census.data.multifamily5PlusPct}% in 5+ unit buildings`}
+                        {recon.census.data.renterNoVehiclePct !== null &&
+                          ` · ${recon.census.data.renterNoVehiclePct}% of renters have no car`}
+                        {recon.census.data.medianGrossRent !== null &&
+                          recon.census.data.medianGrossRent > 0 &&
+                          ` · ~${fmtUsd(recon.census.data.medianGrossRent)}/mo gross rent`}
+                      </div>
+                      {recon.census.data.population3Mile !== null && (
+                        <div className="col-span-2 text-[11px] text-slate-600">
+                          3 mi: {recon.census.data.population3Mile.toLocaleString()} residents
+                          {recon.census.data.renterOccupiedPercent3Mile !== null &&
+                            ` · ${recon.census.data.renterOccupiedPercent3Mile}% renters`}
+                          {recon.census.data.medianHouseholdIncome3Mile !== null &&
+                            ` · ${fmtUsd(recon.census.data.medianHouseholdIncome3Mile)} median income`}
+                        </div>
+                      )}
+                      <div className="col-span-2 text-[10px] text-slate-500">
+                        {recon.census.data.datasetYear}, Census block groups
                       </div>
                     </div>
                   ) : (
@@ -1296,11 +1334,33 @@ export default function LiveDealDossierView({
                       envKey={recon.utilityRates.envKey}
                     />
                   </div>
+                  {recon.stateEnergyRates && (
+                    <div className="bg-slate-50 rounded p-2.5 border border-slate-100 text-xs">
+                      <div className="text-[10px] text-slate-500">
+                        Current {recon.stateEnergyRates.state} commercial average (EIA{' '}
+                        {recon.stateEnergyRates.source === 'eia_live'
+                          ? 'live'
+                          : recon.stateEnergyRates.source === 'eia_partial_live'
+                            ? `live ${recon.stateEnergyRates.electricSource === 'eia_api' ? 'electric' : 'gas'}, published ${
+                                recon.stateEnergyRates.electricSource === 'eia_api' ? 'gas' : 'electric'
+                              }`
+                            : 'published'}
+                        ,{' '}
+                        {recon.stateEnergyRates.period})
+                      </div>
+                      <div className="font-mono font-bold text-[#0A1628] tabular-nums mt-0.5">
+                        {recon.stateEnergyRates.electricCentsPerKwh}¢/kWh electric · $
+                        {recon.stateEnergyRates.gasDollarsPerMcf}/Mcf gas
+                      </div>
+                    </div>
+                  )}
                   {recon.utilityRates.data ? (
                     <div className="space-y-2 pt-1 text-xs">
                       <div className="grid grid-cols-2 gap-2">
                         <div className="bg-slate-50 rounded p-2.5 border border-slate-100">
-                          <div className="text-[10px] text-slate-500">Commercial Electric</div>
+                          <div className="text-[10px] text-slate-500">
+                            Commercial Electric ({recon.utilityRates.data.rateDataYear ?? 2012} avg)
+                          </div>
                           <div className="font-mono font-bold text-[#0A1628] tabular-nums mt-0.5">
                             {recon.utilityRates.data.commercialElectricCentsKwh !== null
                               ? `${recon.utilityRates.data.commercialElectricCentsKwh}¢/kWh`
@@ -1308,7 +1368,9 @@ export default function LiveDealDossierView({
                           </div>
                         </div>
                         <div className="bg-slate-50 rounded p-2.5 border border-slate-100">
-                          <div className="text-[10px] text-slate-500">Residential Electric</div>
+                          <div className="text-[10px] text-slate-500">
+                            Residential Electric ({recon.utilityRates.data.rateDataYear ?? 2012} avg)
+                          </div>
                           <div className="font-mono font-bold text-[#0A1628] tabular-nums mt-0.5">
                             {recon.utilityRates.data.residentialElectricCentsKwh !== null
                               ? `${recon.utilityRates.data.residentialElectricCentsKwh}¢/kWh`
@@ -1398,6 +1460,103 @@ export default function LiveDealDossierView({
                     </div>
                   )}
                 </div>
+
+                {/* 8. FHWA traffic counts (keyless) */}
+                {recon.trafficCounts && (
+                  <div className="bg-white border border-slate-200 rounded-lg p-4 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 text-xs font-bold text-[#0A1628]">
+                        <TrendingUp className="w-4 h-4 text-[#C8A661]" aria-hidden="true" />
+                        <span>Traffic Counts</span>
+                      </div>
+                      <SourceStatusBadge status={recon.trafficCounts.status} envKey={recon.trafficCounts.envKey} />
+                    </div>
+                    {recon.trafficCounts.data ? (
+                      <div className="space-y-2 pt-1 text-xs">
+                        <div className="grid grid-cols-2 gap-2">
+                          <div className="bg-slate-50 rounded p-2.5 border border-slate-100">
+                            <div className="text-[10px] text-slate-500">Busiest road within 500 ft</div>
+                            <div className="font-mono font-bold text-[#0A1628] tabular-nums mt-0.5">
+                              {recon.trafficCounts.data.busiestWithin500Ft
+                                ? `${recon.trafficCounts.data.busiestWithin500Ft.aadt.toLocaleString()}/day`
+                                : 'None counted'}
+                            </div>
+                          </div>
+                          <div className="bg-slate-50 rounded p-2.5 border border-slate-100">
+                            <div className="text-[10px] text-slate-500">Busiest within 1/4 mile</div>
+                            <div className="font-mono font-bold text-[#0A1628] tabular-nums mt-0.5">
+                              {recon.trafficCounts.data.busiestWithinQuarterMile
+                                ? `${recon.trafficCounts.data.busiestWithinQuarterMile.aadt.toLocaleString()}/day`
+                                : 'None counted'}
+                            </div>
+                          </div>
+                        </div>
+                        <p className="text-[11px] text-slate-600 leading-relaxed">{recon.trafficCounts.message}</p>
+                      </div>
+                    ) : (
+                      <p className="text-xs text-slate-600 leading-relaxed">{recon.trafficCounts.message}</p>
+                    )}
+                  </div>
+                )}
+
+                {/* 7. FEMA Flood Zone (keyless) */}
+                {recon.floodZone && (
+                  <div className="bg-white border border-slate-200 rounded-lg p-4 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 text-xs font-bold text-[#0A1628]">
+                        <Droplets className="w-4 h-4 text-[#2BB5B2]" aria-hidden="true" />
+                        <span>FEMA Flood Zone</span>
+                      </div>
+                      <SourceStatusBadge status={recon.floodZone.status} envKey={recon.floodZone.envKey} />
+                    </div>
+                    {recon.floodZone.data ? (
+                      <div className="space-y-2 pt-1 text-xs">
+                        <div className="grid grid-cols-2 gap-2">
+                          <div className="bg-slate-50 rounded p-2.5 border border-slate-100">
+                            <div className="text-[10px] text-slate-500">Zone</div>
+                            <div
+                              className={`font-mono font-bold tabular-nums mt-0.5 ${
+                                recon.floodZone.data.inSpecialFloodHazardArea
+                                  ? 'text-red-700'
+                                  : 'text-[#0A1628]'
+                              }`}
+                            >
+                              {recon.floodZone.data.floodZone ?? 'Not mapped'}
+                            </div>
+                          </div>
+                          <div className="bg-slate-50 rounded p-2.5 border border-slate-100">
+                            <div className="text-[10px] text-slate-500">FIRM panel</div>
+                            <div className="font-mono font-bold text-[#0A1628] tabular-nums mt-0.5">
+                              {recon.floodZone.data.firmPanel ?? 'N/A'}
+                            </div>
+                            {recon.floodZone.data.firmEffectiveDate && (
+                              <div className="text-[10px] text-slate-500 mt-0.5">
+                                Effective {recon.floodZone.data.firmEffectiveDate}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                        <div className="text-[11px] font-semibold text-[#0A1628]">
+                          {recon.floodZone.data.riskLabel}
+                        </div>
+                        <p className="text-[11px] text-slate-600 leading-relaxed">
+                          {recon.floodZone.data.lenderNote}
+                        </p>
+                        <a
+                          href={recon.floodZone.data.femaMapUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#1D3461] underline underline-offset-2"
+                        >
+                          Open the official FEMA flood map
+                          <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                        </a>
+                      </div>
+                    ) : (
+                      <p className="text-xs text-slate-600 leading-relaxed">{recon.floodZone.message}</p>
+                    )}
+                  </div>
+                )}
               </section>
             </>
           ) : (

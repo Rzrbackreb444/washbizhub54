@@ -201,9 +201,12 @@ export async function createDripSequenceInFirestore(
           renterDensityPercent: {
             integerValue: String(Math.max(0, Math.min(100, Math.round(record.renterDensityPercent)))),
           },
-          competitorsWithin1_5Miles: {
-            integerValue: String(Math.max(0, Math.min(500, Math.round(record.competitorsWithin1_5Miles)))),
-          },
+          competitorsWithin1_5Miles:
+            record.competitorsWithin1_5Miles === null
+              ? { nullValue: null }
+              : {
+                  integerValue: String(Math.max(0, Math.min(500, Math.round(record.competitorsWithin1_5Miles)))),
+                },
           step: { integerValue: String(record.step) },
           lastSentStep: { integerValue: String(record.lastSentStep) },
           nextSendAt: { stringValue: (record.nextSendAt ?? '').slice(0, 64) },
@@ -309,7 +312,8 @@ function parseDripDoc(doc: { name?: string; fields?: FirestoreFieldMap }): DripS
     grade: f.grade?.stringValue || 'B+',
     score: Number(f.score?.integerValue ?? f.score?.doubleValue ?? 75),
     renterDensityPercent: Number(f.renterDensityPercent?.integerValue ?? 58),
-    competitorsWithin1_5Miles: Number(f.competitorsWithin1_5Miles?.integerValue ?? 3),
+    competitorsWithin1_5Miles:
+      f.competitorsWithin1_5Miles?.integerValue !== undefined ? Number(f.competitorsWithin1_5Miles.integerValue) : null,
     step,
     lastSentStep: Number.isFinite(lastSentStep) ? lastSentStep : step,
     nextSendAt: nextSendAtStr,

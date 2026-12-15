@@ -99,7 +99,7 @@ export function normalizeCleanbiCacheAddress(address: string): string {
 export function computeCleanbiCacheDocId(normalizedAddress: string): string {
   const digest = crypto
     .createHash('sha256')
-    .update(`cleanbi_v1:${normalizedAddress}`)
+    .update(`cleanbi_v2:${normalizedAddress}`)
     .digest('hex')
     .slice(0, 40);
   return `cc_${digest}`;

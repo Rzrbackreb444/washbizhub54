@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { analyzeCompetitorIntelligence } from './competitor-intelligence';
 
-test('analyzeCompetitorIntelligence generates free preview and full 1/3/5-mile vulnerability matrix for sample Dallas address', () => {
+test('analyzeCompetitorIntelligence never invents rivals, ratings or complaint shares without a live scan', () => {
   const report = analyzeCompetitorIntelligence({
     address: '2100 Ross Ave, Dallas, TX 75201',
     competitorsWithin1_5Miles: 4,
@@ -10,20 +10,28 @@ test('analyzeCompetitorIntelligence generates free preview and full 1/3/5-mile v
     medianHouseholdIncome: 58_000,
   });
 
+  // The count came from a real scan upstream, so it is reported as given.
   assert.equal(report.freePreview.nearbyCount1_5Mi, 4);
-  assert.ok(
-    report.freePreview.avgGoogleRating >= 3.0 && report.freePreview.avgGoogleRating <= 4.5,
-    'Avg Google rating should be realistic'
-  );
-  assert.ok(
-    report.freePreview.topComplaintTheme.includes('% of negative reviews'),
-    'Top complaint theme must include percentage share'
-  );
+  assert.equal(report.isLive, true);
+  // No live pins: no named rivals, no average rating and no complaint percentages.
+  assert.equal(report.rivals.length, 0);
+  assert.equal(report.freePreview.avgGoogleRating, null);
+  assert.equal(report.freePreview.topComplaintTheme, null);
+  assert.equal(report.freePreview.topComplaintSharePct, null);
+  assert.equal(report.radiusCounts, null);
+  // Complaint themes are a checklist to read rival reviews against, never measured shares.
   assert.equal(report.sentimentBreakdown.length, 5);
-  const totalShare = report.sentimentBreakdown.reduce((s, c) => s + c.negativeSharePct, 0);
-  assert.ok(totalShare >= 98 && totalShare <= 102, `Expected sentiment shares ~100%, got ${totalShare}`);
-  assert.ok(report.rivals.length >= 4);
+  assert.ok(report.sentimentBreakdown.every((c) => c.negativeSharePct === null));
   assert.equal(report.howToBeatPlaybook.length, 4);
+});
+
+test('analyzeCompetitorIntelligence reports an unscanned address as not live', () => {
+  const report = analyzeCompetitorIntelligence({ address: '2100 Ross Ave, Dallas, TX 75201' });
+  assert.equal(report.isLive, false);
+  assert.equal(report.threatTier, 'Not Scanned');
+  assert.equal(report.freePreview.nearbyCount1_5Mi, null);
+  assert.equal(report.rivals.length, 0);
+  assert.match(report.freePreview.plainEnglishSummary, /not been scanned/);
 });
 
 test('analyzeCompetitorIntelligence preserves live Google Places competitor pins and radius counts when provided', () => {

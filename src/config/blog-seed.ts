@@ -612,7 +612,7 @@ Then let **Nick Kremers** and **Grand Stage Exits** take your store privately to
     keyTakeaways: [
       'Stabilized leased laundromats trade at 3.5x–4.5x verified annual SDE; zombie fleets clear at 2.5x–3.4x and modern 200G high-spin plants command 4.4x–5.2x.',
       'Once enterprise value exceeds $1,000,000, shift from owner-operator SDE to EBITDA by deducting a $65,000–$95,000 replacement manager salary.',
-      'SBA 7(a) lenders impose a hard 1.25x DSCR ceiling on tax-verified cash flow—at 10.25% over 10 years, every $100,000 borrowed costs ~$16,020/year.',
+      'Most SBA 7(a) lenders require at least 1.25x DSCR on tax-verified cash flow (the SBA minimum is 1.15x). At 10.25% over 10 years, every $100,000 borrowed costs ~$16,020/year.',
       'Use the Asset Floor Rule (Depreciated Equipment + Surviving Utility Infrastructure − Deferred CapEx) to price turnaround stores without overpaying for worn-out iron.',
       'Cross-verify coin-heavy P&Ls against 12 months of municipal water bills; any variance beyond 12% triggers an automatic price adjustment.',
     ],
@@ -1403,7 +1403,7 @@ Your LOI should include four non-negotiable contingencies:
 - **Financing Contingency:** Full SBA 7(a) or equipment lender commitment.
 
 ### Step 5: Structure Smart Financing (SBA 7(a) vs. Seller Carry)
-- **SBA 7(a) Acquisition Loan:** 10-year term (25 years if real estate is included), 10%–15% buyer down payment, Prime + 2.25%–2.75%.
+- **SBA 7(a) Acquisition Loan:** 10-year term (25 years if real estate is included), 10%–15% buyer down payment, typically Prime + 2.25%–3.00% (SBA caps loans over $350,000 at Prime + 3.00%).
 - **Seller Financing:** Common on coin-heavy stores with messy tax returns. Typical structure: 25%–35% down, 7%–9% interest, 5-to-7 year amortization—allowing you to clean up books for 24 months and refinance into SBA or pay off from cash flow.
 - **Can you buy with "no money down"?** True $0-cash deals are rare and risky; however, combining a **5% buyer cash injection + 5% seller note on full standby** (when permitted by your SBA lender) plus working-capital lines dramatically lowers out-of-pocket cash.
 

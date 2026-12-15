@@ -331,8 +331,9 @@ export default function StoreComparisonDrawer({
                         >
                           <div className="flex items-center justify-between gap-2">
                             <span>
-                              {store.competitorsWithin1_5Miles}{' '}
-                              {store.competitorsWithin1_5Miles === 1 ? 'rival' : 'rivals'}
+                              {store.competitorsWithin1_5Miles === null
+                                ? 'Not scanned'
+                                : `${store.competitorsWithin1_5Miles} ${store.competitorsWithin1_5Miles === 1 ? 'rival' : 'rivals'}`}
                             </span>
                             {win && (
                               <span className="inline-flex items-center gap-0.5 text-[10px] font-sans font-bold uppercase text-emerald-700">

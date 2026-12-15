@@ -575,7 +575,8 @@ const freeGradeDripSchema = z.object({
   grade: z.string().min(1).max(8),
   score: z.number().min(0).max(100),
   renterDensityPercent: z.number().min(0).max(100),
-  competitorsWithin1_5Miles: z.number().min(0).max(100),
+  // null = competitors not scanned for this address
+  competitorsWithin1_5Miles: z.number().min(0).max(500).nullable(),
 });
 
 const purchaseReceiptSchema = z.object({
@@ -630,7 +631,7 @@ const cleanbiUnlockEmailSchema = z.object({
   grade: z.string().trim().max(8).optional(),
   score: z.number().min(0).max(100).optional(),
   renterDensityPercent: z.number().min(0).max(100).optional(),
-  competitorsWithin1_5Miles: z.number().min(0).max(500).optional(),
+  competitorsWithin1_5Miles: z.number().min(0).max(500).nullable().optional(),
   clientAnonymousUsed: z.number().int().min(0).max(100).optional().default(0),
 });
 
@@ -720,6 +721,9 @@ const dossierStrategizeSchema = z.object({
   hudTwoBrRent: z.number().nullable().optional().default(null),
   walkScore: z.number().nullable().optional().default(null),
   commercialElectricCentsKwh: z.number().nullable().optional().default(null),
+  electricRateSource: z.string().max(120).nullable().optional().default(null),
+  floodZoneSummary: z.string().max(240).nullable().optional().default(null),
+  trafficSummary: z.string().max(240).nullable().optional().default(null),
   attomSummary: z.string().max(500).nullable().optional().default(null),
   perplexityNnnSummary: z.string().max(800).nullable().optional().default(null),
   inputs: liveCallInputsSchema,
@@ -1561,7 +1565,7 @@ async function startServer() {
     const savedGrade = parsed.data.grade || 'B+';
     const savedScore = parsed.data.score ?? 78;
     const savedRenterDensity = parsed.data.renterDensityPercent ?? 58;
-    const savedCompetitors = parsed.data.competitorsWithin1_5Miles ?? 3;
+    const savedCompetitors = parsed.data.competitorsWithin1_5Miles ?? null;
 
     const draftSequence = createInitialDripRecord({
       recipientEmail: normalizedEmail,
@@ -2104,6 +2108,7 @@ async function startServer() {
         parsed.data.address,
         {
           googleMapsApiKey: resolveMapsApiKeyCandidates()[0],
+          googleMapsApiKeys: resolveMapsApiKeyCandidates(),
           streetViewStaticApiKey: process.env.STREET_VIEW_STATIC_API_KEY?.trim(),
           mapsStaticApiKey: process.env.MAPS_STATIC_API_KEY?.trim(),
           aerialViewApiKey: process.env.AERIAL_VIEW_API_KEY?.trim(),
@@ -2111,7 +2116,7 @@ async function startServer() {
           censusApiKey: process.env.CENSUS_API_KEY?.trim(),
           hudApiKey: process.env.HUD_API_KEY?.trim(),
           walkScoreApiKey: process.env.WALK_SCORE_API_KEY?.trim(),
-          utilityRateApiKey: process.env.UTILITY_RATE_API_KEY?.trim(),
+          utilityRateApiKey: (process.env.UTILITY_RATE_API_KEY || process.env.NREL_API_KEY || '').trim(),
           attomApiKey: process.env.ATTOM_API_KEY?.trim(),
           perplexityApiKey: process.env.PERPLEXITY_API_KEY?.trim(),
         },
@@ -3487,7 +3492,7 @@ async function startServer() {
   app.use('/api/amazon', createAmazonPartsRouter());
 
   // Silent Multi-API BOV Market Enrichment Pipeline (CLEANBI, Census, Walk Score, Places, Distance Matrix, Solar, EIA, ATTOM)
-  app.use('/api/bov', createBovEnrichmentRouter());
+  app.use('/api/bov', createBovEnrichmentRouter({ checkRateLimit }));
 
   // Explicit JSON HTTP 404 catch-all for any unregistered /api/* route
   app.use('/api', createApiNotFoundMiddleware());

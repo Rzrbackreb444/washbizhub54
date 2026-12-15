@@ -183,7 +183,9 @@ function buildStandaloneHtmlDossier(
           }</td></tr>
           <tr><td>U.S. Census ACS</td><td>Renter Density &amp; Median HH Income</td><td class="num">${
             recon.census.data
-              ? `${recon.census.data.renterOccupiedPercent}% renters · ${fmtUsd(recon.census.data.medianHouseholdIncome)}`
+              ? `${recon.census.data.renterOccupiedPercent !== null ? `${recon.census.data.renterOccupiedPercent}%` : 'N/A'} renters · ${
+                  recon.census.data.medianHouseholdIncome !== null ? fmtUsd(recon.census.data.medianHouseholdIncome) : 'income N/A'
+                } (1 mi)`
               : escapeHtml(recon.census.status)
           }</td></tr>
           <tr><td>HUD SAFMR</td><td>2-Bedroom Fair Market Rent</td><td class="num">${
@@ -194,8 +196,28 @@ function buildStandaloneHtmlDossier(
           } · ${
             recon.utilityRates.data?.commercialElectricCentsKwh !== null &&
             recon.utilityRates.data?.commercialElectricCentsKwh !== undefined
-              ? `${recon.utilityRates.data.commercialElectricCentsKwh}¢/kWh`
+              ? `${recon.utilityRates.data.commercialElectricCentsKwh}¢/kWh (${recon.utilityRates.data.rateDataYear ?? 2012} avg)`
               : 'N/A'
+          }</td></tr>
+          <tr><td>FHWA HPMS</td><td>Busiest Counted Road (500 ft / 1/4 mi)</td><td class="num">${
+            recon.trafficCounts?.data
+              ? `${
+                  recon.trafficCounts.data.busiestWithin500Ft
+                    ? `${recon.trafficCounts.data.busiestWithin500Ft.aadt.toLocaleString()}/day`
+                    : 'none counted'
+                } / ${
+                  recon.trafficCounts.data.busiestWithinQuarterMile
+                    ? `${recon.trafficCounts.data.busiestWithinQuarterMile.aadt.toLocaleString()}/day`
+                    : 'none counted'
+                }`
+              : escapeHtml(recon.trafficCounts?.status ?? 'unavailable')
+          }</td></tr>
+          <tr><td>FEMA NFHL</td><td>Flood Zone &amp; FIRM Panel</td><td class="num">${
+            recon.floodZone?.data
+              ? `Zone ${escapeHtml(recon.floodZone.data.floodZone ?? 'not mapped')}${
+                  recon.floodZone.data.inSpecialFloodHazardArea ? ' (SFHA, flood insurance required)' : ''
+                }${recon.floodZone.data.firmPanel ? ` · ${escapeHtml(recon.floodZone.data.firmPanel)}` : ''}`
+              : escapeHtml(recon.floodZone?.status ?? 'unavailable')
           }</td></tr>
         </tbody>
       </table>
@@ -569,14 +591,19 @@ export default function DossierPdfPreviewModal(props: DossierPdfPreviewModalProp
                 <div className="text-slate-500">Census Renter Share</div>
                 <div className="mt-1 font-mono font-bold text-[#0A1628]">
                   {recon.census.data
-                    ? `${recon.census.data.renterOccupiedPercent}%`
+                    ? recon.census.data.renterOccupiedPercent !== null
+                      ? `${recon.census.data.renterOccupiedPercent}%`
+                      : 'Not published'
                     : recon.census.status === 'not_configured'
                       ? 'Key Not Configured'
                       : 'Unavailable'}
                 </div>
                 {recon.census.data && (
                   <div className="text-[11px] text-slate-600 mt-0.5">
-                    Median HH {fmtUsd(recon.census.data.medianHouseholdIncome)}
+                    Median HH{' '}
+                    {recon.census.data.medianHouseholdIncome !== null
+                      ? fmtUsd(recon.census.data.medianHouseholdIncome)
+                      : 'not published by ACS'}
                   </div>
                 )}
               </div>
@@ -596,6 +623,21 @@ export default function DossierPdfPreviewModal(props: DossierPdfPreviewModalProp
                 )}
               </div>
               <div className="p-3 rounded-md border border-slate-200 bg-slate-50/60">
+                <div className="text-slate-500">FEMA Flood Zone</div>
+                <div
+                  className={`mt-1 font-mono font-bold ${
+                    recon.floodZone?.data?.inSpecialFloodHazardArea ? 'text-red-700' : 'text-[#0A1628]'
+                  }`}
+                >
+                  {recon.floodZone?.data
+                    ? `Zone ${recon.floodZone.data.floodZone ?? 'not mapped'}`
+                    : 'Unavailable'}
+                </div>
+                {recon.floodZone?.data && (
+                  <div className="text-[11px] text-slate-600 mt-0.5">{recon.floodZone.data.riskLabel}</div>
+                )}
+              </div>
+              <div className="p-3 rounded-md border border-slate-200 bg-slate-50/60">
                 <div className="text-slate-500">Walk / Transit Score</div>
                 <div className="mt-1 font-mono font-bold text-[#0A1628]">
                   {recon.walkScore.data
@@ -611,7 +653,9 @@ export default function DossierPdfPreviewModal(props: DossierPdfPreviewModalProp
                 )}
               </div>
               <div className="p-3 rounded-md border border-slate-200 bg-slate-50/60">
-                <div className="text-slate-500">Commercial Electric Rate</div>
+                <div className="text-slate-500">
+                  Commercial Electric Rate ({recon.utilityRates.data?.rateDataYear ?? 2012} avg)
+                </div>
                 <div className="mt-1 font-mono font-bold text-[#0A1628]">
                   {recon.utilityRates.data?.commercialElectricCentsKwh !== null &&
                   recon.utilityRates.data?.commercialElectricCentsKwh !== undefined

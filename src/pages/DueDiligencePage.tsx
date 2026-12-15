@@ -629,7 +629,9 @@ export default function DueDiligencePage({
                     <div className="mt-1 flex items-center justify-between gap-2 text-xs">
                       <span className="truncate font-mono font-bold text-white tabular-nums">
                         Grade {syncedLocation.grade} ({syncedLocation.score}/100) &middot;{' '}
-                        {syncedLocation.competitorsWithin1_5Miles} nearby rivals
+                        {syncedLocation.competitorsWithin1_5Miles === null
+                          ? 'rivals not scanned'
+                          : `${syncedLocation.competitorsWithin1_5Miles} nearby rivals`}
                       </span>
                       <button
                         type="button"

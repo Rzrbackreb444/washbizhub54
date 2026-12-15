@@ -1,5 +1,6 @@
 import type { FreeGradeResult } from '../engines/cleanbi-free-grade';
 import type { CensusDemographicsResult } from '../../shared/schemas/underwritingIntel';
+import type { TradeAreaDemographics } from '../../shared/types/tradeArea';
 
 export interface GeoCoordinates {
   lat: number;
@@ -43,5 +44,21 @@ export interface CleanbiLiveLookupResponse {
   competitors: NearbyCompetitor[];
   gradeResult: FreeGradeResult;
   censusDemographics?: CensusDemographicsResult | null;
+  /** 1-mile and 3-mile ACS block-group trade-area demographics */
+  tradeArea?: TradeAreaDemographics | null;
+  censusGeography?: {
+    stateFips: string;
+    countyFips: string;
+    countyName: string | null;
+    countySubdivisionFips: string | null;
+    countySubdivisionName: string | null;
+    tractGeoid: string | null;
+    blockGroupGeoid: string | null;
+    placeName: string | null;
+    urbanAreaName: string | null;
+  } | null;
+  /** `area` = only a ZIP/city centroid matched, so radius figures describe that area */
+  locationPrecision?: 'rooftop' | 'street' | 'place' | 'area' | 'census_street' | null;
+  competitorScan?: { pagesFetched: number; capped: boolean; serviceAreaOnlyExcluded: number } | null;
   liveSources?: CleanbiLiveDataSources;
 }

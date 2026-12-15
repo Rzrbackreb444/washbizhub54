@@ -29,6 +29,8 @@ import {
   type DynamicMarketBenchmark,
 } from '../../src/engines/market-benchmarks.ts';
 import type { UsStateCode } from '../../shared/schemas/underwritingIntel.ts';
+import { resolveLatestAcs5Year } from '../services/tradeAreaDemographics.ts';
+import { resolveMapsApiKeyCandidates } from '../cleanbi-maps.ts';
 
 const STATE_FIPS_BY_CODE: Record<string, string> = {
   AL: '01', AK: '02', AZ: '04', AR: '05', CA: '06', CO: '08', CT: '09', DE: '10', DC: '11',
@@ -50,7 +52,8 @@ async function fetchLiveStateCensusAcs(stateCode: string): Promise<{
   const fips = STATE_FIPS_BY_CODE[stateCode.toUpperCase()];
   if (!fips) return null;
   try {
-    const url = new URL('https://api.census.gov/data/2023/acs/acs5');
+    const acsYear = await resolveLatestAcs5Year();
+    const url = new URL(`https://api.census.gov/data/${acsYear}/acs/acs5`);
     url.searchParams.set('get', 'B25003_001E,B25003_003E,B19013_001E,B25064_001E');
     url.searchParams.set('for', `state:${fips}`);
     const censusKey = process.env.CENSUS_API_KEY?.trim();
@@ -342,9 +345,8 @@ export function createUnderwritingIntelRouter(
       return;
     }
 
-    const mapsApiKey =
-      process.env.GOOGLE_MAPS_API_KEY || process.env.VITE_GOOGLE_MAPS_API_KEY || '';
-    if (!mapsApiKey) {
+    const mapsApiKeys = resolveMapsApiKeyCandidates();
+    if (mapsApiKeys.length === 0) {
       res.status(503).json({
         ok: false,
         liveDistanceMatrix: false,
@@ -362,56 +364,64 @@ export function createUnderwritingIntelRouter(
       minutes: number;
     }> = [];
 
+    type LegElement = { status?: string; distance?: { value?: number }; duration?: { value?: number } };
+    // One origin/destination pair per request: Distance Matrix bills per element, and a full
+    // N x N matrix to read only its diagonal cost N times more than the legs actually needed.
+    async function fetchLeg(from: string, to: string): Promise<{ elem: LegElement | null; error: string | null }> {
+      let lastError: string | null = null;
+      for (const key of mapsApiKeys) {
+        const url = new URL('https://maps.googleapis.com/maps/api/distancematrix/json');
+        url.searchParams.set('origins', from);
+        url.searchParams.set('destinations', to);
+        url.searchParams.set('units', 'imperial');
+        url.searchParams.set('mode', 'driving');
+        url.searchParams.set('key', key);
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 8_000);
+        try {
+          const upstream = await fetch(url.toString(), { signal: controller.signal });
+          if (!upstream.ok) {
+            lastError = `Google Distance Matrix returned HTTP ${upstream.status}.`;
+            continue;
+          }
+          const data = (await upstream.json()) as {
+            status?: string;
+            error_message?: string;
+            rows?: Array<{ elements?: LegElement[] }>;
+          };
+          if (data.status === 'REQUEST_DENIED') {
+            lastError = data.error_message || 'Distance Matrix request denied for this key.';
+            continue;
+          }
+          if (data.status !== 'OK') {
+            return { elem: null, error: data.error_message || `Distance Matrix status: ${data.status || 'UNKNOWN'}` };
+          }
+          return { elem: data.rows?.[0]?.elements?.[0] ?? null, error: null };
+        } catch (err) {
+          lastError = err instanceof Error ? err.message : 'Distance Matrix request failed.';
+        } finally {
+          clearTimeout(timer);
+        }
+      }
+      return { elem: null, error: lastError };
+    }
+
     try {
       const uniqueOrigins = loopNodes.slice(0, -1);
       const uniqueDestinations = loopNodes.slice(1);
-      const url = new URL('https://maps.googleapis.com/maps/api/distancematrix/json');
-      url.searchParams.set('origins', uniqueOrigins.join('|'));
-      url.searchParams.set('destinations', uniqueDestinations.join('|'));
-      url.searchParams.set('units', 'imperial');
-      url.searchParams.set('mode', 'driving');
-      url.searchParams.set('key', mapsApiKey);
-
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 8_000);
-      const upstream = await fetch(url.toString(), { signal: controller.signal });
-      clearTimeout(timer);
-
-      if (!upstream.ok) {
-        res.status(502).json({
-          ok: false,
-          liveDistanceMatrix: false,
-          error: `Google Distance Matrix returned HTTP ${upstream.status}.`,
-        });
+      const legResults = await Promise.all(
+        uniqueOrigins.map((from, i) => fetchLeg(from, uniqueDestinations[i]))
+      );
+      const failedLeg = legResults.find((r) => r.error && !r.elem);
+      if (failedLeg) {
+        res.status(502).json({ ok: false, liveDistanceMatrix: false, error: failedLeg.error });
         return;
       }
-
-      const data = (await upstream.json()) as {
-        status?: string;
-        error_message?: string;
-        rows?: Array<{
-          elements?: Array<{
-            status?: string;
-            distance?: { value?: number };
-            duration?: { value?: number };
-          }>;
-        }>;
-      };
-
-      if (data.status !== 'OK' || !Array.isArray(data.rows)) {
-        res.status(502).json({
-          ok: false,
-          liveDistanceMatrix: false,
-          error: data.error_message || `Distance Matrix status: ${data.status || 'UNKNOWN'}`,
-        });
-        return;
-      }
-
       let totalMeters = 0;
       let totalSeconds = 0;
       for (let i = 0; i < uniqueOrigins.length; i += 1) {
-        // Diagonal element [i][i] corresponds to sequential leg loopNodes[i] -> loopNodes[i + 1]
-        const elem = data.rows[i]?.elements?.[i];
+        // Leg i = loopNodes[i] -> loopNodes[i + 1]
+        const elem = legResults[i]?.elem;
         if (!elem || elem.status !== 'OK' || !elem.distance?.value || !elem.duration?.value) {
           res.status(422).json({
             ok: false,

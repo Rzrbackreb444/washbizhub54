@@ -343,14 +343,14 @@ function buildBovPage1(
     { font: 'F2', size: 7.9, rgb: TEAL }
   );
 
-  // 10-API Aerial / Street View Recon & Telemetry Summary (Bottom of Page 1)
+  // Market source triangulation, Aerial / Street View Recon & Telemetry Summary (Bottom of Page 1)
   p.rect(36, 62, 540, 178, BG_SOFT, BORDER_LIGHT, 0.8);
   p.rect(36, 220, 540, 20, NAVY);
   p.text(
     46,
     227,
     enrichment
-      ? `10-API SILENT MARKET TRIANGULATION & AERIAL / STREET VIEW RECON (${enrichment.liveProvidersCount}/${enrichment.totalProvidersChecked} LIVE)`
+      ? `${enrichment.totalProvidersChecked}-SOURCE MARKET TRIANGULATION & AERIAL / STREET VIEW RECON (${enrichment.liveProvidersCount}/${enrichment.totalProvidersChecked} LIVE)`
       : 'CLEANBI MARKET & VISUAL RECONNAISSANCE SUMMARY',
     { font: 'F2', size: 7.8, rgb: GOLD }
   );
@@ -359,23 +359,29 @@ function buildBovPage1(
     ? [
         [
           'Demand & HUD Pricing Power',
-          `Score ${enrichment.signals.catchment.indexScore}/100 | ${enrichment.signals.catchment.renterPct}% Renters | Median Inc ${fmtUsd(enrichment.signals.catchment.medianHouseholdIncome)} | HUD 2BR FMR ${enrichment.signals.catchment.hudTwoBrFmr ? fmtUsd(enrichment.signals.catchment.hudTwoBrFmr) : 'Benchmarked'} | Walk ${enrichment.signals.catchment.walkScore ?? 'N/A'}`,
+          `Score ${enrichment.signals.catchment.indexScore}/100 | ${enrichment.signals.catchment.renterPct}% Renters | Median Inc ${fmtUsd(enrichment.signals.catchment.medianHouseholdIncome)} | 1-mi Pop ${enrichment.signals.catchment.population1Mile !== null ? enrichment.signals.catchment.population1Mile.toLocaleString('en-US') : 'N/A'} (${enrichment.signals.catchment.demographicsVintage}) | HUD 2BR FMR ${enrichment.signals.catchment.hudTwoBrFmr ? fmtUsd(enrichment.signals.catchment.hudTwoBrFmr) : 'Benchmarked'} | Walk ${enrichment.signals.catchment.walkScore ?? 'N/A'}`,
         ],
         [
           'Competitive Moat & Ingress',
-          `Score ${enrichment.signals.rivalPressure.indexScore}/100 | ${enrichment.signals.rivalPressure.competitorsWithin1Mile}/${enrichment.signals.rivalPressure.competitorsWithin3Miles}/${enrichment.signals.rivalPressure.competitorsWithin5Miles} rivals (1/3/5 mi) | Avg ${enrichment.signals.rivalPressure.avgRivalRating ?? 'N/A'}* | Nearest ${enrichment.signals.rivalPressure.nearestTopRivalName ?? 'N/A'} (~${enrichment.signals.rivalPressure.nearestTopRivalDriveMinutes ?? '?'} min)`,
+          `Score ${enrichment.signals.rivalPressure.indexScore}/100 | ${enrichment.signals.rivalPressure.competitorsWithin1Mile === null ? 'Competitors not scanned' : `${enrichment.signals.rivalPressure.competitorsWithin1Mile}/${enrichment.signals.rivalPressure.competitorsWithin3Miles}/${enrichment.signals.rivalPressure.competitorsWithin5Miles}${enrichment.signals.rivalPressure.competitorCountsCapped ? '+' : ''} rivals (1/3/5 mi)`} | Avg ${enrichment.signals.rivalPressure.avgRivalRating ?? 'N/A'}* | Nearest ${enrichment.signals.rivalPressure.nearestTopRivalName ?? 'N/A'}${enrichment.signals.rivalPressure.nearestTopRivalDriveMinutes !== null ? ` (${enrichment.signals.rivalPressure.nearestTopRivalDriveMinutes} min drive)` : ''}`,
         ],
         [
-          'Aerial 3D & Street View Recon',
-          `${enrichment.signals.rivalPressure.aerialLive ? 'Aerial 3D / Satellite verified' : 'Standard satellite coverage'} | ${enrichment.signals.rivalPressure.streetViewLive ? 'Street View storefront visibility verified' : 'Street View ready via Google Maps'} | Roof/parking ingress logged`,
+          'Aerial, Street View & Traffic',
+          `${enrichment.signals.rivalPressure.aerialLive ? 'Aerial 3D / Satellite verified' : 'Standard satellite coverage'} | ${enrichment.signals.rivalPressure.streetViewLive ? 'Street View storefront visibility verified' : 'Street View ready via Google Maps'} | ${
+            enrichment.signals.catchment.trafficLive
+              ? enrichment.signals.catchment.trafficAadtWithin500Ft
+                ? `FHWA traffic ${enrichment.signals.catchment.trafficAadtWithin500Ft.toLocaleString('en-US')}/day within 500 ft`
+                : `No FHWA-counted road within 500 ft${enrichment.signals.catchment.trafficAadtWithinQuarterMile ? ` (${enrichment.signals.catchment.trafficAadtWithinQuarterMile.toLocaleString('en-US')}/day within 1/4 mi)` : ''}`
+              : 'Traffic count pending site visit'
+          }`,
         ],
         [
           'Utility & Roof Solar Audit',
           `Score ${enrichment.signals.utilitySolar.indexScore}/100 | NREL/EIA ${enrichment.signals.utilitySolar.electricCentsPerKwh.toFixed(1)}c/kWh (${enrichment.signals.utilitySolar.tariffTier}) | Solar ${enrichment.signals.utilitySolar.solarPotentialKw ? `${enrichment.signals.utilitySolar.solarPotentialKw} kW (~${fmtUsd(enrichment.signals.utilitySolar.solarOffsetAnnualUsd ?? 0)}/yr)` : 'Pending roof coverage'}`,
         ],
         [
-          'Google Solar Footprint & Perplexity Comps',
-          `Score ${enrichment.signals.buildingLease.indexScore}/100 | ${enrichment.signals.buildingLease.buildingSqFt ? `~${enrichment.signals.buildingLease.buildingSqFt.toLocaleString()} sq ft` : 'Sq ft benchmarked'} | Local NNN ~$${enrichment.signals.buildingLease.benchmarkRentPerSqFtAnnual}/sf${enrichment.signals.buildingLease.perplexityRentRange ? ` (${enrichment.signals.buildingLease.perplexityRentRange})` : ''}`,
+          'Building, Flood Zone & Rent Comps',
+          `Score ${enrichment.signals.buildingLease.indexScore}/100 | ${enrichment.signals.buildingLease.buildingSqFt ? `~${enrichment.signals.buildingLease.buildingSqFt.toLocaleString()} sq ft` : 'Sq ft benchmarked'} | FEMA ${enrichment.signals.buildingLease.floodZone ? `Zone ${enrichment.signals.buildingLease.floodZone}${enrichment.signals.buildingLease.inSpecialFloodHazardArea ? ' (SFHA: flood insurance required)' : ''}` : 'flood zone not checked'} | Local NNN ~$${enrichment.signals.buildingLease.benchmarkRentPerSqFtAnnual}/sf${enrichment.signals.buildingLease.perplexityRentRange ? ` (${enrichment.signals.buildingLease.perplexityRentRange})` : ''}`,
         ],
       ]
     : [

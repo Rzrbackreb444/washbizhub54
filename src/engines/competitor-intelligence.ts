@@ -21,13 +21,17 @@ export type ReviewVulnerabilityCategoryId =
 export interface ReviewSentimentCategory {
   id: ReviewVulnerabilityCategoryId;
   label: string;
-  negativeSharePct: number;
+  /**
+   * Share of rivals' negative reviews in this category. Always null today: WashBizHub does not
+   * read rivals' review text, so these are the complaint categories to check, not measured shares.
+   */
+  negativeSharePct: number | null;
   dominantComplaint: string;
   howToExploit: string;
 }
 
 export type CompetitorRadiusBand = '1 mi' | '3 mi' | '5 mi';
-export type CompetitorThreatLevel = 'High' | 'Moderate' | 'Vulnerable';
+export type CompetitorThreatLevel = 'High' | 'Moderate' | 'Vulnerable' | 'Unrated';
 
 export interface CompetitorVulnerabilityProfile {
   id: string;
@@ -35,10 +39,13 @@ export interface CompetitorVulnerabilityProfile {
   address: string;
   distanceMiles: number;
   radiusBand: CompetitorRadiusBand;
-  googleRating: number;
-  reviewCount: number;
+  /** Google rating and review count exactly as Google Places returned them (null when absent) */
+  googleRating: number | null;
+  reviewCount: number | null;
   threatLevel: CompetitorThreatLevel;
+  /** What to verify in this rival's reviews (never an invented complaint) */
   primaryComplaintTheme: string;
+  /** A site-visit check for this rival (not a claim about it) */
   visibilityParkingGap: string;
   howToBeatThem: string;
   isLiveGooglePin: boolean;
@@ -53,10 +60,13 @@ export interface HowToBeatPillar {
 }
 
 export interface CompetitorIntelligencePreview {
-  nearbyCount1_5Mi: number;
-  avgGoogleRating: number;
-  topComplaintTheme: string;
-  topComplaintSharePct: number;
+  /** null when no live competitor scan has run */
+  nearbyCount1_5Mi: number | null;
+  /** Average of real Google ratings; null when no rated rivals */
+  avgGoogleRating: number | null;
+  /** null: rival review text is not analyzed, so no complaint theme is claimed */
+  topComplaintTheme: string | null;
+  topComplaintSharePct: number | null;
   plainEnglishSummary: string;
   immediateNextMove: string;
 }
@@ -64,12 +74,14 @@ export interface CompetitorIntelligencePreview {
 export interface CompetitorIntelligenceReport {
   addressLabel: string;
   dataSourceLabel: string;
+  isLive: boolean;
+  /** null when no live competitor scan has run */
   radiusCounts: {
     within1Mile: number;
     within3Miles: number;
     within5Miles: number;
-  };
-  threatTier: 'Low Saturation' | 'Balanced Competition' | 'High Saturation';
+  } | null;
+  threatTier: 'Not Scanned' | 'Low Saturation' | 'Balanced Competition' | 'High Saturation';
   freePreview: CompetitorIntelligencePreview;
   sentimentBreakdown: ReviewSentimentCategory[];
   rivals: CompetitorVulnerabilityProfile[];
@@ -85,35 +97,23 @@ export interface CompetitorIntelligenceInput {
   medianHouseholdIncome?: number | null;
 }
 
-function hashSeed(input: string): number {
-  let hash = 2166136261;
-  for (let i = 0; i < input.length; i += 1) {
-    hash ^= input.charCodeAt(i);
-    hash = Math.imul(hash, 16777619);
-  }
-  return hash >>> 0;
-}
-
 function radiusBandForDistance(miles: number): CompetitorRadiusBand {
   if (miles <= 1.05) return '1 mi';
   if (miles <= 3.05) return '3 mi';
   return '5 mi';
 }
 
-function classifyThreat(rating: number, reviewCount: number, distanceMiles: number): CompetitorThreatLevel {
-  if (rating >= 4.3 && reviewCount >= 80 && distanceMiles <= 2.0) return 'High';
-  if (rating <= 3.6 || reviewCount < 35) return 'Vulnerable';
+function classifyThreat(
+  rating: number | null,
+  reviewCount: number | null,
+  distanceMiles: number
+): CompetitorThreatLevel {
+  if (rating === null) return 'Unrated';
+  const reviews = reviewCount ?? 0;
+  if (rating >= 4.3 && reviews >= 80 && distanceMiles <= 2.0) return 'High';
+  if (rating <= 3.6 || reviews < 35) return 'Vulnerable';
   return 'Moderate';
 }
-
-const VISIBILITY_PARKING_GAPS = [
-  'Rear-lot strip center with poor dusk signage and tight 12-space shared parking',
-  'Older coin-only storefront; dark interior lighting and obstructed street frontage',
-  'Narrow street parking with no dedicated Wash-Dry-Fold drop-off curb lane',
-  'Dated facade, small 18–20 lb machine bay, and cramped folding aisles on weekends',
-  'No late-evening lighting or security camera signage; closes early at 8:00 PM',
-  'High-traffic intersection but hard left-turn ingress and limited SUV parking stalls',
-] as const;
 
 const HOW_TO_BEAT_MOVES = [
   'Install tap-to-pay card/app readers + 60–80 lb 200G high-extract washers to undercut dry time by 15 min',
@@ -124,67 +124,24 @@ const HOW_TO_BEAT_MOVES = [
   'Offer guaranteed hot dryers + zero out-of-order tape via weekly preventive belt and lint-trap servicing',
 ] as const;
 
-const FALLBACK_RIVAL_NAMES = [
-  'Spin Cycle Coin Laundry',
-  'Neighborhood Suds & Dry',
-  'Express Washateria',
-  'Cornerstone Coin-Op Laundry',
-  'Metro Wash & Dry',
-  'Quick Clean Laundromat',
-  'SuperWash 24',
-  'Town Center Coin Laundry',
-] as const;
-
-function pickComplaintForRival(rating: number, seed: number): string {
-  if (rating <= 3.3) {
-    const severe = [
-      'Cleanliness & Broken Dryers',
-      'Out-of-Order Washers & Coin Jams',
-      'Dirty Floors & Unattended Restrooms',
-    ];
-    return severe[seed % severe.length];
-  }
-  if (rating <= 3.9) {
-    const mid = [
-      'Weekend Wait Times & Small Washers',
-      'Coin-Only Friction & Change Machine Outages',
-      'Inconsistent Dryer Heat & Lint Buildup',
-    ];
-    return mid[seed % mid.length];
-  }
-  const strong = [
-    'High Vend Pricing on Large Washers',
-    'Limited Parking During Peak Sat/Sun Hours',
-    'No Pickup & Delivery or Late-Night Hours',
-  ];
-  return strong[seed % strong.length];
+/** What to check in a rival's reviews; it reports nothing that was not measured. */
+function reviewCheckForRival(rating: number | null, reviewCount: number | null): string {
+  if (rating === null) return 'No Google rating yet: read any reviews and visit in person';
+  if (rating <= 3.6) return `Low ${rating.toFixed(1)}★ rating: read its 1-3★ reviews for the cause`;
+  if ((reviewCount ?? 0) < 35) return `Few reviews (${reviewCount ?? 0}): its reputation is still forming`;
+  return `Well rated (${rating.toFixed(1)}★): check pricing, capacity and hours`;
 }
 
-function buildSentimentBreakdown(
-  avgRating: number,
-  seed: number,
-  hasHighIncome: boolean
-): ReviewSentimentCategory[] {
-  // Lower average ratings concentrate complaints in cleanliness & broken machines;
-  // higher-rated markets concentrate friction in wait times, pricing, and parking/staff.
-  const lowQualityBias = avgRating <= 3.6 ? 6 : avgRating <= 4.0 ? 2 : -4;
-  const raw = {
-    cleanliness: Math.max(14, 29 + lowQualityBias + ((seed >>> 2) % 6)),
-    broken_machines: Math.max(14, 25 + lowQualityBias + ((seed >>> 5) % 6)),
-    wait_times: Math.max(10, 17 - Math.round(lowQualityBias / 2) + ((seed >>> 8) % 5)),
-    pricing: Math.max(8, (hasHighIncome ? 11 : 16) + ((seed >>> 11) % 4)),
-    staff: Math.max(8, 13 + ((seed >>> 14) % 4)),
-  };
-
-  const sum =
-    raw.cleanliness + raw.broken_machines + raw.wait_times + raw.pricing + raw.staff;
-  const pct = (val: number) => Math.max(5, Math.round((val / sum) * 100));
-
-  const pClean = pct(raw.cleanliness);
-  const pBroken = pct(raw.broken_machines);
-  const pWait = pct(raw.wait_times);
-  const pPrice = pct(raw.pricing);
-  const pStaff = Math.max(5, 100 - (pClean + pBroken + pWait + pPrice));
+/**
+ * The five complaint categories that dominate laundromat reviews. Shares are null:
+ * rival review text is not read, so no percentages are claimed.
+ */
+function buildSentimentBreakdown(): ReviewSentimentCategory[] {
+  const pClean = null;
+  const pBroken = null;
+  const pWait = null;
+  const pPrice = null;
+  const pStaff = null;
 
   const categories: ReviewSentimentCategory[] = [
     {
@@ -192,7 +149,7 @@ function buildSentimentBreakdown(
       label: 'Cleanliness & Store Upkeep',
       negativeSharePct: pClean,
       dominantComplaint:
-        'Sticky soap trays, dusty lint traps, and neglected folding tables drive the #1 one-star reviews.',
+        'Sticky soap trays, dusty lint traps, and neglected folding tables.',
       howToExploit:
         'Post hourly sanitation checklists, upgrade to 5000K LED fixtures, and highlight spotless photos on Google Business Profile.',
     },
@@ -201,7 +158,7 @@ function buildSentimentBreakdown(
       label: 'Broken Machines & Cold Dryers',
       negativeSharePct: pBroken,
       dominantComplaint:
-        'Rivals leave yellow "Out of Order" tape on washers for weeks and run clogged exhaust vents.',
+        'Machines left out of order for weeks and dryers that run cold from clogged vents.',
       howToExploit:
         'Maintain >97% fleet uptime with Service Guy AI preventive maintenance and advertise "Zero Out-of-Order Guarantee."',
     },
@@ -210,7 +167,7 @@ function buildSentimentBreakdown(
       label: 'Wait Times & Undersized Capacity',
       negativeSharePct: pWait,
       dominantComplaint:
-        'Families wait 45+ minutes on Sundays because competitors only stock older 18–30 lb machines.',
+        'Weekend waits at stores stocked mostly with small 18–30 lb washers.',
       howToExploit:
         'Weight floor mix toward 40 lb, 60 lb, and 80 lb 200G high-extract washers that cut total wash-dry visit time under 55 minutes.',
     },
@@ -219,7 +176,7 @@ function buildSentimentBreakdown(
       label: 'Pricing Transparency & Payment Friction',
       negativeSharePct: pPrice,
       dominantComplaint:
-        'Coin-only changers run dry or eat bills, forcing customers to drive elsewhere for quarters.',
+        'Coin-only changers that run dry or eat bills.',
       howToExploit:
         'Deploy hybrid tap-to-pay / Apple Pay card readers with transparent cycle pricing and a 5% loyalty reload bonus.',
     },
@@ -228,114 +185,75 @@ function buildSentimentBreakdown(
       label: 'Staff Responsiveness & Safety',
       negativeSharePct: pStaff,
       dominantComplaint:
-        'Unattended stores offer no fast refund channel when a machine faults or eats quarters.',
+        'No fast way to get a refund at unattended stores when a machine fails.',
       howToExploit:
         'Post a visible SMS refund line and staff peak Thu–Sun windows with trained attendants who cross-sell Wash-Dry-Fold.',
     },
   ];
 
-  return categories.sort((a, b) => b.negativeSharePct - a.negativeSharePct);
+  return categories;
 }
 
-function extractCityTag(address: string): string {
-  const parts = address
-    .split(',')
-    .map((p) => p.trim())
-    .filter(Boolean);
-  if (parts.length >= 2) return parts[1];
-  return 'Local Trade Area';
-}
+const SITE_VISIT_CHECKS = [
+  'Check: signage visible from the main road?',
+  'Check: parking spaces open at Saturday peak?',
+  'Check: card / tap-to-pay at every machine?',
+  'Check: machines out of order on a weekend visit?',
+  'Check: hours vs. yours (early, late, 24h)?',
+  'Check: wash-dry-fold or pickup & delivery offered?',
+] as const;
 
 export function analyzeCompetitorIntelligence(
   input: CompetitorIntelligenceInput
 ): CompetitorIntelligenceReport {
-  const addressLabel = input.address.trim() || '2100 Ross Ave, Dallas, TX 75201';
-  const seed = hashSeed(addressLabel.toLowerCase());
-  const cityTag = extractCityTag(addressLabel);
-  const income = input.medianHouseholdIncome ?? 58_000;
-  const renterPct = input.renterDensityPercent ?? 58;
-  const hasHighIncome = income >= 70_000;
+  const addressLabel = input.address.trim() || 'Subject address';
+  const income = input.medianHouseholdIncome ?? null;
+  const renterPct = input.renterDensityPercent ?? null;
+  const hasHighIncome = income !== null && income >= 70_000;
 
   const liveList = Array.isArray(input.liveCompetitors) ? input.liveCompetitors : [];
   const hasLivePins = liveList.length > 0;
 
-  let rivals: CompetitorVulnerabilityProfile[];
+  // Only real Google Places pins are listed. Without a live scan the list is empty.
+  const rivals: CompetitorVulnerabilityProfile[] = liveList.slice(0, 8).map((comp, idx) => {
+    const rating =
+      typeof comp.rating === 'number' && Number.isFinite(comp.rating) && comp.rating > 0
+        ? Number(comp.rating.toFixed(1))
+        : null;
+    const reviewCount =
+      typeof comp.userRatingCount === 'number' && Number.isFinite(comp.userRatingCount)
+        ? Math.max(0, Math.round(comp.userRatingCount))
+        : null;
+    const distanceMiles = Number(Math.max(0, comp.distanceMiles || 0).toFixed(2));
+    return {
+      id: comp.placeId || `live-rival-${idx}`,
+      name: comp.name || `Nearby laundromat #${idx + 1}`,
+      address: comp.formattedAddress || '',
+      distanceMiles,
+      radiusBand: radiusBandForDistance(distanceMiles),
+      googleRating: rating,
+      reviewCount,
+      threatLevel: classifyThreat(rating, reviewCount, distanceMiles),
+      primaryComplaintTheme: reviewCheckForRival(rating, reviewCount),
+      visibilityParkingGap: SITE_VISIT_CHECKS[idx % SITE_VISIT_CHECKS.length],
+      howToBeatThem: HOW_TO_BEAT_MOVES[idx % HOW_TO_BEAT_MOVES.length],
+      isLiveGooglePin: true,
+    };
+  });
 
-  if (hasLivePins) {
-    rivals = liveList.slice(0, 8).map((comp, idx) => {
-      const rSeed = hashSeed(`${comp.placeId || comp.name}-${idx}`);
-      const rating =
-        typeof comp.rating === 'number' && Number.isFinite(comp.rating)
-          ? Number(comp.rating.toFixed(1))
-          : Number((3.2 + ((rSeed % 11) * 0.1)).toFixed(1));
-      const reviewCount =
-        typeof comp.userRatingCount === 'number' && Number.isFinite(comp.userRatingCount)
-          ? Math.max(0, Math.round(comp.userRatingCount))
-          : 18 + (rSeed % 115);
-      const distanceMiles = Number(Math.max(0.15, comp.distanceMiles || 0.8 + idx * 0.6).toFixed(2));
-      return {
-        id: comp.placeId || `live-rival-${idx}`,
-        name: comp.name || `Nearby Laundromat #${idx + 1}`,
-        address: comp.formattedAddress || `${cityTag} Corridor`,
-        distanceMiles,
-        radiusBand: radiusBandForDistance(distanceMiles),
-        googleRating: rating,
-        reviewCount,
-        threatLevel: classifyThreat(rating, reviewCount, distanceMiles),
-        primaryComplaintTheme: pickComplaintForRival(rating, rSeed),
-        visibilityParkingGap: VISIBILITY_PARKING_GAPS[rSeed % VISIBILITY_PARKING_GAPS.length],
-        howToBeatThem: HOW_TO_BEAT_MOVES[rSeed % HOW_TO_BEAT_MOVES.length],
-        isLiveGooglePin: true,
-      };
-    });
-  } else {
-    const count1_5 = Math.max(1, Math.min(6, input.competitorsWithin1_5Miles ?? (2 + (seed % 4))));
-    const totalToBuild = Math.min(7, Math.max(4, count1_5 + 2));
-    const isDallasSample = addressLabel.toLowerCase().includes('2100 ross ave');
-
-    rivals = Array.from({ length: totalToBuild }, (_, idx) => {
-      const rSeed = hashSeed(`${addressLabel.toLowerCase()}-rival-${idx}`);
-      const distanceMiles =
-        idx < count1_5
-          ? Number((0.45 + idx * (1.05 / Math.max(1, count1_5))).toFixed(2))
-          : Number((1.95 + (idx - count1_5) * 1.15).toFixed(2));
-      const baseRating = isDallasSample
-        ? [3.2, 3.5, 3.3, 3.6, 3.9, 3.7, 4.1][idx % 7]
-        : Number((3.1 + ((rSeed % 14) * 0.1)).toFixed(1));
-      const reviewCount = 24 + ((rSeed >>> 4) % 130);
-      return {
-        id: `trade-rival-${idx}`,
-        name: `${cityTag.split(' ')[0]} ${FALLBACK_RIVAL_NAMES[(seed + idx) % FALLBACK_RIVAL_NAMES.length]}`,
-        address: `${distanceMiles.toFixed(1)} mi from subject · ${cityTag}`,
-        distanceMiles,
-        radiusBand: radiusBandForDistance(distanceMiles),
-        googleRating: baseRating,
-        reviewCount,
-        threatLevel: classifyThreat(baseRating, reviewCount, distanceMiles),
-        primaryComplaintTheme: pickComplaintForRival(baseRating, rSeed),
-        visibilityParkingGap: VISIBILITY_PARKING_GAPS[(rSeed + idx) % VISIBILITY_PARKING_GAPS.length],
-        howToBeatThem: HOW_TO_BEAT_MOVES[(rSeed + idx) % HOW_TO_BEAT_MOVES.length],
-        isLiveGooglePin: false,
-      };
-    });
-  }
-
-  const nearby1_5Rivals = rivals.filter((r) => r.distanceMiles <= 1.55);
-  const nearbyCount1_5Mi =
-    typeof input.competitorsWithin1_5Miles === 'number' &&
-    Number.isFinite(input.competitorsWithin1_5Miles)
+  const countFromInput =
+    typeof input.competitorsWithin1_5Miles === 'number' && Number.isFinite(input.competitorsWithin1_5Miles)
       ? Math.max(0, Math.round(input.competitorsWithin1_5Miles))
-      : nearby1_5Rivals.length;
+      : null;
+  const nearbyCount1_5Mi: number | null =
+    countFromInput ?? (hasLivePins ? liveList.filter((c) => c.distanceMiles <= 1.5).length : null);
 
-  const ratingPool = nearby1_5Rivals.length > 0 ? nearby1_5Rivals : rivals;
+  const ratedNearby = rivals.filter((r) => r.googleRating !== null && r.distanceMiles <= 1.55);
+  const ratingPool = ratedNearby.length > 0 ? ratedNearby : rivals.filter((r) => r.googleRating !== null);
   const avgGoogleRating =
     ratingPool.length > 0
-      ? Number(
-          (
-            ratingPool.reduce((sum, r) => sum + r.googleRating, 0) / ratingPool.length
-          ).toFixed(1)
-        )
-      : 3.6;
+      ? Number((ratingPool.reduce((sum, r) => sum + (r.googleRating ?? 0), 0) / ratingPool.length).toFixed(1))
+      : null;
 
   const radiusCounts = input.radiusCounts
     ? {
@@ -343,38 +261,42 @@ export function analyzeCompetitorIntelligence(
         within3Miles: input.radiusCounts.within3Miles,
         within5Miles: input.radiusCounts.within5Miles,
       }
-    : {
-        within1Mile: Math.max(1, rivals.filter((r) => r.distanceMiles <= 1.05).length),
-        within3Miles: Math.max(nearbyCount1_5Mi, rivals.filter((r) => r.distanceMiles <= 3.05).length),
-        within5Miles: Math.max(rivals.length, nearbyCount1_5Mi + 3),
-      };
+    : hasLivePins
+      ? {
+          within1Mile: liveList.filter((c) => c.distanceMiles <= 1.0).length,
+          within3Miles: liveList.filter((c) => c.distanceMiles <= 3.0).length,
+          within5Miles: liveList.length,
+        }
+      : null;
 
   const threatTier: CompetitorIntelligenceReport['threatTier'] =
-    nearbyCount1_5Mi <= 2
-      ? 'Low Saturation'
+    nearbyCount1_5Mi === null
+      ? 'Not Scanned'
+      : nearbyCount1_5Mi <= 2
+        ? 'Low Saturation'
       : nearbyCount1_5Mi <= 4
         ? 'Balanced Competition'
         : 'High Saturation';
 
-  const sentimentBreakdown = buildSentimentBreakdown(avgGoogleRating, seed, hasHighIncome);
-  const topCat = sentimentBreakdown[0];
-  const topComplaintSharePct = Math.max(26, Math.min(44, topCat.negativeSharePct + 4));
-  const topComplaintTheme =
-    avgGoogleRating <= 3.6
-      ? `Cleanliness & Broken Dryers — ${topComplaintSharePct}% of negative reviews`
-      : `${topCat.label} — ${topComplaintSharePct}% of negative reviews`;
+  const sentimentBreakdown = buildSentimentBreakdown();
+  const topComplaintTheme: string | null = null;
+  const topComplaintSharePct: number | null = null;
 
   const plainEnglishSummary =
-    avgGoogleRating <= 3.7
-      ? `${nearbyCount1_5Mi} nearby rivals average just ${avgGoogleRating.toFixed(1)}★—customers are actively frustrated by ${topCat.label.toLowerCase()}. A clean, card-enabled store with working 60–80 lb washers can steal market share fast without cutting vend prices.`
-      : nearbyCount1_5Mi >= 5
-        ? `${nearbyCount1_5Mi} rivals compete within 1.5 miles averaging ${avgGoogleRating.toFixed(1)}★. Do not buy on price war hopes—win with faster 200G high-extract cycles, superior parking visibility, and attended Wash-Dry-Fold.`
-        : `${nearbyCount1_5Mi} nearby competitors average ${avgGoogleRating.toFixed(1)}★ against ${renterPct}% renter density. Solid room to command $0.50 higher vend on oversized machines by solving ${topCat.label.toLowerCase()}.`;
+    nearbyCount1_5Mi === null
+      ? 'Competitors have not been scanned for this address yet. Run the live lookup to list every laundromat within 5 miles with its real Google rating.'
+      : avgGoogleRating === null
+        ? `${nearbyCount1_5Mi} ${nearbyCount1_5Mi === 1 ? 'laundromat' : 'laundromats'} within 1.5 miles; none has a Google rating yet, so visit them in person.`
+        : avgGoogleRating <= 3.7
+          ? `${nearbyCount1_5Mi} nearby ${nearbyCount1_5Mi === 1 ? 'rival averages' : 'rivals average'} ${avgGoogleRating.toFixed(1)}★ on Google. Read their 1-3★ reviews: a clean, card-enabled store with working large washers can take share without cutting prices.`
+          : nearbyCount1_5Mi >= 5
+            ? `${nearbyCount1_5Mi} rivals within 1.5 miles average ${avgGoogleRating.toFixed(1)}★ on Google. Win on faster high-extract cycles, parking and attended Wash-Dry-Fold, not a price war.`
+            : `${nearbyCount1_5Mi} nearby competitors average ${avgGoogleRating.toFixed(1)}★ on Google${renterPct !== null ? ` against ${Math.round(renterPct)}% renter density` : ''}.`;
 
   const immediateNextMove =
-    avgGoogleRating <= 3.7
-      ? `Mystery-shop the top 2 rivals on a Saturday morning, photograph out-of-order machines, and plan a cashless card + 200G high-extract upgrade to capture their frustrated regulars.`
-      : `Benchmark rival 40–60 lb washer vend prices and add next-day Wash-Dry-Fold ($1.75–$2.10/lb) plus Pickup & Delivery to differentiate beyond self-serve coins.`;
+    avgGoogleRating !== null && avgGoogleRating <= 3.7
+      ? 'Mystery-shop the 2 closest rivals on a Saturday morning, note out-of-order machines and pricing, and read their recent 1-3★ Google reviews.'
+      : 'Benchmark rival 40–60 lb washer prices and check whether they offer Wash-Dry-Fold or Pickup & Delivery.';
 
   const howToBeatPlaybook: HowToBeatPillar[] = [
     {
@@ -400,7 +322,7 @@ export function analyzeCompetitorIntelligence(
       pillar: 'Hours, Visibility & Parking',
       headline: 'Own the 7 AM–10 PM bright, spotless, easy-park reputation',
       plainEnglishMove:
-        'Fix the exact visibility and lighting gaps hurting nearby rivals: LED fascia lighting, clear storefront glass, and dedicated 10-minute WDF drop-off spots.',
+        'On your site visit, check each rival for lighting, storefront glass, hours and parking, then beat them on all four: LED fascia lighting, clear glass, and dedicated 10-minute WDF drop-off spots.',
       expectedImpact: '4.6★+ Google rating in 90 days via QR review prompts',
     },
     {
@@ -410,7 +332,7 @@ export function analyzeCompetitorIntelligence(
         ? 'Launch Pickup & Delivery ($2.00+/lb, 20-lb min) targeting busy households'
         : 'Add attended Wash-Dry-Fold ($1.65–$1.85/lb) above the 115 lbs/shift break-even',
       plainEnglishMove:
-        'Most legacy rivals within 3 miles are unattended coin-only boxes—capturing drop-off and local B2B accounts builds recurring revenue that never depends on foot traffic.',
+        'Many older laundromats are unattended and coin-only. If the rivals near you are, capturing drop-off and local B2B accounts builds recurring revenue that does not depend on foot traffic.',
       expectedImpact: '+$2,500 to +$6,000/mo recurring high-retention revenue',
     },
   ];
@@ -418,8 +340,9 @@ export function analyzeCompetitorIntelligence(
   return {
     addressLabel,
     dataSourceLabel: hasLivePins
-      ? `Live Google Places (${liveList.length} verified stores) + Master Algorithms v4.0 Review Model`
-      : `Trade-Area Competitor Model (${nearbyCount1_5Mi} stores in 1.5 mi) · Master Algorithms v4.0`,
+      ? `Live Google Places (${liveList.length} stores within 5 mi)`
+      : 'Competitor scan not run for this address',
+    isLive: hasLivePins || countFromInput !== null,
     radiusCounts,
     threatTier,
     freePreview: {
