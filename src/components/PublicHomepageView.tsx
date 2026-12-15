@@ -1441,12 +1441,12 @@ export default function PublicHomepageView({
                   <div className="p-4 rounded-md bg-[#F8FAFC] border border-slate-200">
                     <div className="text-xs text-slate-500">
                       Renter Density
-                      {gradeResult.dataBasis !== 'live' && !censusDemographics && (
+                      {!(gradeResult.renterIsLive ?? gradeResult.dataBasis === 'live') && !censusDemographics && (
                         <span className="ml-1 text-[10px] text-slate-400">(state avg)</span>
                       )}
                     </div>
                     <div className="mt-1 text-xl font-bold font-mono tabular-nums text-[#0A1628]">
-                      {gradeResult.dataBasis === 'live'
+                      {(gradeResult.renterIsLive ?? gradeResult.dataBasis === 'live')
                         ? `${gradeResult.renterDensityPercent}%`
                         : censusDemographics
                           ? `${censusDemographics.renterOccupiedPct.toFixed(1)}%`
@@ -1456,15 +1456,16 @@ export default function PublicHomepageView({
                   <div className="p-4 rounded-md bg-[#F8FAFC] border border-slate-200">
                     <div className="text-xs text-slate-500">
                       Median Household Income
-                      {gradeResult.dataBasis !== 'live' && !censusDemographics && (
-                        <span className="ml-1 text-[10px] text-slate-400">(state avg)</span>
-                      )}
+                      {!(gradeResult.incomeIsLive ?? gradeResult.dataBasis === 'live') &&
+                        !(censusDemographics && censusDemographics.medianHouseholdIncome > 0) && (
+                          <span className="ml-1 text-[10px] text-slate-400">(state avg)</span>
+                        )}
                     </div>
                     <div className="mt-1 text-xl font-bold font-mono tabular-nums text-[#0A1628]">
                       {fmtUsd(
-                        gradeResult.dataBasis === 'live'
+                        (gradeResult.incomeIsLive ?? gradeResult.dataBasis === 'live')
                           ? gradeResult.medianHouseholdIncome
-                          : censusDemographics
+                          : censusDemographics && censusDemographics.medianHouseholdIncome > 0
                             ? censusDemographics.medianHouseholdIncome
                             : gradeResult.medianHouseholdIncome
                       )}
@@ -1509,11 +1510,13 @@ export default function PublicHomepageView({
                       ? liveCompetitorCount
                       : gradeResult.competitorsWithin1_5Miles;
                   const activeRenterPct =
-                    gradeResult.dataBasis === 'live' || !censusDemographics
+                    (gradeResult.renterIsLive ?? gradeResult.dataBasis === 'live') || !censusDemographics
                       ? gradeResult.renterDensityPercent
                       : censusDemographics.renterOccupiedPct;
                   const activeIncome =
-                    gradeResult.dataBasis === 'live' || !censusDemographics
+                    (gradeResult.incomeIsLive ?? gradeResult.dataBasis === 'live') ||
+                    !censusDemographics ||
+                    !(censusDemographics.medianHouseholdIncome > 0)
                       ? gradeResult.medianHouseholdIncome
                       : censusDemographics.medianHouseholdIncome;
                   const compIntelPreview = analyzeCompetitorIntelligence({

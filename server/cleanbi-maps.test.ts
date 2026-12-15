@@ -336,3 +336,44 @@ test('runLiveCleanbiLookup falls back across Maps keys on REQUEST_DENIED and int
   assert.equal(result.censusDemographics?.tractFips, '48113002100');
   assert.equal(result.competitors.length, 1);
 });
+
+test('computeEnrichedCleanbiGrade marks income as state average when the ring has no ACS income', () => {
+  const base = evaluateAddressFreeGrade('100 Test St, Austin, TX 78701');
+  const ring = {
+    radiusMiles: 1,
+    blockGroupCount: 5,
+    population: 9000,
+    populationMoe: 600,
+    households: 4000,
+    renterHouseholds: 2600,
+    renterHouseholdsMoe: 200,
+    ownerHouseholds: 1400,
+    renterOccupiedPct: 65,
+    medianHouseholdIncome: null,
+    medianHouseholdIncomeIsTopCoded: false,
+    avgHouseholdSize: 2.1,
+    housingUnits: 4300,
+    multifamily5PlusPct: 60,
+    renterNoVehiclePct: 9,
+    renterWeightedMedianGrossRent: 1400,
+    landAreaSqMi: 2,
+    populationPerSqMi: 4500,
+  };
+  const graded = computeEnrichedCleanbiGrade('100 Test St, Austin, TX 78701', base, null, [], null, {
+    source: 'census_acs_block_groups',
+    acsYear: 2024,
+    vintageLabel: 'ACS 2020-2024 5-Year',
+    method: 'test',
+    center: { lat: 30.27, lng: -97.74 },
+    rings: [ring, { ...ring, radiusMiles: 3 }],
+    subjectBlockGroupGeoid: null,
+    subjectBlockGroupMedianIncome: null,
+    countyFips: '48453',
+    fetchedAt: '2026-12-14T00:00:00.000Z',
+  });
+  assert.equal(graded.renterIsLive, true);
+  assert.equal(graded.renterDensityPercent, 65);
+  assert.equal(graded.incomeIsLive, false);
+  assert.equal(graded.medianHouseholdIncome, base.medianHouseholdIncome);
+  assert.equal(graded.dataBasis, 'state_benchmark');
+});

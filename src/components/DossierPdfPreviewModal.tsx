@@ -183,7 +183,9 @@ function buildStandaloneHtmlDossier(
           }</td></tr>
           <tr><td>U.S. Census ACS</td><td>Renter Density &amp; Median HH Income</td><td class="num">${
             recon.census.data
-              ? `${recon.census.data.renterOccupiedPercent}% renters · ${fmtUsd(recon.census.data.medianHouseholdIncome)} (1 mi)`
+              ? `${recon.census.data.renterOccupiedPercent !== null ? `${recon.census.data.renterOccupiedPercent}%` : 'N/A'} renters · ${
+                  recon.census.data.medianHouseholdIncome !== null ? fmtUsd(recon.census.data.medianHouseholdIncome) : 'income N/A'
+                } (1 mi)`
               : escapeHtml(recon.census.status)
           }</td></tr>
           <tr><td>HUD SAFMR</td><td>2-Bedroom Fair Market Rent</td><td class="num">${
@@ -589,14 +591,19 @@ export default function DossierPdfPreviewModal(props: DossierPdfPreviewModalProp
                 <div className="text-slate-500">Census Renter Share</div>
                 <div className="mt-1 font-mono font-bold text-[#0A1628]">
                   {recon.census.data
-                    ? `${recon.census.data.renterOccupiedPercent}%`
+                    ? recon.census.data.renterOccupiedPercent !== null
+                      ? `${recon.census.data.renterOccupiedPercent}%`
+                      : 'Not published'
                     : recon.census.status === 'not_configured'
                       ? 'Key Not Configured'
                       : 'Unavailable'}
                 </div>
                 {recon.census.data && (
                   <div className="text-[11px] text-slate-600 mt-0.5">
-                    Median HH {fmtUsd(recon.census.data.medianHouseholdIncome)}
+                    Median HH{' '}
+                    {recon.census.data.medianHouseholdIncome !== null
+                      ? fmtUsd(recon.census.data.medianHouseholdIncome)
+                      : 'not published by ACS'}
                   </div>
                 )}
               </div>

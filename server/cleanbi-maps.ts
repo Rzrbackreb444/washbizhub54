@@ -290,7 +290,11 @@ export function computeEnrichedCleanbiGrade(
         ? censusDemographics.medianHouseholdIncome
         : baseGrade.medianHouseholdIncome;
   const population1Mile = ring1 && ring1.population > 0 ? ring1.population : null;
-  const demandIsLive = ring1 !== null || Boolean(censusDemographics);
+  // Each figure is live only if it came from ACS; a ring can exist while ACS suppresses its income.
+  const renterIsLive = ringRenter !== null || Boolean(censusDemographics);
+  const incomeIsLive =
+    ringIncome !== null || Boolean(censusDemographics && censusDemographics.medianHouseholdIncome > 0);
+  const demandIsLive = renterIsLive && incomeIsLive;
 
   const competitorsWithin1_5Miles = radiusCounts
     ? competitors.filter((c) => c.distanceMiles <= 1.5).length
@@ -401,6 +405,8 @@ export function computeEnrichedCleanbiGrade(
     // 'live' describes the renter % and income figures, so only live Census data earns it;
     // a competitor scan alone does not make state-average demographics address-specific.
     dataBasis: demandIsLive ? 'live' : baseGrade.dataBasis,
+    renterIsLive,
+    incomeIsLive,
     marketSignal,
     verifyNext,
   };

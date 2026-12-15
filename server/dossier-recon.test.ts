@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  buildCensusEnvelopeFromTradeArea,
   parseUsAddressParts,
   runLiveDealDossierRecon,
 } from './dossier-recon.ts';
@@ -405,4 +406,48 @@ test('buildStrategistPrompt embeds live recon + underwriting math and generateDe
     () => generateDealStrategyWithGemini(ctx, ''),
     /GEMINI_API_KEY is not configured/
   );
+});
+
+test('buildCensusEnvelopeFromTradeArea keeps figures ACS could not compute as null, never 0', () => {
+  const ring = (radiusMiles: number) => ({
+    radiusMiles,
+    blockGroupCount: 4,
+    population: 5200,
+    populationMoe: 400,
+    households: 0,
+    renterHouseholds: 0,
+    renterHouseholdsMoe: null,
+    ownerHouseholds: 0,
+    renterOccupiedPct: null,
+    medianHouseholdIncome: null,
+    medianHouseholdIncomeIsTopCoded: false,
+    avgHouseholdSize: null,
+    housingUnits: 0,
+    multifamily5PlusPct: null,
+    renterNoVehiclePct: null,
+    renterWeightedMedianGrossRent: null,
+    landAreaSqMi: 1.2,
+    populationPerSqMi: 4333,
+  });
+  const envelope = buildCensusEnvelopeFromTradeArea(
+    {
+      source: 'census_acs_block_groups',
+      acsYear: 2024,
+      vintageLabel: 'ACS 2020-2024 5-Year',
+      method: 'test',
+      center: { lat: 32.8, lng: -96.8 },
+      rings: [ring(1), ring(3)],
+      subjectBlockGroupGeoid: null,
+      subjectBlockGroupMedianIncome: null,
+      countyFips: '48113',
+      fetchedAt: '2026-12-14T00:00:00.000Z',
+    },
+    '75201',
+    true
+  );
+  assert.equal(envelope.status, 'live');
+  assert.equal(envelope.data?.totalPopulation, 5200);
+  assert.equal(envelope.data?.renterOccupiedPercent, null);
+  assert.equal(envelope.data?.medianHouseholdIncome, null);
+  assert.equal(envelope.data?.medianGrossRent, null);
 });

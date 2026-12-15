@@ -24,6 +24,10 @@ export interface FreeGradeResult {
    * state benchmark; nothing address-specific has been measured yet.
    */
   dataBasis: 'live' | 'state_benchmark';
+  /** true when renterDensityPercent came from Census ACS for this address (ring or tract) */
+  renterIsLive?: boolean;
+  /** true when medianHouseholdIncome came from Census ACS for this address (ring or tract) */
+  incomeIsLive?: boolean;
   marketSignal: string;
   verifyNext: string[];
 }
@@ -78,6 +82,8 @@ export function evaluateAddressFreeGrade(rawAddress: string): FreeGradeResult {
     competitorsWithin1_5Miles: null,
     estimatedPopulation1Mile: null,
     dataBasis: 'state_benchmark',
+    renterIsLive: false,
+    incomeIsLive: false,
     marketSignal,
     verifyNext,
   };

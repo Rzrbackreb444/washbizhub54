@@ -56,10 +56,12 @@ export interface CensusDemographicsData {
   geography: '1_mile_ring';
   /** 1-mile ring population */
   totalPopulation: number;
-  renterOccupiedPercent: number;
-  medianHouseholdIncome: number;
-  /** Renter-weighted average of block-group median gross rents, 1-mile ring */
-  medianGrossRent: number;
+  /** null when ACS could not compute it for the ring's block groups */
+  renterOccupiedPercent: number | null;
+  /** null when ACS suppressed every block-group income estimate in the ring */
+  medianHouseholdIncome: number | null;
+  /** Renter-weighted average of block-group median gross rents, 1-mile ring (null when none published) */
+  medianGrossRent: number | null;
   datasetYear: string;
   population3Mile: number | null;
   renterOccupiedPercent3Mile: number | null;

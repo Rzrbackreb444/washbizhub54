@@ -500,10 +500,8 @@ export async function runSilentBovEnrichment(
 
     // 1-mile ACS block-group ring when live; otherwise the state averages (labeled as such)
     const renterPct = censusData?.renterOccupiedPercent ?? baseline.renterDensityPercent;
-    const medianIncome =
-      censusData && censusData.medianHouseholdIncome > 0
-        ? censusData.medianHouseholdIncome
-        : baseline.medianHouseholdIncome;
+    const acsIncome = censusData?.medianHouseholdIncome ?? null;
+    const medianIncome: number = acsIncome !== null && acsIncome > 0 ? acsIncome : baseline.medianHouseholdIncome;
     const population1Mile = censusData && censusData.totalPopulation > 0 ? censusData.totalPopulation : null;
     const population3Mile = censusData?.population3Mile ?? null;
     const multifamily5PlusPct = censusData?.multifamily5PlusPct ?? null;
@@ -591,7 +589,9 @@ export async function runSilentBovEnrichment(
       provider: 'U.S. Census ACS',
       signal: 'Renter Density, Income & Population (1 & 3 mi)',
       value: censusData
-        ? `1 mi: ${population1Mile?.toLocaleString() ?? 'N/A'} residents · ${Math.round(renterPct)}% renters · $${Math.round(medianIncome).toLocaleString()} median${multifamily5PlusPct !== null ? ` · ${multifamily5PlusPct}% in 5+ unit buildings` : ''}${population3Mile !== null ? ` | 3 mi: ${population3Mile.toLocaleString()} residents` : ''} (${demographicsVintage})`
+        ? `1 mi: ${population1Mile?.toLocaleString() ?? 'N/A'} residents · ${Math.round(renterPct)}% renters${
+            censusData.renterOccupiedPercent === null ? ' (state avg)' : ''
+          } · $${Math.round(medianIncome).toLocaleString()} median${acsIncome !== null && acsIncome > 0 ? '' : ' (state avg)'}${multifamily5PlusPct !== null ? ` · ${multifamily5PlusPct}% in 5+ unit buildings` : ''}${population3Mile !== null ? ` | 3 mi: ${population3Mile.toLocaleString()} residents` : ''} (${demographicsVintage})`
         : `State averages: ${Math.round(renterPct)}% renters · $${Math.round(medianIncome).toLocaleString()} median (no address-level Census data)`,
       status: censusData ? 'live' : 'benchmark',
     });

@@ -1189,13 +1189,17 @@ export default function LiveDealDossierView({
                       <div className="bg-slate-50 rounded p-2.5 border border-slate-100">
                         <div className="text-[11px] text-slate-500">Renters (1 mi)</div>
                         <div className="font-mono font-bold text-[#0A1628] tabular-nums mt-0.5">
-                          {recon.census.data.renterOccupiedPercent}%
+                          {recon.census.data.renterOccupiedPercent !== null
+                            ? `${recon.census.data.renterOccupiedPercent}%`
+                            : 'Not published'}
                         </div>
                       </div>
                       <div className="bg-slate-50 rounded p-2.5 border border-slate-100">
                         <div className="text-[11px] text-slate-500">Median HH Income (1 mi)</div>
                         <div className="font-mono font-bold text-[#0A1628] tabular-nums mt-0.5">
-                          {fmtUsd(recon.census.data.medianHouseholdIncome)}
+                          {recon.census.data.medianHouseholdIncome !== null
+                            ? fmtUsd(recon.census.data.medianHouseholdIncome)
+                            : 'Not published'}
                         </div>
                       </div>
                       <div className="col-span-2 text-[11px] text-slate-600">
@@ -1204,7 +1208,8 @@ export default function LiveDealDossierView({
                           ` · ${recon.census.data.multifamily5PlusPct}% in 5+ unit buildings`}
                         {recon.census.data.renterNoVehiclePct !== null &&
                           ` · ${recon.census.data.renterNoVehiclePct}% of renters have no car`}
-                        {recon.census.data.medianGrossRent > 0 &&
+                        {recon.census.data.medianGrossRent !== null &&
+                          recon.census.data.medianGrossRent > 0 &&
                           ` · ~${fmtUsd(recon.census.data.medianGrossRent)}/mo gross rent`}
                       </div>
                       {recon.census.data.population3Mile !== null && (

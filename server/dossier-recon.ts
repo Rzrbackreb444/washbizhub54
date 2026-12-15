@@ -564,9 +564,10 @@ export function buildCensusEnvelopeFromTradeArea(
       zipCode,
       geography: '1_mile_ring',
       totalPopulation: r1.population,
-      renterOccupiedPercent: r1.renterOccupiedPct ?? 0,
-      medianHouseholdIncome: r1.medianHouseholdIncome ?? 0,
-      medianGrossRent: r1.renterWeightedMedianGrossRent ?? 0,
+      // null = ACS could not compute the figure for these block groups (never shown as 0)
+      renterOccupiedPercent: r1.renterOccupiedPct,
+      medianHouseholdIncome: r1.medianHouseholdIncome,
+      medianGrossRent: r1.renterWeightedMedianGrossRent,
       datasetYear: tradeArea.vintageLabel,
       population3Mile: r3?.population ?? null,
       renterOccupiedPercent3Mile: r3?.renterOccupiedPct ?? null,
