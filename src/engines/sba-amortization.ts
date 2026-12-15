@@ -71,6 +71,12 @@ export interface BlendedSba7aInput {
   financeGuarantyFee?: boolean;
   /** Explicit override amortization months if specified */
   overrideAmortizationMonths?: number;
+  /**
+   * FY2027 0% upfront fee for loans of $700,000 or less to manufacturers, listed food
+   * supply-chain businesses or businesses in a rural area. SBA decides rurality in E-Tran
+   * from the project address; set true only once the lender confirms.
+   */
+  feeWaiverEligible?: boolean;
 }
 
 export interface BlendedSba7aResult {
@@ -85,6 +91,8 @@ export interface BlendedSba7aResult {
   sellerNoteUsd: number;
   baseLoanPrincipalUsd: number;
   guarantyFee: SbaGuarantyFeeBreakdown;
+  /** True when the FY2027 0% fee waiver was requested and the base loan is $700,000 or less */
+  guarantyFeeWaived: boolean;
   financedLoanPrincipalUsd: number;
   annualRatePct: number;
   primeRatePct: number;
@@ -119,11 +127,15 @@ export function calculateMonthlyPaymentByMonths(
  * Computes maximum supportable base SBA loan principal given max annual debt service,
  * annual rate %, exact amortization months, and whether the guaranty fee is rolled into the note.
  */
+/** FY2027: the 0% upfront fee waiver applies to 7(a) loans of this size or less. */
+export const SBA_7A_FEE_WAIVER_MAX_LOAN_USD = 700_000;
+
 export function calculateMaxSbaLoanPrincipalByMonths(
   maxAnnualDebtService: number,
   annualRatePct: number,
   amortizationMonths: number,
-  includeGuarantyFeeDrag = true
+  includeGuarantyFeeDrag = true,
+  feeWaiverEligible = false
 ): number {
   if (maxAnnualDebtService <= 0 || amortizationMonths <= 0) return 0;
   const monthlyPayment = maxAnnualDebtService / 12;
@@ -136,10 +148,22 @@ export function calculateMaxSbaLoanPrincipalByMonths(
     return Math.max(0, Math.round(grossSupportableLoan));
   }
 
+  // Waiver-eligible loans up to $700,000 carry no fee, so the full capacity is the loan.
+  if (feeWaiverEligible && grossSupportableLoan <= SBA_7A_FEE_WAIVER_MAX_LOAN_USD) {
+    return Math.max(0, Math.round(grossSupportableLoan));
+  }
+
   // Account for SBA guaranty fee rolled into the financed note (~2.25%–2.75% of base loan)
-  const estFee = calculateSba7aGuarantyFee(grossSupportableLoan);
+  const estFee = calculateSba7aGuarantyFee(grossSupportableLoan, { feeWaiverEligible });
   const feeRatio = grossSupportableLoan > 0 ? estFee.guarantyFeeUsd / grossSupportableLoan : 0;
-  return Math.max(0, Math.round(grossSupportableLoan / (1 + feeRatio)));
+  const withFee = Math.max(0, Math.round(grossSupportableLoan / (1 + feeRatio)));
+
+  // Capacity just above $700,000: a fee-free $700,000 loan still fits and can beat a larger
+  // loan that has to carry the fee.
+  if (feeWaiverEligible && grossSupportableLoan >= SBA_7A_FEE_WAIVER_MAX_LOAN_USD) {
+    return Math.max(withFee, SBA_7A_FEE_WAIVER_MAX_LOAN_USD);
+  }
+  return withFee;
 }
 
 /**
@@ -168,7 +192,7 @@ export function calculateSba7aGuarantyFee(
   const guaranteedPortion = loan * guarantyShare;
 
   let fee = 0;
-  if (options.feeWaiverEligible && loan <= 700_000) {
+  if (options.feeWaiverEligible && loan <= SBA_7A_FEE_WAIVER_MAX_LOAN_USD) {
     fee = 0;
   } else if (loan <= 150_000) {
     fee = guaranteedPortion * 0.02;
@@ -256,7 +280,11 @@ export function calculateBlendedSba7aAmortization(input: BlendedSba7aInput): Ble
   const baseLoanPrincipalUsd = Math.max(0, totalProjectCost - equityInjectionUsd - sellerNoteUsd);
 
   const financeFee = input.financeGuarantyFee !== false;
-  const guarantyFee = calculateSba7aGuarantyFee(baseLoanPrincipalUsd);
+  const guarantyFee = calculateSba7aGuarantyFee(baseLoanPrincipalUsd, {
+    feeWaiverEligible: input.feeWaiverEligible === true,
+  });
+  const guarantyFeeWaived =
+    input.feeWaiverEligible === true && baseLoanPrincipalUsd > 0 && guarantyFee.guarantyFeeUsd === 0;
   const financedLoanPrincipalUsd = financeFee
     ? guarantyFee.financedTotalLoanUsd
     : baseLoanPrincipalUsd;
@@ -318,6 +346,7 @@ export function calculateBlendedSba7aAmortization(input: BlendedSba7aInput): Ble
     sellerNoteUsd,
     baseLoanPrincipalUsd,
     guarantyFee,
+    guarantyFeeWaived,
     financedLoanPrincipalUsd,
     annualRatePct,
     primeRatePct: WSJ_PRIME_RATE_PCT,

@@ -817,6 +817,10 @@ export async function runSilentBovEnrichment(
         : `~$${benchmarkRentPerSqFtAnnual}/sq ft regional retail NNN baseline`,
       status: solarFootprintLive ? 'live' : 'benchmark',
     });
+    const siteLevelGeography = Boolean(
+      recon?.cleanbi?.censusGeography && recon.cleanbi.locationPrecision && recon.cleanbi.locationPrecision !== 'area'
+    );
+
     // FHWA HPMS traffic counts (keyless): reported, never used to move the multiple
     const trafficData = recon?.trafficCounts?.status === 'live' ? recon.trafficCounts.data : null;
     if (trafficData) liveProvidersCount += 1;
@@ -899,6 +903,13 @@ export async function runSilentBovEnrichment(
           hudTwoBrFmr,
           hudAreaName,
           hudLive,
+          // A ZIP or city centroid match says nothing reliable about the store's own location,
+          // so the rural hint is only given for rooftop/street-level matches.
+          censusUrbanAreaName: siteLevelGeography ? (recon?.cleanbi?.censusGeography?.urbanAreaName ?? null) : null,
+          outsideCensusUrbanArea:
+            siteLevelGeography && typeof recon?.cleanbi?.censusGeography?.inCensusUrbanArea === 'boolean'
+              ? !recon.cleanbi.censusGeography.inCensusUrbanArea
+              : null,
           trafficAadtWithin500Ft: trafficData?.busiestWithin500Ft?.aadt ?? null,
           trafficAadtWithinQuarterMile: trafficData?.busiestWithinQuarterMile?.aadt ?? null,
           trafficSummary: trafficData ? (recon?.trafficCounts?.message ?? null) : null,

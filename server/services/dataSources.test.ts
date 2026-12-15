@@ -139,7 +139,32 @@ test('parseCensusGeographyResponse derives the block group from the 2020 block G
   assert.equal(geo.tractGeoid, '48113000405');
   assert.equal(geo.blockGroupGeoid, '481130004052');
   assert.equal(geo.placeName, 'Dallas city');
+  // Layers were not requested in this fixture, so a missing Urban Areas row proves nothing
+  assert.equal(geo.inCensusUrbanArea, null);
   assert.equal(parseCensusGeographyResponse({ result: { geographies: {} } }), null);
+});
+
+test('parseCensusGeographyResponse flags points inside and outside 2020 Census urban areas', () => {
+  const base = {
+    Counties: [{ STATE: '05', COUNTY: '101', NAME: 'Newton County' }],
+    'Census Tracts': [{ STATE: '05', COUNTY: '101', TRACT: '180200', GEOID: '05101180200' }],
+    'Census Block Groups': [{ GEOID: '051011802002' }],
+  };
+  const rural = parseCensusGeographyResponse({ result: { geographies: base } }, { urbanAreasRequested: true });
+  assert.equal(rural?.inCensusUrbanArea, false);
+  assert.equal(rural?.urbanAreaName, null);
+  assert.equal(rural?.blockGroupGeoid, '051011802002');
+
+  const urban = parseCensusGeographyResponse(
+    {
+      result: {
+        geographies: { ...base, 'Urban Areas': [{ NAME: 'Fayetteville--Springdale--Rogers, AR Urban Area' }] },
+      },
+    },
+    { urbanAreasRequested: true }
+  );
+  assert.equal(urban?.inCensusUrbanArea, true);
+  assert.equal(urban?.urbanAreaName, 'Fayetteville--Springdale--Rogers, AR Urban Area');
 });
 
 // ------------------------------------------------------------------

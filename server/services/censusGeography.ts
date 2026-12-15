@@ -20,8 +20,27 @@ export interface CensusPointGeography {
   tractGeoid: string | null;
   blockGroupGeoid: string | null;
   placeName: string | null;
+  /** 2020 Census Urban Area containing the point, e.g. "Dallas--Fort Worth--Arlington, TX Urban Area" */
   urbanAreaName: string | null;
+  /**
+   * True inside a 2020 Census Urban Area, false outside every one (Census "rural"), null when
+   * the response did not cover the Urban Areas layer. A hint for SBA's rural fee waiver only:
+   * SBA decides rurality in E-Tran from the project address.
+   */
+  inCensusUrbanArea: boolean | null;
 }
+
+/** Layers requested from the Census geocoder; Urban Areas is required for the rural check. */
+export const CENSUS_GEOGRAPHY_LAYERS = [
+  'Counties',
+  'County Subdivisions',
+  'Census Tracts',
+  'Census Block Groups',
+  '2020 Census Blocks',
+  'Incorporated Places',
+  'Census Designated Places',
+  'Urban Areas',
+].join(',');
 
 interface GeocoderRow {
   GEOID?: string;
@@ -62,7 +81,10 @@ function firstRow(
 /**
  * Parses a Census Geocoder `geographies/coordinates` response. Exported for tests.
  */
-export function parseCensusGeographyResponse(json: GeocoderResponse): CensusPointGeography | null {
+export function parseCensusGeographyResponse(
+  json: GeocoderResponse,
+  options: { urbanAreasRequested?: boolean } = {}
+): CensusPointGeography | null {
   const geographies = json?.result?.geographies;
   if (!geographies) return null;
 
@@ -100,6 +122,9 @@ export function parseCensusGeographyResponse(json: GeocoderResponse): CensusPoin
     blockGroupGeoid,
     placeName: place?.NAME?.trim() || null,
     urbanAreaName: urban?.NAME?.trim() || null,
+    // The geocoder omits the Urban Areas key for a point outside every urban area. Only read
+    // that as "outside" when the response carries the layers this module asks for.
+    inCensusUrbanArea: urban ? true : options.urbanAreasRequested ? false : null,
   };
 }
 
@@ -123,6 +148,7 @@ export async function lookupCensusGeography(
     y: String(lat),
     benchmark: 'Public_AR_Current',
     vintage: 'Current_Current',
+    layers: CENSUS_GEOGRAPHY_LAYERS,
     format: 'json',
   });
   const controller = new AbortController();
@@ -133,7 +159,9 @@ export async function lookupCensusGeography(
       { headers: { Accept: 'application/json' }, signal: controller.signal }
     );
     if (!resp.ok) return null;
-    const parsed = parseCensusGeographyResponse((await resp.json()) as GeocoderResponse);
+    const parsed = parseCensusGeographyResponse((await resp.json()) as GeocoderResponse, {
+      urbanAreasRequested: true,
+    });
     if (parsed) {
       if (geographyCache.size >= GEOGRAPHY_CACHE_MAX) {
         const oldest = geographyCache.keys().next().value;
