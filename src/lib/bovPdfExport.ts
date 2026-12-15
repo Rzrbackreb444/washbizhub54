@@ -333,7 +333,7 @@ function buildBovPage1(
   p.text(
     46,
     281,
-    `As-Is Max SBA 7(a) Loan (${reach.sbaTermYears}-yr @ ${reach.sbaRatePct}%): ${fmtUsd(reach.asIsMaxSbaLoan)} (Price ${fmtUsd(reach.asIsMaxSbaPurchasePrice)})`,
+    `As-Is Max SBA 7(a) Loan (${reach.sbaTermYears}-yr @ ${reach.sbaRatePct}%${result.sbaAmortizationAudit.guarantyFeeWaived ? ', fee waived: rural' : ''}): ${fmtUsd(reach.asIsMaxSbaLoan)} (Price ${fmtUsd(reach.asIsMaxSbaPurchasePrice)})`,
     { font: 'F2', size: 7.9, rgb: NAVY }
   );
   p.text(

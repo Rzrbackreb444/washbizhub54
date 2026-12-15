@@ -1483,6 +1483,34 @@ export default function BovValuationCalculatorView({
                       className="h-4 w-4 rounded border-slate-300 accent-[#0A1628] shrink-0"
                     />
                   </label>
+                  <label className="flex items-center justify-between gap-2 pt-2 border-t border-slate-200/80 text-[11px] text-slate-700 cursor-pointer">
+                    <span>
+                      <strong className="text-[#0A1628]">Lender confirmed an SBA rural location</strong>
+                      <span className="block text-[10px] text-slate-500">
+                        SBA waives the upfront guaranty fee on 7(a) loans of $700,000 or less in rural areas
+                        (FY2027). SBA decides rural status from the address, so turn this on only after the
+                        lender confirms.
+                      </span>
+                      {enrichment?.signals.catchment.outsideCensusUrbanArea === true && (
+                        <span className="block text-[10px] font-semibold text-[#1B7A78] mt-0.5">
+                          This address is outside every 2020 Census urban area, so it may qualify. Ask the lender.
+                        </span>
+                      )}
+                      {enrichment?.signals.catchment.outsideCensusUrbanArea === false &&
+                        enrichment.signals.catchment.censusUrbanAreaName && (
+                          <span className="block text-[10px] text-slate-500 mt-0.5">
+                            Census places this address in the {enrichment.signals.catchment.censusUrbanAreaName}, so
+                            the waiver is unlikely.
+                          </span>
+                        )}
+                    </span>
+                    <input
+                      type="checkbox"
+                      checked={input.sbaRuralFeeWaiver === true}
+                      onChange={(e) => patchInput('sbaRuralFeeWaiver', e.target.checked)}
+                      className="h-4 w-4 rounded border-slate-300 accent-[#0A1628] shrink-0"
+                    />
+                  </label>
                 </div>
 
                 {/* Control 3B: Lender Proof — Municipal Water CCF Physics & IRS Tax / Card Tie-Out */}
@@ -2446,6 +2474,7 @@ export default function BovValuationCalculatorView({
                       1.25x DSCR · {result.buyerPoolReach.sbaTermYears}-yr{' '}
                       {input.dealStructure === 'business_and_real_estate' ? 'RE + Biz' : 'Business'} @{' '}
                       {result.buyerPoolReach.sbaRatePct.toFixed(2)}%
+                      {result.sbaAmortizationAudit.guarantyFeeWaived && ' · upfront fee waived (rural)'}
                     </span>
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 font-mono text-[11px] tabular-nums">

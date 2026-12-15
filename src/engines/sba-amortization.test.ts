@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
+  calculateBlendedSba7aAmortization,
+  calculateMaxSbaLoanPrincipalByMonths,
   calculateSba7aGuarantyFee,
   SBA_7A_DEFAULT_RATE_PCT,
   sba7aMaxVariableRatePct,
@@ -45,4 +47,37 @@ test('SBA 7(a) FY2027 guaranty fee tiers apply to the guaranteed portion', () =>
   assert.equal(calculateSba7aGuarantyFee(900_000, { feeWaiverEligible: true }).guarantyFeeUsd, 23_625);
 
   assert.equal(calculateSba7aGuarantyFee(0).guarantyFeeUsd, 0);
+});
+
+test('rural fee waiver removes the upfront fee from financed principal on loans of $700,000 or less', () => {
+  // $600k project, 10% down: $540k base loan
+  const standard = calculateBlendedSba7aAmortization({ totalProjectCost: 600_000, equityInjectionPct: 10 });
+  assert.equal(standard.baseLoanPrincipalUsd, 540_000);
+  assert.equal(standard.guarantyFee.guarantyFeeUsd, 12_150); // 405,000 guaranteed x 3%
+  assert.equal(standard.guarantyFeeWaived, false);
+  assert.equal(standard.financedLoanPrincipalUsd, 552_150);
+
+  const rural = calculateBlendedSba7aAmortization({
+    totalProjectCost: 600_000,
+    equityInjectionPct: 10,
+    feeWaiverEligible: true,
+  });
+  assert.equal(rural.guarantyFee.guarantyFeeUsd, 0);
+  assert.equal(rural.guarantyFeeWaived, true);
+  assert.equal(rural.financedLoanPrincipalUsd, 540_000);
+  assert.ok(rural.monthlyPaymentUsd < standard.monthlyPaymentUsd);
+
+  // Over $700,000 the waiver does not apply even when requested
+  const large = calculateBlendedSba7aAmortization({
+    totalProjectCost: 1_000_000,
+    equityInjectionPct: 10,
+    feeWaiverEligible: true,
+  });
+  assert.equal(large.guarantyFeeWaived, false);
+  assert.equal(large.guarantyFee.guarantyFeeUsd, 23_625); // 675,000 guaranteed x 3.5%
+
+  // The waiver lets the same cash flow support a larger loan
+  const withFee = calculateMaxSbaLoanPrincipalByMonths(60_000, 10.25, 120, true, false);
+  const waived = calculateMaxSbaLoanPrincipalByMonths(60_000, 10.25, 120, true, true);
+  assert.ok(waived > withFee, `${waived} should exceed ${withFee}`);
 });

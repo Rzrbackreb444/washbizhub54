@@ -80,6 +80,11 @@ export interface BovValuationInput {
   taxReturnGrossAnnual?: number | null;
   /** Optional 12-month card processor settlements (Nayax/CCI/SpyderWash/Laundroworks) */
   cardProcessorAnnualDeposits?: number | null;
+  /**
+   * Lender confirmed the store is in an SBA rural area: FY2027 waives the upfront guaranty fee
+   * on 7(a) loans of $700,000 or less. Off by default (standard fee, the conservative case).
+   */
+  sbaRuralFeeWaiver?: boolean;
 }
 
 export interface BovWaterPhysicsAudit {
@@ -1267,6 +1272,7 @@ export function evaluateBovValuation(
     equityInjectionPct: 10,
     annualRatePct: sbaRatePct,
     financeGuarantyFee: true,
+    feeWaiverEligible: input.sbaRuralFeeWaiver === true,
   });
   const sbaAmortMonths = sbaAmortizationAudit.amortizationMonths;
   const sbaTermYears = sbaAmortizationAudit.amortizationYears;
@@ -1277,7 +1283,13 @@ export function evaluateBovValuation(
 
   const maxAnnualDebtService = totalDebtCoverageCashFlow / 1.25;
   const maxSbaSupportableLoan = roundToThousand(
-    calculateMaxSbaLoanPrincipalByMonths(maxAnnualDebtService, sbaRatePct, sbaAmortMonths, true)
+    calculateMaxSbaLoanPrincipalByMonths(
+      maxAnnualDebtService,
+      sbaRatePct,
+      sbaAmortMonths,
+      true,
+      input.sbaRuralFeeWaiver === true
+    )
   );
   // Assuming standard SBA 7(a) 10% buyer equity injection (90% LTV)
   const maxSbaSupportablePurchasePrice = roundToThousand(maxSbaSupportableLoan / 0.9);
@@ -1610,7 +1622,8 @@ export function evaluateBovValuation(
         optimizedDebtCoverageCashFlow / 1.25,
         sbaRatePct,
         optimizedAmort.months,
-        true
+        true,
+        input.sbaRuralFeeWaiver === true
       )
     )
   );

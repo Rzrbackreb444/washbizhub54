@@ -56,6 +56,8 @@ export interface CleanbiLiveLookupResponse {
     blockGroupGeoid: string | null;
     placeName: string | null;
     urbanAreaName: string | null;
+    /** true inside a 2020 Census Urban Area, false outside every one, null when unknown */
+    inCensusUrbanArea: boolean | null;
   } | null;
   /** `area` = only a ZIP/city centroid matched, so radius figures describe that area */
   locationPrecision?: 'rooftop' | 'street' | 'place' | 'area' | 'census_street' | null;

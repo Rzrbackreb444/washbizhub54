@@ -56,6 +56,13 @@ export interface BovCatchmentSignal {
   hudTwoBrFmr: number | null;
   hudAreaName: string | null;
   hudLive: boolean;
+  /** 2020 Census Urban Area containing the site (null outside every urban area or when unknown) */
+  censusUrbanAreaName?: string | null;
+  /**
+   * true when the site is outside every 2020 Census Urban Area: a hint that SBA may waive the
+   * FY2027 upfront fee on loans of $700,000 or less. SBA decides rurality in E-Tran.
+   */
+  outsideCensusUrbanArea?: boolean | null;
   /** Busiest FHWA-counted road within 500 ft, vehicles/day (null when none is counted) */
   trafficAadtWithin500Ft?: number | null;
   /** Busiest FHWA-counted road within a quarter mile, vehicles/day */

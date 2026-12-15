@@ -71,6 +71,12 @@ export interface BlendedSba7aInput {
   financeGuarantyFee?: boolean;
   /** Explicit override amortization months if specified */
   overrideAmortizationMonths?: number;
+  /**
+   * FY2027 0% upfront fee for loans of $700,000 or less to manufacturers, listed food
+   * supply-chain businesses or businesses in a rural area. SBA decides rurality in E-Tran
+   * from the project address; set true only once the lender confirms.
+   */
+  feeWaiverEligible?: boolean;
 }
 
 export interface BlendedSba7aResult {
@@ -85,6 +91,8 @@ export interface BlendedSba7aResult {
   sellerNoteUsd: number;
   baseLoanPrincipalUsd: number;
   guarantyFee: SbaGuarantyFeeBreakdown;
+  /** True when the FY2027 0% fee waiver was requested and the base loan is $700,000 or less */
+  guarantyFeeWaived: boolean;
   financedLoanPrincipalUsd: number;
   annualRatePct: number;
   primeRatePct: number;
@@ -123,7 +131,8 @@ export function calculateMaxSbaLoanPrincipalByMonths(
   maxAnnualDebtService: number,
   annualRatePct: number,
   amortizationMonths: number,
-  includeGuarantyFeeDrag = true
+  includeGuarantyFeeDrag = true,
+  feeWaiverEligible = false
 ): number {
   if (maxAnnualDebtService <= 0 || amortizationMonths <= 0) return 0;
   const monthlyPayment = maxAnnualDebtService / 12;
@@ -137,7 +146,7 @@ export function calculateMaxSbaLoanPrincipalByMonths(
   }
 
   // Account for SBA guaranty fee rolled into the financed note (~2.25%–2.75% of base loan)
-  const estFee = calculateSba7aGuarantyFee(grossSupportableLoan);
+  const estFee = calculateSba7aGuarantyFee(grossSupportableLoan, { feeWaiverEligible });
   const feeRatio = grossSupportableLoan > 0 ? estFee.guarantyFeeUsd / grossSupportableLoan : 0;
   return Math.max(0, Math.round(grossSupportableLoan / (1 + feeRatio)));
 }
@@ -256,7 +265,11 @@ export function calculateBlendedSba7aAmortization(input: BlendedSba7aInput): Ble
   const baseLoanPrincipalUsd = Math.max(0, totalProjectCost - equityInjectionUsd - sellerNoteUsd);
 
   const financeFee = input.financeGuarantyFee !== false;
-  const guarantyFee = calculateSba7aGuarantyFee(baseLoanPrincipalUsd);
+  const guarantyFee = calculateSba7aGuarantyFee(baseLoanPrincipalUsd, {
+    feeWaiverEligible: input.feeWaiverEligible === true,
+  });
+  const guarantyFeeWaived =
+    input.feeWaiverEligible === true && baseLoanPrincipalUsd > 0 && guarantyFee.guarantyFeeUsd === 0;
   const financedLoanPrincipalUsd = financeFee
     ? guarantyFee.financedTotalLoanUsd
     : baseLoanPrincipalUsd;
@@ -318,6 +331,7 @@ export function calculateBlendedSba7aAmortization(input: BlendedSba7aInput): Ble
     sellerNoteUsd,
     baseLoanPrincipalUsd,
     guarantyFee,
+    guarantyFeeWaived,
     financedLoanPrincipalUsd,
     annualRatePct,
     primeRatePct: WSJ_PRIME_RATE_PCT,

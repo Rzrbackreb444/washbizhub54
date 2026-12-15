@@ -899,6 +899,11 @@ export async function runSilentBovEnrichment(
           hudTwoBrFmr,
           hudAreaName,
           hudLive,
+          censusUrbanAreaName: recon?.cleanbi?.censusGeography?.urbanAreaName ?? null,
+          outsideCensusUrbanArea:
+            typeof recon?.cleanbi?.censusGeography?.inCensusUrbanArea === 'boolean'
+              ? !recon.cleanbi.censusGeography.inCensusUrbanArea
+              : null,
           trafficAadtWithin500Ft: trafficData?.busiestWithin500Ft?.aadt ?? null,
           trafficAadtWithinQuarterMile: trafficData?.busiestWithinQuarterMile?.aadt ?? null,
           trafficSummary: trafficData ? (recon?.trafficCounts?.message ?? null) : null,
