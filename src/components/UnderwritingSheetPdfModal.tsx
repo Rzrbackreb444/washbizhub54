@@ -92,7 +92,7 @@ function buildUnderwritingSheetHtml(
           <div style="font-size:12px;color:#e2e8f0;margin-top:2px;">
             ${
               syncedLocation
-                ? `CLEANBI™ ${escapeHtml(syncedLocation.grade)} (${syncedLocation.score}/100) · ${syncedLocation.renterDensityPercent}% Renters · ${syncedLocation.competitorsWithin1_5Miles} Rivals (1.5 mi)`
+                ? `CLEANBI™ ${escapeHtml(syncedLocation.grade)} (${syncedLocation.score}/100) · ${syncedLocation.renterDensityPercent}% Renters · ${syncedLocation.competitorsWithin1_5Miles === null ? 'Rivals not scanned' : `${syncedLocation.competitorsWithin1_5Miles} Rivals (1.5 mi)`}`
                 : escapeHtml(pricing.pricingVerdictLabel)
             }
           </div>
@@ -518,7 +518,7 @@ export default function UnderwritingSheetPdfModal({
                   </div>
                   <div className="text-xs text-slate-200 mt-0.5 font-mono tabular-nums">
                     {syncedLocation
-                      ? `CLEANBI™ ${syncedLocation.grade} (${syncedLocation.score}/100) · ${syncedLocation.renterDensityPercent}% Renters · ${syncedLocation.competitorsWithin1_5Miles} Rivals (1.5 mi)`
+                      ? `CLEANBI™ ${syncedLocation.grade} (${syncedLocation.score}/100) · ${syncedLocation.renterDensityPercent}% Renters · ${syncedLocation.competitorsWithin1_5Miles === null ? 'Rivals not scanned' : `${syncedLocation.competitorsWithin1_5Miles} Rivals (1.5 mi)`}`
                       : pricing.pricingVerdictLabel}
                   </div>
                 </div>

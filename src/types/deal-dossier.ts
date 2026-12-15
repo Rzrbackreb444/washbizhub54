@@ -122,8 +122,10 @@ export interface StateEnergyRates {
   electricCentsPerKwh: number;
   gasDollarsPerMcf: number;
   period: string;
-  /** 'eia_live' when pulled from the EIA API now; 'eia_published_baseline' otherwise */
-  source: 'eia_live' | 'eia_published_baseline';
+  /** Where each metric came from: the EIA API (live or last verified pull) or EIA's published baseline */
+  source: 'eia_live' | 'eia_partial_live' | 'eia_published_baseline';
+  electricSource: 'eia_api' | 'eia_published_baseline';
+  gasSource: 'eia_api' | 'eia_published_baseline';
 }
 
 export interface PerplexityResearchData {

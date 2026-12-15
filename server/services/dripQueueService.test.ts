@@ -239,3 +239,24 @@ test('processDueDripSequences skips unsubscribed users and does NOT advance step
   assert.equal(updatedRecords[0].status, 'unsubscribed');
   assert.equal(failingSeq.step, 1);
 });
+
+test('createInitialDripRecord keeps an unscanned competitor count unknown instead of inventing one', () => {
+  const unscanned = createInitialDripRecord({
+    recipientEmail: 'Buyer@Example.com',
+    address: '5901 Maple Ave, Dallas, TX 75235',
+    grade: 'B+',
+    score: 81,
+    renterDensityPercent: 86,
+    competitorsWithin1_5Miles: null,
+    step1Sent: false,
+  });
+  assert.equal(unscanned.competitorsWithin1_5Miles, null);
+  const omitted = createInitialDripRecord({
+    recipientEmail: 'buyer@example.com',
+    address: '5901 Maple Ave, Dallas, TX 75235',
+    grade: 'B+',
+    score: 81,
+    step1Sent: false,
+  });
+  assert.equal(omitted.competitorsWithin1_5Miles, null);
+});

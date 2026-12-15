@@ -212,7 +212,11 @@ export const freeGradeDripRequestSchema = z.object({
   grade: z.string().trim().min(1).max(8).default('B+'),
   score: z.coerce.number().min(0).max(100).default(78),
   renterDensityPercent: z.coerce.number().min(0).max(100).optional().default(58),
-  competitorsWithin1_5Miles: z.coerce.number().min(0).max(500).optional().default(3),
+  // null = competitors not scanned for this address (never defaulted to a made-up count)
+  competitorsWithin1_5Miles: z.preprocess(
+    (v) => (v === null || v === undefined || v === '' ? null : Number(v)),
+    z.number().min(0).max(500).nullable()
+  ),
 });
 
 export const purchaseReceiptRequestSchema = z.object({
@@ -858,10 +862,12 @@ export function renderFreeGradeDay0Email(params: {
   grade: string;
   score: number;
   renterDensityPercent: number;
-  competitorsWithin1_5Miles: number;
+  competitorsWithin1_5Miles: number | null;
   appBaseUrl: string;
   unsubscribeUrl: string;
 }): RenderedEmail {
+  const competitorsText =
+    params.competitorsWithin1_5Miles === null ? 'Not scanned yet' : `${params.competitorsWithin1_5Miles} stores`;
   const base = normalizeBaseUrl(params.appBaseUrl);
   const simulatorUrl = `${base}/#simulator`;
   const pricingUrl = `${base}/pricing`;
@@ -875,7 +881,7 @@ export function renderFreeGradeDay0Email(params: {
       { label: 'Property Address', value: params.address },
       { label: 'CLEANBI™ Grade & Score', value: `${params.grade} (${Math.round(params.score)}/100)`, mono: true },
       { label: 'Renter Density', value: `${params.renterDensityPercent}%`, mono: true },
-      { label: 'Competitors (1.5 mi)', value: `${params.competitorsWithin1_5Miles} stores`, mono: true },
+      { label: 'Competitors (1.5 mi)', value: competitorsText, mono: true },
     ])}
     <p style="margin:14px 0 0 0;color:#CBD5E1;">
       <strong style="color:#F8FAFC;">Next step before you make an offer:</strong> plug the seller&rsquo;s asking price, gross revenue, and base + NNN rent into <strong style="color:#F8FAFC;">Deal Simulator Pro</strong> to check SBA DSCR, rent-to-revenue guardrails, and equipment depreciation.
@@ -898,7 +904,7 @@ export function renderFreeGradeDay0Email(params: {
     `Address: ${params.address}`,
     `Grade: ${params.grade} (${Math.round(params.score)}/100)`,
     `Renter Density: ${params.renterDensityPercent}%`,
-    `Competitors (1.5 mi): ${params.competitorsWithin1_5Miles}`,
+    `Competitors (1.5 mi): ${competitorsText}`,
     '',
     `Open Deal Simulator Pro: ${simulatorUrl}`,
     `View Report & Pro Pricing: ${pricingUrl}`,

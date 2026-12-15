@@ -581,31 +581,42 @@ export function buildCensusEnvelopeFromTradeArea(
 }
 
 /**
- * Current state commercial energy rates: the live EIA pull when it succeeded, otherwise
- * EIA's own published state baseline (labeled as such). Null only for unknown states.
+ * Current state commercial energy rates. Each metric keeps its own source: a value pulled
+ * from the EIA API (live now, or the last verified pull) is used as is, and only a metric
+ * the API did not supply falls back to EIA's published state baseline. Null only for
+ * unknown states.
  */
-function buildStateEnergyRates(
+export function buildStateEnergyRates(
   state: string,
-  live: { electricCentsPerKwh: number; gasDollarsPerMcf: number; period: string; source: string } | null
+  live: {
+    electricCentsPerKwh: number;
+    gasDollarsPerMcf: number;
+    period: string;
+    electricPeriod?: string;
+    source: string;
+    electricSource?: string;
+    gasSource?: string;
+  } | null
 ): StateEnergyRates | null {
   const parsed = usStateCodeSchema.safeParse(state);
   if (!parsed.success) return null;
-  if (live && live.source === 'eia_live' && live.electricCentsPerKwh > 0) {
-    return {
-      state: parsed.data,
-      electricCentsPerKwh: live.electricCentsPerKwh,
-      gasDollarsPerMcf: live.gasDollarsPerMcf,
-      period: live.period,
-      source: 'eia_live',
-    };
-  }
   const baseline = getEiaStateBaseline(parsed.data);
+  const fromApi = (metricSource: string | undefined) =>
+    metricSource === 'eia_live' || metricSource === 'eia_cached_stale';
+  const metricSource = (explicit: string | undefined) =>
+    explicit ?? (live && (live.source === 'eia_live' || live.source === 'eia_cached_stale') ? live.source : undefined);
+
+  const electricLive = Boolean(live && live.electricCentsPerKwh > 0 && fromApi(metricSource(live.electricSource)));
+  const gasLive = Boolean(live && live.gasDollarsPerMcf > 0 && fromApi(metricSource(live.gasSource)));
+
   return {
     state: parsed.data,
-    electricCentsPerKwh: baseline.electricCentsPerKwh,
-    gasDollarsPerMcf: baseline.gasDollarsPerMcf,
-    period: baseline.period,
-    source: 'eia_published_baseline',
+    electricCentsPerKwh: electricLive && live ? live.electricCentsPerKwh : baseline.electricCentsPerKwh,
+    gasDollarsPerMcf: gasLive && live ? live.gasDollarsPerMcf : baseline.gasDollarsPerMcf,
+    period: electricLive && live ? live.electricPeriod || live.period : baseline.period,
+    source: electricLive && gasLive ? 'eia_live' : electricLive || gasLive ? 'eia_partial_live' : 'eia_published_baseline',
+    electricSource: electricLive ? 'eia_api' : 'eia_published_baseline',
+    gasSource: gasLive ? 'eia_api' : 'eia_published_baseline',
   };
 }
 

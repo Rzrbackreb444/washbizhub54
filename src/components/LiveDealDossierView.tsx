@@ -1333,7 +1333,14 @@ export default function LiveDealDossierView({
                     <div className="bg-slate-50 rounded p-2.5 border border-slate-100 text-xs">
                       <div className="text-[10px] text-slate-500">
                         Current {recon.stateEnergyRates.state} commercial average (EIA{' '}
-                        {recon.stateEnergyRates.source === 'eia_live' ? 'live' : 'published'},{' '}
+                        {recon.stateEnergyRates.source === 'eia_live'
+                          ? 'live'
+                          : recon.stateEnergyRates.source === 'eia_partial_live'
+                            ? `live ${recon.stateEnergyRates.electricSource === 'eia_api' ? 'electric' : 'gas'}, published ${
+                                recon.stateEnergyRates.electricSource === 'eia_api' ? 'gas' : 'electric'
+                              }`
+                            : 'published'}
+                        ,{' '}
                         {recon.stateEnergyRates.period})
                       </div>
                       <div className="font-mono font-bold text-[#0A1628] tabular-nums mt-0.5">

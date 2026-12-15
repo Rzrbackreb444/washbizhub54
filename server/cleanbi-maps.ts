@@ -398,7 +398,9 @@ export function computeEnrichedCleanbiGrade(
     medianHouseholdIncome,
     competitorsWithin1_5Miles,
     estimatedPopulation1Mile: population1Mile ?? baseGrade.estimatedPopulation1Mile,
-    dataBasis: demandIsLive || radiusCounts ? 'live' : baseGrade.dataBasis,
+    // 'live' describes the renter % and income figures, so only live Census data earns it;
+    // a competitor scan alone does not make state-average demographics address-specific.
+    dataBasis: demandIsLive ? 'live' : baseGrade.dataBasis,
     marketSignal,
     verifyNext,
   };

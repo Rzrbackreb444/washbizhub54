@@ -20,7 +20,8 @@ export interface DripSequenceRecord {
   grade: string;
   score: number;
   renterDensityPercent: number;
-  competitorsWithin1_5Miles: number;
+  /** null when competitors were not scanned for the graded address */
+  competitorsWithin1_5Miles: number | null;
   step: DripStep;
   lastSentStep: number;
   nextSendAt: string | null;
@@ -162,7 +163,7 @@ export function createInitialDripRecord(params: {
   grade: string;
   score: number;
   renterDensityPercent?: number;
-  competitorsWithin1_5Miles?: number;
+  competitorsWithin1_5Miles?: number | null;
   step1Sent: boolean;
   nowIso?: string;
 }): DripSequenceRecord {
@@ -180,10 +181,10 @@ export function createInitialDripRecord(params: {
       0,
       Math.min(100, Math.round(Number(params.renterDensityPercent ?? 58)))
     ),
-    competitorsWithin1_5Miles: Math.max(
-      0,
-      Math.min(500, Math.round(Number(params.competitorsWithin1_5Miles ?? 3)))
-    ),
+    competitorsWithin1_5Miles:
+      typeof params.competitorsWithin1_5Miles === 'number' && Number.isFinite(params.competitorsWithin1_5Miles)
+        ? Math.max(0, Math.min(500, Math.round(params.competitorsWithin1_5Miles)))
+        : null,
     step: 1,
     lastSentStep: params.step1Sent ? 1 : 0,
     nextSendAt: computeNextSendAtIso(nowIso, 1),

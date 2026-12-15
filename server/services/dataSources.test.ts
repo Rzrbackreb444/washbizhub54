@@ -30,7 +30,7 @@ import {
   summarizeTrafficSegments,
 } from './trafficCounts.ts';
 import { fetchDriveTime } from './driveTime.ts';
-import { bearingDegrees } from '../dossier-recon.ts';
+import { bearingDegrees, buildStateEnergyRates } from '../dossier-recon.ts';
 
 // ------------------------------------------------------------------
 // Census trade area
@@ -383,4 +383,35 @@ test('bearingDegrees points Street View from the panorama to the property', () =
   assert.ok(Math.abs(bearingDegrees(32.8, -96.8, 32.8, -96.79) - 90) < 0.5); // due east
   assert.ok(Math.abs(bearingDegrees(32.8, -96.8, 32.79, -96.8) - 180) < 0.5); // due south
   assert.ok(Math.abs(bearingDegrees(32.8, -96.8, 32.8, -96.81) - 270) < 0.5); // due west
+});
+
+test('buildStateEnergyRates keeps each live EIA metric when only one feed answered', () => {
+  const partial = buildStateEnergyRates('TX', {
+    electricCentsPerKwh: 10.42,
+    gasDollarsPerMcf: 8.64,
+    period: '2026-09',
+    electricPeriod: '2026-09',
+    source: 'eia_partial_live',
+    electricSource: 'eia_live',
+    gasSource: 'eia_published_baseline',
+  });
+  assert.equal(partial?.electricCentsPerKwh, 10.42);
+  assert.equal(partial?.period, '2026-09');
+  assert.equal(partial?.source, 'eia_partial_live');
+  assert.equal(partial?.electricSource, 'eia_api');
+  assert.equal(partial?.gasSource, 'eia_published_baseline');
+
+  const full = buildStateEnergyRates('TX', {
+    electricCentsPerKwh: 10.42,
+    gasDollarsPerMcf: 7.9,
+    period: '2026-09',
+    source: 'eia_live',
+  });
+  assert.equal(full?.source, 'eia_live');
+  assert.equal(full?.gasDollarsPerMcf, 7.9);
+
+  const baseline = buildStateEnergyRates('TX', null);
+  assert.equal(baseline?.source, 'eia_published_baseline');
+  assert.equal(baseline?.electricCentsPerKwh, 9.18);
+  assert.equal(buildStateEnergyRates('ZZ', null), null);
 });

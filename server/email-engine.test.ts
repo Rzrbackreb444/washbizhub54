@@ -521,3 +521,32 @@ test('resolveVerifiedFromEmail normalizes malformed env strings into strict Rese
 });
 
 
+
+test('free-grade drip accepts an unscanned competitor count and the email says so', () => {
+  const parsed = freeGradeDripRequestSchema.parse({
+    email: 'buyer@example.com',
+    address: '5901 Maple Ave, Dallas, TX 75235',
+    competitorsWithin1_5Miles: null,
+  });
+  assert.equal(parsed.competitorsWithin1_5Miles, null);
+  assert.equal(
+    freeGradeDripRequestSchema.parse({ email: 'buyer@example.com', address: '5901 Maple Ave' }).competitorsWithin1_5Miles,
+    null
+  );
+  assert.equal(
+    freeGradeDripRequestSchema.parse({ email: 'buyer@example.com', address: '5901 Maple Ave', competitorsWithin1_5Miles: 4 })
+      .competitorsWithin1_5Miles,
+    4
+  );
+  const email = renderFreeGradeDay0Email({
+    address: '5901 Maple Ave, Dallas, TX 75235',
+    grade: 'B+',
+    score: 81,
+    renterDensityPercent: 86,
+    competitorsWithin1_5Miles: null,
+    appBaseUrl: 'https://washbizhub.com',
+    unsubscribeUrl: 'https://washbizhub.com/unsubscribe',
+  });
+  assert.match(email.text, /Competitors \(1\.5 mi\): Not scanned yet/);
+  assert.doesNotMatch(email.html, /null stores/);
+});

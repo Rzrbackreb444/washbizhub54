@@ -28,6 +28,7 @@ test('analyzeCompetitorIntelligence never invents rivals, ratings or complaint s
 test('analyzeCompetitorIntelligence reports an unscanned address as not live', () => {
   const report = analyzeCompetitorIntelligence({ address: '2100 Ross Ave, Dallas, TX 75201' });
   assert.equal(report.isLive, false);
+  assert.equal(report.threatTier, 'Not Scanned');
   assert.equal(report.freePreview.nearbyCount1_5Mi, null);
   assert.equal(report.rivals.length, 0);
   assert.match(report.freePreview.plainEnglishSummary, /not been scanned/);

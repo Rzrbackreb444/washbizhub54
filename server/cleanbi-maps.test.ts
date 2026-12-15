@@ -223,6 +223,8 @@ test('computeEnrichedCleanbiGrade penalizes hyper-saturated 1-mile markets vs lo
     []
   );
   assert.ok(lowSat.score > highSat.score);
+  // A competitor scan alone does not make state-average renter % and income address-specific
+  assert.equal(lowSat.dataBasis, 'state_benchmark');
 });
 
 test('resolveMapsApiKeyCandidates prioritizes VITE_GOOGLE_MAPS_API_KEY and deduplicates', () => {

@@ -575,7 +575,8 @@ const freeGradeDripSchema = z.object({
   grade: z.string().min(1).max(8),
   score: z.number().min(0).max(100),
   renterDensityPercent: z.number().min(0).max(100),
-  competitorsWithin1_5Miles: z.number().min(0).max(100),
+  // null = competitors not scanned for this address
+  competitorsWithin1_5Miles: z.number().min(0).max(500).nullable(),
 });
 
 const purchaseReceiptSchema = z.object({
@@ -630,7 +631,7 @@ const cleanbiUnlockEmailSchema = z.object({
   grade: z.string().trim().max(8).optional(),
   score: z.number().min(0).max(100).optional(),
   renterDensityPercent: z.number().min(0).max(100).optional(),
-  competitorsWithin1_5Miles: z.number().min(0).max(500).optional(),
+  competitorsWithin1_5Miles: z.number().min(0).max(500).nullable().optional(),
   clientAnonymousUsed: z.number().int().min(0).max(100).optional().default(0),
 });
 
@@ -1564,7 +1565,7 @@ async function startServer() {
     const savedGrade = parsed.data.grade || 'B+';
     const savedScore = parsed.data.score ?? 78;
     const savedRenterDensity = parsed.data.renterDensityPercent ?? 58;
-    const savedCompetitors = parsed.data.competitorsWithin1_5Miles ?? 3;
+    const savedCompetitors = parsed.data.competitorsWithin1_5Miles ?? null;
 
     const draftSequence = createInitialDripRecord({
       recipientEmail: normalizedEmail,

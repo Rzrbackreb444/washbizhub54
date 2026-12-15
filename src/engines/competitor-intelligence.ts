@@ -81,7 +81,7 @@ export interface CompetitorIntelligenceReport {
     within3Miles: number;
     within5Miles: number;
   } | null;
-  threatTier: 'Low Saturation' | 'Balanced Competition' | 'High Saturation';
+  threatTier: 'Not Scanned' | 'Low Saturation' | 'Balanced Competition' | 'High Saturation';
   freePreview: CompetitorIntelligencePreview;
   sentimentBreakdown: ReviewSentimentCategory[];
   rivals: CompetitorVulnerabilityProfile[];
@@ -270,8 +270,10 @@ export function analyzeCompetitorIntelligence(
       : null;
 
   const threatTier: CompetitorIntelligenceReport['threatTier'] =
-    nearbyCount1_5Mi === null || nearbyCount1_5Mi <= 2
-      ? 'Low Saturation'
+    nearbyCount1_5Mi === null
+      ? 'Not Scanned'
+      : nearbyCount1_5Mi <= 2
+        ? 'Low Saturation'
       : nearbyCount1_5Mi <= 4
         ? 'Balanced Competition'
         : 'High Saturation';
