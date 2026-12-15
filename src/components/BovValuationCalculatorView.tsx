@@ -2474,7 +2474,7 @@ export default function BovValuationCalculatorView({
                       1.25x DSCR · {result.buyerPoolReach.sbaTermYears}-yr{' '}
                       {input.dealStructure === 'business_and_real_estate' ? 'RE + Biz' : 'Business'} @{' '}
                       {result.buyerPoolReach.sbaRatePct.toFixed(2)}%
-                      {result.sbaAmortizationAudit.guarantyFeeWaived && ' · upfront fee waived (rural)'}
+                      {input.sbaRuralFeeWaiver === true && ' · rural: no upfront fee on loans up to $700k'}
                     </span>
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 font-mono text-[11px] tabular-nums">

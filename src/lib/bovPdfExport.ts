@@ -12,6 +12,7 @@
  *            exact red flags + Nicholas Kremers direct Grand Stage Exits advisory desk.
  */
 
+import { SBA_7A_FEE_WAIVER_MAX_LOAN_USD } from '../engines/sba-amortization';
 import type { BovValuationInput, BovValuationResult } from '../engines/bov-valuation-engine';
 import type { BovEnrichmentResponse } from '../../shared/schemas/bovEnrichment';
 import type { ConsultantDossierResult } from '../engines/consultant-dossier-engine';
@@ -333,7 +334,7 @@ function buildBovPage1(
   p.text(
     46,
     281,
-    `As-Is Max SBA 7(a) Loan (${reach.sbaTermYears}-yr @ ${reach.sbaRatePct}%${result.sbaAmortizationAudit.guarantyFeeWaived ? ', fee waived: rural' : ''}): ${fmtUsd(reach.asIsMaxSbaLoan)} (Price ${fmtUsd(reach.asIsMaxSbaPurchasePrice)})`,
+    `As-Is Max SBA 7(a) Loan (${reach.sbaTermYears}-yr @ ${reach.sbaRatePct}%${input.sbaRuralFeeWaiver === true && reach.asIsMaxSbaLoan <= SBA_7A_FEE_WAIVER_MAX_LOAN_USD ? ', fee waived: rural' : ''}): ${fmtUsd(reach.asIsMaxSbaLoan)} (Price ${fmtUsd(reach.asIsMaxSbaPurchasePrice)})`,
     { font: 'F2', size: 7.9, rgb: NAVY }
   );
   p.text(

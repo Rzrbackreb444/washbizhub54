@@ -5,7 +5,9 @@ import {
   calculateBlendedSba7aAmortization,
   calculateMaxSbaLoanPrincipalByMonths,
   calculateSba7aGuarantyFee,
+  calculateMonthlyPaymentByMonths,
   SBA_7A_DEFAULT_RATE_PCT,
+  SBA_7A_FEE_WAIVER_MAX_LOAN_USD,
   sba7aMaxVariableRatePct,
   sba7aMaxVariableSpreadPct,
   WSJ_PRIME_RATE_PCT,
@@ -80,4 +82,22 @@ test('rural fee waiver removes the upfront fee from financed principal on loans 
   const withFee = calculateMaxSbaLoanPrincipalByMonths(60_000, 10.25, 120, true, false);
   const waived = calculateMaxSbaLoanPrincipalByMonths(60_000, 10.25, 120, true, true);
   assert.ok(waived > withFee, `${waived} should exceed ${withFee}`);
+});
+
+test('max loan sizing keeps a fee-free $700,000 loan when capacity sits just above the waiver line', () => {
+  // Debt service that carries a $710,000 note at 10.25% over 10 years
+  const annualCapacity = calculateMonthlyPaymentByMonths(710_000, 10.25, 120) * 12;
+  const standard = calculateMaxSbaLoanPrincipalByMonths(annualCapacity, 10.25, 120, true, false);
+  const rural = calculateMaxSbaLoanPrincipalByMonths(annualCapacity, 10.25, 120, true, true);
+  // With the 3.5% fee rolled in, the base loan drops under $700,000 ...
+  assert.ok(standard < SBA_7A_FEE_WAIVER_MAX_LOAN_USD, `standard ${standard}`);
+  // ... but a waived $700,000 loan (no fee) still fits the same capacity
+  assert.equal(rural, SBA_7A_FEE_WAIVER_MAX_LOAN_USD);
+
+  // Well above the line the waiver no longer matters
+  const big = calculateMonthlyPaymentByMonths(1_500_000, 10.25, 120) * 12;
+  assert.equal(
+    calculateMaxSbaLoanPrincipalByMonths(big, 10.25, 120, true, true),
+    calculateMaxSbaLoanPrincipalByMonths(big, 10.25, 120, true, false)
+  );
 });
