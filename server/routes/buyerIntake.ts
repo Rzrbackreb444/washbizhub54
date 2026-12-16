@@ -30,15 +30,11 @@ import {
   type GrandStageWebhookDispatchResult,
 } from '../services/grandStageWebhook.ts';
 import { recordEmailLogInFirestore } from '../firestore-rest.ts';
+import { createLocalRateLimiter } from '../middleware/security.ts';
 
 export const GRAND_STAGE_EXITS_NICK_EMAIL = 'n.kremers@grandstageexits.com';
 export const WASHBIZHUB_NICK_EMAIL = 'nick@washbizhub.com';
 export const GRAND_STAGE_EXITS_PHONE_DISPLAY = '(833) 473-9487 ext. 1008';
-
-interface RateBucket {
-  count: number;
-  resetAt: number;
-}
 
 const RATE_WINDOW_MS = 15 * 60 * 1000;
 const RATE_MAX_SUBMISSIONS = 15;
@@ -341,8 +337,10 @@ async function defaultSendBlindTeaserEmail(
 
 export function createBuyerIntakeRouter(deps: BuyerIntakeRouterDeps): Router {
   const router = express.Router();
-  const buckets = new Map<string, RateBucket>();
-  const rateLimitMax = deps.rateLimitMax ?? RATE_MAX_SUBMISSIONS;
+  const rateLimiter = createLocalRateLimiter({
+    maxRequests: deps.rateLimitMax ?? RATE_MAX_SUBMISSIONS,
+    windowMs: RATE_WINDOW_MS,
+  });
 
   const geocodeArea = deps.geocodeArea ?? geocodeBuyerArea;
   const persistIntake = deps.persistIntake ?? persistBuyerMandateIntake;
@@ -358,19 +356,14 @@ export function createBuyerIntakeRouter(deps: BuyerIntakeRouterDeps): Router {
 
   // 1. Public Buyer Intake Submission (POST /api/buyers/intake)
   router.post('/intake', async (req: Request, res: Response) => {
-    const ip = getClientIp(req);
-    const now = Date.now();
-    const bucket = buckets.get(ip);
-    if (!bucket || now > bucket.resetAt) {
-      buckets.set(ip, { count: 1, resetAt: now + RATE_WINDOW_MS });
-    } else if (bucket.count >= rateLimitMax) {
+    const limit = rateLimiter.check(getClientIp(req));
+    if (!limit.allowed) {
+      res.setHeader('Retry-After', String(limit.retryAfterSec));
       res.status(429).json({
         ok: false,
         error: 'Too many intake submissions from this connection. Please wait a few minutes or call (833) 473-9487 ext. 1008.',
       });
       return;
-    } else {
-      bucket.count += 1;
     }
 
     const parsed = buyerIntakeRequestSchema.safeParse(req.body);
@@ -447,6 +440,27 @@ export function createBuyerIntakeRouter(deps: BuyerIntakeRouterDeps): Router {
 
       if (adminLog) void recordEmailLog(adminLog).catch(() => undefined);
       if (buyerLog) void recordEmailLog(buyerLog).catch(() => undefined);
+
+      // Never report success when the lead reached no durable channel:
+      // in-memory-only mandates vanish on restart, so the buyer must be
+      // told to retry / contact Nick directly instead of silently losing
+      // the lead. A buyer receipt alone does not reach Nick.
+      const reachedNick =
+        persisted.firestorePersisted ||
+        adminLog?.status === 'sent' ||
+        Boolean(crmRes?.forwarded);
+      if (!reachedNick) {
+        console.error(
+          `[BuyerIntakeRouter] Lead ${persisted.mandateId} reached no durable channel (firestore=${persisted.firestorePersisted}, adminEmail=${adminLog?.status ?? 'rejected'}, crmForwarded=${Boolean(crmRes?.forwarded)})`
+        );
+        res.status(502).json({
+          ok: false,
+          mandateId: persisted.mandateId,
+          error:
+            'We could not save your intake just now. Please try again in a few minutes, or email n.kremers@grandstageexits.com / call (833) 473-9487 ext. 1008 so Nick gets your criteria.',
+        });
+        return;
+      }
 
       res.status(200).json({
         ok: true,

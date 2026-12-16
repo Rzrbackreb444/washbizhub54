@@ -2035,3 +2035,57 @@ test('V5 Acceptance Suite: Live SF anchors A=$103k/4.30x & B=$220k/4.40x, Blank/
 
 
 
+
+test('Corrupt/NaN/negative BOV inputs fall back neutrally instead of inventing value', () => {
+  // NaN gross previously produced a ~$205k asset-floor valuation on $1 of SDE
+  const nanGross = evaluateBovValuation({
+    ...DEFAULT_BOV_VALUATION_INPUT,
+    annualGrossRevenue: NaN,
+  });
+  assert.equal(nanGross.sdeBreakdown.normalizedSde, 0);
+  assert.equal(nanGross.asIsTarget, 0);
+
+  const negative = evaluateBovValuation({
+    ...DEFAULT_BOV_VALUATION_INPUT,
+    annualGrossRevenue: -5,
+    sellerReportedSde: -1,
+  });
+  assert.equal(negative.asIsTarget, 0);
+
+  // NaN cap rate falls back to the 7.5% default, not the 5.75% value-maximizing floor
+  const nanCap = evaluateBovValuation({
+    ...DEFAULT_BOV_VALUATION_INPUT,
+    dealStructure: 'business_and_real_estate',
+    realEstateCapRatePct: NaN,
+  });
+  assert.equal(nanCap.equationAudit.realEstateCapRateUsed, 7.5);
+  assert.equal(nanCap.realEstateValue, 1_040_000);
+
+  // NaN owner hours must not price as a true-absentee premium
+  const nanHours = evaluateBovValuation({
+    ...DEFAULT_BOV_VALUATION_INPUT,
+    ownerWeeklyHours: NaN,
+  });
+  const defaultHours = evaluateBovValuation({ ...DEFAULT_BOV_VALUATION_INPUT });
+  assert.equal(nanHours.impliedMultiple, defaultHours.impliedMultiple);
+  assert.equal(nanHours.asIsTarget, defaultHours.asIsTarget);
+
+  // Missing location / corrupt enums / partial enrichment never throw
+  const corrupt = evaluateBovValuation(
+    {
+      ...DEFAULT_BOV_VALUATION_INPUT,
+      locationQuery: undefined as unknown as string,
+      leaseTermBand: 'bogus' as never,
+      equipmentAgeBand: 'bogus' as never,
+    },
+    { signals: {} } as never
+  );
+  assert.ok(Number.isFinite(corrupt.asIsTarget));
+
+  // Explicit small-store machine count is honored, not derived from gross
+  const smallStore = evaluateBovValuation({
+    ...DEFAULT_BOV_VALUATION_INPUT,
+    totalMachines: 8,
+  });
+  assert.equal(smallStore.estimatedMachineCount, 8);
+});

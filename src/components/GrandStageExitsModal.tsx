@@ -20,7 +20,6 @@ import {
   type StoreArchetype,
 } from '../engines/broker-underwriting';
 import { db, WORKSPACE_SCOPE } from '../lib/firebase';
-import { persistEmailLog, type EmailLogInput } from '../lib/funnel-and-email';
 import { GRAND_STAGE_COMPLIANCE_NOTICE } from '../config/brand-constants';
 
 export interface GrandStageExitsModalProps {
@@ -185,16 +184,11 @@ export default function GrandStageExitsModal({
           adminDelivered?: boolean;
           dispatched?: boolean;
           error?: string;
-          errorMessage?: string;
-          logs?: EmailLogInput[];
         };
-        if (Array.isArray(data.logs) && data.logs.length > 0) {
-          await Promise.all(data.logs.map((logItem) => persistEmailLog(logItem)));
-        }
         if (resp.ok && (data.adminDelivered || data.dispatched)) {
           emailDeliveryStatus = 'sent';
         } else {
-          emailDeliveryError = data.errorMessage || data.error || `HTTP ${resp.status}`;
+          emailDeliveryError = data.error || `HTTP ${resp.status}`;
         }
       } catch (dispatchErr) {
         emailDeliveryError =
@@ -223,7 +217,8 @@ export default function GrandStageExitsModal({
         preferredArchetypes: defaultArchetypes,
         crmSyncStatus: 'washbizhub_only',
         gseDealId: '',
-        source: 'grand_stage_exits_due_diligence',
+        source: 'public_intake',
+        crmSource: 'grand_stage_exits_due_diligence',
         emailDeliveryStatus,
         emailDeliveryError,
         notes: dispatchPayload.notes,

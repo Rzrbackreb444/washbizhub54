@@ -524,6 +524,9 @@ export default function GrandStageExitsAdvisoryView({
               alt="Modern stainless-steel commercial laundromat interior"
               width={1600}
               height={900}
+              loading="eager"
+              fetchPriority="high"
+              decoding="async"
               referrerPolicy="no-referrer"
               className="w-full h-full object-cover object-center opacity-35"
             />

@@ -17,11 +17,8 @@ import {
   type GrandStageLeadInput,
   type GrandStageWebhookDispatchResult,
 } from '../services/grandStageWebhook.ts';
-
-interface RateBucket {
-  count: number;
-  resetAt: number;
-}
+import { createLocalRateLimiter } from '../middleware/security.ts';
+import { resolveSafeAppBaseUrl } from '../appBaseUrl.ts';
 
 const RATE_WINDOW_MS = 15 * 60 * 1000;
 const RATE_MAX_REQUESTS = 20;
@@ -51,17 +48,7 @@ function getClientIp(req: Request): string {
 }
 
 function defaultResolveBaseUrl(req: Request): string {
-  const configured = process.env.APP_URL?.trim();
-  if (configured) return configured.replace(/\/+$/, '');
-  const proto =
-    (req.headers['x-forwarded-proto'] as string | undefined)?.split(',')[0]?.trim() ||
-    req.protocol ||
-    'http';
-  const host =
-    (req.headers['x-forwarded-host'] as string | undefined)?.split(',')[0]?.trim() ||
-    req.get('host') ||
-    'localhost:3000';
-  return `${proto}://${host}`;
+  return resolveSafeAppBaseUrl(req);
 }
 
 async function defaultSendAdminEmail(params: {
@@ -110,27 +97,24 @@ export function createBrokerDealReviewRouter(
   deps: BrokerDealReviewRouterDeps = {}
 ): Router {
   const router = express.Router();
-  const buckets = new Map<string, RateBucket>();
-  const maxRequests = deps.rateLimitMax ?? RATE_MAX_REQUESTS;
+  const rateLimiter = createLocalRateLimiter({
+    maxRequests: deps.rateLimitMax ?? RATE_MAX_REQUESTS,
+    windowMs: RATE_WINDOW_MS,
+  });
   const saveLead = deps.saveLead ?? recordBrokerDealReviewLeadInFirestore;
   const sendAdminEmail = deps.sendAdminEmail ?? defaultSendAdminEmail;
   const forwardToCrm = deps.forwardToCrm ?? forwardLeadToGrandStageCrm;
   const resolveBaseUrl = deps.resolveAppBaseUrl ?? defaultResolveBaseUrl;
 
   router.post('/', async (req: Request, res: Response) => {
-    const ip = getClientIp(req);
-    const now = Date.now();
-    const existing = buckets.get(ip);
-    if (!existing || existing.resetAt <= now) {
-      buckets.set(ip, { count: 1, resetAt: now + RATE_WINDOW_MS });
-    } else if (existing.count >= maxRequests) {
+    const limit = rateLimiter.check(getClientIp(req));
+    if (!limit.allowed) {
+      res.setHeader('Retry-After', String(limit.retryAfterSec));
       res.status(429).json({
         ok: false,
         error: 'Too many deal review requests submitted from this connection. Please wait a few minutes.',
       });
       return;
-    } else {
-      existing.count += 1;
     }
 
     const parsed = brokerDealReviewSchema.safeParse(req.body);
@@ -190,18 +174,30 @@ export function createBrokerDealReviewRouter(
         },
       });
 
-      if (!saved.ok) {
+      const reachedNick =
+        saved.ok || emailLog.status === 'sent' || Boolean(grandStageWebhookResult.forwarded);
+      if (!reachedNick) {
+        console.error(
+          `[POST /api/broker/deal-review-lead] lead reached no durable channel: ${saved.error ?? 'unknown'}`
+        );
         res.status(502).json({
           ok: false,
           error:
-            saved.error ||
             'Could not save your deal review request right now. Please retry or email nick@washbizhub.com.',
         });
         return;
       }
+      if (!saved.ok) {
+        // Email/CRM already delivered the lead; a failure response would
+        // only create a duplicate on retry.
+        console.error(
+          `[POST /api/broker/deal-review-lead] save failed but lead delivered: ${saved.error ?? 'unknown'}`
+        );
+      }
 
       res.status(201).json({
         ok: true,
+        persisted: saved.ok,
         leadId: saved.docId,
         source: lead.source,
         emailStatus: emailLog.status,
@@ -214,14 +210,14 @@ export function createBrokerDealReviewRouter(
           'Your Pre-LOI Broker Deal Review request has been logged and sent directly to Nicholas Kremers (nick@washbizhub.com).',
       });
     } catch (err) {
-      const message =
-        err instanceof Error
-          ? err.message
-          : 'Failed to submit broker deal review request. Please retry or email nick@washbizhub.com.';
-      console.error('[POST /api/broker/deal-review-lead FAIL]', message);
+      console.error(
+        '[POST /api/broker/deal-review-lead FAIL]',
+        err instanceof Error ? err.message : err
+      );
       res.status(502).json({
         ok: false,
-        error: message,
+        error:
+          'Failed to submit broker deal review request. Please retry or email nick@washbizhub.com.',
       });
     }
   });

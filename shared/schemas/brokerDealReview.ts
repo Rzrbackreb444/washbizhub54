@@ -24,7 +24,8 @@ export const brokerDealReviewSchema = z
       .string()
       .trim()
       .min(7, 'Please enter a valid phone number.')
-      .max(40, 'Phone number must be 40 characters or fewer.'),
+      .max(40, 'Phone number must be 40 characters or fewer.')
+      .refine((v) => v.replace(/\D/g, '').length >= 7, 'Please enter a valid phone number.'),
     askingPrice: z
       .number({ message: 'Asking price must be a valid number.' })
       .finite('Asking price must be a valid number.')

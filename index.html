@@ -6,11 +6,15 @@
     <!-- SearchAtlas OTTO dynamic SEO optimization (deferred so it never blocks FCP/LCP; allowed in CSP via https://*.searchatlas.com) -->
     <script defer nowprocket nitro-exclude type="text/javascript" id="sa-dynamic-optimization" data-uuid="52985821-30ff-4153-87bd-8af7b4e3975a" src="https://dashboard.searchatlas.com/scripts/dynamic_optimization.js"></script>
     <meta name="theme-color" content="#0A1628" />
+    <meta name="color-scheme" content="light" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="WashBizHub" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="dns-prefetch" href="https://maps.googleapis.com" />
+    <link rel="dns-prefetch" href="https://maps.gstatic.com" />
+    <link rel="dns-prefetch" href="https://firestore.googleapis.com" />
     <link rel="alternate" type="application/rss+xml" title="WashBizHub Laundromat Underwriting Guides" href="https://washbizhub.com/rss.xml" />
     <title>Laundromat Valuation, Site Selection &amp; CLEANBI™ | WashBizHub</title>
     <meta
@@ -29,6 +33,7 @@
     />
     <meta property="og:url" content="https://washbizhub.com/" />
     <meta property="og:image" content="https://washbizhub.com/og-default.png" />
+    <meta property="og:image:type" content="image/png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
     <meta property="og:image:alt" content="WashBizHub | Laundromat Valuation, Site Selection &amp; CLEANBI™" />
@@ -82,7 +87,7 @@
       @media (prefers-reduced-motion: reduce){.wbh2 *{animation:none!important}.wbh2-water{transform:translateY(16px)}.wbh2-pf,.wbh2-pw,.wbh2-ps{display:none}.wbh2-pl{display:block}}
     </style>
   </head>
-  <body>
+  <body style="background-color: #07101f">
     <div id="root"></div>
     <div id="wbh-boot-splash" class="wbh-boot">
         <div class="wbh2" role="status" aria-label="Loading WashBizHub">
@@ -132,6 +137,14 @@
           </div>
         </div>
     </div>
+    <noscript>
+      <p style="font-family: system-ui, sans-serif; padding: 2rem; color: #0a1628; background: #fff">
+        WashBizHub calculators need JavaScript enabled. You can still read our
+        <a href="/blog">laundromat underwriting guides</a>, browse
+        <a href="/markets">U.S. laundromat markets</a>, or call
+        <a href="tel:+18334739487">(833) 473-9487</a> ext. 1008.
+      </p>
+    </noscript>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

@@ -118,3 +118,27 @@ test('API CORS allowlist permits WashBizHub origins with Vary: Origin, never ret
   }
 });
 
+test('createLocalRateLimiter enforces the cap, reports Retry-After, and stays bounded', async () => {
+  const { createLocalRateLimiter } = await import('./security.ts');
+  let now = 1_000_000;
+  const limiter = createLocalRateLimiter({
+    maxRequests: 2,
+    windowMs: 60_000,
+    maxBuckets: 3,
+    nowMs: () => now,
+  });
+  assert.equal(limiter.check('a').allowed, true);
+  assert.equal(limiter.check('a').allowed, true);
+  const blocked = limiter.check('a');
+  assert.equal(blocked.allowed, false);
+  assert.ok(blocked.retryAfterSec > 0 && blocked.retryAfterSec <= 60);
+
+  // Flood of distinct keys cannot grow the map past the cap.
+  for (let i = 0; i < 50; i += 1) limiter.check(`ip-${i}`);
+  assert.ok(limiter.size() <= 3);
+
+  // Window expiry resets the bucket.
+  now += 61_000;
+  assert.equal(limiter.check('a').allowed, true);
+  assert.equal(isRateLimitedRequest('GET', '/api/templates/download/business-plan-master').limited, true);
+});

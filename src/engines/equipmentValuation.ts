@@ -291,6 +291,26 @@ export const DEFAULT_EQUIPMENT_VALUATION_INPUT: EquipmentValuationInput = {
   infrastructureBuildoutValue: 115_000,
 };
 
+/** House default when an age is missing/corrupt (matches fleet evaluators below). */
+const FALLBACK_AGE_YEARS = 8;
+/** Generous corruption caps: far above any real store, far below Infinity. */
+const MAX_UNITS_PER_BANK = 1_000;
+const MAX_UNIT_COST_USD = 2_000_000;
+const MAX_BUILDOUT_USD = 10_000_000;
+
+function finiteOr(value: unknown, fallback: number): number {
+  return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
+}
+
+function clampFinite(value: unknown, min: number, max: number, fallback: number): number {
+  return Math.min(max, Math.max(min, finiteOr(value, fallback)));
+}
+
+/** Valid age in [0, 30] at 0.1-yr precision; corrupt ages fall back, never to "brand new". */
+function sanitizeAgeYears(value: unknown): number {
+  return Number(clampFinite(value, 0, 30, FALLBACK_AGE_YEARS).toFixed(1));
+}
+
 /**
  * Piecewise Declining-Balance Residual Ratio:
  * - Age <= 5: annualRate = 1 - Math.pow(residualAt5, 1/5); ratio = Math.pow(1 - annualRate, age)
@@ -303,7 +323,8 @@ export function calculatePiecewiseResidualRatio(
   ageYears: number
 ): number {
   const profile = EQUIPMENT_BRAND_PROFILES[brandId] ?? EQUIPMENT_BRAND_PROFILES.other;
-  const age = Math.max(0, Number.isFinite(ageYears) ? ageYears : 0);
+  // A NaN/corrupt age must not price as a brand-new machine (ratio 1.0).
+  const age = clampFinite(ageYears, 0, 60, FALLBACK_AGE_YEARS);
 
   if (age === 0) return 1;
 
@@ -338,7 +359,7 @@ export function calculateDepreciatedUnitValue(params: {
   ageYears: number;
   condition?: EquipmentConditionId;
 }): number {
-  const cost = Math.max(0, params.replacementCost);
+  const cost = clampFinite(params.replacementCost, 0, MAX_UNIT_COST_USD * MAX_UNITS_PER_BANK, 0);
   if (cost === 0) return 0;
   const baseRatio = calculatePiecewiseResidualRatio(params.brand, params.ageYears);
   const condMult = params.condition
@@ -351,7 +372,7 @@ export function calculateDepreciatedUnitValue(params: {
 export function ageYearsToEquipmentBand(
   ageYears: number
 ): '0_5' | '6_10' | '11_15' | '15_plus' {
-  const safeAge = Math.max(0, Number.isFinite(ageYears) ? ageYears : 0);
+  const safeAge = clampFinite(ageYears, 0, 60, FALLBACK_AGE_YEARS);
   if (safeAge <= 5) return '0_5';
   if (safeAge <= 10) return '6_10';
   if (safeAge <= 15) return '11_15';
@@ -364,7 +385,8 @@ export function equipmentBandToDefaultAge(
   if (band === '0_5') return 3;
   if (band === '6_10') return 8;
   if (band === '11_15') return 13;
-  return 17;
+  if (band === '15_plus') return 17;
+  return FALLBACK_AGE_YEARS;
 }
 
 /**
@@ -377,7 +399,7 @@ export function evaluateEquipmentFleetValuation(
   const profile = EQUIPMENT_BRAND_PROFILES[input.brand] ?? EQUIPMENT_BRAND_PROFILES.other;
   const conditionMeta =
     EQUIPMENT_CONDITION_META[input.condition] ?? EQUIPMENT_CONDITION_META.good;
-  const ageYears = Math.max(0, Math.min(30, Number.isFinite(input.averageAgeYears) ? input.averageAgeYears : 8));
+  const ageYears = sanitizeAgeYears(input.averageAgeYears);
   const residualRatioBeforeCondition = calculatePiecewiseResidualRatio(profile.id, ageYears);
 
   let totalWashers = 0;
@@ -385,11 +407,12 @@ export function evaluateEquipmentFleetValuation(
   let totalReplacementCost = 0;
   let depreciatedEquipmentFmv = 0;
 
-  const tierBreakdowns: EquipmentTierBreakdown[] = input.tiers.map((tier) => {
-    const wCount = Math.max(0, Math.round(tier.washerCount || 0));
-    const dCount = Math.max(0, Math.round(tier.dryerCount || 0));
-    const wCost = Math.max(0, Math.round(tier.washerUnitCost || 0));
-    const dCost = Math.max(0, Math.round(tier.dryerUnitCost || 0));
+  const safeTiers = Array.isArray(input.tiers) ? input.tiers : [];
+  const tierBreakdowns: EquipmentTierBreakdown[] = safeTiers.map((tier) => {
+    const wCount = Math.round(clampFinite(tier?.washerCount, 0, MAX_UNITS_PER_BANK, 0));
+    const dCount = Math.round(clampFinite(tier?.dryerCount, 0, MAX_UNITS_PER_BANK, 0));
+    const wCost = Math.round(clampFinite(tier?.washerUnitCost, 0, MAX_UNIT_COST_USD, 0));
+    const dCost = Math.round(clampFinite(tier?.dryerUnitCost, 0, MAX_UNIT_COST_USD, 0));
 
     const tierReplacement = wCount * wCost + dCount * dCost;
     const tierFmv = calculateDepreciatedUnitValue({
@@ -405,9 +428,9 @@ export function evaluateEquipmentFleetValuation(
     depreciatedEquipmentFmv += tierFmv;
 
     return {
-      id: tier.id,
-      label: tier.label,
-      capacityLabel: tier.capacityLabel,
+      id: tier?.id,
+      label: typeof tier?.label === 'string' ? tier.label : '',
+      capacityLabel: typeof tier?.capacityLabel === 'string' ? tier.capacityLabel : '',
       washerCount: wCount,
       dryerCount: dCount,
       replacementCost: tierReplacement,
@@ -415,9 +438,8 @@ export function evaluateEquipmentFleetValuation(
     };
   });
 
-  const infrastructureBuildoutValue = Math.max(
-    0,
-    Math.round(input.infrastructureBuildoutValue || 0)
+  const infrastructureBuildoutValue = Math.round(
+    clampFinite(input.infrastructureBuildoutValue, 0, MAX_BUILDOUT_USD, 0)
   );
   const assetFloorValue = depreciatedEquipmentFmv + infrastructureBuildoutValue;
   const remainingUsefulLifeYears = Math.max(0, Number((profile.usefulLife - ageYears).toFixed(1)));
@@ -555,27 +577,37 @@ export interface AssetWeightedFleetDepreciationResult {
 export function evaluateAssetWeightedFleetDepreciation(
   input: AssetWeightedFleetDepreciationInput
 ): AssetWeightedFleetDepreciationResult {
-  const totalMachines = Math.max(10, Math.round(Number.isFinite(input.totalMachines) ? input.totalMachines : 48));
-  const baseAge = Math.max(0, Math.min(25, Number.isFinite(input.averageAgeYears) ? input.averageAgeYears : 8));
-  const highSpeedShare = Math.max(
-    0,
-    Math.min(1, (Number.isFinite(input.highSpeed200GMixPct) ? input.highSpeed200GMixPct : 50) / 100)
-  );
+  // An explicit small-store count is honored (a verified 8-machine floor must
+  // not be inflated to a 10+ machine fleet); corrupt counts fall back to 48.
+  const totalMachines = Math.round(clampFinite(input.totalMachines, 1, MAX_UNITS_PER_BANK, 48));
+  const baseAge = Math.min(25, sanitizeAgeYears(input.averageAgeYears));
+  const highSpeedShare = clampFinite(input.highSpeed200GMixPct, 0, 100, 50) / 100;
 
   // Typical commercial store floor split: ~52% washers, ~48% dryer pockets + 1 core mechanical/payment package per ~45 machines
-  const derivedWashers = Math.max(6, Math.round(totalMachines * 0.52));
+  const derivedWashers =
+    totalMachines >= 10
+      ? Math.max(6, Math.round(totalMachines * 0.52))
+      : Math.max(1, Math.round(totalMachines * 0.52));
   const derivedFrontLoad = Math.round(derivedWashers * highSpeedShare);
   const derivedTopLoad = Math.max(0, derivedWashers - derivedFrontLoad);
-  const derivedDryers = Math.max(4, totalMachines - derivedWashers);
+  const derivedDryers =
+    totalMachines >= 10
+      ? Math.max(4, totalMachines - derivedWashers)
+      : Math.max(0, totalMachines - derivedWashers);
   const derivedSystemsPackages = Math.max(1, Math.round(totalMachines / 48));
 
+  // Explicit counts are honored verbatim (including an explicit 0 — e.g. no
+  // water-heater package must not invent a $36k system); NaN/corrupt explicit
+  // values fall back to the derived mix instead of poisoning totals with NaN.
+  const explicitCount = (value: number | undefined, derived: number): number =>
+    Math.round(clampFinite(value, 0, MAX_UNITS_PER_BANK, derived));
   const counts: Record<MachineAssetClassId, number> = {
-    front_load_200g: Math.max(0, Math.round(input.explicitCounts?.front_load_200g ?? derivedFrontLoad)),
-    top_load_washer: Math.max(0, Math.round(input.explicitCounts?.top_load_washer ?? derivedTopLoad)),
-    stack_dryer: Math.max(0, Math.round(input.explicitCounts?.stack_dryer ?? derivedDryers)),
-    water_heaters_payment: Math.max(
-      1,
-      Math.round(input.explicitCounts?.water_heaters_payment ?? derivedSystemsPackages)
+    front_load_200g: explicitCount(input.explicitCounts?.front_load_200g, derivedFrontLoad),
+    top_load_washer: explicitCount(input.explicitCounts?.top_load_washer, derivedTopLoad),
+    stack_dryer: explicitCount(input.explicitCounts?.stack_dryer, derivedDryers),
+    water_heaters_payment: explicitCount(
+      input.explicitCounts?.water_heaters_payment,
+      derivedSystemsPackages
     ),
   };
 
@@ -595,9 +627,9 @@ export function evaluateAssetWeightedFleetDepreciation(
   const classes: AssetClassDepreciationRow[] = classOrder.map((classId) => {
     const profile = MACHINE_ASSET_CLASS_PROFILES[classId];
     const unitCount = counts[classId];
-    const classAge = Math.max(
-      0,
-      Math.min(25, input.explicitAges?.[classId] ?? baseAge)
+    const classAge = Math.min(
+      25,
+      clampFinite(input.explicitAges?.[classId], 0, 25, baseAge)
     );
     const remainingYears = Math.max(0, Number((profile.usefulLifeYears - classAge).toFixed(1)));
     const remainingRatio = Math.max(0, Math.min(1, remainingYears / profile.usefulLifeYears));
@@ -760,7 +792,7 @@ export interface MixedFleetManifestResult {
 export function ageYearsToBovEquipmentBand(
   ageYears: number
 ): '0_4' | '5_9' | '10_14' | '15_plus' {
-  const safeAge = Math.max(0, Number.isFinite(ageYears) ? ageYears : 0);
+  const safeAge = clampFinite(ageYears, 0, 60, FALLBACK_AGE_YEARS);
   if (safeAge < 5) return '0_4';
   if (safeAge < 10) return '5_9';
   if (safeAge < 15) return '10_14';
@@ -785,14 +817,89 @@ function computeBankFiveYearRetoolLiability(
   return 0;
 }
 
+const FLEET_MACHINE_CATEGORIES: ReadonlySet<string> = new Set([
+  'washer',
+  'dryer',
+  'stack',
+  'ancillary',
+]);
+
+function cleanManifestText(value: unknown, maxLength: number): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.trim().slice(0, maxLength);
+  return trimmed ? trimmed : undefined;
+}
+
+/**
+ * Validates untrusted floor-manifest banks (localStorage, imports, corrupt
+ * state) into safe FleetBankEntry rows. One corrupt row must never poison
+ * fleet totals with NaN/Infinity, duplicate ids (quantity edits would hit
+ * every duplicate), or a truthy string "false" counting as serial-verified.
+ * Rows with no usable quantity are dropped; everything else is clamped to
+ * the same ranges the field UI enforces.
+ */
+export function sanitizeFleetBankEntries(input: unknown): FleetBankEntry[] {
+  if (!Array.isArray(input)) return [];
+  const seenIds = new Set<string>();
+  const banks: FleetBankEntry[] = [];
+
+  input.forEach((raw, index) => {
+    if (!raw || typeof raw !== 'object') return;
+    const entry = raw as Record<string, unknown>;
+    const quantity = Math.round(clampFinite(entry.quantity, 0, MAX_UNITS_PER_BANK, 0));
+    if (quantity <= 0) return;
+
+    let id = cleanManifestText(entry.id, 80) ?? `bank-${index + 1}`;
+    if (seenIds.has(id)) {
+      let suffix = 2;
+      while (seenIds.has(`${id}-${suffix}`)) suffix += 1;
+      id = `${id}-${suffix}`;
+    }
+    seenIds.add(id);
+
+    const brand =
+      typeof entry.brand === 'string' && entry.brand in EQUIPMENT_BRAND_PROFILES
+        ? (entry.brand as EquipmentBrandId)
+        : 'other';
+    const machineType =
+      typeof entry.machineType === 'string' && FLEET_MACHINE_CATEGORIES.has(entry.machineType)
+        ? (entry.machineType as FleetMachineCategory)
+        : 'ancillary';
+    const condition =
+      typeof entry.condition === 'string' && entry.condition in EQUIPMENT_CONDITION_META
+        ? (entry.condition as EquipmentConditionId)
+        : 'good';
+
+    banks.push({
+      id,
+      label: cleanManifestText(entry.label, 200) ?? 'Unnamed Machine Bank',
+      brand,
+      machineType,
+      capacityLabel: cleanManifestText(entry.capacityLabel, 40),
+      quantity,
+      unitReplacementCost: Math.round(
+        clampFinite(entry.unitReplacementCost, 0, MAX_UNIT_COST_USD, 0)
+      ),
+      ageYears: sanitizeAgeYears(entry.ageYears),
+      condition,
+      serialNumber: cleanManifestText(entry.serialNumber, 80),
+      manufactureLabel: cleanManifestText(entry.manufactureLabel, 80),
+      serialVerified: entry.serialVerified === true,
+      isHighSpeed200G:
+        typeof entry.isHighSpeed200G === 'boolean' ? entry.isHighSpeed200G : undefined,
+    });
+  });
+
+  return banks;
+}
+
 export function evaluateMixedFleetManifest(params: {
   banks: readonly FleetBankEntry[];
   infrastructureBuildoutValue: number;
   sellerClaimedAvgAgeYears?: number | null;
 }): MixedFleetManifestResult {
-  const infrastructureBuildoutValue = Math.max(
-    0,
-    Math.round(Number.isFinite(params.infrastructureBuildoutValue) ? params.infrastructureBuildoutValue : 0)
+  const infrastructureBuildoutValue = Math.round(
+    clampFinite(params?.infrastructureBuildoutValue, 0, MAX_BUILDOUT_USD, 0)
   );
 
   let totalMachines = 0;
@@ -805,18 +912,19 @@ export function evaluateMixedFleetManifest(params: {
   let depreciatedEquipmentFmv = 0;
   let weightedAgeNumerator = 0;
   let weightedRemainingNumerator = 0;
+  let qtyWeightedAgeNumerator = 0;
+  let qtyWeightedRemainingNumerator = 0;
+  let totalBankUnits = 0;
   let fiveYearRetoolCapexLiability = 0;
   let estimatedAnnualMaintenanceDollars = 0;
 
-  const banks: MixedFleetBankEvaluation[] = params.banks
-    .filter((b) => b && (b.quantity ?? 0) > 0 && (b.unitReplacementCost ?? 0) >= 0)
-    .map((entry) => {
-      const profile = EQUIPMENT_BRAND_PROFILES[entry.brand] ?? EQUIPMENT_BRAND_PROFILES.other;
-      const qty = Math.max(1, Math.round(entry.quantity));
-      const unitCost = Math.max(0, Math.round(entry.unitReplacementCost));
-      const age = Math.max(0, Math.min(30, Number.isFinite(entry.ageYears) ? entry.ageYears : 8));
-      const condition: EquipmentConditionId =
-        entry.condition && EQUIPMENT_CONDITION_META[entry.condition] ? entry.condition : 'good';
+  const banks: MixedFleetBankEvaluation[] = sanitizeFleetBankEntries(params?.banks).map(
+    (entry) => {
+      const profile = EQUIPMENT_BRAND_PROFILES[entry.brand];
+      const qty = entry.quantity;
+      const unitCost = entry.unitReplacementCost;
+      const age = entry.ageYears;
+      const condition = entry.condition;
 
       const replacementCost = qty * unitCost;
       const depreciatedFmv = calculateDepreciatedUnitValue({
@@ -864,17 +972,14 @@ export function evaluateMixedFleetManifest(params: {
       depreciatedEquipmentFmv += depreciatedFmv;
       weightedAgeNumerator += replacementCost * age;
       weightedRemainingNumerator += replacementCost * remainingUsefulLifeYears;
+      qtyWeightedAgeNumerator += qty * age;
+      qtyWeightedRemainingNumerator += qty * remainingUsefulLifeYears;
+      totalBankUnits += qty;
       fiveYearRetoolCapexLiability += bankRetool;
       estimatedAnnualMaintenanceDollars += bankMaint;
 
       return {
-        entry: {
-          ...entry,
-          quantity: qty,
-          unitReplacementCost: unitCost,
-          ageYears: Number(age.toFixed(1)),
-          condition,
-        },
+        entry,
         brandProfile: profile,
         replacementCost,
         depreciatedFmv,
@@ -885,14 +990,21 @@ export function evaluateMixedFleetManifest(params: {
       };
     });
 
+  // Cost-weighted normally; when every bank has $0 replacement cost (costs not
+  // entered yet) fall back to quantity weighting so an old fleet is not
+  // reported as age 0 / "0-4 yrs" to the valuation handoff.
   const costWeightedAvgAgeYears =
     totalReplacementCost > 0
       ? Number((weightedAgeNumerator / totalReplacementCost).toFixed(1))
-      : 0;
+      : totalBankUnits > 0
+        ? Number((qtyWeightedAgeNumerator / totalBankUnits).toFixed(1))
+        : 0;
   const costWeightedRemainingLifeYears =
     totalReplacementCost > 0
       ? Number((weightedRemainingNumerator / totalReplacementCost).toFixed(1))
-      : 0;
+      : totalBankUnits > 0
+        ? Number((qtyWeightedRemainingNumerator / totalBankUnits).toFixed(1))
+        : 0;
   const blendedResidualPct =
     totalReplacementCost > 0
       ? Math.round((depreciatedEquipmentFmv / totalReplacementCost) * 100)
@@ -1039,7 +1151,16 @@ export function evaluateMixedFleetManifest(params: {
 }
 
 function escapeCsvCell(value: string | number | boolean | null | undefined): string {
-  const str = value == null ? '' : String(value);
+  if (typeof value === 'number') {
+    return Number.isFinite(value) ? String(value) : '';
+  }
+  let str = value == null ? '' : String(value);
+  // Spreadsheet formula injection: a seller-supplied label/serial/store name
+  // starting with = + - @ (or | %) executes as a formula when the lender opens
+  // the Schedule A in Excel/Sheets. Neutralize with a leading apostrophe.
+  if (/^\s*[=+\-@|%]/.test(str) || /^[\t\r]/.test(str)) {
+    str = `'${str}`;
+  }
   if (/[",\r\n]/.test(str)) {
     return `"${str.replace(/"/g, '""')}"`;
   }
@@ -1058,7 +1179,9 @@ export function buildFleetManifestCsv(
     lines.push(cells.map(escapeCsvCell).join(','));
 
   row(['WashBizHub Schedule A — Commercial Equipment Valuation & Serial Audit']);
-  row(['Store / Deal Reference', storeLabel, 'Generated', new Date().toISOString().slice(0, 10)]);
+  const now = new Date();
+  const localDate = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  row(['Store / Deal Reference', storeLabel, 'Generated', localDate]);
   row([
     'Pricing Disclaimer',
     'All replacement costs and depreciated values are estimated commercial benchmarks, not binding distributor quotes. Request formal distributor quotes (AAdvantage for Dexter/Continental Girbau; nick@washbizhub.com for other OEMs) prior to closing.',

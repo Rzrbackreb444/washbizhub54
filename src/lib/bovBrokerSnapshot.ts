@@ -144,6 +144,23 @@ export function resolveEnrichmentSqFt(
   const raw = enrichment?.signals?.buildingLease?.buildingSqFt;
   if (typeof raw !== 'number' || !Number.isFinite(raw) || raw <= 0) return null;
   return Math.min(200_000, Math.round(raw));
+
+/** Clamp to the brokerInquirySchema bounds so a large deal can never make
+ * the /api/broker/inquiry dispatch fail validation after the Firestore
+ * write has already succeeded. Non-finite values become the floor. */
+function clampNum(value: number, min: number, max: number): number {
+  if (!Number.isFinite(value)) return min;
+  return Math.max(min, Math.min(max, value));
+}
+
+function clampNullable(
+  value: number | null | undefined,
+  min: number,
+  max: number
+): number | null {
+  if (value === null || value === undefined || !Number.isFinite(value)) return null;
+  return clampNum(value, min, max);
+}
 }
 
 export function buildBrokerInquiryBovSnapshot(
@@ -162,15 +179,15 @@ export function buildBrokerInquiryBovSnapshot(
 
   const snapshot: NonNullable<BrokerInquiryBovSnapshot> = {
     ...(options?.partialInputs ? { assumptionsDisclosure: PARTIAL_BOV_SNAPSHOT_DISCLOSURE } : {}),
-    asIsLow: Math.max(0, Math.round(result.asIsLow)),
-    asIsTarget: Math.max(0, Math.round(result.asIsTarget)),
-    asIsHigh: Math.max(0, Math.round(result.asIsHigh)),
-    exitOptimizedTarget: Math.max(0, Math.round(result.exitOptimizedTarget)),
-    impliedMultiple: Number(result.impliedMultiple.toFixed(2)),
-    sbaBankabilityScore: Math.round(result.sbaBankabilityScore),
+    asIsLow: clampNum(Math.round(result.asIsLow), 0, 100_000_000),
+    asIsTarget: clampNum(Math.round(result.asIsTarget), 0, 100_000_000),
+    asIsHigh: clampNum(Math.round(result.asIsHigh), 0, 100_000_000),
+    exitOptimizedTarget: clampNum(Math.round(result.exitOptimizedTarget), 0, 100_000_000),
+    impliedMultiple: clampNum(Number(result.impliedMultiple.toFixed(2)), 0, 20),
+    sbaBankabilityScore: clampNum(Math.round(result.sbaBankabilityScore), 0, 100),
     sbaBankabilityStatus: result.sbaBankabilityStatus.slice(0, 80),
     cleanbiGrade: result.cleanbiGrade.slice(0, 10),
-    cleanbiScore: Math.round(result.cleanbiScore),
+    cleanbiScore: clampNum(Math.round(result.cleanbiScore), 0, 100),
     leaseTermBand: input.leaseTermBand.slice(0, 32),
     redFlags,
     topMoves,
@@ -180,16 +197,16 @@ export function buildBrokerInquiryBovSnapshot(
     snapshot.verifiedSignalsSummary = enrichment.summaryBadgeText.slice(0, 260);
     snapshot.liveProvidersCount = Math.max(0, Math.min(20, enrichment.liveProvidersCount));
     snapshot.totalProvidersChecked = Math.max(0, Math.min(20, enrichment.totalProvidersChecked));
-    snapshot.demandIndex = Math.round(enrichment.signals.catchment.indexScore);
-    snapshot.rivalIndex = Math.round(enrichment.signals.rivalPressure.indexScore);
-    snapshot.utilitySolarIndex = Math.round(enrichment.signals.utilitySolar.indexScore);
-    snapshot.buildingLeaseIndex = Math.round(enrichment.signals.buildingLease.indexScore);
-    snapshot.hudTwoBrFmr = enrichment.signals.catchment.hudTwoBrFmr;
-    snapshot.walkScore = enrichment.signals.catchment.walkScore;
-    snapshot.electricCentsKwh = enrichment.signals.utilitySolar.electricCentsPerKwh;
-    snapshot.solarOffsetAnnualUsd = enrichment.signals.utilitySolar.solarOffsetAnnualUsd;
-    snapshot.buildingSqFt = enrichment.signals.buildingLease.buildingSqFt;
-    snapshot.benchmarkRentPerSqFt = enrichment.signals.buildingLease.benchmarkRentPerSqFtAnnual;
+    snapshot.demandIndex = clampNum(Math.round(enrichment.signals.catchment.indexScore), 0, 100);
+    snapshot.rivalIndex = clampNum(Math.round(enrichment.signals.rivalPressure.indexScore), 0, 100);
+    snapshot.utilitySolarIndex = clampNum(Math.round(enrichment.signals.utilitySolar.indexScore), 0, 100);
+    snapshot.buildingLeaseIndex = clampNum(Math.round(enrichment.signals.buildingLease.indexScore), 0, 100);
+    snapshot.hudTwoBrFmr = clampNullable(enrichment.signals.catchment.hudTwoBrFmr, 0, 25_000);
+    snapshot.walkScore = clampNullable(enrichment.signals.catchment.walkScore, 0, 100);
+    snapshot.electricCentsKwh = clampNullable(enrichment.signals.utilitySolar.electricCentsPerKwh, 0, 200);
+    snapshot.solarOffsetAnnualUsd = clampNullable(enrichment.signals.utilitySolar.solarOffsetAnnualUsd, 0, 500_000);
+    snapshot.buildingSqFt = clampNullable(enrichment.signals.buildingLease.buildingSqFt, 0, 500_000);
+    snapshot.benchmarkRentPerSqFt = clampNullable(enrichment.signals.buildingLease.benchmarkRentPerSqFtAnnual, 0, 500);
     snapshot.perplexityRentRange = enrichment.signals.buildingLease.perplexityRentRange
       ? enrichment.signals.buildingLease.perplexityRentRange.slice(0, 140)
       : null;

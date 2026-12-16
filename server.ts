@@ -38,6 +38,7 @@ import {
   verifyCronSecretHeader,
   type DripSequenceRecord,
 } from './server/services/dripQueueService.ts';
+import { resolveSafeAppBaseUrl } from './server/appBaseUrl.ts';
 import { PRICING_TIERS, type PricingTierId } from './src/config/pricing.ts';
 import { isAdminUser, isVerifiedAdminUser } from './src/lib/admin-access.ts';
 import {
@@ -454,7 +455,9 @@ async function resolveOptionalVerifiedAdmin(req: Request): Promise<{ isAdmin: bo
     return { isAdmin: false, email: null };
   }
   const verified = await verifyAdminBearerToken(req);
-  if (verified.ok) {
+  // OTP 'verified_user' team sessions pass verifyAdminBearerToken but are
+  // not admins; they must not unlock the paid template vault.
+  if (verified.ok && (verified.role === 'admin' || verified.role === 'master')) {
     return { isAdmin: true, email: verified.email };
   }
   return { isAdmin: false, email: null };
@@ -471,11 +474,7 @@ const persistentQuotaStore = new FirestoreRateAndQuotaStore();
 const costGuard = new CostGuardService({ quotaStore: persistentQuotaStore });
 
 function resolveAppBaseUrl(req: Request): string {
-  const configured = process.env.APP_URL?.trim();
-  if (configured) return configured.replace(/\/+$/, '');
-  const proto = (req.headers['x-forwarded-proto'] as string)?.split(',')[0]?.trim() || req.protocol || 'http';
-  const host = (req.headers['x-forwarded-host'] as string)?.split(',')[0]?.trim() || req.get('host') || `localhost:${PORT}`;
-  return `${proto}://${host}`;
+  return resolveSafeAppBaseUrl(req);
 }
 
 // Persistent per-IP rate limiter backed by Firestore (survives server restarts)
@@ -794,10 +793,9 @@ async function handleBuyerIntakeEmail(req: Request, res: Response) {
   const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
   if (!(await checkRateLimit(clientIp, 20, 'buyer_intake'))) {
     res.status(429).json({
+      ok: false,
       dispatched: false,
       adminDelivered: false,
-      logs: [],
-      resendConfigured: Boolean(process.env.RESEND_API_KEY?.trim()),
       error: 'Too many submissions from this connection. Please wait a few minutes.',
     });
     return;
@@ -806,10 +804,9 @@ async function handleBuyerIntakeEmail(req: Request, res: Response) {
   const parsed = buyerAlertSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({
+      ok: false,
       dispatched: false,
       adminDelivered: false,
-      logs: [],
-      resendConfigured: Boolean(process.env.RESEND_API_KEY?.trim()),
       error: 'Invalid buyer intake payload.',
     });
     return;
@@ -952,16 +949,19 @@ async function handleBuyerIntakeEmail(req: Request, res: Response) {
   if (!adminDelivered) {
     console.error(`[Buyer Intake Email FAIL] buyerId=${lead.buyerId}: ${adminLog.errorMessage}`);
   }
+  // Persist delivery logs server-side; never return admin recipients or
+  // raw dispatch logs to unauthenticated callers.
+  for (const log of logs) {
+    void recordEmailLogInFirestore(log).catch(() => undefined);
+  }
   res.status(statusCode).json({
+    ok: adminDelivered,
     dispatched: adminDelivered,
     adminDelivered,
-    recipient: alertRecipient,
-    cc: alertCc,
-    resendConfigured: Boolean(process.env.RESEND_API_KEY?.trim()),
-    errorMessage: adminLog.errorMessage || '',
-    adminLog,
-    logs,
-    webhookResult,
+    error: adminDelivered
+      ? undefined
+      : 'We could not deliver your buyer intake just now. Please try again or call (833) 473-9487 ext. 1008.',
+    webhookStatus: webhookResult.status,
     grandStageWebhookResult: {
       status: grandStageWebhookResult.status,
       forwarded: grandStageWebhookResult.forwarded,
@@ -974,10 +974,9 @@ async function handleSellerIntakeEmail(req: Request, res: Response) {
   const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
   if (!(await checkRateLimit(clientIp, 20, 'seller_intake'))) {
     res.status(429).json({
+      ok: false,
       dispatched: false,
       adminDelivered: false,
-      logs: [],
-      resendConfigured: Boolean(process.env.RESEND_API_KEY?.trim()),
       error: 'Too many submissions from this connection. Please wait a few minutes.',
     });
     return;
@@ -986,10 +985,9 @@ async function handleSellerIntakeEmail(req: Request, res: Response) {
   const parsed = sellerAlertSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({
+      ok: false,
       dispatched: false,
       adminDelivered: false,
-      logs: [],
-      resendConfigured: Boolean(process.env.RESEND_API_KEY?.trim()),
       error: 'Invalid seller intake payload.',
     });
     return;
@@ -1145,16 +1143,17 @@ async function handleSellerIntakeEmail(req: Request, res: Response) {
   if (!adminDelivered) {
     console.error(`[Seller Intake Email FAIL] dealId=${lead.dealId}: ${adminLog.errorMessage}`);
   }
+  for (const log of logs) {
+    void recordEmailLogInFirestore(log).catch(() => undefined);
+  }
   res.status(statusCode).json({
+    ok: adminDelivered,
     dispatched: adminDelivered,
     adminDelivered,
-    recipient: alertRecipient,
-    cc: alertCc,
-    resendConfigured: Boolean(process.env.RESEND_API_KEY?.trim()),
-    errorMessage: adminLog.errorMessage || '',
-    adminLog,
-    logs,
-    webhookResult,
+    error: adminDelivered
+      ? undefined
+      : 'We could not deliver your seller intake just now. Please try again or call (833) 473-9487 ext. 1008.',
+    webhookStatus: webhookResult.status,
     grandStageWebhookResult: {
       status: grandStageWebhookResult.status,
       forwarded: grandStageWebhookResult.forwarded,
