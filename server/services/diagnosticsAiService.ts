@@ -22,6 +22,11 @@ import {
   type EquipmentItem2025,
 } from '../../src/data/equipment-database-2025.ts';
 import type { EquipmentBrandId } from '../../src/engines/equipmentValuation.ts';
+import {
+  decodeOemSerialNumber,
+  extractSerialNumberFromOcrText,
+  type SerialDecodeResult,
+} from '../../shared/utils/oemSerialDecoder.ts';
 
 export const DIAGNOSTICS_GEMINI_MODEL = 'gemini-4-hydrogen';
 
@@ -79,6 +84,9 @@ export interface PhotoDiagnosisOutput {
   detectedBrand: string | null;
   detectedBrandId: EquipmentBrandId | null;
   detectedModel: string | null;
+  detectedSerialNumber: string | null;
+  manufactureDateStamp: string | null;
+  serialDecode: SerialDecodeResult | null;
   estimatedAgeYears: number | null;
   machineType: 'washer' | 'dryer' | 'payment' | 'stack' | 'unknown';
   errorCodes: Array<{
@@ -372,11 +380,12 @@ export async function analyzeEquipmentPhotoWithGemini(
   const prompt = [
     'Inspect this commercial laundromat equipment photo with master service technician precision.',
     '1. Read ALL visible display LEDs, fault codes, model/serial data plates, or stickers verbatim into `extractedText`.',
-    '2. Identify manufacturer (e.g., Speed Queen, Dexter, Huebsch, Continental Girbau, Wascomat, Electrolux, Maytag Commercial, LG Commercial, ADC, Nayax, PayRange) and exact model if visible — return null if genuinely not visible (never fabricate a model).',
-    '3. If a serial/data plate or visible generation cues allow estimating machine age in years, populate `estimatedAgeYears`; otherwise return null.',
-    '4. Identify visible error codes, visible parts & their condition (good/worn/damaged), wear patterns (e.g., rear tub bearing rust tracks, frayed belt, cracked door boot, scorched relay), and concrete damage assessments.',
-    '5. Provide practical, field-ordered `recommendations` including exact multimeter/visual verification steps and lock-out safety precautions.',
-    '6. Estimate realistic U.S. commercial repair cost range (parts + tech labor) when an issue is visible.',
+    '2. Identify manufacturer (e.g., Speed Queen, Dexter, Huebsch, UniMac, Continental Girbau, Wascomat, Electrolux, Maytag Commercial, LG Commercial, ADC, Nayax, PayRange) and exact model if visible — return null if genuinely not visible (never fabricate a model).',
+    '3. Extract the exact `detectedSerialNumber` verbatim if a serial plate/tag/sticker is visible (otherwise null), and extract any explicit `manufactureDateStamp` (e.g., "MFG DATE: 04/2019" or "2021-10") if printed on the plate (otherwise null). Never invent a serial number.',
+    '4. If a serial/data plate or visible generation cues allow estimating machine age in years, populate `estimatedAgeYears`; otherwise return null.',
+    '5. Identify visible error codes, visible parts & their condition (good/worn/damaged), wear patterns (e.g., rear tub bearing rust tracks, frayed belt, cracked door boot, scorched relay), and concrete damage assessments.',
+    '6. Provide practical, field-ordered `recommendations` including exact multimeter/visual verification steps and lock-out safety precautions.',
+    '7. Estimate realistic U.S. commercial repair cost range (parts + tech labor) when an issue is visible.',
     contextHints ? `\nAdditional Operator Context:\n${contextHints}` : '',
   ].join('\n');
 
@@ -404,6 +413,8 @@ export async function analyzeEquipmentPhotoWithGemini(
           extractedText: { type: Type.STRING },
           detectedBrand: { type: Type.STRING, nullable: true },
           detectedModel: { type: Type.STRING, nullable: true },
+          detectedSerialNumber: { type: Type.STRING, nullable: true },
+          manufactureDateStamp: { type: Type.STRING, nullable: true },
           estimatedAgeYears: { type: Type.NUMBER, nullable: true },
           machineType: {
             type: Type.STRING,
@@ -546,15 +557,56 @@ export async function analyzeEquipmentPhotoWithGemini(
     parsed.machineType
   );
 
+  const extractedText =
+    typeof parsed.extractedText === 'string' ? parsed.extractedText.trim() : '';
+  const detectedBrandId = mapBrandStringToProfileId(detectedBrand);
+
+  const explicitSerial =
+    typeof parsed.detectedSerialNumber === 'string' && parsed.detectedSerialNumber.trim().length >= 4
+      ? parsed.detectedSerialNumber.trim()
+      : extractSerialNumberFromOcrText(extractedText);
+
+  const manufactureDateStamp =
+    typeof parsed.manufactureDateStamp === 'string' && parsed.manufactureDateStamp.trim().length > 0
+      ? parsed.manufactureDateStamp.trim()
+      : null;
+
+  const rawPlateText = [
+    extractedText,
+    manufactureDateStamp ? `MFG DATE: ${manufactureDateStamp}` : '',
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  const serialDecode: SerialDecodeResult | null =
+    explicitSerial || manufactureDateStamp
+      ? decodeOemSerialNumber({
+          serialNumber: explicitSerial ?? '',
+          brandId: detectedBrandId ?? 'auto',
+          modelHint: detectedModel,
+          rawPlateText,
+        })
+      : null;
+
+  // Deterministic OEM serial/plate decode ALWAYS overrides Gemini's visual age guess when exact
+  const visionAgeGuess =
+    typeof parsed.estimatedAgeYears === 'number' && Number.isFinite(parsed.estimatedAgeYears)
+      ? Math.max(0, Math.min(30, Math.round(parsed.estimatedAgeYears)))
+      : null;
+  const resolvedAgeYears =
+    serialDecode?.status === 'exact' && serialDecode.ageYearsRounded !== null
+      ? serialDecode.ageYearsRounded
+      : visionAgeGuess;
+
   return {
-    extractedText: typeof parsed.extractedText === 'string' ? parsed.extractedText.trim() : '',
+    extractedText,
     detectedBrand,
-    detectedBrandId: mapBrandStringToProfileId(detectedBrand),
+    detectedBrandId,
     detectedModel,
-    estimatedAgeYears:
-      typeof parsed.estimatedAgeYears === 'number' && Number.isFinite(parsed.estimatedAgeYears)
-        ? Math.max(0, Math.min(30, Math.round(parsed.estimatedAgeYears)))
-        : null,
+    detectedSerialNumber: explicitSerial,
+    manufactureDateStamp,
+    serialDecode,
+    estimatedAgeYears: resolvedAgeYears,
     machineType: parsed.machineType ?? input.machineType ?? 'unknown',
     errorCodes: enrichedErrorCodes,
     visibleParts: Array.isArray(parsed.visibleParts) ? parsed.visibleParts : [],

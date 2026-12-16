@@ -12,9 +12,25 @@ export default defineConfig(({ mode }) => {
     process.env.GOOGLE_MAPS_API_KEY ||
     '';
 
+  const disableClientWsWhenHmrOff = {
+    name: 'washbizhub-disable-client-ws-when-hmr-off',
+    apply: 'serve' as const,
+    enforce: 'post' as const,
+    transform(code: string, id: string) {
+      if (id.includes('vite/dist/client/client.mjs')) {
+        return code.replace(
+          'transport.connect(createHMRHandler(handleMessage));',
+          '/* HMR disabled: WebSocket transport suppressed */'
+        );
+      }
+      return null;
+    },
+  };
+
   return {
     plugins: [
       react(),
+      disableClientWsWhenHmrOff,
       tailwindcss(),
       VitePWA({
         registerType: 'autoUpdate',
@@ -210,6 +226,7 @@ export default defineConfig(({ mode }) => {
       strictPort: true,
       allowedHosts: true,
       hmr: false,
+      ws: false,
     },
     preview: {
       host: '0.0.0.0',

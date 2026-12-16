@@ -179,26 +179,26 @@ export const SEO_METADATA: Record<SeoRouteKey, RouteSeoMetadata> = {
   buyers: {
     key: 'buyers',
     canonicalPath: '/marketplace',
-    title: 'Laundromats for Sale: NDA Listing Marketplace | WashBizHub',
+    title: 'Off-Market Laundromat Alerts & NDA Deal Flow | WashBizHub',
     description:
-      'Browse confidential laundromat listings with walkthrough tours, execute instant Mutual NDAs, underwrite fair market value live, and set Smart Match alerts.',
+      'Register your state, budget, and financing criteria for off-market laundromat alerts, execute Mutual NDAs, and run 1.25x SBA DSCR underwriting live.',
     ogType: 'website',
     ogImage: DEFAULT_OG_IMAGE_URL,
-    directAnswerHeading: 'Key Takeaway: Buying & Underwriting a Laundromat on WashBizHub',
+    directAnswerHeading: 'Key Takeaway: Off-Market Alerts & Live Laundromat Underwriting',
     directAnswer:
-      'Browse vetted U.S. laundromat listings on the WashBizHub Marketplace, sign instant Mutual NDAs to unlock confidential addresses and lease abstracts, run independent fair-market and SBA 7(a) underwriting in Deal Simulator Pro, or register your What, Where, Why, and How acquisition mandate for off-market broker alerts.',
+      'Most laundromats we handle trade privately under Mutual NDA before reaching a public board. Register your target state, asking-price range, store type, and SBA 7(a) or cash financing criteria for direct off-market alerts, or inspect active public listings and run live 1.25x DSCR and SDE-to-EBITDA underwriting in Deal Simulator Pro.',
   },
   sellers: {
     key: 'sellers',
     canonicalPath: '/sell-your-laundromat',
     title: 'Sell Your Laundromat Confidentially | WashBizHub',
     description:
-      'Get a confidential, data-backed laundromat valuation and connect with pre-qualified buyers and SBA lenders. Protect your asking price with verified math.',
+      'Get a free confidential laundromat BOV, line-item SDE or EBITDA recast with Nick Kremers, and Mutual NDA plus proof-of-funds buyer screening.',
     ogType: 'website',
     ogImage: DEFAULT_OG_IMAGE_URL,
     directAnswerHeading: 'Key Takeaway: Defending Your Laundromat Asking Price',
     directAnswer:
-      'Selling your laundromat at maximum value requires institutional underwriting that defends your SDE multiple, equipment residual value, and lease transferability from day one. Submit your store metrics confidentially on WashBizHub to receive an operator-grade valuation range, CLEANBI™ location dossier, and direct introductions to proof-of-funds buyers and SBA 7(a) lenders.',
+      'Defending your laundromat sale price starts with checkable math: tax-verified SDE (switching to EBITDA above $1M), <=20% rent-to-revenue, 18%-25% utility verification, 10-year transferable lease control, and SBA 7(a) 1.25x DSCR coverage. Submit confidentially for a free BOV call with Nick Kremers and Mutual NDA plus proof-of-funds buyer screening.',
   },
   funding: {
     key: 'funding',

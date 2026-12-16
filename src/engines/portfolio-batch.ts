@@ -1,4 +1,9 @@
 import type { EquipmentRecord, LocationRecord, LocationStatus } from '../types/washbiz';
+import {
+  compareLocationsByLeaseExpiration,
+  parseLeaseExpirationDate,
+  validateLeaseExpirationInput,
+} from './portfolio-lease';
 import { locationHasTag, normalizeLocationTags } from './portfolio-tags';
 
 export type PortfolioMapTypeId = 'roadmap' | 'satellite' | 'terrain';
@@ -269,7 +274,12 @@ export function filterLocations(
   });
 }
 
-export type LocationSortColumn = 'name' | 'monthlyRent' | 'status' | 'performanceScore';
+export type LocationSortColumn =
+  | 'name'
+  | 'monthlyRent'
+  | 'status'
+  | 'leaseExpiration'
+  | 'performanceScore';
 export type SortDirection = 'asc' | 'desc';
 
 export interface LocationSortConfig {
@@ -326,6 +336,14 @@ export function sortLocations(
   };
 
   return [...locations].sort((a, b) => {
+    if (sortConfig.column === 'leaseExpiration') {
+      const leaseCmp = compareLocationsByLeaseExpiration(a, b, sortConfig.direction);
+      if (leaseCmp !== 0) {
+        return leaseCmp;
+      }
+      return a.id.localeCompare(b.id);
+    }
+
     let comparison = 0;
     if (sortConfig.column === 'name') {
       comparison = a.name.localeCompare(b.name, undefined, {
@@ -439,6 +457,7 @@ export interface LocationFormInput {
   address: string;
   status: LocationStatus;
   monthlyRentInput: string;
+  leaseExpirationDate?: string;
   tags?: string[];
 }
 
@@ -447,11 +466,15 @@ export interface NormalizedLocationPayload {
   address: string;
   status: LocationStatus;
   monthlyRent: number;
+  leaseExpirationDate: string;
   tags: string[];
 }
 
 export function buildLocationFormValues(
-  location: Pick<LocationRecord, 'name' | 'address' | 'status' | 'monthlyRent' | 'tags'>
+  location: Pick<
+    LocationRecord,
+    'name' | 'address' | 'status' | 'monthlyRent' | 'leaseExpirationDate' | 'tags'
+  >
 ): LocationFormInput {
   const base: LocationFormInput = {
     name: location.name,
@@ -461,6 +484,10 @@ export function buildLocationFormValues(
       ? String(location.monthlyRent)
       : '0',
   };
+  const normalizedLeaseDate = parseLeaseExpirationDate(location.leaseExpirationDate);
+  if (normalizedLeaseDate) {
+    base.leaseExpirationDate = normalizedLeaseDate;
+  }
   if (Array.isArray(location.tags)) {
     base.tags = normalizeLocationTags(location.tags);
   }
@@ -494,6 +521,11 @@ export function validateLocationFormInput(
     };
   }
 
+  const leaseCheck = validateLeaseExpirationInput(input.leaseExpirationDate);
+  if (!leaseCheck.ok) {
+    return { ok: false, error: leaseCheck.error };
+  }
+
   return {
     ok: true,
     data: {
@@ -501,6 +533,7 @@ export function validateLocationFormInput(
       address: trimmedAddress.slice(0, MAX_LOCATION_ADDRESS_LENGTH),
       status: input.status,
       monthlyRent: Math.round(parsedRent * 100) / 100,
+      leaseExpirationDate: leaseCheck.value,
       tags: normalizeLocationTags(input.tags),
     },
   };

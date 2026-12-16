@@ -243,38 +243,38 @@ export default function MarketplaceView({
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-end">
             <div className="lg:col-span-8 space-y-5">
               <div className="text-[11px] font-mono uppercase tracking-[0.2em] text-[#C8A661] font-semibold">
-                WashBizHub Commercial Laundromat Exchange
+                WashBizHub Off-Market Alerts &amp; Confidential Deal Flow
               </div>
               <h1 className="text-3xl sm:text-4xl lg:text-[46px] font-extrabold tracking-tight leading-[1.08] text-white [text-wrap:balance]">
-                {allListings.length > 0
-                  ? 'Verified Laundromats for Sale — Underwrite Every Number Yourself.'
-                  : 'List Your Laundromat Confidentially — Zero Fake Filler Listings.'}
+                {allListings.length >= 3
+                  ? 'Confidential Laundromats for Sale — Test Every Number Live.'
+                  : 'Register for Off-Market Laundromat Alerts — Zero Fake Listings.'}
               </h1>
               <p className="text-sm sm:text-base text-slate-300 leading-relaxed max-w-2xl">
-                {allListings.length > 0
-                  ? 'Explore verified laundromat opportunities across the U.S., execute instant Mutual NDAs to unlock confidential addresses and lease abstracts, or launch live SBA 7(a) underwriting in one click.'
-                  : 'We never pad our marketplace with invented stores. Below is our live Listing Billboard showing exactly how your asking price, NDA-locked location, floor photos, and walkthrough video present to verified SBA and cash buyers.'}
+                {allListings.length >= 3
+                  ? 'Execute a Mutual NDA to unlock street addresses, lease abstracts, and trailing P&Ls, or push any store into Deal Simulator Pro to test 1.25x SBA DSCR, rent ratio, and SDE-to-EBITDA math yourself.'
+                  : 'Most laundromats we handle trade privately under Mutual NDA before ever hitting a public board—and we never pad this page with invented stores. Register your target state, budget, and financing criteria for direct off-market alerts, or inspect the active public listing below.'}
               </p>
 
               {/* High-Craft Tactile Action Bar */}
               <div className="pt-2 flex flex-wrap items-center gap-3">
                 <button
                   type="button"
-                  onClick={() => onNavigate('/sell-your-laundromat')}
-                  className="h-11 px-5 rounded-lg bg-gradient-to-b from-[#D8BA74] to-[#B79144] hover:from-[#E1C482] hover:to-[#C39D4E] text-[#0A1628] text-sm font-extrabold inline-flex items-center gap-2 shadow-[0_2px_6px_rgba(0,0,0,0.35),inset_0_1px_0_rgba(255,255,255,0.48)] active:translate-y-[0.5px] transition-all"
+                  data-testid="hero-smart-match-cta"
+                  onClick={() => setSmartMatchModalOpen(true)}
+                  className="h-11 px-5 rounded-lg bg-gradient-to-b from-[#D8BA74] to-[#B79144] hover:from-[#E1C482] hover:to-[#C39D4E] text-[#0A1628] text-sm font-extrabold inline-flex items-center gap-2 shadow-[0_2px_6px_rgba(0,0,0,0.35),inset_0_1px_0_rgba(255,255,255,0.48)] active:translate-y-[0.5px] transition-all cursor-pointer"
                 >
-                  <Store className="w-4 h-4" aria-hidden="true" />
-                  <span>List Your Laundromat Confidentially</span>
+                  <BellRing className="w-4 h-4" aria-hidden="true" />
+                  <span>Register for Off-Market Alerts</span>
                 </button>
 
                 <button
                   type="button"
-                  data-testid="hero-smart-match-cta"
-                  onClick={() => setSmartMatchModalOpen(true)}
-                  className="h-11 px-5 rounded-lg bg-[#13223A] hover:bg-[#1B2F4F] border border-slate-700 hover:border-[#C8A661]/70 text-white text-sm font-bold inline-flex items-center gap-2 shadow-[0_1px_2px_rgba(0,0,0,0.3),inset_0_1px_0_rgba(255,255,255,0.08)] active:translate-y-[0.5px] transition-all"
+                  onClick={() => onNavigate('/sell-your-laundromat')}
+                  className="h-11 px-5 rounded-lg bg-[#13223A] hover:bg-[#1B2F4F] border border-slate-700 hover:border-[#C8A661]/70 text-white text-sm font-bold inline-flex items-center gap-2 shadow-[0_1px_2px_rgba(0,0,0,0.3),inset_0_1px_0_rgba(255,255,255,0.08)] active:translate-y-[0.5px] transition-all cursor-pointer"
                 >
-                  <BellRing className="w-4 h-4 text-[#C8A661]" aria-hidden="true" />
-                  <span>Set Up Smart Match Alerts</span>
+                  <Store className="w-4 h-4 text-[#C8A661]" aria-hidden="true" />
+                  <span>List Your Laundromat Confidentially</span>
                 </button>
 
                 {isAdmin && (
@@ -282,7 +282,7 @@ export default function MarketplaceView({
                     type="button"
                     data-testid="admin-publish-listing-btn"
                     onClick={() => setPublishModalOpen(true)}
-                    className="h-11 px-4 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/50 text-emerald-200 text-xs font-bold inline-flex items-center gap-1.5 transition-colors"
+                    className="h-11 px-4 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/50 text-emerald-200 text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
                   >
                     <Plus className="w-4 h-4" aria-hidden="true" />
                     <span>Publish Listing</span>
@@ -296,35 +296,35 @@ export default function MarketplaceView({
               <div className="grid grid-cols-2 gap-4">
                 <div>
                   <div className="text-[10px] font-mono uppercase tracking-[0.14em] text-slate-400">
-                    {allListings.length > 0 ? 'Verified Inventory' : 'Billboard Slot'}
+                    Active Public Board
                   </div>
                   <div className="text-2xl font-mono font-bold tabular-nums text-white mt-0.5">
                     {allListings.length > 0
                       ? `${allListings.length} Store${allListings.length === 1 ? '' : 's'}`
-                      : 'Open Now'}
+                      : 'Off-Market'}
                   </div>
                 </div>
                 <div>
                   <div className="text-[10px] font-mono uppercase tracking-[0.14em] text-slate-400">
-                    {allListings.length > 0 ? 'Listed Volume' : 'Buyer Network'}
+                    {allListings.length >= 3 ? 'Listed Volume' : 'Distribution Reach'}
                   </div>
                   <div className="text-2xl font-mono font-bold tabular-nums text-[#E5C989] mt-0.5">
-                    {allListings.length > 0
+                    {allListings.length >= 3
                       ? totalInventoryVolume >= 1_000_000
                         ? `$${(totalInventoryVolume / 1_000_000).toFixed(1)}M`
                         : fmtUsd(totalInventoryVolume)
-                      : 'Smart Match'}
+                      : '84k + 33k'}
                   </div>
                 </div>
               </div>
               <div className="pt-3 border-t border-slate-800/90 space-y-2 text-xs text-slate-300">
                 <div className="flex items-center gap-2">
                   <ShieldCheck className="w-4 h-4 text-[#C8A661] shrink-0" aria-hidden="true" />
-                  <span>Instant Mutual NDA vaults protect seller confidentiality</span>
+                  <span>Mutual NDA + Proof of Funds required before address unlock</span>
                 </div>
                 <div className="flex items-center gap-2">
                   <Calculator className="w-4 h-4 text-[#C8A661] shrink-0" aria-hidden="true" />
-                  <span>Zero pre-baked ratings — buyers underwrite live in 1 click</span>
+                  <span>Check 1.25x SBA DSCR, &le;20% rent ratio &amp; SDE&rarr;EBITDA live</span>
                 </div>
               </div>
             </div>

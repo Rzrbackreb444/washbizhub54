@@ -370,6 +370,53 @@
   animation: wbh-roi-rise 200ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
+@keyframes wbh-kpi-enter {
+  0% {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.wbh-kpi-card {
+  animation: wbh-kpi-enter 260ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+  transition:
+    transform 180ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 180ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.wbh-kpi-card:hover {
+  transform: translateY(-2px);
+  border-color: #cbd5e1;
+  box-shadow:
+    0 10px 22px -14px rgba(10, 22, 40, 0.18),
+    0 2px 6px -2px rgba(10, 22, 40, 0.08);
+}
+
+.wbh-kpi-card:focus-within {
+  border-color: #c8a661;
+}
+
+.wbh-stagger-0 {
+  animation-delay: 0ms;
+}
+
+.wbh-stagger-1 {
+  animation-delay: 55ms;
+}
+
+.wbh-stagger-2 {
+  animation-delay: 110ms;
+}
+
+.wbh-stagger-3 {
+  animation-delay: 165ms;
+}
+
 .wbh-tooltip-surface {
   opacity: 0;
   transform: translateY(4px) scale(0.98);
@@ -395,8 +442,15 @@
   }
   .wbh-enter,
   .wbh-roi-enter,
-  .wbh-tab-enter {
+  .wbh-tab-enter,
+  .wbh-kpi-card {
     animation: none !important;
+  }
+  .wbh-kpi-card {
+    transition: none !important;
+  }
+  .wbh-kpi-card:hover {
+    transform: none !important;
   }
   .wbh-tooltip-surface {
     transition: none !important;

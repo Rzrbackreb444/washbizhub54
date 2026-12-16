@@ -185,7 +185,7 @@ service cloud.firestore {
       return data.keys().hasAll([
         'id', 'workspaceScope', 'name', 'address', 'status', 'monthlyRent', 'createdAt', 'updatedAt'
       ]) && data.keys().hasOnly([
-        'id', 'workspaceScope', 'name', 'address', 'status', 'monthlyRent', 'tags', 'createdAt', 'updatedAt'
+        'id', 'workspaceScope', 'name', 'address', 'status', 'monthlyRent', 'leaseExpirationDate', 'tags', 'createdAt', 'updatedAt'
       ]) &&
       isValidId(data.id) &&
       data.workspaceScope == 'broker_admin' &&
@@ -193,6 +193,13 @@ service cloud.firestore {
       data.address is string && data.address.size() >= 1 && data.address.size() <= 200 &&
       data.status in ['active', 'setup', 'maintenance'] &&
       data.monthlyRent is number && data.monthlyRent >= 0 && data.monthlyRent <= 1000000 &&
+      (!('leaseExpirationDate' in data) || (
+        data.leaseExpirationDate is string &&
+        (data.leaseExpirationDate == '' || (
+          data.leaseExpirationDate.size() == 10 &&
+          data.leaseExpirationDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        ))
+      )) &&
       (!('tags' in data) || (
         data.tags is list &&
         data.tags.size() <= 10 &&
@@ -869,7 +876,7 @@ service cloud.firestore {
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
         incoming().diff(existing()).affectedKeys().hasOnly([
-          'name', 'address', 'status', 'monthlyRent', 'tags', 'updatedAt'
+          'name', 'address', 'status', 'monthlyRent', 'leaseExpirationDate', 'tags', 'updatedAt'
         ]) &&
         isAdmin();
       allow delete: if isVerifiedUser() && isValidId(locationId) && isAdmin();

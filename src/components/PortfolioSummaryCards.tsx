@@ -240,7 +240,7 @@ export default function PortfolioSummaryCards({
         {/* Card 1: Total Portfolio Value */}
         <div
           data-testid="summary-card-portfolio-value"
-          className="border border-slate-200 rounded-lg bg-white p-5 flex flex-col justify-between"
+          className="wbh-kpi-card wbh-stagger-0 border border-slate-200 rounded-lg bg-white p-5 flex flex-col justify-between"
         >
           <div className="text-xs font-medium text-slate-500">Total Portfolio Value</div>
           <div className="mt-2 text-2xl font-semibold font-mono tabular-nums text-[#0A1628]">
@@ -270,7 +270,7 @@ export default function PortfolioSummaryCards({
         {/* Card 2: Average CLEANBI™ Score */}
         <div
           data-testid="summary-card-average-cleanbi"
-          className="border border-slate-200 rounded-lg bg-white p-5 flex flex-col justify-between"
+          className="wbh-kpi-card wbh-stagger-1 border border-slate-200 rounded-lg bg-white p-5 flex flex-col justify-between"
         >
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-medium text-slate-500">Average CLEANBI™ Score</span>
@@ -312,7 +312,7 @@ export default function PortfolioSummaryCards({
         {/* Card 3: Revenue (Synced with Portfolio Analytics Date Range Filter) */}
         <div
           data-testid="summary-card-annual-revenue"
-          className="border border-slate-200 rounded-lg bg-white p-5 flex flex-col justify-between"
+          className="wbh-kpi-card wbh-stagger-2 border border-slate-200 rounded-lg bg-white p-5 flex flex-col justify-between"
         >
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-medium text-slate-500">{revenueCardLabel}</span>

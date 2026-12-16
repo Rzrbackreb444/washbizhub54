@@ -1,5 +1,25 @@
-import { useMemo, useState } from 'react';
-import { ArrowRight, Calculator, Camera, Search, Wrench } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import {
+  AlertTriangle,
+  ArrowRight,
+  Calculator,
+  Camera,
+  Check,
+  CheckCircle2,
+  ClipboardCopy,
+  Download,
+  ExternalLink,
+  Layers,
+  Mail,
+  Minus,
+  Plus,
+  ScanBarcode,
+  Search,
+  ShieldCheck,
+  Trash2,
+  TrendingDown,
+  Wrench,
+} from 'lucide-react';
 import Header from '../components/Header';
 import DirectAnswerBox from '../components/DirectAnswerBox';
 import GlobalPublicFooter from '../components/GlobalPublicFooter';
@@ -7,16 +27,27 @@ import SeoHead from '../components/SeoHead';
 import PhotoDiagnosisPanel, {
   type ScannerAutoFillPayload,
 } from '../components/diagnostics/PhotoDiagnosisPanel';
+import { saveBovHandoffSession } from '../components/BovValuationCalculatorView';
 import { EQUIPMENT_DATABASE_2025, type EquipmentItem2025 } from '../data/equipment-database-2025';
 import {
+  buildFleetManifestCsv,
   calculateDepreciatedUnitValue,
   calculatePiecewiseResidualRatio,
   EQUIPMENT_BRAND_ORDER,
   EQUIPMENT_BRAND_PROFILES,
   EQUIPMENT_CONDITION_META,
+  evaluateMixedFleetManifest,
+  SAMPLE_MIXED_FLEET_MANIFEST,
   type EquipmentBrandId,
   type EquipmentConditionId,
+  type FleetBankEntry,
+  type FleetMachineCategory,
 } from '../engines/equipmentValuation';
+import {
+  decodeOemSerialNumber,
+  type SerialDecoderBrandId,
+} from '../../shared/utils/oemSerialDecoder';
+import { AADVANTAGE_DISTRIBUTOR_URL } from '../config/oem-parts-links';
 import { getErrorCodeBrands, PUBLIC_ERROR_CODES } from '../config/error-code-slugs';
 import {
   buildMachineScannerJsonLd,
@@ -24,14 +55,14 @@ import {
 } from '../lib/seo-schemas';
 
 export const MACHINE_SCANNER_SEO = {
-  title: 'Commercial Laundry Machine Scanner & FMV Lookup | WashBizHub',
+  title: 'Commercial Laundry Machine Scanner, Serial Decoder & FMV Appraiser | WashBizHub',
   description:
-    'Scan commercial washer and dryer models to calculate 2026 fair-market residual value, G-force specs, 5-year retool CapEx reserves, and OEM fault codes.',
+    'Decode Speed Queen, Huebsch, UniMac, Maytag, Electrolux, Wascomat, and LG serial numbers, verify Dexter build dates, appraise mixed-brand laundromat fleets, catch seller age discrepancies, and export Schedule A CSVs.',
   canonicalPath: '/machine-scanner',
   directAnswerHeading:
-    'How do buyers verify commercial laundromat equipment value during due diligence?',
+    'How do buyers verify commercial laundromat equipment age and fair market value during due diligence?',
   directAnswer:
-    'Appraise commercial washers and dryers using brand-specific piecewise residual curves rather than straight-line tax depreciation: Tier-1 Speed Queen and Dexter units retain 65%–70% of replacement cost at year 5 and 40%–45% at year 10, while fleets older than 10 years require an explicit 35%–65% 5-year retool CapEx reserve in SBA 7(a) underwriting.',
+    'Verify true machine age off the OEM serial plate first (Alliance YYMM serials, Maytag/Whirlpool week codes, or Dexter factory build verification), then appraise each mixed-brand bank on piecewise residual curves rather than straight-line tax depreciation. Tier-1 Speed Queen and Dexter machines retain 65%–70% of estimated replacement cost at year 5 and 40%–45% at year 10, while fleets older than 10 years require an explicit 35%–65% 5-year retool CapEx reserve in SBA 7(a) underwriting.',
 } as const;
 
 interface MachineScannerPageProps {
@@ -39,6 +70,61 @@ interface MachineScannerPageProps {
   isAdmin?: boolean;
   userEmail?: string | null;
 }
+
+const MANIFEST_STORAGE_KEY = 'wbh_floor_manifest_v1';
+
+const SERIAL_BRAND_OPTIONS: Array<{ id: SerialDecoderBrandId; label: string }> = [
+  { id: 'auto', label: 'Auto-Detect OEM' },
+  { id: 'speed_queen', label: 'Speed Queen (Alliance)' },
+  { id: 'dexter', label: 'Dexter Laundry' },
+  { id: 'huebsch', label: 'Huebsch (Alliance)' },
+  { id: 'unimac', label: 'UniMac (Alliance)' },
+  { id: 'alliance', label: 'Alliance / IPSO / Primus' },
+  { id: 'continental_girbau', label: 'Continental Girbau' },
+  { id: 'wascomat', label: 'Wascomat' },
+  { id: 'electrolux', label: 'Electrolux Professional' },
+  { id: 'maytag', label: 'Maytag Commercial / Whirlpool' },
+  { id: 'lg', label: 'LG Commercial' },
+  { id: 'adc', label: 'ADC (American Dryer)' },
+];
+
+const SERIAL_SAMPLE_PRESETS: Array<{
+  label: string;
+  brandId: SerialDecoderBrandId;
+  serial: string;
+  modelHint: string;
+}> = [
+  {
+    label: 'Speed Queen 2110003250',
+    brandId: 'speed_queen',
+    serial: '2110003250',
+    modelHint: 'SC40',
+  },
+  {
+    label: 'Dexter W1.482910',
+    brandId: 'dexter',
+    serial: 'W1.482910',
+    modelHint: 'T-600 Express',
+  },
+  {
+    label: 'Maytag C31410294',
+    brandId: 'maytag',
+    serial: 'C31410294',
+    modelHint: 'MHN33',
+  },
+  {
+    label: 'Electrolux 5172204810',
+    brandId: 'electrolux',
+    serial: '5172204810',
+    modelHint: 'W5180H',
+  },
+  {
+    label: 'Plate MFG DATE: 04/2019',
+    brandId: 'continental_girbau',
+    serial: 'MFG DATE: 04/2019 S/N 882104',
+    modelHint: 'EH060',
+  },
+];
 
 const COMMERCIAL_MACHINE_CATALOG: readonly EquipmentItem2025[] = EQUIPMENT_DATABASE_2025.filter(
   (item) =>
@@ -61,8 +147,37 @@ function mapCatalogBrandToProfileId(brandName: string): EquipmentBrandId {
   return 'other';
 }
 
+function mapCatalogTypeToCategory(type: EquipmentItem2025['type']): FleetMachineCategory {
+  if (type === 'stack' || type === 'combo') return 'stack';
+  if (type === 'dryer') return 'dryer';
+  return 'washer';
+}
+
 function formatUsd(amount: number): string {
   return `$${Math.round(amount).toLocaleString('en-US')}`;
+}
+
+function computeExactAgeFromYearMonth(year: number, month: number | null): number {
+  const now = new Date();
+  const refMonth = month && month >= 1 && month <= 12 ? month : 6;
+  const raw = now.getFullYear() - year + (now.getMonth() + 1 - refMonth) / 12;
+  return Number(Math.max(0, Math.min(30, raw)).toFixed(1));
+}
+
+function loadSavedManifest(): FleetBankEntry[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(MANIFEST_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (b): b is FleetBankEntry =>
+        Boolean(b && typeof b.id === 'string' && typeof b.label === 'string' && typeof b.quantity === 'number')
+    );
+  } catch {
+    return [];
+  }
 }
 
 export default function MachineScannerPage({
@@ -70,117 +185,365 @@ export default function MachineScannerPage({
   isAdmin = false,
   userEmail = null,
 }: MachineScannerPageProps) {
-  const [searchQuery, setSearchQuery] = useState('');
-  const [machineTypeFilter, setMachineTypeFilter] = useState<'all' | 'washer' | 'dryer'>('all');
-  const [selectedBrand, setSelectedBrand] = useState<EquipmentBrandId>('speed_queen');
-  const [unitReplacementCost, setUnitReplacementCost] = useState<number>(8_900);
-  const [quantity, setQuantity] = useState<number>(12);
-  const [ageYears, setAgeYears] = useState<number>(6);
-  const [condition, setCondition] = useState<EquipmentConditionId>('good');
-  const [selectedModelLabel, setSelectedModelLabel] = useState<string>('Speed Queen SC40 (40lb)');
+  // Section 01: Instant OEM Serial Decoder + Optional AI Photo Scanner
+  const [serialBrand, setSerialBrand] = useState<SerialDecoderBrandId>('auto');
+  const [serialInput, setSerialInput] = useState<string>('');
+  const [serialModelHint, setSerialModelHint] = useState<string>('');
+  const [selectedCandidateYear, setSelectedCandidateYear] = useState<number | null>(null);
   const [showPhotoScanner, setShowPhotoScanner] = useState<boolean>(false);
 
+  // Section 02: Live Machine Bank Appraiser
+  const [selectedBrand, setSelectedBrand] = useState<EquipmentBrandId>('speed_queen');
+  const [selectedModelLabel, setSelectedModelLabel] = useState<string>('Speed Queen SC40 (40 lb)');
+  const [bankMachineType, setBankMachineType] = useState<FleetMachineCategory>('washer');
+  const [bankCapacityLabel, setBankCapacityLabel] = useState<string>('40 lb');
+  const [unitReplacementCost, setUnitReplacementCost] = useState<number>(14_800);
+  const [quantity, setQuantity] = useState<number>(8);
+  const [ageYears, setAgeYears] = useState<number>(6);
+  const [condition, setCondition] = useState<EquipmentConditionId>('good');
+  const [bankSerialNumber, setBankSerialNumber] = useState<string>('');
+  const [bankManufactureLabel, setBankManufactureLabel] = useState<string>('');
+  const [bankSerialVerified, setBankSerialVerified] = useState<boolean>(false);
+  const [bankSellerClaimedAge, setBankSellerClaimedAge] = useState<string>('');
+  const [bankAddedNotice, setBankAddedNotice] = useState<string | null>(null);
+
+  // Section 03: Multi-Bank Store Floor Manifest (persisted in localStorage)
+  const [storeLabel, setStoreLabel] = useState<string>('');
+  const [floorBanks, setFloorBanks] = useState<FleetBankEntry[]>(() => loadSavedManifest());
+  const [infrastructureBuildout, setInfrastructureBuildout] = useState<number>(115_000);
+  const [floorSellerClaimedAge, setFloorSellerClaimedAge] = useState<string>('');
+  const [copiedClause, setCopiedClause] = useState<boolean>(false);
+  const [bovPushedNotice, setBovPushedNotice] = useState<boolean>(false);
+
+  // Section 04: Catalog Search
+  const [searchQuery, setSearchQuery] = useState('');
+  const [machineTypeFilter, setMachineTypeFilter] = useState<'all' | 'washer' | 'dryer'>('all');
+
   const diagnosticBrands = useMemo(() => getErrorCodeBrands(), []);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(MANIFEST_STORAGE_KEY, JSON.stringify(floorBanks));
+    } catch {
+      // Ignore storage quota errors in restricted browsers
+    }
+  }, [floorBanks]);
+
+  // Live deterministic OEM serial decode
+  const serialDecode = useMemo(() => {
+    const trimmed = serialInput.trim();
+    if (!trimmed) return null;
+    return decodeOemSerialNumber({
+      serialNumber: trimmed,
+      brandId: serialBrand,
+      modelHint: serialModelHint.trim() || null,
+      rawPlateText: trimmed,
+    });
+  }, [serialInput, serialBrand, serialModelHint]);
+
+  // Reset decade selection whenever serial changes
+  useEffect(() => {
+    if (serialDecode?.status === 'decade_candidate' && serialDecode.candidateYears.length > 0) {
+      setSelectedCandidateYear(serialDecode.candidateYears[0]);
+    } else {
+      setSelectedCandidateYear(null);
+    }
+  }, [serialDecode]);
+
+  const resolvedDecodedAge = useMemo(() => {
+    if (!serialDecode) return null;
+    if (serialDecode.status === 'exact' && serialDecode.ageYearsExact !== null) {
+      return {
+        ageYears: serialDecode.ageYearsExact,
+        label: serialDecode.manufactureLabel,
+      };
+    }
+    if (serialDecode.status === 'decade_candidate' && selectedCandidateYear !== null) {
+      const age = computeExactAgeFromYearMonth(selectedCandidateYear, serialDecode.manufactureMonth);
+      return {
+        ageYears: age,
+        label: `${selectedCandidateYear} (Confirmed Decade)`,
+      };
+    }
+    return null;
+  }, [serialDecode, selectedCandidateYear]);
+
+  const handleApplyDecodedSerialToBank = () => {
+    if (!serialDecode || !resolvedDecodedAge) return;
+    if (serialDecode.suggestedBrandId && EQUIPMENT_BRAND_PROFILES[serialDecode.suggestedBrandId as EquipmentBrandId]) {
+      setSelectedBrand(serialDecode.suggestedBrandId as EquipmentBrandId);
+    }
+    if (serialModelHint.trim()) {
+      setSelectedModelLabel(`${serialDecode.brandMatched} ${serialModelHint.trim()}`);
+    }
+    setAgeYears(Math.max(0, Math.min(25, resolvedDecodedAge.ageYears)));
+    setBankSerialNumber(serialDecode.normalizedSerial || serialInput.trim());
+    setBankManufactureLabel(resolvedDecodedAge.label);
+    setBankSerialVerified(true);
+    setBankAddedNotice(
+      `Applied verified build date (${resolvedDecodedAge.label} · ${resolvedDecodedAge.ageYears.toFixed(1)} yrs) to the Bank Appraiser below.`
+    );
+    document.getElementById('bank-appraiser-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
 
   const handleApplyPhotoToScanner = (payload: ScannerAutoFillPayload) => {
     setSelectedBrand(payload.brandId);
     setSelectedModelLabel(payload.modelLabel);
+    if (payload.machineType) setBankMachineType(payload.machineType);
+    if (payload.capacityLabel) setBankCapacityLabel(payload.capacityLabel);
     if (typeof payload.replacementCostUsd === 'number' && payload.replacementCostUsd >= 500) {
       setUnitReplacementCost(payload.replacementCostUsd);
     }
     if (typeof payload.ageYears === 'number') {
-      setAgeYears(Math.max(0, Math.min(22, payload.ageYears)));
+      setAgeYears(Math.max(0, Math.min(25, Number(payload.ageYears.toFixed(1)))));
     }
     if (payload.condition) {
       setCondition(payload.condition);
     }
+    if (payload.serialNumber) {
+      setBankSerialNumber(payload.serialNumber);
+      setSerialInput(payload.serialNumber);
+      setSerialBrand(payload.brandId);
+    }
+    setBankManufactureLabel(payload.manufactureLabel ?? '');
+    setBankSerialVerified(Boolean(payload.serialVerified));
+    setBankAddedNotice(`Loaded ${payload.modelLabel} from AI Photo Inspection into the Bank Appraiser.`);
+    document.getElementById('bank-appraiser-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
-  const filteredModels = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return COMMERCIAL_MACHINE_CATALOG.filter((item) => {
-      if (machineTypeFilter === 'washer' && item.type !== 'washer') return false;
-      if (
-        machineTypeFilter === 'dryer' &&
-        item.type !== 'dryer' &&
-        item.type !== 'stack' &&
-        item.type !== 'combo'
-      ) {
-        return false;
-      }
-      if (!q) return true;
-      return (
-        item.name.toLowerCase().includes(q) ||
-        item.brand.toLowerCase().includes(q) ||
-        item.model.toLowerCase().includes(q) ||
-        item.capacity.toLowerCase().includes(q)
-      );
-    });
-  }, [searchQuery, machineTypeFilter]);
+  // Single-bank live appraisal
+  const bankAppraisal = useMemo(() => {
+    const profile = EQUIPMENT_BRAND_PROFILES[selectedBrand] ?? EQUIPMENT_BRAND_PROFILES.other;
+    const safeQty = Math.max(1, Math.min(250, Math.round(quantity || 1)));
+    const safeUnitCost = Math.max(500, Math.min(120_000, Math.round(unitReplacementCost || 500)));
+    const safeAge = Math.max(0, Math.min(25, Number.isFinite(ageYears) ? ageYears : 0));
 
-  const appraisal = useMemo(() => {
-    const profile = EQUIPMENT_BRAND_PROFILES[selectedBrand];
-    const conditionMeta = EQUIPMENT_CONDITION_META[condition];
-    const safeQty = Math.max(1, Math.min(200, Math.round(quantity || 1)));
-    const safeUnitCost = Math.max(500, Math.round(unitReplacementCost || 500));
-    const safeAge = Math.max(0, Math.min(25, Math.round(ageYears || 0)));
-
-    const totalReplacement = safeUnitCost * safeQty;
-    const baseResidualRatio = calculatePiecewiseResidualRatio(selectedBrand, safeAge);
-    const singleUnitFmv = calculateDepreciatedUnitValue({
+    const totalReplacement = safeQty * safeUnitCost;
+    const baseRatio = calculatePiecewiseResidualRatio(profile.id, safeAge);
+    const fmvUnit = calculateDepreciatedUnitValue({
       replacementCost: safeUnitCost,
-      brand: selectedBrand,
+      brand: profile.id,
       ageYears: safeAge,
       condition,
     });
-    const totalFmv = singleUnitFmv * safeQty;
-    const remainingLife = Math.max(0, Number((profile.usefulLife - safeAge).toFixed(1)));
-    const annualMaintenance = Math.round(totalReplacement * profile.annualMaintenance);
+    const fmvBank = fmvUnit * safeQty;
+    const residualPct = totalReplacement > 0 ? Math.round((fmvBank / totalReplacement) * 100) : 0;
+    const remainingUsefulLife = Math.max(0, Number((profile.usefulLife - safeAge).toFixed(1)));
+    const annualMaintBank = Math.round(totalReplacement * profile.annualMaintenance);
 
-    let fiveYearRetoolReserve = 0;
+    let retool5YrReserve = 0;
     if (safeAge > 10) {
-      const yearsBeyondUsefulIn5 = Math.max(0, safeAge + 5 - profile.usefulLife);
-      const urgencyFactor = Math.min(1, Math.max(0.35, yearsBeyondUsefulIn5 / 5));
-      fiveYearRetoolReserve = Math.round(totalReplacement * 0.65 * urgencyFactor);
-    } else if (safeAge > 5 && remainingLife <= 4) {
-      const fraction = Math.min(0.4, (5 - remainingLife) * 0.08);
-      fiveYearRetoolReserve = Math.round(totalReplacement * fraction);
+      const yearsBeyondIn5 = Math.max(0, safeAge + 5 - profile.usefulLife);
+      const urgency = Math.min(1, Math.max(0.35, yearsBeyondIn5 / 5));
+      retool5YrReserve = Math.round(totalReplacement * 0.65 * urgency);
+    } else if (safeAge > 5 && remainingUsefulLife <= 4) {
+      const fraction = Math.min(0.4, (5 - remainingUsefulLife) * 0.08);
+      retool5YrReserve = Math.round(totalReplacement * fraction);
+    }
+
+    const parsedClaim = bankSellerClaimedAge.trim() === '' ? null : Number(bankSellerClaimedAge);
+    let claimedBankFmv: number | null = null;
+    let claimedOverstatement = 0;
+    let claimedAgeGap = 0;
+    if (parsedClaim !== null && Number.isFinite(parsedClaim) && parsedClaim >= 0) {
+      claimedBankFmv =
+        calculateDepreciatedUnitValue({
+          replacementCost: safeUnitCost,
+          brand: profile.id,
+          ageYears: Math.min(25, parsedClaim),
+          condition,
+        }) * safeQty;
+      claimedOverstatement = Math.max(0, claimedBankFmv - fmvBank);
+      claimedAgeGap = Number((safeAge - parsedClaim).toFixed(1));
     }
 
     return {
       profile,
-      conditionMeta,
       safeQty,
       safeUnitCost,
       safeAge,
       totalReplacement,
-      effectiveResidualPct: Math.round((totalFmv / totalReplacement) * 100),
-      baseResidualPct: Math.round(baseResidualRatio * 100),
-      singleUnitFmv,
-      totalFmv,
-      remainingLife,
-      annualMaintenance,
-      fiveYearRetoolReserve,
+      baseRatio,
+      fmvUnit,
+      fmvBank,
+      residualPct,
+      remainingUsefulLife,
+      retool5YrReserve,
+      annualMaintBank,
+      claimedBankFmv,
+      claimedOverstatement,
+      claimedAgeGap,
     };
-  }, [selectedBrand, unitReplacementCost, quantity, ageYears, condition]);
+  }, [selectedBrand, unitReplacementCost, quantity, ageYears, condition, bankSellerClaimedAge]);
 
-  const matchedErrorCodes = useMemo(() => {
-    const targetBrandLabel = EQUIPMENT_BRAND_PROFILES[selectedBrand].label.toLowerCase();
-    const matches = PUBLIC_ERROR_CODES.filter((code) => {
-      const m = code.manufacturer.toLowerCase();
-      return (
-        targetBrandLabel.includes(m) ||
-        m.includes(targetBrandLabel.split(' ')[0])
-      );
+  const handleAddBankToFloor = () => {
+    const newBank: FleetBankEntry = {
+      id: `bank-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      label: selectedModelLabel.trim() || `${bankAppraisal.profile.label} Commercial Bank`,
+      brand: selectedBrand,
+      machineType: bankMachineType,
+      capacityLabel: bankCapacityLabel.trim() || undefined,
+      quantity: bankAppraisal.safeQty,
+      unitReplacementCost: bankAppraisal.safeUnitCost,
+      ageYears: bankAppraisal.safeAge,
+      condition,
+      serialNumber: bankSerialNumber.trim() || undefined,
+      manufactureLabel: bankManufactureLabel.trim() || undefined,
+      serialVerified: bankSerialVerified,
+      isHighSpeed200G:
+        bankMachineType === 'washer' &&
+        bankAppraisal.safeUnitCost >= 8_000 &&
+        !/top\s*load/i.test(selectedModelLabel),
+    };
+    setFloorBanks((prev) => [...prev, newBank]);
+    setBankAddedNotice(`Added ${newBank.quantity}× ${newBank.label} to the Store Floor Manifest.`);
+  };
+
+  const handleUpdateBankQty = (id: string, delta: number) => {
+    setFloorBanks((prev) =>
+      prev
+        .map((bank) =>
+          bank.id === id ? { ...bank, quantity: Math.max(0, bank.quantity + delta) } : bank
+        )
+        .filter((bank) => bank.quantity > 0)
+    );
+  };
+
+  const handleRemoveBank = (id: string) => {
+    setFloorBanks((prev) => prev.filter((bank) => bank.id !== id));
+  };
+
+  const handleLoadSampleFloor = () => {
+    setFloorBanks(SAMPLE_MIXED_FLEET_MANIFEST.map((b) => ({ ...b })));
+    setStoreLabel('Sample 42-Machine Mixed-Brand Floor Walk');
+    setFloorSellerClaimedAge('5');
+    setInfrastructureBuildout(120_000);
+  };
+
+  // Multi-bank Store Floor Manifest Evaluation
+  const floorManifest = useMemo(() => {
+    const parsedFloorClaim =
+      floorSellerClaimedAge.trim() === '' ? null : Number(floorSellerClaimedAge);
+    return evaluateMixedFleetManifest({
+      banks: floorBanks,
+      infrastructureBuildoutValue: infrastructureBuildout,
+      sellerClaimedAvgAgeYears:
+        parsedFloorClaim !== null && Number.isFinite(parsedFloorClaim) ? parsedFloorClaim : null,
     });
-    return (matches.length > 0 ? matches : PUBLIC_ERROR_CODES).slice(0, 4);
-  }, [selectedBrand]);
+  }, [floorBanks, infrastructureBuildout, floorSellerClaimedAge]);
+
+  const handlePushFleetToValuationCalculator = () => {
+    if (floorManifest.bankCount === 0) return;
+    saveBovHandoffSession({
+      equipmentAgeBand: floorManifest.bovEquipmentAgeBand,
+      totalMachines: floorManifest.totalMachines,
+      highSpeed200GMixPct: floorManifest.estimatedHighSpeed200GMixPct,
+      ...(storeLabel.trim() ? { locationQuery: storeLabel.trim() } : {}),
+    });
+    setBovPushedNotice(true);
+    window.setTimeout(() => {
+      onNavigate('/laundromat-valuation-calculator');
+    }, 250);
+  };
+
+  const handleExportManifestCsv = () => {
+    if (floorManifest.bankCount === 0) return;
+    const csv = buildFleetManifestCsv(
+      floorManifest,
+      storeLabel.trim() || 'Laundromat Subject Store'
+    );
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    const slug = (storeLabel.trim() || 'washbizhub-schedule-a')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '');
+    a.href = url;
+    a.download = `${slug || 'washbizhub-schedule-a'}-equipment-audit.csv`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  };
+
+  const handleCopyLoiClause = async () => {
+    const clause =
+      floorManifest.ageDiscrepancy?.loiClauseSummary ??
+      `Schedule A Equipment Verification (${storeLabel.trim() || 'Subject Store'}): Physical floor walk of ${floorManifest.totalMachines} commercial machines (${floorManifest.totalWashers} washers, ${floorManifest.totalDryerPockets} dryer pockets) established a cost-weighted average fleet age of ${floorManifest.costWeightedAvgAgeYears.toFixed(1)} years (${floorManifest.serialVerifiedPct}% serial-verified). Estimated replacement cost: ${formatUsd(floorManifest.totalReplacementCost)}; verified depreciated equipment FMV: ${formatUsd(floorManifest.depreciatedEquipmentFmv)}; total asset floor with leasehold buildout: ${formatUsd(floorManifest.assetFloorValue)}; 5-year retool CapEx exposure: ${formatUsd(floorManifest.fiveYearRetoolCapexLiability)}. All figures are estimated commercial benchmarks subject to formal distributor quotes.`;
+    try {
+      await navigator.clipboard.writeText(clause);
+      setCopiedClause(true);
+      window.setTimeout(() => setCopiedClause(false), 2500);
+    } catch {
+      // Fallback ignored if clipboard permissions are blocked
+    }
+  };
+
+  // Filtered commercial model catalog
+  const filteredModels = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return COMMERCIAL_MACHINE_CATALOG.filter((item) => {
+      if (machineTypeFilter === 'washer' && item.type !== 'washer') return false;
+      if (machineTypeFilter === 'dryer' && item.type === 'washer') return false;
+      if (!q) return true;
+      return (
+        item.name.toLowerCase().includes(q) ||
+        item.brand.toLowerCase().includes(q) ||
+        item.capacity.toLowerCase().includes(q) ||
+        item.type.toLowerCase().includes(q)
+      );
+    }).slice(0, 24);
+  }, [searchQuery, machineTypeFilter]);
 
   const handleLoadModelIntoScanner = (item: EquipmentItem2025) => {
     setSelectedBrand(mapCatalogBrandToProfileId(item.brand));
-    setUnitReplacementCost(item.pricing.new);
     setSelectedModelLabel(`${item.name} (${item.capacity})`);
+    setBankMachineType(mapCatalogTypeToCategory(item.type));
+    setBankCapacityLabel(item.capacity);
+    setUnitReplacementCost(item.pricing.new);
+    setBankSerialVerified(false);
+    setBankSerialNumber('');
+    setBankManufactureLabel('');
+    document.getElementById('bank-appraiser-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
+
+  const handleQuickAddModelToFloor = (item: EquipmentItem2025) => {
+    const brandId = mapCatalogBrandToProfileId(item.brand);
+    const category = mapCatalogTypeToCategory(item.type);
+    setFloorBanks((prev) => [
+      ...prev,
+      {
+        id: `cat-${item.id}-${Date.now()}`,
+        label: `${item.name} (${item.capacity})`,
+        brand: brandId,
+        machineType: category,
+        capacityLabel: item.capacity,
+        quantity: category === 'stack' ? 6 : 4,
+        unitReplacementCost: item.pricing.new,
+        ageYears: bankAppraisal.safeAge,
+        condition,
+        serialVerified: false,
+        isHighSpeed200G: category === 'washer' && (item.gForce ?? 0) >= 200,
+      },
+    ]);
+    document.getElementById('floor-manifest-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
+  const matchedErrorCodes = useMemo(() => {
+    const profileLabel = bankAppraisal.profile.label.toLowerCase();
+    const matches = PUBLIC_ERROR_CODES.filter((e) => {
+      const m = e.manufacturer.toLowerCase();
+      return (
+        m.includes(profileLabel.split(' ')[0]) ||
+        (selectedBrand === 'continental_girbau' && m.includes('girbau')) ||
+        (selectedBrand === 'alliance' && m.includes('speed queen'))
+      );
+    });
+    return (matches.length > 0 ? matches : PUBLIC_ERROR_CODES).slice(0, 6);
+  }, [bankAppraisal.profile.label, selectedBrand]);
+
+  const jsonLd = useMemo(() => buildMachineScannerJsonLd(), []);
 
   return (
     <div className="min-h-screen bg-[#07101F] text-slate-100 flex flex-col">
@@ -188,8 +551,9 @@ export default function MachineScannerPage({
         title={MACHINE_SCANNER_SEO.title}
         description={MACHINE_SCANNER_SEO.description}
         canonicalPath={MACHINE_SCANNER_SEO.canonicalPath}
-        jsonLd={buildMachineScannerJsonLd()}
+        jsonLd={jsonLd}
       />
+
       <Header
         activePath="/machine-scanner"
         onNavigate={onNavigate}
@@ -197,43 +561,44 @@ export default function MachineScannerPage({
         userEmail={userEmail}
       />
 
-      <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-8 sm:py-12 space-y-10">
-        {/* Hero & Direct Answer */}
+      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-10 space-y-10">
+        {/* Hero Masthead */}
         <section className="space-y-5">
-          <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400">
-            <span>Equipment Underwriting Desk</span>
-            <span aria-hidden="true">·</span>
-            <span className="font-mono tabular-nums">11 Commercial Brands</span>
-            <span aria-hidden="true">·</span>
-            <span className="font-mono tabular-nums">{COMMERCIAL_MACHINE_CATALOG.length} Indexed CAD Models</span>
-          </div>
-
-          <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
-            <div className="space-y-3 max-w-3xl">
-              <h1 className="text-3xl sm:text-5xl font-extrabold text-white tracking-tight [text-wrap:balance]">
-                Commercial Laundry Machine Scanner &amp; Fleet Residual Lookup
+          <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6 border-b border-slate-800 pb-6">
+            <div className="space-y-2.5 max-w-3xl">
+              <div className="text-xs font-mono uppercase tracking-[0.18em] text-[#C8A661]">
+                WashBizHub Field Audit Instrument · 11 Commercial OEMs
+              </div>
+              <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-white">
+                Equipment Valuation, Depreciator &amp; Serial Scanner
               </h1>
-              <p className="text-base text-slate-300 leading-relaxed">
-                Verify fair-market equipment value, remaining useful life, G-force extraction tiers, and
-                5-year SBA retool CapEx reserves before submitting a Letter of Intent.
+              <p className="text-sm sm:text-base text-slate-300 leading-relaxed">
+                Decode OEM serial plates offline in seconds, appraise mixed-brand store floors on
+                piecewise residual curves, catch seller age understatements in real dollars, and
+                export Schedule A manifests straight into your valuation model or LOI.
               </p>
             </div>
-          <div className="flex items-center gap-3 shrink-0 flex-wrap">
+            <div className="flex flex-wrap items-center gap-3 shrink-0">
               <button
                 type="button"
-                onClick={() => setShowPhotoScanner((prev) => !prev)}
-                className="px-4 py-2.5 rounded-lg bg-[#0A1628] border border-[#C8A661]/60 text-[#E5C989] text-sm font-semibold hover:bg-[#10203B] transition-colors whitespace-nowrap shrink-0 inline-flex items-center gap-2"
+                onClick={() => {
+                  setShowPhotoScanner((prev) => !prev);
+                  document
+                    .getElementById('serial-decoder-section')
+                    ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                }}
+                className="min-h-[44px] px-4 py-2.5 rounded-lg bg-[#C8A661] hover:bg-[#d8b873] text-[#07101F] text-sm font-extrabold transition-colors whitespace-nowrap shrink-0 inline-flex items-center gap-2"
               >
                 <Camera className="w-4 h-4" aria-hidden="true" />
-                <span>{showPhotoScanner ? 'Hide Photo Plate Scanner' : 'Scan Plate / Photo (AI)'}</span>
+                <span>{showPhotoScanner ? 'Hide Plate Photo AI' : 'Scan Plate Photo (AI)'}</span>
               </button>
               <button
                 type="button"
                 onClick={() => onNavigate('/laundromat-valuation-calculator')}
-                className="px-4 py-2.5 rounded-lg bg-[#C8A661] text-[#07101F] text-sm font-semibold hover:bg-[#d8b874] transition-colors whitespace-nowrap shrink-0 inline-flex items-center gap-2"
+                className="min-h-[44px] px-4 py-2.5 rounded-lg border border-slate-700 hover:border-[#C8A661] text-slate-100 text-sm font-semibold transition-colors whitespace-nowrap shrink-0 inline-flex items-center gap-2"
               >
-                <Calculator className="w-4 h-4" aria-hidden="true" />
-                <span>Open Full Deal Simulator</span>
+                <Calculator className="w-4 h-4 text-[#C8A661]" aria-hidden="true" />
+                <span>Valuation Calculator</span>
               </button>
             </div>
           </div>
@@ -241,250 +606,1075 @@ export default function MachineScannerPage({
           <DirectAnswerBox
             heading={MACHINE_SCANNER_SEO.directAnswerHeading}
             summary={MACHINE_SCANNER_SEO.directAnswer}
+            tone="dark"
           />
         </section>
 
-        {showPhotoScanner && (
-          <PhotoDiagnosisPanel
-            brands={diagnosticBrands}
-            onNavigate={onNavigate}
-            onApplyToScanner={handleApplyPhotoToScanner}
-            title="AI Serial Plate & Equipment Photo Auto-Fill"
-            subtitle="Snap a commercial washer/dryer front or rear serial plate. Gemini Vision extracts brand, model, estimated age, condition, and visible wear — then click Load Into Scanner to populate the residual calculator below."
-            compact
-          />
-        )}
-
-        {/* Interactive Fleet Bank Scanner */}
+        {/* SECTION 01 — INSTANT OEM SERIAL-NUMBER & DATA-PLATE DECODER */}
         <section
-          aria-labelledby="scanner-calculator-heading"
-          className="rounded-xl bg-[#0A1628] border border-slate-800 p-6 sm:p-8 space-y-6"
+          id="serial-decoder-section"
+          className="rounded-xl bg-[#0A1628] border border-slate-800 p-5 sm:p-7 space-y-6"
         >
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-4 border-b border-slate-800">
-            <div>
-              <h2 id="scanner-calculator-heading" className="text-xl font-bold text-white">
-                01. Live Machine Bank Residual &amp; Retool Appraiser
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-800 pb-4">
+            <div className="space-y-1">
+              <div className="flex items-center gap-2 text-xs font-mono uppercase tracking-wider text-[#2BB5B2]">
+                <ScanBarcode className="w-4 h-4" aria-hidden="true" />
+                <span>Instant Offline Verification · Zero Sign-In Required</span>
+              </div>
+              <h2 className="text-xl font-bold text-white">
+                01. OEM Serial-Number &amp; Rating-Plate Date Decoder
               </h2>
-              <p className="text-sm text-slate-400">
-                Active baseline: <span className="text-slate-200 font-medium">{selectedModelLabel}</span>
-              </p>
             </div>
-            <div className="text-xs text-slate-400 font-mono tabular-nums">
-              5-Yr Curve: {Math.round(appraisal.profile.residualAt5 * 100)}% · 10-Yr Curve:{' '}
-              {Math.round(appraisal.profile.residualAt10 * 100)}% · Salvage Floor: 12%
+            <button
+              type="button"
+              onClick={() => setShowPhotoScanner((prev) => !prev)}
+              className="min-h-[40px] px-3.5 py-2 rounded-lg bg-slate-900 border border-slate-700 hover:border-[#C8A661] text-xs font-semibold text-slate-200 inline-flex items-center gap-2 whitespace-nowrap shrink-0"
+            >
+              <Camera className="w-3.5 h-3.5 text-[#C8A661]" aria-hidden="true" />
+              <span>{showPhotoScanner ? 'Close AI Photo Scanner' : 'Or Snap Data Plate Photo'}</span>
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-12 gap-4">
+            <label className="md:col-span-3 block space-y-1.5">
+              <span className="text-xs font-medium text-slate-300">Manufacturer</span>
+              <select
+                value={serialBrand}
+                onChange={(e) => setSerialBrand(e.target.value as SerialDecoderBrandId)}
+                className="w-full min-h-[46px] rounded-lg bg-[#07101F] border border-slate-700 px-3 py-2.5 text-sm text-white focus:outline-none focus:border-[#C8A661]"
+              >
+                {SERIAL_BRAND_OPTIONS.map((opt) => (
+                  <option key={opt.id} value={opt.id}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="md:col-span-6 block space-y-1.5">
+              <span className="text-xs font-medium text-slate-300">
+                Serial Number or Rating-Plate Date Stamp
+              </span>
+              <input
+                type="text"
+                value={serialInput}
+                onChange={(e) => setSerialInput(e.target.value)}
+                placeholder="e.g., 2110003250, W1.482910, C31410294, or MFG DATE: 04/2019"
+                className="w-full min-h-[46px] rounded-lg bg-[#07101F] border border-slate-700 px-3.5 py-2.5 font-mono text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-[#C8A661]"
+              />
+            </label>
+
+            <label className="md:col-span-3 block space-y-1.5">
+              <span className="text-xs font-medium text-slate-300">Model Hint (Optional)</span>
+              <input
+                type="text"
+                value={serialModelHint}
+                onChange={(e) => setSerialModelHint(e.target.value)}
+                placeholder="e.g., SC40, T-600, MHN33"
+                className="w-full min-h-[46px] rounded-lg bg-[#07101F] border border-slate-700 px-3.5 py-2.5 font-mono text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-[#C8A661]"
+              />
+            </label>
+          </div>
+
+          {/* 1-click sample format testers */}
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-slate-400">
+            <span className="font-mono uppercase tracking-wider text-[11px] text-slate-500">
+              Test real formats:
+            </span>
+            {SERIAL_SAMPLE_PRESETS.map((preset) => (
+              <button
+                key={preset.label}
+                type="button"
+                onClick={() => {
+                  setSerialBrand(preset.brandId);
+                  setSerialInput(preset.serial);
+                  setSerialModelHint(preset.modelHint);
+                }}
+                className="font-mono text-[#E5C989] hover:text-white underline underline-offset-4 decoration-slate-700 hover:decoration-[#C8A661] transition-colors"
+              >
+                {preset.label}
+              </button>
+            ))}
+            {serialInput && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSerialInput('');
+                  setSerialModelHint('');
+                }}
+                className="text-slate-500 hover:text-slate-200 ml-auto"
+              >
+                Clear
+              </button>
+            )}
+          </div>
+
+          {/* Live Deterministic Decode Output */}
+          {serialDecode && (
+            <div
+              className={`rounded-xl border p-5 space-y-4 ${
+                serialDecode.status === 'exact'
+                  ? 'bg-emerald-950/20 border-emerald-500/40'
+                  : serialDecode.status === 'decade_candidate'
+                    ? 'bg-sky-950/20 border-sky-500/40'
+                    : serialDecode.status === 'factory_lookup_required'
+                      ? 'bg-amber-950/20 border-amber-500/45'
+                      : 'bg-[#07101F] border-slate-700'
+              }`}
+            >
+              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                <div className="space-y-1">
+                  <div className="flex flex-wrap items-center gap-2.5 text-xs font-mono uppercase tracking-wider">
+                    <span
+                      className={
+                        serialDecode.status === 'exact'
+                          ? 'text-emerald-300 font-bold'
+                          : serialDecode.status === 'factory_lookup_required'
+                            ? 'text-amber-300 font-bold'
+                            : 'text-[#E5C989] font-bold'
+                      }
+                    >
+                      {serialDecode.status === 'exact'
+                        ? 'VERIFIED OEM BUILD DATE'
+                        : serialDecode.status === 'decade_candidate'
+                          ? '1-DIGIT YEAR CODE — CONFIRM DECADE'
+                          : serialDecode.status === 'factory_lookup_required'
+                            ? 'FACTORY BUILD LOG REQUIRED (ZERO GUESSING)'
+                            : 'UNRECOGNIZED SERIAL PATTERN'}
+                    </span>
+                    <span className="text-slate-500">·</span>
+                    <span className="text-slate-300">{serialDecode.brandMatched}</span>
+                    {serialDecode.normalizedSerial && (
+                      <>
+                        <span className="text-slate-500">·</span>
+                        <span className="text-white">S/N {serialDecode.normalizedSerial}</span>
+                      </>
+                    )}
+                  </div>
+
+                  <div className="text-xl sm:text-2xl font-extrabold text-white tabular-nums">
+                    {resolvedDecodedAge ? (
+                      <>
+                        Manufactured {resolvedDecodedAge.label}{' '}
+                        <span className="text-[#C8A661]">
+                          ({resolvedDecodedAge.ageYears.toFixed(1)} yrs old)
+                        </span>
+                      </>
+                    ) : (
+                      serialDecode.manufactureLabel
+                    )}
+                  </div>
+                </div>
+
+                {resolvedDecodedAge && (
+                  <button
+                    type="button"
+                    onClick={handleApplyDecodedSerialToBank}
+                    className="min-h-[44px] px-4 py-2.5 rounded-lg bg-[#C8A661] hover:bg-[#d8b873] text-[#07101F] text-sm font-extrabold inline-flex items-center gap-2 whitespace-nowrap shrink-0"
+                  >
+                    <ShieldCheck className="w-4 h-4" aria-hidden="true" />
+                    <span>Load Verified Age Into Bank Appraiser</span>
+                  </button>
+                )}
+
+                {serialDecode.factoryLookupMailto && (
+                  <a
+                    href={serialDecode.factoryLookupMailto}
+                    className="min-h-[44px] px-4 py-2.5 rounded-lg bg-[#C8A661] hover:bg-[#d8b873] text-[#07101F] text-sm font-extrabold inline-flex items-center gap-2 whitespace-nowrap shrink-0"
+                  >
+                    <Mail className="w-4 h-4" aria-hidden="true" />
+                    <span>{serialDecode.factoryLookupLabel || 'Email Factory Parts Lookup'}</span>
+                    <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+                  </a>
+                )}
+              </div>
+
+              {/* Decade confirmation buttons when OEM uses a repeating 1-digit year code */}
+              {serialDecode.status === 'decade_candidate' && serialDecode.candidateYears.length > 0 && (
+                <div className="flex flex-wrap items-center gap-2.5 pt-1">
+                  <span className="text-xs font-medium text-slate-300">
+                    Select machine generation decade:
+                  </span>
+                  {serialDecode.candidateYears.map((yr) => {
+                    const active = selectedCandidateYear === yr;
+                    return (
+                      <button
+                        key={yr}
+                        type="button"
+                        onClick={() => setSelectedCandidateYear(yr)}
+                        className={`min-h-[38px] px-3.5 py-1.5 rounded-lg font-mono text-xs font-bold border transition-colors ${
+                          active
+                            ? 'bg-[#C8A661] text-[#07101F] border-[#C8A661]'
+                            : 'bg-[#07101F] text-slate-200 border-slate-700 hover:border-slate-500'
+                        }`}
+                      >
+                        {yr} ({computeExactAgeFromYearMonth(yr, serialDecode.manufactureMonth).toFixed(1)} yrs)
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              <p className="text-sm text-slate-300 leading-relaxed">{serialDecode.decodingRule}</p>
+
+              {serialDecode.fieldCheckTips.length > 0 && (
+                <div className="rounded-lg bg-[#07101F]/80 border border-slate-800 p-3.5 space-y-1.5">
+                  <div className="text-[11px] font-mono uppercase tracking-wider text-slate-400">
+                    On-Site Physical Verification Checks
+                  </div>
+                  <ul className="space-y-1 text-xs text-slate-300 list-disc pl-4">
+                    {serialDecode.fieldCheckTips.map((tip, idx) => (
+                      <li key={idx}>{tip}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Collapsible Gemini Vision Plate & Component Photo Scanner */}
+          {showPhotoScanner && (
+            <div className="pt-2">
+              <PhotoDiagnosisPanel
+                brands={diagnosticBrands}
+                onNavigate={onNavigate}
+                onApplyToScanner={handleApplyPhotoToScanner}
+                onPrefillFixOrReplace={() => onNavigate('/equipment-diagnostics')}
+                title="AI Serial-Plate, Display & Component Photo Scanner"
+                subtitle="Snap a rating plate, LED fault display, or bearing/belt wear photo. Gemini Vision extracts model + serial text and automatically runs our deterministic OEM serial decoder to override age guesses."
+                compact
+              />
+            </div>
+          )}
+        </section>
+
+        {/* SECTION 02 — LIVE MACHINE BANK APPRAISER + SELLER AGE-CLAIM CHECK */}
+        <section
+          id="bank-appraiser-section"
+          className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start"
+        >
+          <div className="lg:col-span-7 rounded-xl bg-[#0A1628] border border-slate-800 p-5 sm:p-7 space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-4">
+              <div>
+                <h2 className="text-xl font-bold text-white">02. Live Machine Bank Appraiser</h2>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  Appraise one bank at a time, then add it to your multi-brand Store Floor Manifest.
+                </p>
+              </div>
+              {bankSerialVerified && (
+                <span className="inline-flex items-center gap-1.5 text-xs font-mono text-emerald-300">
+                  <ShieldCheck className="w-4 h-4" aria-hidden="true" />
+                  <span>Serial Verified{bankManufactureLabel ? ` · ${bankManufactureLabel}` : ''}</span>
+                </span>
+              )}
+            </div>
+
+            {bankAddedNotice && (
+              <div
+                role="status"
+                className="rounded-lg bg-emerald-950/35 border border-emerald-500/40 px-4 py-2.5 text-xs font-medium text-emerald-200 flex items-center justify-between gap-3"
+              >
+                <span className="flex items-center gap-2">
+                  <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  <span>{bankAddedNotice}</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setBankAddedNotice(null)}
+                  className="text-emerald-300/80 hover:text-white text-xs"
+                >
+                  Dismiss
+                </button>
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-4">
+              <label className="sm:col-span-8 block space-y-1.5">
+                <span className="text-xs font-medium text-slate-300">Bank / Model Label</span>
+                <input
+                  type="text"
+                  value={selectedModelLabel}
+                  onChange={(e) => setSelectedModelLabel(e.target.value)}
+                  className="w-full min-h-[44px] rounded-lg bg-[#07101F] border border-slate-700 px-3 py-2 text-sm text-white focus:outline-none focus:border-[#C8A661]"
+                />
+              </label>
+
+              <label className="sm:col-span-4 block space-y-1.5">
+                <span className="text-xs font-medium text-slate-300">Equipment Type</span>
+                <select
+                  value={bankMachineType}
+                  onChange={(e) => setBankMachineType(e.target.value as FleetMachineCategory)}
+                  className="w-full min-h-[44px] rounded-lg bg-[#07101F] border border-slate-700 px-3 py-2 text-sm text-white focus:outline-none focus:border-[#C8A661]"
+                >
+                  <option value="washer">Commercial Washer</option>
+                  <option value="stack">Stack Dryer (2-Pocket)</option>
+                  <option value="dryer">Single-Pocket Dryer</option>
+                  <option value="ancillary">Water Heater / Payment / Changer</option>
+                </select>
+              </label>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <label className="block space-y-1.5">
+                <span className="text-xs font-medium text-slate-300">OEM Brand Curve</span>
+                <select
+                  value={selectedBrand}
+                  onChange={(e) => setSelectedBrand(e.target.value as EquipmentBrandId)}
+                  className="w-full min-h-[44px] rounded-lg bg-[#07101F] border border-slate-700 px-3 py-2 text-sm text-white focus:outline-none focus:border-[#C8A661]"
+                >
+                  {EQUIPMENT_BRAND_ORDER.map((id) => {
+                    const p = EQUIPMENT_BRAND_PROFILES[id];
+                    return (
+                      <option key={id} value={id}>
+                        {p.label} (5yr {Math.round(p.residualAt5 * 100)}% / 10yr{' '}
+                        {Math.round(p.residualAt10 * 100)}%)
+                      </option>
+                    );
+                  })}
+                </select>
+              </label>
+
+              <label className="block space-y-1.5">
+                <span className="text-xs font-medium text-slate-300">Physical Condition</span>
+                <select
+                  value={condition}
+                  onChange={(e) => setCondition(e.target.value as EquipmentConditionId)}
+                  className="w-full min-h-[44px] rounded-lg bg-[#07101F] border border-slate-700 px-3 py-2 text-sm text-white focus:outline-none focus:border-[#C8A661]"
+                >
+                  {(Object.keys(EQUIPMENT_CONDITION_META) as EquipmentConditionId[]).map((cid) => (
+                    <option key={cid} value={cid}>
+                      {EQUIPMENT_CONDITION_META[cid].label} (
+                      {Math.round(EQUIPMENT_CONDITION_META[cid].multiplier * 100)}% FMV)
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <label className="block space-y-1.5">
+                <span className="text-xs font-medium text-slate-300">
+                  Est. New Unit Cost ($)
+                </span>
+                <input
+                  type="number"
+                  min={500}
+                  max={120000}
+                  step={100}
+                  value={unitReplacementCost}
+                  onChange={(e) => setUnitReplacementCost(Number(e.target.value) || 0)}
+                  className="w-full min-h-[44px] rounded-lg bg-[#07101F] border border-slate-700 px-3 py-2 font-mono tabular-nums text-sm text-white focus:outline-none focus:border-[#C8A661]"
+                />
+              </label>
+
+              <label className="block space-y-1.5">
+                <span className="text-xs font-medium text-slate-300">Machines in Bank</span>
+                <input
+                  type="number"
+                  min={1}
+                  max={250}
+                  value={quantity}
+                  onChange={(e) => setQuantity(Math.max(1, Number(e.target.value) || 1))}
+                  className="w-full min-h-[44px] rounded-lg bg-[#07101F] border border-slate-700 px-3 py-2 font-mono tabular-nums text-sm text-white focus:outline-none focus:border-[#C8A661]"
+                />
+              </label>
+
+              <label className="block space-y-1.5">
+                <span className="text-xs font-medium text-slate-300">
+                  Seller Claimed Age (Opt.)
+                </span>
+                <input
+                  type="number"
+                  min={0}
+                  max={25}
+                  step={0.5}
+                  value={bankSellerClaimedAge}
+                  onChange={(e) => setBankSellerClaimedAge(e.target.value)}
+                  placeholder="e.g., 4"
+                  className="w-full min-h-[44px] rounded-lg bg-[#07101F] border border-slate-700 px-3 py-2 font-mono tabular-nums text-sm text-white placeholder:text-slate-600 focus:outline-none focus:border-[#C8A661]"
+                />
+              </label>
+            </div>
+
+            <div className="space-y-2 pt-1">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-medium text-slate-300">
+                  Verified / Installed Machine Age
+                </span>
+                <span className="font-mono tabular-nums text-[#E5C989] font-bold">
+                  {bankAppraisal.safeAge.toFixed(1)} yrs · {bankAppraisal.profile.usefulLife}-yr OEM
+                  useful life
+                </span>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={22}
+                step={0.5}
+                value={ageYears}
+                onChange={(e) => {
+                  setAgeYears(Number(e.target.value));
+                  setBankSerialVerified(false);
+                }}
+                aria-label="Installed machine age in years"
+                className="w-full accent-[#C8A661] cursor-pointer"
+              />
+              <div className="flex justify-between text-[11px] font-mono text-slate-500">
+                <span>0 yrs (New)</span>
+                <span>5 yrs</span>
+                <span>10 yrs</span>
+                <span>15 yrs</span>
+                <span>22 yrs</span>
+              </div>
+            </div>
+
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2 border-t border-slate-800">
+              <p className="text-[11px] text-slate-400">
+                Unit prices are estimated 2025/2026 commercial benchmarks, not binding distributor
+                quotes.
+              </p>
+              <button
+                type="button"
+                onClick={handleAddBankToFloor}
+                className="min-h-[46px] px-5 py-2.5 rounded-lg bg-[#C8A661] hover:bg-[#d8b873] text-[#07101F] text-sm font-extrabold inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0"
+              >
+                <Plus className="w-4 h-4" aria-hidden="true" />
+                <span>Add Bank to Store Floor Manifest</span>
+              </button>
             </div>
           </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-            {/* Controls */}
-            <div className="lg:col-span-6 space-y-5">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <label className="block space-y-1.5">
-                  <span className="text-xs font-medium text-slate-300">Manufacturer Curve</span>
-                  <select
-                    value={selectedBrand}
-                    onChange={(e) => {
-                      const next = e.target.value as EquipmentBrandId;
-                      setSelectedBrand(next);
-                      setSelectedModelLabel(`${EQUIPMENT_BRAND_PROFILES[next].label} Custom Bank`);
-                    }}
-                    className="w-full rounded-lg bg-[#07101F] border border-slate-700 px-3 py-2.5 text-sm text-white focus:outline-none focus:border-[#C8A661]"
-                  >
-                    {EQUIPMENT_BRAND_ORDER.map((brandId) => (
-                      <option key={brandId} value={brandId}>
-                        {EQUIPMENT_BRAND_PROFILES[brandId].label} ({EQUIPMENT_BRAND_PROFILES[brandId].usefulLife}-yr life)
-                      </option>
-                    ))}
-                  </select>
-                </label>
-
-                <label className="block space-y-1.5">
-                  <span className="text-xs font-medium text-slate-300">Physical Condition</span>
-                  <select
-                    value={condition}
-                    onChange={(e) => setCondition(e.target.value as EquipmentConditionId)}
-                    className="w-full rounded-lg bg-[#07101F] border border-slate-700 px-3 py-2.5 text-sm text-white focus:outline-none focus:border-[#C8A661]"
-                  >
-                    {Object.values(EQUIPMENT_CONDITION_META).map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.label} ({c.multiplier.toFixed(2)}x)
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <label className="block space-y-1.5">
-                  <span className="text-xs font-medium text-slate-300">
-                    New Unit Replacement Cost ($)
-                  </span>
-                  <input
-                    type="number"
-                    min={500}
-                    max={65000}
-                    step={100}
-                    value={unitReplacementCost}
-                    onChange={(e) => setUnitReplacementCost(Number(e.target.value) || 0)}
-                    className="w-full rounded-lg bg-[#07101F] border border-slate-700 px-3 py-2.5 text-sm font-mono tabular-nums text-white focus:outline-none focus:border-[#C8A661]"
-                  />
-                </label>
-
-                <label className="block space-y-1.5">
-                  <span className="text-xs font-medium text-slate-300">Machine Count in Bank</span>
-                  <input
-                    type="number"
-                    min={1}
-                    max={200}
-                    step={1}
-                    value={quantity}
-                    onChange={(e) => setQuantity(Number(e.target.value) || 1)}
-                    className="w-full rounded-lg bg-[#07101F] border border-slate-700 px-3 py-2.5 text-sm font-mono tabular-nums text-white focus:outline-none focus:border-[#C8A661]"
-                  />
-                </label>
-              </div>
-
-              <div className="space-y-2">
-                <div className="flex items-center justify-between text-xs">
-                  <label htmlFor="scanner-age-slider" className="font-medium text-slate-300">
-                    Installed Serial / Fleet Age
-                  </label>
-                  <span className="font-mono tabular-nums text-[#E5C989] font-semibold">
-                    {appraisal.safeAge} {appraisal.safeAge === 1 ? 'year' : 'years'} old
-                  </span>
+          {/* Right: Single-Bank Live Appraisal Readout */}
+          <div className="lg:col-span-5 rounded-xl bg-[#0A1628] border border-slate-800 p-5 sm:p-7 space-y-5">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <div className="text-xs font-mono uppercase tracking-wider text-slate-400">
+                  Depreciated Bank FMV ({bankAppraisal.safeQty} Units)
                 </div>
-                <input
-                  id="scanner-age-slider"
-                  type="range"
-                  min={0}
-                  max={22}
-                  step={1}
-                  value={appraisal.safeAge}
-                  onChange={(e) => setAgeYears(Number(e.target.value))}
-                  className="w-full accent-[#C8A661]"
-                />
-                <div className="flex justify-between text-[11px] font-mono tabular-nums text-slate-500">
-                  <span>New (0 yr)</span>
-                  <span>5 yrs</span>
-                  <span>10 yrs</span>
-                  <span>15 yrs</span>
-                  <span>22 yrs</span>
+                <div className="text-3xl sm:text-4xl font-extrabold font-mono tabular-nums text-[#C8A661] mt-1">
+                  {formatUsd(bankAppraisal.fmvBank)}
+                </div>
+                <div className="text-xs text-slate-400 font-mono tabular-nums mt-1">
+                  {formatUsd(bankAppraisal.fmvUnit)} / unit · {bankAppraisal.residualPct}% residual
                 </div>
               </div>
-
-              <p className="text-xs text-slate-400 leading-relaxed">
-                {appraisal.conditionMeta.detail}
-              </p>
+              <div className="text-right">
+                <div className="text-xs font-mono uppercase tracking-wider text-slate-400">
+                  Est. Replacement
+                </div>
+                <div className="text-lg font-bold font-mono tabular-nums text-white mt-1">
+                  {formatUsd(bankAppraisal.totalReplacement)}
+                </div>
+              </div>
             </div>
 
-            {/* Appraisal Readout */}
-            <div className="lg:col-span-6 space-y-4">
-              <div className="grid grid-cols-2 gap-4">
-                <div className="p-4 rounded-lg bg-[#07101F] border border-slate-800 space-y-1">
-                  <div className="text-xs text-slate-400">Depreciated Bank FMV</div>
-                  <div className="text-2xl sm:text-3xl font-extrabold font-mono tabular-nums text-[#E5C989]">
-                    {formatUsd(appraisal.totalFmv)}
-                  </div>
-                  <div className="text-xs text-slate-400 font-mono tabular-nums">
-                    {formatUsd(appraisal.singleUnitFmv)} / unit ({appraisal.effectiveResidualPct}% of new)
-                  </div>
+            {/* Instant single-bank Seller Age-Claim Discrepancy Callout */}
+            {bankAppraisal.claimedBankFmv !== null && bankAppraisal.claimedOverstatement > 0 && (
+              <div className="rounded-lg bg-red-950/35 border border-red-500/45 p-3.5 space-y-1">
+                <div className="flex items-center gap-2 text-xs font-bold text-red-200">
+                  <AlertTriangle className="w-4 h-4 text-red-400 shrink-0" aria-hidden="true" />
+                  <span>
+                    Seller Age-Claim Gap (+{bankAppraisal.claimedAgeGap.toFixed(1)} yrs older)
+                  </span>
                 </div>
+                <p className="text-xs text-slate-200 font-mono tabular-nums">
+                  Claimed FMV {formatUsd(bankAppraisal.claimedBankFmv)} vs. Verified{' '}
+                  {formatUsd(bankAppraisal.fmvBank)} ={' '}
+                  <span className="text-red-300 font-bold">
+                    {formatUsd(bankAppraisal.claimedOverstatement)} overstated
+                  </span>
+                  .
+                </p>
+              </div>
+            )}
 
-                <div className="p-4 rounded-lg bg-[#07101F] border border-slate-800 space-y-1">
-                  <div className="text-xs text-slate-400">New Replacement Cost</div>
-                  <div className="text-2xl sm:text-3xl font-extrabold font-mono tabular-nums text-white">
-                    {formatUsd(appraisal.totalReplacement)}
-                  </div>
-                  <div className="text-xs text-slate-400 font-mono tabular-nums">
-                    {appraisal.safeQty} units × {formatUsd(appraisal.safeUnitCost)}
-                  </div>
-                </div>
-
-                <div className="p-4 rounded-lg bg-[#07101F] border border-slate-800 space-y-1">
-                  <div className="text-xs text-slate-400">Remaining Useful Life</div>
-                  <div className="text-xl font-bold font-mono tabular-nums text-white">
-                    {appraisal.remainingLife} yrs
-                  </div>
-                  <div className="text-xs text-slate-400 font-mono tabular-nums">
-                    {appraisal.profile.usefulLife}-yr commercial benchmark
-                  </div>
-                </div>
-
-                <div className="p-4 rounded-lg bg-[#07101F] border border-slate-800 space-y-1">
-                  <div className="text-xs text-slate-400">5-Year Retool CapEx Reserve</div>
-                  <div
-                    className={`text-xl font-bold font-mono tabular-nums ${
-                      appraisal.fiveYearRetoolReserve > 0 ? 'text-amber-300' : 'text-emerald-300'
-                    }`}
-                  >
-                    {formatUsd(appraisal.fiveYearRetoolReserve)}
-                  </div>
-                  <div className="text-xs text-slate-400 font-mono tabular-nums">
-                    Est. parts/maint: {formatUsd(appraisal.annualMaintenance)}/yr
-                  </div>
+            <div className="grid grid-cols-3 gap-3 pt-1">
+              <div className="rounded-lg bg-[#07101F] border border-slate-800 p-3">
+                <div className="text-[11px] text-slate-400">Rem. Life</div>
+                <div className="text-base font-bold font-mono tabular-nums text-white mt-0.5">
+                  {bankAppraisal.remainingUsefulLife.toFixed(1)} yrs
                 </div>
               </div>
+              <div className="rounded-lg bg-[#07101F] border border-slate-800 p-3">
+                <div className="text-[11px] text-slate-400">5-Yr Retool</div>
+                <div
+                  className={`text-base font-bold font-mono tabular-nums mt-0.5 ${
+                    bankAppraisal.retool5YrReserve > 0 ? 'text-amber-300' : 'text-emerald-300'
+                  }`}
+                >
+                  {formatUsd(bankAppraisal.retool5YrReserve)}
+                </div>
+              </div>
+              <div className="rounded-lg bg-[#07101F] border border-slate-800 p-3">
+                <div className="text-[11px] text-slate-400">Est. Maint/Yr</div>
+                <div className="text-base font-bold font-mono tabular-nums text-white mt-0.5">
+                  {formatUsd(bankAppraisal.annualMaintBank)}
+                </div>
+              </div>
+            </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-3 pt-2 text-xs text-slate-300">
-                <span>Need turnkey retool financing or distributor fleet pricing?</span>
+            {/* Piecewise OEM Residual Curve Reference */}
+            <div className="rounded-lg bg-[#07101F] border border-slate-800 p-4 space-y-2.5">
+              <div className="text-[11px] font-mono uppercase tracking-wider text-slate-400">
+                {bankAppraisal.profile.label} Piecewise Residual Benchmarks
+              </div>
+              <div className="grid grid-cols-4 gap-2 text-center font-mono tabular-nums">
+                <div>
+                  <div className="text-[10px] text-slate-500">Yr 0</div>
+                  <div className="text-xs font-bold text-white">100%</div>
+                </div>
+                <div>
+                  <div className="text-[10px] text-slate-500">Yr 5</div>
+                  <div className="text-xs font-bold text-[#E5C989]">
+                    {Math.round(bankAppraisal.profile.residualAt5 * 100)}%
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[10px] text-slate-500">Yr 10</div>
+                  <div className="text-xs font-bold text-[#2BB5B2]">
+                    {Math.round(bankAppraisal.profile.residualAt10 * 100)}%
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[10px] text-slate-500">
+                    Yr {bankAppraisal.profile.usefulLife}+
+                  </div>
+                  <div className="text-xs font-bold text-slate-400">12% floor</div>
+                </div>
+              </div>
+              <p className="text-[11px] text-slate-400 leading-relaxed">
+                No double-counting: on profitable stores, depreciated FMV sits inside SDE ×
+                Multiple. On turnaround deals, FMV + leasehold buildout sets the asset floor.
+              </p>
+            </div>
+          </div>
+        </section>
+
+        {/* SECTION 03 — MULTI-BANK STORE FLOOR MANIFEST, SELLER AUDIT & 5-YEAR CLIFF */}
+        <section
+          id="floor-manifest-section"
+          className="rounded-xl bg-[#0A1628] border border-[#C8A661]/35 p-5 sm:p-7 space-y-6"
+        >
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-slate-800 pb-4">
+            <div className="space-y-1">
+              <div className="flex items-center gap-2 text-xs font-mono uppercase tracking-wider text-[#C8A661]">
+                <Layers className="w-4 h-4" aria-hidden="true" />
+                <span>Mixed-Brand Store Floor Walk · Saved Locally in Browser</span>
+              </div>
+              <h2 className="text-xl font-bold text-white">
+                03. Store Floor Manifest, Seller Age-Claim Audit &amp; 5-Year Cliff
+              </h2>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2.5">
+              <button
+                type="button"
+                onClick={handleLoadSampleFloor}
+                className="min-h-[40px] px-3.5 py-2 rounded-lg bg-slate-900 border border-slate-700 hover:border-[#C8A661] text-xs font-semibold text-[#E5C989] whitespace-nowrap shrink-0"
+              >
+                Load Sample 42-Machine Mixed Floor
+              </button>
+              {floorBanks.length > 0 && (
                 <button
                   type="button"
-                  onClick={() => onNavigate('/funding')}
-                  className="text-[#2BB5B2] hover:text-white font-semibold inline-flex items-center gap-1 whitespace-nowrap shrink-0"
+                  onClick={() => setFloorBanks([])}
+                  className="min-h-[40px] px-3 py-2 rounded-lg border border-slate-800 hover:border-red-500/50 text-xs font-medium text-slate-400 hover:text-red-300"
                 >
-                  <span>Request Commercial Equipment Quote</span>
-                  <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                  Clear Floor
+                </button>
+              )}
+            </div>
+          </div>
+
+          {floorManifest.bankCount === 0 ? (
+            <div className="rounded-xl border border-dashed border-slate-700 bg-[#07101F]/70 p-8 text-center space-y-3">
+              <p className="text-sm font-semibold text-white">
+                No machine banks on your floor manifest yet.
+              </p>
+              <p className="text-xs text-slate-400 max-w-xl mx-auto">
+                Decode a serial plate above and click{' '}
+                <strong className="text-slate-200">Add Bank to Store Floor Manifest</strong>, or
+                load our 42-machine mixed-brand floor walk to see the cost-weighted fleet age,
+                seller age-claim audit, and 5-year depreciation cliff in action.
+              </p>
+              <div className="pt-1">
+                <button
+                  type="button"
+                  onClick={handleLoadSampleFloor}
+                  className="min-h-[42px] px-4 py-2 rounded-lg bg-[#C8A661] hover:bg-[#d8b873] text-[#07101F] text-xs font-extrabold"
+                >
+                  Load Sample 42-Machine Mixed Floor
                 </button>
               </div>
             </div>
+          ) : (
+            <div className="space-y-6">
+              {/* Deal Reference + Buildout Floor + Seller Advertised Age Controls */}
+              <div className="grid grid-cols-1 md:grid-cols-12 gap-4">
+                <label className="md:col-span-5 block space-y-1.5">
+                  <span className="text-xs font-medium text-slate-300">
+                    Store / Deal Reference (for Schedule A CSV &amp; BOV)
+                  </span>
+                  <input
+                    type="text"
+                    value={storeLabel}
+                    onChange={(e) => setStoreLabel(e.target.value)}
+                    placeholder="e.g., Main St Coin Laundry — Fort Smith, AR"
+                    className="w-full min-h-[44px] rounded-lg bg-[#07101F] border border-slate-700 px-3 py-2 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-[#C8A661]"
+                  />
+                </label>
+
+                <label className="md:col-span-4 block space-y-1.5">
+                  <span className="text-xs font-medium text-slate-300">
+                    Leasehold Infrastructure Buildout Floor ($)
+                  </span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={1_500_000}
+                    step={5000}
+                    value={infrastructureBuildout}
+                    onChange={(e) =>
+                      setInfrastructureBuildout(Math.max(0, Number(e.target.value) || 0))
+                    }
+                    className="w-full min-h-[44px] rounded-lg bg-[#07101F] border border-slate-700 px-3 py-2 font-mono tabular-nums text-sm text-white focus:outline-none focus:border-[#C8A661]"
+                  />
+                </label>
+
+                <label className="md:col-span-3 block space-y-1.5">
+                  <span className="text-xs font-medium text-slate-300">
+                    Seller Claimed Fleet Age (yrs)
+                  </span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={25}
+                    step={0.5}
+                    value={floorSellerClaimedAge}
+                    onChange={(e) => setFloorSellerClaimedAge(e.target.value)}
+                    placeholder="e.g., 5"
+                    className="w-full min-h-[44px] rounded-lg bg-[#07101F] border border-slate-700 px-3 py-2 font-mono tabular-nums text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-[#C8A661]"
+                  />
+                </label>
+              </div>
+
+              {/* Combined Floor KPI Grid */}
+              <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
+                <div className="rounded-lg bg-[#07101F] border border-slate-800 p-4">
+                  <div className="text-[11px] font-mono uppercase tracking-wider text-slate-400">
+                    Depreciated Fleet FMV
+                  </div>
+                  <div className="text-2xl font-extrabold font-mono tabular-nums text-[#C8A661] mt-1">
+                    {formatUsd(floorManifest.depreciatedEquipmentFmv)}
+                  </div>
+                  <div className="text-[11px] font-mono text-slate-400 mt-0.5">
+                    {floorManifest.blendedResidualPct}% of{' '}
+                    {formatUsd(floorManifest.totalReplacementCost)} est.
+                  </div>
+                </div>
+
+                <div className="rounded-lg bg-[#07101F] border border-slate-800 p-4">
+                  <div className="text-[11px] font-mono uppercase tracking-wider text-slate-400">
+                    Total Asset Floor
+                  </div>
+                  <div className="text-2xl font-extrabold font-mono tabular-nums text-white mt-1">
+                    {formatUsd(floorManifest.assetFloorValue)}
+                  </div>
+                  <div className="text-[11px] font-mono text-slate-400 mt-0.5">
+                    FMV + {formatUsd(floorManifest.infrastructureBuildoutValue)} buildout
+                  </div>
+                </div>
+
+                <div className="rounded-lg bg-[#07101F] border border-slate-800 p-4">
+                  <div className="text-[11px] font-mono uppercase tracking-wider text-slate-400">
+                    Cost-Weighted Age
+                  </div>
+                  <div className="text-2xl font-extrabold font-mono tabular-nums text-white mt-1">
+                    {floorManifest.costWeightedAvgAgeYears.toFixed(1)} yrs
+                  </div>
+                  <div className="text-[11px] font-mono text-emerald-300 mt-0.5">
+                    {floorManifest.serialVerifiedPct}% serial-verified ({floorManifest.totalMachines}{' '}
+                    machines)
+                  </div>
+                </div>
+
+                <div className="rounded-lg bg-[#07101F] border border-slate-800 p-4">
+                  <div className="text-[11px] font-mono uppercase tracking-wider text-slate-400">
+                    5-Yr Retool Liability
+                  </div>
+                  <div
+                    className={`text-2xl font-extrabold font-mono tabular-nums mt-1 ${
+                      floorManifest.fiveYearRetoolCapexLiability > 0
+                        ? 'text-amber-300'
+                        : 'text-emerald-300'
+                    }`}
+                  >
+                    {formatUsd(floorManifest.fiveYearRetoolCapexLiability)}
+                  </div>
+                  <div className="text-[11px] font-mono text-slate-400 mt-0.5">
+                    Rem. life: {floorManifest.costWeightedRemainingLifeYears.toFixed(1)} yrs
+                  </div>
+                </div>
+
+                <div className="col-span-2 lg:col-span-1 rounded-lg bg-[#07101F] border border-slate-800 p-4">
+                  <div className="text-[11px] font-mono uppercase tracking-wider text-slate-400">
+                    Est. Annual Maint
+                  </div>
+                  <div className="text-2xl font-extrabold font-mono tabular-nums text-white mt-1">
+                    {formatUsd(floorManifest.estimatedAnnualMaintenanceDollars)}
+                  </div>
+                  <div className="text-[11px] font-mono text-slate-400 mt-0.5">
+                    {floorManifest.totalWashers}W · {floorManifest.totalDryerPockets} dryer pockets
+                  </div>
+                </div>
+              </div>
+
+              {/* Seller Age-Claim Discrepancy ("Lie Detector") Alert */}
+              {floorManifest.ageDiscrepancy && (
+                <div
+                  className={`rounded-xl border p-5 space-y-3 ${
+                    floorManifest.ageDiscrepancy.severity === 'critical'
+                      ? 'bg-red-950/30 border-red-500/50'
+                      : floorManifest.ageDiscrepancy.severity === 'material'
+                        ? 'bg-amber-950/30 border-amber-500/45'
+                        : 'bg-emerald-950/20 border-emerald-500/35'
+                  }`}
+                >
+                  <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                    <div className="flex items-start gap-2.5">
+                      <AlertTriangle
+                        className={`w-5 h-5 shrink-0 mt-0.5 ${
+                          floorManifest.ageDiscrepancy.severity === 'critical'
+                            ? 'text-red-400'
+                            : floorManifest.ageDiscrepancy.severity === 'material'
+                              ? 'text-amber-400'
+                              : 'text-emerald-400'
+                        }`}
+                        aria-hidden="true"
+                      />
+                      <div>
+                        <div className="text-sm font-extrabold text-white">
+                          {floorManifest.ageDiscrepancy.headline}
+                        </div>
+                        <div className="text-xs text-slate-300 mt-1 font-mono tabular-nums">
+                          Claimed {floorManifest.ageDiscrepancy.sellerClaimedAvgAgeYears.toFixed(1)}{' '}
+                          yrs ({formatUsd(floorManifest.ageDiscrepancy.claimedFmvUsd)} implied FMV)
+                          vs. Verified{' '}
+                          {floorManifest.ageDiscrepancy.verifiedWeightedAvgAgeYears.toFixed(1)} yrs (
+                          {formatUsd(floorManifest.ageDiscrepancy.verifiedFmvUsd)} FMV)
+                          {floorManifest.ageDiscrepancy.addedRetoolCapexUsd > 0 &&
+                            ` · +${formatUsd(floorManifest.ageDiscrepancy.addedRetoolCapexUsd)} added 5-yr retool`}
+                        </div>
+                      </div>
+                    </div>
+
+                    {floorManifest.ageDiscrepancy.recommendedPriceAdjustmentUsd > 0 && (
+                      <div className="shrink-0 text-left lg:text-right">
+                        <div className="text-[11px] font-mono uppercase tracking-wider text-slate-400">
+                          Recommended LOI Price Credit
+                        </div>
+                        <div className="text-xl font-extrabold font-mono tabular-nums text-[#E5C989]">
+                          −{formatUsd(floorManifest.ageDiscrepancy.recommendedPriceAdjustmentUsd)}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* Multi-Bank Floor Table */}
+              <div className="overflow-x-auto rounded-lg border border-slate-800">
+                <table className="w-full text-left border-collapse min-w-[760px]">
+                  <thead>
+                    <tr className="border-b border-slate-800 bg-[#07101F] text-[11px] font-mono uppercase tracking-wider text-slate-400">
+                      <th className="py-3 px-4">Bank / Brand</th>
+                      <th className="py-3 px-3">Serial / Build Proof</th>
+                      <th className="py-3 px-3 text-center">Qty</th>
+                      <th className="py-3 px-3 text-right">Age / Cond.</th>
+                      <th className="py-3 px-3 text-right">Est. Repl.</th>
+                      <th className="py-3 px-3 text-right">Deprec. FMV</th>
+                      <th className="py-3 px-3 text-right">5-Yr Retool</th>
+                      <th className="py-3 px-3 text-right">Remove</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-800/80 text-sm">
+                    {floorManifest.banks.map((b) => (
+                      <tr key={b.entry.id} className="hover:bg-slate-800/30">
+                        <td className="py-3 px-4">
+                          <div className="font-semibold text-white">{b.entry.label}</div>
+                          <div className="text-xs text-slate-400">
+                            {b.brandProfile.label} · {b.entry.machineType}
+                            {b.entry.capacityLabel ? ` · ${b.entry.capacityLabel}` : ''}
+                          </div>
+                        </td>
+                        <td className="py-3 px-3 font-mono text-xs">
+                          {b.entry.serialVerified ? (
+                            <div className="text-emerald-300">
+                              <div>{b.entry.manufactureLabel || 'Serial Verified'}</div>
+                              {b.entry.serialNumber && (
+                                <div className="text-[11px] text-slate-400">
+                                  S/N {b.entry.serialNumber}
+                                </div>
+                              )}
+                            </div>
+                          ) : (
+                            <span className="text-slate-500">Manual estimate</span>
+                          )}
+                        </td>
+                        <td className="py-3 px-3">
+                          <div className="flex items-center justify-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => handleUpdateBankQty(b.entry.id, -1)}
+                              aria-label={`Decrease quantity for ${b.entry.label}`}
+                              className="w-7 h-7 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 flex items-center justify-center"
+                            >
+                              <Minus className="w-3.5 h-3.5" aria-hidden="true" />
+                            </button>
+                            <span className="w-7 text-center font-mono tabular-nums font-bold text-white">
+                              {b.entry.quantity}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => handleUpdateBankQty(b.entry.id, 1)}
+                              aria-label={`Increase quantity for ${b.entry.label}`}
+                              className="w-7 h-7 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 flex items-center justify-center"
+                            >
+                              <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                            </button>
+                          </div>
+                        </td>
+                        <td className="py-3 px-3 text-right font-mono tabular-nums">
+                          <div className="text-white">{b.entry.ageYears.toFixed(1)} yrs</div>
+                          <div className="text-[11px] text-slate-400 capitalize">
+                            {b.entry.condition}
+                          </div>
+                        </td>
+                        <td className="py-3 px-3 text-right font-mono tabular-nums text-slate-300">
+                          {formatUsd(b.replacementCost)}
+                        </td>
+                        <td className="py-3 px-3 text-right font-mono tabular-nums">
+                          <div className="font-bold text-[#C8A661]">
+                            {formatUsd(b.depreciatedFmv)}
+                          </div>
+                          <div className="text-[11px] text-slate-400">{b.residualPct}%</div>
+                        </td>
+                        <td className="py-3 px-3 text-right font-mono tabular-nums">
+                          <span
+                            className={
+                              b.fiveYearRetoolCapexLiability > 0
+                                ? 'text-amber-300 font-semibold'
+                                : 'text-slate-500'
+                            }
+                          >
+                            {formatUsd(b.fiveYearRetoolCapexLiability)}
+                          </span>
+                        </td>
+                        <td className="py-3 px-3 text-right">
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveBank(b.entry.id)}
+                            aria-label={`Remove ${b.entry.label}`}
+                            className="p-2 rounded text-slate-500 hover:text-red-400 hover:bg-red-950/30 transition-colors"
+                          >
+                            <Trash2 className="w-4 h-4" aria-hidden="true" />
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              {/* 5-Year Depreciation Cliff Forecast */}
+              <div className="rounded-xl bg-[#07101F] border border-slate-800 p-5 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <TrendingDown className="w-4 h-4 text-[#C8A661]" aria-hidden="true" />
+                    <h3 className="text-sm font-bold text-white">
+                      5-Year Fleet Depreciation Cliff &amp; Retool Reserve Forecast
+                    </h3>
+                  </div>
+                  <span className="text-xs font-mono text-slate-400">
+                    Projected FMV decay if zero machines are retooled
+                  </span>
+                </div>
+
+                <div className="space-y-2.5">
+                  {floorManifest.fiveYearForecast.map((pt) => (
+                    <div
+                      key={pt.yearOffset}
+                      className="grid grid-cols-12 items-center gap-3 text-xs font-mono tabular-nums"
+                    >
+                      <div className="col-span-2 sm:col-span-1 text-slate-300 font-semibold">
+                        {pt.label}
+                      </div>
+                      <div className="col-span-5 sm:col-span-6 h-3 rounded bg-slate-800/90 overflow-hidden">
+                        <svg
+                          viewBox="0 0 100 12"
+                          preserveAspectRatio="none"
+                          className="w-full h-full block"
+                          role="img"
+                          aria-label={`${pt.label} residual value ${pt.residualPctOfReplacement}%`}
+                        >
+                          <rect
+                            x="0"
+                            y="0"
+                            width={Math.max(4, Math.min(100, pt.residualPctOfReplacement))}
+                            height="12"
+                            rx="2"
+                            className={
+                              pt.residualPctOfReplacement <= 25
+                                ? 'fill-red-500/80'
+                                : pt.residualPctOfReplacement <= 45
+                                  ? 'fill-amber-400/85'
+                                  : 'fill-[#C8A661]'
+                            }
+                          />
+                        </svg>
+                      </div>
+                      <div className="col-span-3 sm:col-span-2 text-right font-bold text-white">
+                        {formatUsd(pt.depreciatedFmvUsd)}
+                      </div>
+                      <div className="col-span-2 sm:col-span-1 text-right text-slate-400">
+                        {pt.residualPctOfReplacement}%
+                      </div>
+                      <div className="hidden sm:block sm:col-span-2 text-right text-amber-300/90">
+                        Retool: {formatUsd(pt.cumulativeRetoolCapexUsd)}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Action Bar: Push to BOV + Export CSV + Copy LOI Clause */}
+              <div className="flex flex-wrap items-center gap-3 pt-1">
+                <button
+                  type="button"
+                  onClick={handlePushFleetToValuationCalculator}
+                  className="min-h-[46px] px-5 py-2.5 rounded-lg bg-[#C8A661] hover:bg-[#d8b873] text-[#07101F] text-sm font-extrabold inline-flex items-center gap-2 whitespace-nowrap shrink-0"
+                >
+                  <Calculator className="w-4 h-4" aria-hidden="true" />
+                  <span>
+                    {bovPushedNotice
+                      ? 'Opening Valuation Calculator...'
+                      : 'Push Verified Fleet to Valuation Calculator'}
+                  </span>
+                  <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleExportManifestCsv}
+                  className="min-h-[46px] px-4 py-2.5 rounded-lg bg-slate-900 border border-slate-700 hover:border-[#C8A661] text-white text-sm font-semibold inline-flex items-center gap-2 whitespace-nowrap shrink-0"
+                >
+                  <Download className="w-4 h-4 text-[#C8A661]" aria-hidden="true" />
+                  <span>Export Schedule A CSV</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleCopyLoiClause}
+                  className="min-h-[46px] px-4 py-2.5 rounded-lg bg-slate-900 border border-slate-700 hover:border-[#2BB5B2] text-slate-100 text-sm font-semibold inline-flex items-center gap-2 whitespace-nowrap shrink-0"
+                >
+                  {copiedClause ? (
+                    <>
+                      <Check className="w-4 h-4 text-emerald-400" aria-hidden="true" />
+                      <span className="text-emerald-300">Copied LOI Schedule A Clause</span>
+                    </>
+                  ) : (
+                    <>
+                      <ClipboardCopy className="w-4 h-4 text-[#2BB5B2]" aria-hidden="true" />
+                      <span>Copy LOI Schedule A Clause</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Formal Retool Quote & Estimated Pricing Disclosure */}
+          <div className="rounded-lg bg-[#07101F] border border-slate-800 p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            <div className="space-y-1 text-xs text-slate-300 leading-relaxed max-w-3xl">
+              <div className="font-semibold text-white">
+                Need Firm Distributor Retool Pricing? (Estimated Pricing Notice)
+              </div>
+              <p className="text-slate-400">
+                All machine replacement costs above are estimated 2025/2026 commercial benchmarks,
+                not guaranteed distributor quotes. For{' '}
+                <strong className="text-slate-200">Dexter Laundry</strong> and{' '}
+                <strong className="text-slate-200">Continental Girbau</strong> packages, request a
+                formal quote via AAdvantage Laundry Systems. For{' '}
+                <strong className="text-slate-200">
+                  Speed Queen, Huebsch, UniMac, Electrolux, Wascomat, Maytag, or LG
+                </strong>
+                , email Nick directly for regional distributor routing and retool underwriting.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+              <a
+                href={AADVANTAGE_DISTRIBUTOR_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="min-h-[40px] px-3.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
+              >
+                <span>Dexter / Continental Quote</span>
+                <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+              </a>
+              <a
+                href={`mailto:nick@washbizhub.com?subject=${encodeURIComponent(
+                  `Retool / Equipment Quote Request — ${storeLabel.trim() || 'Subject Laundromat'}`
+                )}`}
+                className="min-h-[40px] px-3.5 py-2 rounded-lg border border-slate-700 hover:border-[#C8A661] text-[#E5C989] text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
+              >
+                <Mail className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Email Nick (Other Brands)</span>
+              </a>
+            </div>
           </div>
         </section>
 
-        {/* Indexed Model Directory */}
-        <section aria-labelledby="catalog-directory-heading" className="space-y-5">
+        {/* SECTION 04 — INDEXED COMMERCIAL MODEL CATALOG */}
+        <section className="rounded-xl bg-[#0A1628] border border-slate-800 p-5 sm:p-7 space-y-5">
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
             <div>
-              <h2 id="catalog-directory-heading" className="text-xl font-bold text-white">
-                02. Commercial Washer &amp; Dryer Model Reference
+              <h2 className="text-xl font-bold text-white">
+                04. Commercial Washer &amp; Dryer Pricing Reference
               </h2>
-              <p className="text-sm text-slate-400">
-                Click any model row to load its new replacement cost and manufacturer curve into the scanner above.
+              <p className="text-xs text-slate-400 mt-0.5">
+                Estimated 2025/2026 commercial benchmarks across {COMMERCIAL_MACHINE_CATALOG.length}{' '}
+                indexed models. Load into the appraiser or add straight to your floor manifest.
               </p>
             </div>
 
-            <div className="flex flex-wrap items-center gap-3">
-              <div className="relative w-full sm:w-auto">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <div className="relative">
                 <Search
-                  className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                  className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2"
                   aria-hidden="true"
                 />
                 <input
-                  type="search"
+                  type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Filter model (e.g. SC40, X-600, 60lb)..."
-                  aria-label="Filter commercial laundry models"
-                  className="w-full sm:w-64 rounded-lg bg-[#0A1628] border border-slate-700 pl-9 pr-3 py-2 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-[#C8A661]"
+                  placeholder="Search model, brand, lb..."
+                  className="min-h-[40px] pl-9 pr-3 py-1.5 rounded-lg bg-[#07101F] border border-slate-700 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-[#C8A661]"
                 />
               </div>
 
-              <div
-                role="group"
-                aria-label="Filter by machine type"
-                className="flex items-center gap-1 p-1 rounded-lg bg-[#0A1628] border border-slate-800"
-              >
+              <div className="inline-flex rounded-lg bg-[#07101F] border border-slate-700 p-0.5 text-xs">
                 {(['all', 'washer', 'dryer'] as const).map((tab) => (
                   <button
                     key={tab}
                     type="button"
                     onClick={() => setMachineTypeFilter(tab)}
-                    className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                    className={`px-3 py-1.5 rounded-md font-semibold capitalize transition-colors ${
                       machineTypeFilter === tab
-                        ? 'bg-[#C8A661] text-[#07101F] font-semibold'
+                        ? 'bg-[#C8A661] text-[#07101F]'
                         : 'text-slate-300 hover:text-white'
                     }`}
                   >
-                    {tab === 'all' ? 'All Units' : tab === 'washer' ? 'Washers' : 'Dryers & Stacks'}
+                    {tab === 'all' ? 'All' : `${tab}s`}
                   </button>
                 ))}
               </div>
@@ -492,42 +1682,26 @@ export default function MachineScannerPage({
           </div>
 
           {filteredModels.length === 0 ? (
-            <div className="rounded-xl bg-[#0A1628] border border-slate-800 p-8 text-center space-y-3">
-              <p className="text-sm text-slate-300">
-                No indexed models matched &ldquo;{searchQuery}&rdquo;. Reset filters to view all{' '}
-                {COMMERCIAL_MACHINE_CATALOG.length} commercial washers and dryers.
-              </p>
-              <button
-                type="button"
-                onClick={() => {
-                  setSearchQuery('');
-                  setMachineTypeFilter('all');
-                }}
-                className="px-4 py-2 rounded-lg bg-slate-800 text-white text-xs font-semibold hover:bg-slate-700 transition-colors whitespace-nowrap shrink-0"
-              >
-                Reset Model Filters
-              </button>
+            <div className="py-10 text-center text-sm text-slate-400">
+              No indexed commercial models matched &ldquo;{searchQuery}&rdquo;.
             </div>
           ) : (
-            <div className="rounded-xl bg-[#0A1628] border border-slate-800 overflow-x-auto">
-              <table className="w-full text-left border-collapse">
+            <div className="overflow-x-auto rounded-lg border border-slate-800">
+              <table className="w-full text-left border-collapse min-w-[740px]">
                 <thead>
-                  <tr className="border-b border-slate-800 text-xs text-slate-400">
-                    <th className="py-3 px-4 font-medium">Model &amp; Manufacturer</th>
+                  <tr className="border-b border-slate-800 bg-[#07101F] text-[11px] font-mono uppercase tracking-wider text-slate-400">
+                    <th className="py-3 px-4 font-medium">Model / Footprint</th>
                     <th className="py-3 px-4 font-medium">Capacity</th>
-                    <th className="py-3 px-4 font-medium text-right">Extraction</th>
-                    <th className="py-3 px-4 font-medium text-right">New MSRP</th>
-                    <th className="py-3 px-4 font-medium text-right">Refurbished</th>
-                    <th className="py-3 px-4 font-medium text-right">Used Market</th>
-                    <th className="py-3 px-4 font-medium text-right">Action</th>
+                    <th className="py-3 px-4 font-medium text-right">Extract / Spec</th>
+                    <th className="py-3 px-4 font-medium text-right">Est. New</th>
+                    <th className="py-3 px-4 font-medium text-right">Est. Refurb</th>
+                    <th className="py-3 px-4 font-medium text-right">Est. Used</th>
+                    <th className="py-3 px-4 font-medium text-right">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-800/80 text-sm">
                   {filteredModels.map((item) => (
-                    <tr
-                      key={item.id}
-                      className="hover:bg-slate-800/40 transition-colors"
-                    >
+                    <tr key={item.id} className="hover:bg-slate-800/40 transition-colors">
                       <td className="py-3 px-4">
                         <div className="font-semibold text-white">{item.name}</div>
                         <div className="text-xs text-slate-400">
@@ -550,13 +1724,22 @@ export default function MachineScannerPage({
                         {formatUsd(item.pricing.used)}
                       </td>
                       <td className="py-3 px-4 text-right">
-                        <button
-                          type="button"
-                          onClick={() => handleLoadModelIntoScanner(item)}
-                          className="px-3 py-1.5 rounded-md bg-slate-800 hover:bg-[#C8A661] hover:text-[#07101F] text-xs font-medium text-slate-200 transition-colors whitespace-nowrap shrink-0"
-                        >
-                          Scan Residual
-                        </button>
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => handleLoadModelIntoScanner(item)}
+                            className="px-2.5 py-1.5 rounded-md bg-slate-800 hover:bg-[#C8A661] hover:text-[#07101F] text-xs font-medium text-slate-200 transition-colors whitespace-nowrap"
+                          >
+                            Load Bank
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleQuickAddModelToFloor(item)}
+                            className="px-2.5 py-1.5 rounded-md border border-slate-700 hover:border-[#C8A661] text-xs font-medium text-[#E5C989] transition-colors whitespace-nowrap"
+                          >
+                            + Floor
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   ))}
@@ -566,12 +1749,12 @@ export default function MachineScannerPage({
           )}
         </section>
 
-        {/* Cross-Links: OEM Error Codes + Brand Comparison */}
+        {/* SECTION 05 — OEM FAULT CODES + BRAND COMPARISON */}
         <section className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           <div className="lg:col-span-7 rounded-xl bg-[#0A1628] border border-slate-800 p-6 space-y-4">
             <div className="flex items-center justify-between gap-3">
               <h2 className="text-lg font-bold text-white">
-                03. Common {appraisal.profile.label} Field Fault Codes
+                05. Common {bankAppraisal.profile.label} Field Fault Codes
               </h2>
               <button
                 type="button"
@@ -585,7 +1768,10 @@ export default function MachineScannerPage({
 
             <div className="divide-y divide-slate-800">
               {matchedErrorCodes.map((err) => (
-                <div key={err.slug} className="py-3 first:pt-0 last:pb-0 flex items-center justify-between gap-4">
+                <div
+                  key={err.slug}
+                  className="py-3 first:pt-0 last:pb-0 flex items-center justify-between gap-4"
+                >
                   <div className="min-w-0">
                     <div className="text-sm font-semibold text-white truncate">
                       <span className="font-mono text-[#E5C989]">{err.code}</span> — {err.title}
@@ -611,11 +1797,11 @@ export default function MachineScannerPage({
             <div className="space-y-2">
               <div className="text-xs text-slate-400">Head-to-Head Retool Benchmark</div>
               <h2 className="text-lg font-bold text-white">
-                Speed Queen vs. Maytag Commercial (2026 Operator &amp; Texas Utility Guide)
+                Speed Queen vs. Maytag Commercial (2026 Operator &amp; Utility Guide)
               </h2>
               <p className="text-sm text-slate-300 leading-relaxed">
-                Compare 5- and 10-year resale curves, annual bearing &amp; valve maintenance ratios, and
-                Texas municipal water/sewer cost per wash turn before ordering a new fleet.
+                Compare 5- and 10-year resale curves, annual bearing &amp; valve maintenance ratios,
+                and municipal water/sewer cost per wash turn before ordering a new fleet.
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-3">
@@ -638,10 +1824,10 @@ export default function MachineScannerPage({
           </div>
         </section>
 
-        {/* FAQ Section */}
+        {/* SECTION 06 — FAQS */}
         <section aria-labelledby="scanner-faq-heading" className="space-y-4">
           <h2 id="scanner-faq-heading" className="text-xl font-bold text-white">
-            04. Equipment Valuation &amp; Inspection FAQs
+            06. Equipment Valuation, Serial Audit &amp; Depreciation FAQs
           </h2>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {MACHINE_SCANNER_FAQS.map((faq) => (

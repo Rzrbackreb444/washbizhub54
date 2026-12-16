@@ -23,6 +23,7 @@ import {
 } from '../../config/oem-parts-links';
 import type { EquipmentBrandId, EquipmentConditionId } from '../../engines/equipmentValuation';
 import type { FixOrReplaceMachineType } from '../../engines/fixOrReplace';
+import type { SerialDecodeResult } from '../../../shared/utils/oemSerialDecoder';
 import { auth, signInWithGoogle } from '../../lib/firebase';
 import { useCredits } from '../../context/CreditsContext';
 import SafetyLockoutAlert, { type SafetyHazardType } from './SafetyLockoutAlert';
@@ -33,6 +34,9 @@ export interface ClientPhotoDiagnosisResult {
   detectedBrand: string | null;
   detectedBrandId: EquipmentBrandId | null;
   detectedModel: string | null;
+  detectedSerialNumber?: string | null;
+  manufactureDateStamp?: string | null;
+  serialDecode?: SerialDecodeResult | null;
   estimatedAgeYears: number | null;
   machineType: 'washer' | 'dryer' | 'payment' | 'stack' | 'unknown';
   errorCodes: Array<{
@@ -91,6 +95,11 @@ export interface ScannerAutoFillPayload {
   replacementCostUsd?: number;
   ageYears?: number;
   condition?: EquipmentConditionId;
+  serialNumber?: string;
+  manufactureLabel?: string;
+  serialVerified?: boolean;
+  machineType?: 'washer' | 'dryer' | 'stack' | 'ancillary';
+  capacityLabel?: string;
 }
 
 export interface FixOrReplacePrefillPayload {
@@ -378,14 +387,34 @@ export default function PhotoDiagnosisPanel({
       ? `${result.matchedEquipment.name} (${result.matchedEquipment.capacity})`
       : [result.detectedBrand, result.detectedModel].filter(Boolean).join(' ') || 'Scanned Unit';
 
+    const serialDecode = result.serialDecode ?? null;
+    const decodedExact = serialDecode?.status === 'exact';
+    const mappedCategory: 'washer' | 'dryer' | 'stack' | 'ancillary' =
+      result.matchedEquipment?.type ??
+      (result.machineType === 'washer' || result.machineType === 'dryer' || result.machineType === 'stack'
+        ? result.machineType
+        : 'washer');
+
     onApplyToScanner({
       brandId,
       modelLabel: label,
       replacementCostUsd: result.matchedEquipment?.replacementCostUsd,
-      ageYears: result.estimatedAgeYears ?? undefined,
+      ageYears:
+        decodedExact && serialDecode && serialDecode.ageYearsExact !== null
+          ? serialDecode.ageYearsExact
+          : result.estimatedAgeYears ?? undefined,
       condition: mapOverallToCondition(result.overallCondition),
+      serialNumber: result.detectedSerialNumber ?? undefined,
+      manufactureLabel: serialDecode?.manufactureLabel || undefined,
+      serialVerified: decodedExact,
+      machineType: mappedCategory,
+      capacityLabel: result.matchedEquipment?.capacity,
     });
-    setAppliedBanner(`Loaded ${label} into the Live Machine Bank Appraiser.`);
+    setAppliedBanner(
+      decodedExact && result.serialDecode?.manufactureLabel
+        ? `Loaded ${label} (Serial-Verified ${result.serialDecode.manufactureLabel}) into the Machine Bank Appraiser.`
+        : `Loaded ${label} into the Live Machine Bank Appraiser.`
+    );
   }
 
   function handleSendToFixOrReplace() {
@@ -728,6 +757,63 @@ export default function PhotoDiagnosisPanel({
                   </button>
                 )}
               </div>
+            </div>
+          )}
+
+          {result.serialDecode && (
+            <div
+              className={`rounded-xl border p-4 space-y-2.5 ${
+                result.serialDecode.status === 'exact'
+                  ? 'bg-emerald-950/25 border-emerald-500/40'
+                  : result.serialDecode.status === 'factory_lookup_required'
+                    ? 'bg-amber-950/25 border-amber-500/40'
+                    : 'bg-[#0A1628] border-slate-700'
+              }`}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="text-xs font-mono uppercase tracking-wider font-bold text-[#E5C989]">
+                  {result.serialDecode.status === 'exact'
+                    ? 'OEM Serial / Plate Verified Build Date'
+                    : result.serialDecode.status === 'factory_lookup_required'
+                      ? 'Factory Lookup Required (Zero-BS Verification)'
+                      : 'Serial Plate Read'}
+                </div>
+                {result.detectedSerialNumber && (
+                  <span className="font-mono text-xs text-white bg-slate-900/80 border border-slate-700 px-2.5 py-0.5 rounded">
+                    S/N: {result.detectedSerialNumber}
+                  </span>
+                )}
+              </div>
+              <div className="text-sm font-bold text-white">
+                {result.serialDecode.manufactureLabel
+                  ? `${result.serialDecode.manufactureLabel}${
+                      result.serialDecode.ageYearsExact !== null
+                        ? ` (${result.serialDecode.ageYearsExact.toFixed(1)} yrs old)`
+                        : ''
+                    }`
+                  : result.serialDecode.brandMatched}
+              </div>
+              <p className="text-xs text-slate-300 leading-relaxed">
+                {result.serialDecode.decodingRule}
+              </p>
+              {result.serialDecode.factoryLookupMailto && (
+                <div className="flex flex-wrap items-center gap-3 pt-1">
+                  <a
+                    href={result.serialDecode.factoryLookupMailto}
+                    className="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 rounded-lg bg-[#C8A661] hover:bg-[#d8b873] text-[#07101F] text-xs font-extrabold"
+                  >
+                    <span>{result.serialDecode.factoryLookupLabel || 'Email Factory Parts Lookup'}</span>
+                    <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+                  </a>
+                </div>
+              )}
+              {result.serialDecode.fieldCheckTips.length > 0 && (
+                <ul className="space-y-1 pt-1 text-[11px] text-slate-300 list-disc pl-4">
+                  {result.serialDecode.fieldCheckTips.map((tip, i) => (
+                    <li key={i}>{tip}</li>
+                  ))}
+                </ul>
+              )}
             </div>
           )}
 

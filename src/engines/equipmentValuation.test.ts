@@ -1,12 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  buildFleetManifestCsv,
   calculateDepreciatedUnitValue,
   calculatePiecewiseResidualRatio,
   DEFAULT_EQUIPMENT_VALUATION_INPUT,
   EQUIPMENT_BRAND_PROFILES,
   evaluateEquipmentFleetValuation,
+  evaluateMixedFleetManifest,
   SALVAGE_FLOOR_RATIO,
+  SAMPLE_MIXED_FLEET_MANIFEST,
 } from './equipmentValuation';
 import { DEFAULT_DEAL_LEVERS, evaluateActiveDealPricing } from './active-deal-pricing';
 import { DEFAULT_DEAL_SIMULATOR_PRO_INPUT } from './deal-simulator-pro';
@@ -151,3 +154,48 @@ test('Fleet age 11+ flags explicit 5-Year Retool CapEx Liability while 0-5 yrs h
   assert.equal(modern.fiveYearRetoolCapexLiability, 0);
   assert.ok(aging.fiveYearRetoolCapexLiability > 100_000);
 });
+
+test('Mixed-fleet manifest computes cost-weighted age, seller age-claim lie detector, 5-year cliff forecast, and Schedule A CSV', () => {
+  const result = evaluateMixedFleetManifest({
+    banks: SAMPLE_MIXED_FLEET_MANIFEST,
+    infrastructureBuildoutValue: 120_000,
+    sellerClaimedAvgAgeYears: 5,
+  });
+
+  assert.equal(result.bankCount, SAMPLE_MIXED_FLEET_MANIFEST.length);
+  assert.equal(result.totalWashers, 28); // 8 + 4 + 10 + 6
+  assert.equal(result.totalDryerPockets, 28); // 14 stack cabinets x 2 pockets
+  assert.equal(result.totalMachines, 42); // 28 washers + 14 stack cabinets
+  assert.equal(result.totalAncillaryUnits, 1);
+  assert.ok(result.costWeightedAvgAgeYears > 7.5 && result.costWeightedAvgAgeYears < 10.5);
+  assert.equal(
+    result.assetFloorValue,
+    result.depreciatedEquipmentFmv + result.infrastructureBuildoutValue
+  );
+  assert.ok(result.serialVerifiedPct >= 90);
+
+  // 5-year forecast must strictly decline in FMV (or hold at salvage floor) across Today..Year+5
+  assert.equal(result.fiveYearForecast.length, 6);
+  assert.equal(result.fiveYearForecast[0].depreciatedFmvUsd, result.depreciatedEquipmentFmv);
+  for (let i = 1; i < result.fiveYearForecast.length; i += 1) {
+    assert.ok(
+      result.fiveYearForecast[i].depreciatedFmvUsd <= result.fiveYearForecast[i - 1].depreciatedFmvUsd
+    );
+  }
+
+  // Seller claimed 5 yrs vs ~8.6 yrs verified -> material/critical discrepancy with exact FMV overstatement
+  assert.ok(result.ageDiscrepancy !== null);
+  assert.ok(result.ageDiscrepancy!.ageGapYears > 2.5);
+  assert.ok(result.ageDiscrepancy!.fmvOverstatementUsd > 30_000);
+  assert.ok(result.ageDiscrepancy!.recommendedPriceAdjustmentUsd >= result.ageDiscrepancy!.fmvOverstatementUsd);
+  assert.ok(result.ageDiscrepancy!.severity === 'material' || result.ageDiscrepancy!.severity === 'critical');
+  assert.ok(result.ageDiscrepancy!.loiClauseSummary.includes('Schedule A Equipment Audit Adjustment'));
+
+  // Schedule A CSV contains serials, disclaimer, and totals
+  const csv = buildFleetManifestCsv(result, 'Main St Coin Laundry');
+  assert.ok(csv.includes('Main St Coin Laundry'));
+  assert.ok(csv.includes('2110003250'));
+  assert.ok(csv.includes('estimated commercial benchmarks'));
+  assert.ok(csv.includes('SELLER AGE-CLAIM AUDIT'));
+});
+

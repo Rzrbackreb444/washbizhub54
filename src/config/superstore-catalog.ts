@@ -412,7 +412,7 @@ export const SUPERSTORE_PARTNER_OFFERS: readonly SuperstorePartnerOffer[] = [
     category: 'Lender-Ready Digital Arsenal',
     title: 'Operator PDF Workbooks & 13-Workbook Excel Vault',
     summary:
-      'Download fillable SBA Business Plan Masters ($49), Startup Budget & Equipment Worksheets ($39), or the complete 2,738-formula Excel Financial Vault ($199).',
+      'Download fillable SBA Business Plan Masters ($49), Startup Budget & Equipment Worksheets ($39), or the complete 2,738-formula Excel Financial Vault ($99).',
     highlightMetric: 'Instant Download · 30-Day Guarantee',
     ctaLabel: 'Browse Templates & Vault',
     href: '/templates',

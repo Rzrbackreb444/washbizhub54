@@ -30,7 +30,7 @@ test('Templates SSR body includes both PDF workbooks and all 13 Excel Vault mode
   assert.ok(html.includes('The Full Vault'));
   assert.ok(html.includes('2,738'));
   assert.ok(html.includes('$99'));
-  assert.ok(html.includes('$199'));
+  assert.ok(!html.includes('$199'));
 });
 
 test('Blog article SSR body renders full markdown content safely with zero XSS', () => {

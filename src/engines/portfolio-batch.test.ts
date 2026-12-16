@@ -500,4 +500,71 @@ describe('portfolio-batch performanceScore sorting', () => {
   });
 });
 
+describe('portfolio-batch leaseExpirationDate handling & sorting', () => {
+  it('prefills and validates valid/empty/invalid lease expiration dates', () => {
+    const prefilled = buildLocationFormValues({
+      name: 'Midtown Express Wash',
+      address: '410 Oak Ave, Dallas, TX',
+      status: 'active',
+      monthlyRent: 4500,
+      leaseExpirationDate: '2027-09-30',
+    });
+    assert.equal(prefilled.leaseExpirationDate, '2027-09-30');
+
+    const valid = validateLocationFormInput({
+      name: 'Midtown Express Wash',
+      address: '410 Oak Ave, Dallas, TX',
+      status: 'active',
+      monthlyRentInput: '4500',
+      leaseExpirationDate: '2027-09-30',
+    });
+    assert.equal(valid.ok, true);
+    if (valid.ok) {
+      assert.equal(valid.data.leaseExpirationDate, '2027-09-30');
+    }
+
+    const cleared = validateLocationFormInput({
+      name: 'Midtown Express Wash',
+      address: '410 Oak Ave, Dallas, TX',
+      status: 'active',
+      monthlyRentInput: '4500',
+      leaseExpirationDate: '',
+    });
+    assert.equal(cleared.ok, true);
+    if (cleared.ok) {
+      assert.equal(cleared.data.leaseExpirationDate, '');
+    }
+
+    const invalid = validateLocationFormInput({
+      name: 'Midtown Express Wash',
+      address: '410 Oak Ave, Dallas, TX',
+      status: 'active',
+      monthlyRentInput: '4500',
+      leaseExpirationDate: '2026-02-30',
+    });
+    assert.equal(invalid.ok, false);
+  });
+
+  it('sorts locations by leaseExpiration soonest-first ascending and furthest-first descending with undated at bottom', () => {
+    const stores: LocationRecord[] = [
+      { ...makeFullLocation('loc-none', 'Alpha No Lease', '100 Main St', 'active'), leaseExpirationDate: undefined },
+      { ...makeFullLocation('loc-late', 'Late Lease', '200 Oak St', 'active'), leaseExpirationDate: '2030-05-01' },
+      { ...makeFullLocation('loc-soon', 'Soon Lease', '300 Elm St', 'active'), leaseExpirationDate: '2026-09-15' },
+    ];
+
+    const asc = sortLocations(stores, { column: 'leaseExpiration', direction: 'asc' });
+    assert.deepEqual(
+      asc.map((s) => s.id),
+      ['loc-soon', 'loc-late', 'loc-none']
+    );
+
+    const desc = sortLocations(stores, { column: 'leaseExpiration', direction: 'desc' });
+    assert.deepEqual(
+      desc.map((s) => s.id),
+      ['loc-late', 'loc-soon', 'loc-none']
+    );
+  });
+});
+
+
 

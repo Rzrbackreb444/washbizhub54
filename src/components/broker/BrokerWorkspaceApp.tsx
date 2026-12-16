@@ -1,5 +1,6 @@
 import { Fragment, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowDown,
   ArrowUp,
   ArrowUpDown,
@@ -9,6 +10,7 @@ import {
   Calculator,
   Calendar,
   ClipboardCheck,
+  Clock,
   Compass,
   Download,
   ExternalLink,
@@ -110,6 +112,11 @@ import {
   type LocationSortConfig,
   type LocationStatusFilter,
 } from '../../engines/portfolio-batch';
+import {
+  getLeaseCountdownStatus,
+  parseLeaseExpirationDate,
+  summarizePortfolioLeaseAlerts,
+} from '../../engines/portfolio-lease';
 const CleanbiView = lazyWithRetry(() => import('../../components/CleanbiView'));
 const CalculatorsView = lazyWithRetry(() => import('../../components/CalculatorsView'));
 const DiagnosticsView = lazyWithRetry(() => import('../../components/DiagnosticsView'));
@@ -302,6 +309,7 @@ export default function BrokerWorkspaceApp({
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [locationStatusFilter, setLocationStatusFilter] = useState<LocationStatusFilter>('all');
   const [locationTagFilter, setLocationTagFilter] = useState<string>('all');
+  const [leaseRenewalOnlyFilter, setLeaseRenewalOnlyFilter] = useState<boolean>(false);
   const [locationGroupMode, setLocationGroupMode] = useState<LocationTagGroupMode>('none');
   const [locationSort, setLocationSort] = useState<LocationSortConfig | null>(null);
   const [equipmentFilter, setEquipmentFilter] = useState<'all' | EquipmentStatus>('all');
@@ -334,6 +342,7 @@ export default function BrokerWorkspaceApp({
   const [locAddress, setLocAddress] = useState<string>('');
   const [locStatus, setLocStatus] = useState<LocationStatus>('active');
   const [locRent, setLocRent] = useState<string>('');
+  const [locLeaseExpiration, setLocLeaseExpiration] = useState<string>('');
   const [locTags, setLocTags] = useState<string[]>([]);
   const [locTagCategory, setLocTagCategory] = useState<LocationTagCategory>('region');
   const [locTagDraft, setLocTagDraft] = useState<string>('');
@@ -396,6 +405,10 @@ export default function BrokerWorkspaceApp({
             const parsedTags = normalizeLocationTags(d.tags);
             if (parsedTags.length > 0) {
               record.tags = parsedTags;
+            }
+            const parsedLeaseDate = parseLeaseExpirationDate(d.leaseExpirationDate);
+            if (parsedLeaseDate) {
+              record.leaseExpirationDate = parsedLeaseDate;
             }
             if (typeof d.cleanbiScore === 'number' && Number.isFinite(d.cleanbiScore)) {
               record.cleanbiScore = d.cleanbiScore;
@@ -567,9 +580,27 @@ export default function BrokerWorkspaceApp({
     [filteredLocations, chartEquipment]
   );
 
+  const portfolioLeaseSummary = useMemo(
+    () => summarizePortfolioLeaseAlerts(locations),
+    [locations]
+  );
+
+  const leaseRenewalAlertIdSet = useMemo(
+    () => new Set(portfolioLeaseSummary.alerts.map((item) => item.location.id)),
+    [portfolioLeaseSummary.alerts]
+  );
+
+  const visibleTableLocations = useMemo(
+    () =>
+      leaseRenewalOnlyFilter
+        ? filteredLocations.filter((loc) => leaseRenewalAlertIdSet.has(loc.id))
+        : filteredLocations,
+    [filteredLocations, leaseRenewalOnlyFilter, leaseRenewalAlertIdSet]
+  );
+
   const sortedFilteredLocations = useMemo(
-    () => sortLocations(filteredLocations, locationSort, performanceScoreByLocationId),
-    [filteredLocations, locationSort, performanceScoreByLocationId]
+    () => sortLocations(visibleTableLocations, locationSort, performanceScoreByLocationId),
+    [visibleTableLocations, locationSort, performanceScoreByLocationId]
   );
 
   const groupedLocations = useMemo(
@@ -577,10 +608,16 @@ export default function BrokerWorkspaceApp({
     [sortedFilteredLocations, locationGroupMode]
   );
 
+  const modalLeaseCountdown = useMemo(
+    () => (locLeaseExpiration ? getLeaseCountdownStatus(locLeaseExpiration) : null),
+    [locLeaseExpiration]
+  );
+
   const resetPortfolioFilters = useCallback(() => {
     setSearchQuery('');
     setLocationStatusFilter('all');
     setLocationTagFilter('all');
+    setLeaseRenewalOnlyFilter(false);
     setEquipmentFilter('all');
   }, []);
 
@@ -808,6 +845,7 @@ export default function BrokerWorkspaceApp({
     setLocAddress('');
     setLocStatus('active');
     setLocRent('');
+    setLocLeaseExpiration('');
     setLocTags([]);
     setLocTagCategory('region');
     setLocTagDraft('');
@@ -822,6 +860,7 @@ export default function BrokerWorkspaceApp({
     setLocAddress(prefilled.address);
     setLocStatus(prefilled.status);
     setLocRent(prefilled.monthlyRentInput);
+    setLocLeaseExpiration(prefilled.leaseExpirationDate ?? '');
     setLocTags(prefilled.tags ?? []);
     setLocTagCategory('region');
     setLocTagDraft('');
@@ -889,6 +928,7 @@ export default function BrokerWorkspaceApp({
       address: locAddress,
       status: locStatus,
       monthlyRentInput: locRent,
+      leaseExpirationDate: locLeaseExpiration,
       tags: locTags,
     });
     if (!validated.ok) {
@@ -905,6 +945,7 @@ export default function BrokerWorkspaceApp({
           address: validated.data.address,
           status: validated.data.status,
           monthlyRent: validated.data.monthlyRent,
+          leaseExpirationDate: validated.data.leaseExpirationDate,
           tags: validated.data.tags,
           updatedAt: serverTimestamp(),
         });
@@ -920,6 +961,7 @@ export default function BrokerWorkspaceApp({
           address: validated.data.address,
           status: validated.data.status,
           monthlyRent: validated.data.monthlyRent,
+          leaseExpirationDate: validated.data.leaseExpirationDate,
           tags: validated.data.tags,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
@@ -1750,9 +1792,12 @@ export default function BrokerWorkspaceApp({
                 <section
                   aria-label="Store portfolio metrics"
                   data-testid="my-stores-kpi-strip"
-                  className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 border border-slate-200 rounded-lg divide-y sm:divide-y-0 sm:divide-x divide-slate-200 bg-white"
+                  className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3"
                 >
-                  <div className="p-5" data-testid="kpi-card-locations">
+                  <div
+                    className="wbh-kpi-card wbh-stagger-0 border border-slate-200 rounded-lg bg-white p-5"
+                    data-testid="kpi-card-locations"
+                  >
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-xs font-medium text-slate-500">Locations</span>
                       {dashboardState.isLocationFiltered && (
@@ -1765,7 +1810,10 @@ export default function BrokerWorkspaceApp({
                       {metrics.locationCount}
                     </div>
                   </div>
-                  <div className="p-5" data-testid="kpi-card-machines">
+                  <div
+                    className="wbh-kpi-card wbh-stagger-1 border border-slate-200 rounded-lg bg-white p-5"
+                    data-testid="kpi-card-machines"
+                  >
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-xs font-medium text-slate-500">Tracked Machines</span>
                       {dashboardState.isFiltered && (
@@ -1778,7 +1826,10 @@ export default function BrokerWorkspaceApp({
                       {metrics.equipmentCount}
                     </div>
                   </div>
-                  <div className="p-5" data-testid="kpi-card-service">
+                  <div
+                    className="wbh-kpi-card wbh-stagger-2 border border-slate-200 rounded-lg bg-white p-5"
+                    data-testid="kpi-card-service"
+                  >
                     <div className="text-xs font-medium text-slate-500">Service Attention</div>
                     <div
                       className={`mt-2 text-2xl font-semibold font-mono tabular-nums ${
@@ -1788,7 +1839,10 @@ export default function BrokerWorkspaceApp({
                       {metrics.serviceNeeded}
                     </div>
                   </div>
-                  <div className="p-5" data-testid="kpi-card-rent">
+                  <div
+                    className="wbh-kpi-card wbh-stagger-3 border border-slate-200 rounded-lg bg-white p-5"
+                    data-testid="kpi-card-rent"
+                  >
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-xs font-medium text-slate-500">Monthly Lease Total</span>
                       {dashboardState.isLocationFiltered &&
@@ -1801,6 +1855,20 @@ export default function BrokerWorkspaceApp({
                     <div className="mt-2 text-2xl font-semibold font-mono tabular-nums text-[#C8A661]">
                       {formatCurrency(metrics.totalRent)}
                     </div>
+                    {portfolioLeaseSummary.alertCount > 0 ? (
+                      <button
+                        type="button"
+                        onClick={() => setLeaseRenewalOnlyFilter((prev) => !prev)}
+                        className="mt-1.5 text-[11px] font-semibold text-red-700 hover:text-red-900 underline underline-offset-2 cursor-pointer"
+                      >
+                        {portfolioLeaseSummary.alertCount} lease renewal alert
+                        {portfolioLeaseSummary.alertCount === 1 ? '' : 's'}
+                      </button>
+                    ) : portfolioLeaseSummary.nextExpiring?.countdown.formattedDate ? (
+                      <div className="mt-1.5 text-[11px] text-slate-500 font-mono tabular-nums">
+                        Next renewal: {portfolioLeaseSummary.nextExpiring.countdown.formattedDate}
+                      </div>
+                    ) : null}
                   </div>
                 </section>
 
@@ -2049,6 +2117,127 @@ export default function BrokerWorkspaceApp({
                   onAddLocation={openLocationModal}
                 />
 
+                {/* Lease Renewal Countdown Alerts Banner */}
+                {portfolioLeaseSummary.alertCount > 0 && (
+                  <section
+                    data-testid="lease-renewal-alerts-banner"
+                    aria-label="Lease renewal countdown alerts"
+                    className={`rounded-lg border px-4 py-3.5 space-y-3 ${
+                      portfolioLeaseSummary.expiredCount > 0 ||
+                      portfolioLeaseSummary.criticalCount > 0
+                        ? 'border-red-200 bg-red-50/60'
+                        : 'border-amber-200 bg-amber-50/60'
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-2 text-xs">
+                        {portfolioLeaseSummary.expiredCount > 0 ||
+                        portfolioLeaseSummary.criticalCount > 0 ? (
+                          <AlertTriangle
+                            className="w-4 h-4 text-red-700 shrink-0"
+                            aria-hidden="true"
+                          />
+                        ) : (
+                          <Clock
+                            className="w-4 h-4 text-amber-700 shrink-0"
+                            aria-hidden="true"
+                          />
+                        )}
+                        <span className="font-semibold text-[#0A1628]">
+                          Lease Renewal Countdown Alerts
+                        </span>
+                        <span className="text-slate-400" aria-hidden="true">
+                          ·
+                        </span>
+                        <span className="font-mono tabular-nums text-slate-700">
+                          {[
+                            portfolioLeaseSummary.expiredCount > 0
+                              ? `${portfolioLeaseSummary.expiredCount} expired`
+                              : null,
+                            portfolioLeaseSummary.criticalCount > 0
+                              ? `${portfolioLeaseSummary.criticalCount} critical (≤90d)`
+                              : null,
+                            portfolioLeaseSummary.warningCount > 0
+                              ? `${portfolioLeaseSummary.warningCount} soon (≤180d)`
+                              : null,
+                          ]
+                            .filter(Boolean)
+                            .join(' · ')}
+                        </span>
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          data-testid="lease-renewal-filter-toggle"
+                          onClick={() => setLeaseRenewalOnlyFilter((prev) => !prev)}
+                          className={`min-h-[30px] px-2.5 py-1 rounded-md text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                            leaseRenewalOnlyFilter
+                              ? 'bg-[#0A1628] text-white'
+                              : 'border border-slate-300 bg-white text-[#0A1628] hover:bg-slate-50'
+                          }`}
+                        >
+                          {leaseRenewalOnlyFilter
+                            ? 'Showing Renewals Only'
+                            : `Filter ${portfolioLeaseSummary.alertCount} Renewal${
+                                portfolioLeaseSummary.alertCount === 1 ? '' : 's'
+                              }`}
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="divide-y divide-slate-200/70 border-t border-slate-200/70 pt-1">
+                      {portfolioLeaseSummary.alerts.slice(0, 4).map((item) => {
+                        const urgentTone =
+                          item.countdown.urgency === 'expired' ||
+                          item.countdown.urgency === 'critical'
+                            ? 'text-red-700'
+                            : 'text-amber-800';
+                        return (
+                          <div
+                            key={item.location.id}
+                            data-testid={`lease-alert-row-${item.location.id}`}
+                            className="py-2 flex flex-wrap items-center justify-between gap-2 text-xs"
+                          >
+                            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0">
+                              <span className="font-semibold text-[#0A1628]">
+                                {item.location.name}
+                              </span>
+                              <span className="text-slate-400" aria-hidden="true">
+                                ·
+                              </span>
+                              <span className="font-mono tabular-nums text-slate-600">
+                                {item.countdown.formattedDate}
+                              </span>
+                              <span className="text-slate-400" aria-hidden="true">
+                                ·
+                              </span>
+                              <span className={`font-semibold font-mono tabular-nums ${urgentTone}`}>
+                                {item.countdown.statusLabel} ({item.countdown.shortLabel})
+                              </span>
+                            </div>
+
+                            <button
+                              type="button"
+                              onClick={() => openEditLocationModal(item.location)}
+                              className="text-xs font-semibold text-[#0A1628] hover:text-[#1B7A78] underline underline-offset-2 cursor-pointer whitespace-nowrap"
+                            >
+                              Update Lease
+                            </button>
+                          </div>
+                        );
+                      })}
+                      {portfolioLeaseSummary.alerts.length > 4 && (
+                        <div className="pt-2 text-[11px] text-slate-600">
+                          +{portfolioLeaseSummary.alerts.length - 4} additional store
+                          {portfolioLeaseSummary.alerts.length - 4 === 1 ? '' : 's'} within 180-day
+                          renewal window.
+                        </div>
+                      )}
+                    </div>
+                  </section>
+                )}
+
                 {/* Locations */}
                 <section className="space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -2077,6 +2266,16 @@ export default function BrokerWorkspaceApp({
                               : locationTagFilter}
                           </span>
                           <X className="w-3 h-3 text-slate-500" aria-hidden="true" />
+                        </button>
+                      )}
+                      {leaseRenewalOnlyFilter && (
+                        <button
+                          type="button"
+                          onClick={() => setLeaseRenewalOnlyFilter(false)}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-amber-300 bg-amber-50 text-xs font-medium text-amber-900 hover:bg-amber-100 whitespace-nowrap cursor-pointer"
+                        >
+                          <span>Lease Renewals ≤180d</span>
+                          <X className="w-3 h-3 text-amber-700" aria-hidden="true" />
                         </button>
                       )}
                     </div>
@@ -2108,9 +2307,10 @@ export default function BrokerWorkspaceApp({
                         ))}
                       </div>
                       <span className="text-xs text-slate-500 font-mono tabular-nums whitespace-nowrap">
-                        {filteredLocations.length}
+                        {sortedFilteredLocations.length}
                         {locationStatusFilter !== 'all' ||
                         locationTagFilter !== 'all' ||
+                        leaseRenewalOnlyFilter ||
                         searchQuery.trim()
                           ? ` of ${locations.length}`
                           : ''}{' '}
@@ -2463,6 +2663,36 @@ export default function BrokerWorkspaceApp({
                               </button>
                             </th>
                             <th
+                              className="py-3 px-4"
+                              aria-sort={
+                                locationSort?.column === 'leaseExpiration'
+                                  ? locationSort.direction === 'asc'
+                                    ? 'ascending'
+                                    : 'descending'
+                                  : 'none'
+                              }
+                            >
+                              <button
+                                type="button"
+                                data-testid="locations-sort-leaseExpiration"
+                                onClick={() => handleSortLocationColumn('leaseExpiration')}
+                                className={`inline-flex items-center gap-1.5 font-medium transition-colors rounded whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C8A661] ${
+                                  locationSort?.column === 'leaseExpiration'
+                                    ? 'text-[#0A1628] font-semibold'
+                                    : 'text-slate-500 hover:text-[#0A1628]'
+                                }`}
+                                aria-label={`Sort by Lease Expiration (${
+                                  locationSort?.column === 'leaseExpiration' &&
+                                  locationSort.direction === 'asc'
+                                    ? 'currently soonest first, switch to furthest first'
+                                    : 'switch to soonest first'
+                                })`}
+                              >
+                                <span>Lease Expiration</span>
+                                {renderLocationSortIcon('leaseExpiration')}
+                              </button>
+                            </th>
+                            <th
                               className="py-3 px-4 text-right"
                               aria-sort={
                                 locationSort?.column === 'performanceScore'
@@ -2502,26 +2732,31 @@ export default function BrokerWorkspaceApp({
                           {sortedFilteredLocations.length === 0 ? (
                             <tr>
                               <td
-                                colSpan={7}
+                                colSpan={8}
                                 className="py-8 px-4 text-center text-xs text-slate-500"
                               >
                                 <span>
-                                  {locationTagFilter !== 'all'
-                                    ? `No saved locations match tag "${
-                                        locationTagFilter === UNTAGGED_GROUP_KEY
-                                          ? 'Untagged'
-                                          : locationTagFilter
-                                      }".`
-                                    : locationStatusFilter !== 'all'
-                                      ? `No saved locations currently have status "${LOCATION_STATUS_LABELS[locationStatusFilter]}".`
-                                      : 'No saved locations match your current search filter.'}
+                                  {leaseRenewalOnlyFilter
+                                    ? 'No locations match the current lease renewal alert filter.'
+                                    : locationTagFilter !== 'all'
+                                      ? `No saved locations match tag "${
+                                          locationTagFilter === UNTAGGED_GROUP_KEY
+                                            ? 'Untagged'
+                                            : locationTagFilter
+                                        }".`
+                                      : locationStatusFilter !== 'all'
+                                        ? `No saved locations currently have status "${LOCATION_STATUS_LABELS[locationStatusFilter]}".`
+                                        : 'No saved locations match your current search filter.'}
                                 </span>
-                                {(locationStatusFilter !== 'all' || locationTagFilter !== 'all') && (
+                                {(locationStatusFilter !== 'all' ||
+                                  locationTagFilter !== 'all' ||
+                                  leaseRenewalOnlyFilter) && (
                                   <button
                                     type="button"
                                     onClick={() => {
                                       setLocationStatusFilter('all');
                                       setLocationTagFilter('all');
+                                      setLeaseRenewalOnlyFilter(false);
                                     }}
                                     className="ml-2 font-semibold text-[#0A1628] underline underline-offset-4 hover:text-[#C8A661] cursor-pointer"
                                   >
@@ -2538,7 +2773,7 @@ export default function BrokerWorkspaceApp({
                                     data-testid={`location-group-header-${group.groupKey}`}
                                     className="bg-[#F8FAFC] border-y border-slate-200"
                                   >
-                                    <td colSpan={7} className="py-2.5 px-4">
+                                    <td colSpan={8} className="py-2.5 px-4">
                                       <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                                         <div className="inline-flex items-center gap-2">
                                           <span className="font-semibold text-[#0A1628]">
@@ -2642,6 +2877,52 @@ export default function BrokerWorkspaceApp({
                                       </td>
                                   <td className="py-3 px-4 text-right font-mono tabular-nums text-[#0A1628]">
                                     {formatCurrency(loc.monthlyRent)}
+                                  </td>
+                                  <td
+                                    className="py-3 px-4 whitespace-nowrap"
+                                    data-testid={`location-lease-expiration-${loc.id}`}
+                                  >
+                                    {(() => {
+                                      const lease = getLeaseCountdownStatus(
+                                        loc.leaseExpirationDate
+                                      );
+                                      if (lease.urgency === 'unset') {
+                                        return (
+                                          <button
+                                            type="button"
+                                            disabled={batchBusy}
+                                            onClick={() => openEditLocationModal(loc)}
+                                            className="inline-flex items-center gap-1 text-xs text-slate-400 hover:text-[#0A1628] cursor-pointer disabled:opacity-50"
+                                          >
+                                            <Calendar className="w-3 h-3" aria-hidden="true" />
+                                            <span>Set lease date</span>
+                                          </button>
+                                        );
+                                      }
+                                      const countdownTone =
+                                        lease.urgency === 'expired' ||
+                                        lease.urgency === 'critical'
+                                          ? 'text-red-700 font-semibold'
+                                          : lease.urgency === 'warning'
+                                            ? 'text-amber-700 font-semibold'
+                                            : lease.urgency === 'upcoming'
+                                              ? 'text-[#1B7A78] font-medium'
+                                              : 'text-slate-500';
+                                      return (
+                                        <div className="flex flex-col gap-0.5">
+                                          <span className="text-xs font-mono tabular-nums font-medium text-[#0A1628]">
+                                            {lease.formattedDate}
+                                          </span>
+                                          <span
+                                            className={`text-[11px] font-mono tabular-nums ${countdownTone}`}
+                                          >
+                                            {lease.isAlert
+                                              ? `${lease.statusLabel} · ${lease.shortLabel}`
+                                              : lease.shortLabel}
+                                          </span>
+                                        </div>
+                                      );
+                                    })()}
                                   </td>
                                   <td
                                     className="py-3 px-4 text-right"
@@ -2969,6 +3250,58 @@ export default function BrokerWorkspaceApp({
                     className="w-full min-h-[40px] px-3 py-2 text-sm font-mono tabular-nums border border-slate-200 rounded-md"
                   />
                 </div>
+              </div>
+
+              {/* Lease Expiration Date Tracking */}
+              <div>
+                <div className="flex items-center justify-between gap-2 mb-1">
+                  <label
+                    htmlFor="loc-lease-expiration"
+                    className="block text-xs font-medium text-slate-700"
+                  >
+                    Lease Expiration Date (Optional)
+                  </label>
+                  {locLeaseExpiration && (
+                    <button
+                      type="button"
+                      onClick={() => setLocLeaseExpiration('')}
+                      className="text-[11px] font-medium text-slate-500 hover:text-[#0A1628] underline underline-offset-2 cursor-pointer"
+                    >
+                      Clear date
+                    </button>
+                  )}
+                </div>
+                <input
+                  id="loc-lease-expiration"
+                  data-testid="location-lease-expiration-input"
+                  type="date"
+                  min="1990-01-01"
+                  max="2100-12-31"
+                  value={locLeaseExpiration}
+                  onChange={(e) => setLocLeaseExpiration(e.target.value)}
+                  className="w-full min-h-[40px] px-3 py-2 text-sm font-mono tabular-nums border border-slate-200 rounded-md focus:outline-none focus:ring-2 focus:ring-[#C8A661]"
+                />
+                {modalLeaseCountdown && modalLeaseCountdown.urgency !== 'unset' ? (
+                  <p
+                    className={`mt-1 text-[11px] font-mono tabular-nums ${
+                      modalLeaseCountdown.urgency === 'expired' ||
+                      modalLeaseCountdown.urgency === 'critical'
+                        ? 'text-red-700 font-semibold'
+                        : modalLeaseCountdown.urgency === 'warning'
+                          ? 'text-amber-700 font-semibold'
+                          : 'text-slate-600'
+                    }`}
+                  >
+                    {modalLeaseCountdown.statusLabel} · {modalLeaseCountdown.shortLabel}
+                    {modalLeaseCountdown.isAlert
+                      ? ' — triggers portfolio renewal countdown alert'
+                      : ''}
+                  </p>
+                ) : (
+                  <p className="mt-1 text-[11px] text-slate-500">
+                    Tracks lease maturity and surfaces renewal countdown alerts within 180 days.
+                  </p>
+                )}
               </div>
 
               {/* Tag-Based Categorization (Region, Franchise Group, Management Tier) */}

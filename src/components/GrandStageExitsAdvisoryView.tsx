@@ -543,7 +543,7 @@ export default function GrandStageExitsAdvisoryView({
                   Valuation &amp; Exit Strategy for Established Laundromat Owners.
                 </h1>
                 <p className="text-base sm:text-lg text-slate-200 leading-relaxed max-w-2xl">
-                  Confidential market analysis, pre-listing value optimization, and discreet execution to vetted, funded buyers—without disrupting your staff or store operations.
+                  Line-item SDE/EBITDA recasts (switching to EBITDA above $1M), 1.25x SBA 7(a) DSCR checks, and discreet off-market outreach to NDA-signed, proof-of-funds buyers—without alerting your staff, customers, or landlord.
                 </p>
               </div>
 
@@ -646,17 +646,17 @@ export default function GrandStageExitsAdvisoryView({
             <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-[#C59B5F]/35 pb-5">
               <div className="space-y-1.5">
                 <div className="text-xs font-bold uppercase tracking-[0.18em] text-[#C59B5F]">
-                  Three-Stage Institutional Exit Framework
+                  Checkable Valuation &amp; Exit Mechanics
                 </div>
                 <h2
                   id="gse-pillars-heading"
                   className="text-2xl sm:text-3xl font-extrabold tracking-tight text-white"
                 >
-                  How We Protect Your Privacy and Maximize Your Multiple
+                  How Your Numbers Are Built and Your Privacy Is Protected
                 </h2>
               </div>
               <p className="text-xs sm:text-sm text-slate-300 max-w-md">
-                Built on real store operations, municipal utility verification, and SBA 7(a) underwriting standards.
+                Same published rules as our valuation calculator: &le;20% rent ratio, 18–25% utility check, 10-year transferable lease rule, and 1.25x SBA DSCR.
               </p>
             </div>
 
@@ -778,7 +778,120 @@ export default function GrandStageExitsAdvisoryView({
           </div>
         </section>
 
-        {/* OPERATOR & BROKER CREDIBILITY BLOCK — NICK KREMERS */}
+        {/* WHAT HAPPENS AFTER YOU SUBMIT — 4-STEP PROCESS & TIMELINE */}
+        <section
+          aria-labelledby="gse-process-heading"
+          className="bg-[#0B172B] border-b border-[#C59B5F]/30 py-14 sm:py-16"
+        >
+          <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
+            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-[#C59B5F]/30 pb-5">
+              <div className="space-y-1.5">
+                <div className="text-xs font-bold uppercase tracking-[0.18em] text-[#C59B5F]">
+                  What Happens After You Submit
+                </div>
+                <h2
+                  id="gse-process-heading"
+                  className="text-2xl sm:text-3xl font-extrabold tracking-tight text-white"
+                >
+                  Four Steps From Private Inquiry to Closing
+                </h2>
+              </div>
+              <p className="text-xs sm:text-sm text-slate-300 max-w-md">
+                No public listing goes live without your written sign-off, and no buyer receives your street address before signing a Mutual NDA and showing Proof of Funds.
+              </p>
+            </div>
+
+            <ol className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+              {[
+                {
+                  step: '01',
+                  timing: 'Day 0 · 5 Minutes',
+                  title: 'Confidential Intake',
+                  detail: (
+                    <>
+                      Submit city/state, rough gross, SDE, and lease status below or upload a P&amp;L. Your store name and street address stay private—zero contact with staff or landlord.
+                    </>
+                  ),
+                },
+                {
+                  step: '02',
+                  timing: 'Within 24–48 Hours',
+                  title: 'Line-Item Recast & Call With Nick',
+                  detail: (
+                    <>
+                      Nicholas Kremers reviews your rent ratio (&le;20% target), utility ratio (18–25% check), 10-yr lease control, and equipment age, then walks through your As-Is vs. Exit-Optimized BOV by phone.
+                    </>
+                  ),
+                },
+                {
+                  step: '03',
+                  timing: 'Days 3–14',
+                  title: 'Blind Teaser & NDA + POF Gate',
+                  detail: (
+                    <>
+                      If you choose to sell, we market a blind profile across{' '}
+                      <a
+                        href="https://www.facebook.com/groups/thelaundromat/"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-[#E5C989] underline underline-offset-2 hover:text-white"
+                      >
+                        Laundromats For Sale | WashBizHub (84k)
+                      </a>
+                      ,{' '}
+                      <a
+                        href="https://www.facebook.com/groups/laundromatforsale/"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-[#E5C989] underline underline-offset-2 hover:text-white"
+                      >
+                        Marketplace USA (~33k)
+                      </a>
+                      ,{' '}
+                      <a
+                        href="https://www.facebook.com/groups/laundromatbuysell/"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-[#E5C989] underline underline-offset-2 hover:text-white"
+                      >
+                        Growth Strategies
+                      </a>
+                      , and active buyer mandates. Mutual NDA + Proof of Funds required before address release.
+                    </>
+                  ),
+                },
+                {
+                  step: '04',
+                  timing: 'Weeks 3–10',
+                  title: 'After-Hours Tours & 1.25x DSCR Close',
+                  detail: (
+                    <>
+                      Scheduled off-hours walkthroughs, lender-ready SDE/EBITDA package (switching to EBITDA above $1M), SBA 7(a) 1.25x DSCR underwriting, and LOI-to-closing coordination.
+                    </>
+                  ),
+                },
+              ].map((item) => (
+                <li
+                  key={item.step}
+                  className="rounded-xl bg-[#0F1E36] border border-slate-700/80 p-5 flex flex-col justify-between space-y-3"
+                >
+                  <div className="space-y-2.5">
+                    <div className="flex items-center justify-between gap-2 text-xs font-mono">
+                      <span className="font-extrabold text-[#C59B5F]">STEP {item.step}</span>
+                      <span className="text-slate-400">{item.timing}</span>
+                    </div>
+                    <h3 className="text-base font-extrabold text-white leading-snug">
+                      {item.title}
+                    </h3>
+                    <p className="text-xs text-slate-300 leading-relaxed">{item.detail}</p>
+                  </div>
+                </li>
+              ))}
+            </ol>
+          </div>
+        </section>
+
+        {/* OPERATOR & BROKER CREDIBILITY BLOCK — WHO CALLS YOU */}
         <section
           aria-labelledby="nick-kremers-heading"
           className="bg-[#0A1628] border-b border-[#C59B5F]/30 py-14 sm:py-16"
@@ -801,7 +914,7 @@ export default function GrandStageExitsAdvisoryView({
 
                 <div className="space-y-2">
                   <div className="text-xs font-bold uppercase tracking-[0.16em] text-[#C59B5F]">
-                    {GSE_CONTACT.brokerName} · {GSE_CONTACT.brokerRoleLine}
+                    Who Calls You · {GSE_CONTACT.brokerRoleLine}
                   </div>
                   <h2
                     id="nick-kremers-heading"
@@ -1012,6 +1125,19 @@ export default function GrandStageExitsAdvisoryView({
                   </h2>
                   <p className="text-sm text-slate-600 leading-relaxed">
                     Every submission goes directly to Nick Kremers&rsquo; private brokerage desk—never shared with public listing portals, landlords, or employees.
+                  </p>
+                </div>
+
+                {/* Straight-Answer Broker Relationship & Commission Disclosure (Decision Point) */}
+                <div
+                  data-testid="gse-broker-transparency-box"
+                  className="rounded-xl bg-white border border-slate-200 p-4 space-y-1.5 shadow-sm"
+                >
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-[#0A1628]">
+                    Straight Answer: Broker &amp; Commission Disclosure
+                  </div>
+                  <p className="text-xs text-slate-600 leading-relaxed">
+                    WashBizHub is independently owned by Nick Kremers, who is also an independently contracted broker with Grand Stage Exits. The BOV and valuation math are free and use the same published rules on every deal; Nick only earns a brokerage commission if you choose to list and close through Grand Stage Exits.
                   </p>
                 </div>
 

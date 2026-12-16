@@ -502,10 +502,10 @@ export const EXCEL_VAULT_BUNDLES: readonly ExcelVaultBundle[] = [
   {
     sku: 'full-vault',
     name: 'The Full Vault',
-    priceDollars: 199,
-    priceDisplay: '$199',
+    priceDollars: 99,
+    priceDisplay: '$99',
     individualTotalDollars: 358,
-    savingsDollars: 159,
+    savingsDollars: 259,
     codes: EXCEL_VAULT_WORKBOOKS.map((w) => w.code),
     who: 'Everything, for owners who buy, build, run and sell',
     pitch: 'All thirteen Excel workbooks (2,738 formulas) in one download.',

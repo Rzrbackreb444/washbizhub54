@@ -29,6 +29,7 @@ export interface LocationRecord {
   address: string;
   status: LocationStatus;
   monthlyRent: number;
+  leaseExpirationDate?: string;
   createdAt: string;
   tags?: string[];
   cleanbiScore?: number;

@@ -3,6 +3,7 @@ import {
   HOMEPAGE_FAQS,
   OPERATOR_NAME,
   SUPPORT_EMAIL,
+  VERIFIED_METRICS,
 } from '../config/brand-constants.ts';
 import {
   ALL_PRICING_TIERS_ORDER,
@@ -57,8 +58,7 @@ export const HOMEPAGE_AEO_FAQS: readonly SchemaFaqPair[] = [
   },
   {
     question: 'What is a CLEANBI™ laundromat score (0-100)?',
-    answer:
-      'CLEANBI™ grades any U.S. street address from 0 to 100 (A, B, or C) using 1-to-1.5 mile renter density, median household income, competitor saturation across 35,000+ mapped laundromats, and operator cash-flow benchmarks.',
+    answer: `CLEANBI™ grades any U.S. street address from 0 to 100 (A, B, or C) using 1-to-1.5 mile renter density, median household income, competitor saturation across ${VERIFIED_METRICS.laundromatsMapped} mapped laundromats, and operator cash-flow benchmarks.`,
   },
   {
     question: 'What DSCR do SBA 7(a) lenders require for a laundromat loan?',

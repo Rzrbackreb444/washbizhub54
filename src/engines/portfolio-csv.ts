@@ -521,6 +521,7 @@ export function buildPortfolioExportCsv(
     'Vend Price (USD)',
     'Created At',
     'Record ID',
+    'Lease Expiration',
   ];
 
   const lines: string[] = [header.map(sanitizeCsvCell).join(',')];
@@ -541,6 +542,7 @@ export function buildPortfolioExportCsv(
         '',
         loc.createdAt,
         loc.id,
+        loc.leaseExpirationDate ?? '',
       ]
         .map(sanitizeCsvCell)
         .join(',')
@@ -564,6 +566,7 @@ export function buildPortfolioExportCsv(
         eq.vendPrice.toFixed(2),
         eq.createdAt,
         eq.id,
+        '',
       ]
         .map(sanitizeCsvCell)
         .join(',')

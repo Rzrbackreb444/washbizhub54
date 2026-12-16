@@ -17,7 +17,11 @@ import ConfidentialBovModal from './ConfidentialBovModal';
 import { saveBovHandoffSession } from './BovValuationCalculatorView';
 import { saveBovEnrichmentSession } from '../lib/bovBrokerSnapshot';
 import ValuePorthole, { ValuePortholeLegend } from './ValuePorthole';
-import { SCORE_NAME } from '../config/brand-constants';
+import {
+  DISTRIBUTION_GROUPS,
+  SCORE_NAME,
+  VERIFIED_METRICS,
+} from '../config/brand-constants';
 import { usePlatformTelemetry } from '../lib/platform-telemetry';
 import {
   DEFAULT_BOV_VALUATION_INPUT,
@@ -844,6 +848,41 @@ export default function HeroUnderwritingWorkbench({
               </div>
             </div>
           </div>
+        </div>
+
+        {/* One-line named distribution proof strip under the hero */}
+        <div
+          aria-label="WashBizHub operator distribution network"
+          className="mt-6 pt-4 border-t border-slate-800/80 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-xs text-slate-300"
+        >
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <span className="font-semibold text-[#E5C989] uppercase tracking-wider text-[11px]">
+              Distribution:
+            </span>
+            {DISTRIBUTION_GROUPS.map((group, idx) => (
+              <span key={group.name} className="inline-flex items-center gap-x-2">
+                {idx > 0 && (
+                  <span aria-hidden="true" className="text-slate-600">
+                    ·
+                  </span>
+                )}
+                <a
+                  href={group.href}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="font-medium text-white hover:text-[#E5C989] underline decoration-slate-600 hover:decoration-[#E5C989] underline-offset-4 transition-colors"
+                >
+                  {group.name}
+                  {group.sizeLabel ? (
+                    <span className="text-slate-400 font-normal"> ({group.sizeLabel})</span>
+                  ) : null}
+                </a>
+              </span>
+            ))}
+          </div>
+          <span className="text-[11px] text-slate-400 tabular-nums">
+            {VERIFIED_METRICS.laundromatsMapped} mapped U.S. laundromats
+          </span>
         </div>
       </div>
 

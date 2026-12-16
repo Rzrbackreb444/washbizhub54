@@ -1110,7 +1110,7 @@ Looking for vetted acquisition opportunities or a confidential valuation before 
       label: 'CLEANBI™ Live Address Grader (0–100)',
       href: '/?focus=cleanbi',
       summary:
-        'Score any U.S. street address instantly on a 0–100 scale using 1.5-mile Census renter density, household income bands, and 35,000+ mapped laundromat competitors.',
+        'Score any U.S. street address instantly on a 0–100 scale using 1.5-mile Census renter density, household income bands, and 30,950+ mapped laundromat competitors.',
       ctaLabel: 'Grade an Address Free',
     },
     readTimeMinutes: 8,
@@ -1126,7 +1126,7 @@ You can retool aging machines, repaint walls, install LED daylighting, and launc
 
 ## The CLEANBI™ Trade-Area Benchmark Matrix (0–100 Scale)
 
-Across 35,000+ mapped U.S. laundromats, A-grade corridors share predictable demographic and physical patterns that directly widen your exit valuation multiple (+0.35x to +0.55x SDE vs. Grade C sites):
+Across 30,950+ mapped U.S. laundromats, A-grade corridors share predictable demographic and physical patterns that directly widen your exit valuation multiple (+0.35x to +0.55x SDE vs. Grade C sites):
 
 | Trade-Area Metric (1.5-Mi Core) | Grade A · Prime (85–100) | Grade B · Strong (70–84) | Grade C · Value-Add (55–69) | Pass · Walk Away (<55) |
 | --- | --- | --- | --- | --- |

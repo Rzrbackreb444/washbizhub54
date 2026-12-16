@@ -297,3 +297,19 @@ test('public demand signals, shared BOV links, closed comps and scout leads are 
   assert.match(scout, /allow get:[^;]*isAdmin\(\)/);
   assert.match(scout, /allow list:\s*if\s*isAdmin\(\)/);
 });
+
+test('locations schema and update allowlist support strictly validated optional leaseExpirationDate', () => {
+  const locationFnMatch = RULES_TEXT.match(/function\s+isValidLocation\(data\)\s*\{[\s\S]*?\n\s{4}\}/);
+  assert.ok(locationFnMatch, 'Expected function isValidLocation(data) definition');
+  const locationFn = locationFnMatch[0];
+  assert.match(locationFn, /'leaseExpirationDate'/);
+  assert.match(locationFn, /data\.leaseExpirationDate\.matches\('\^\[0-9\]\{4\}-\[0-9\]\{2\}-\[0-9\]\{2\}\$'\)/);
+
+  const locationsBlock = extractMatchBlock(RULES_TEXT, 'match /locations/{locationId}');
+  const updateClause = locationsBlock.slice(
+    locationsBlock.indexOf('allow update:'),
+    locationsBlock.indexOf('allow delete:')
+  );
+  assert.match(updateClause, /'leaseExpirationDate'/);
+});
+

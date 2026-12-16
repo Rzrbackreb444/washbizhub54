@@ -24,6 +24,30 @@ export const VERIFIED_METRICS = {
   coAuthor: 'Laundromat Larry Larsen',
 } as const;
 
+export interface DistributionGroup {
+  name: string;
+  sizeLabel: string | null;
+  href: string;
+}
+
+export const DISTRIBUTION_GROUPS: readonly DistributionGroup[] = [
+  {
+    name: 'Laundromats For Sale | WashBizHub',
+    sizeLabel: '84k',
+    href: 'https://www.facebook.com/groups/thelaundromat/',
+  },
+  {
+    name: 'Marketplace USA',
+    sizeLabel: '~33k',
+    href: 'https://www.facebook.com/groups/laundromatforsale/',
+  },
+  {
+    name: 'Growth Strategies',
+    sizeLabel: null,
+    href: 'https://www.facebook.com/groups/laundromatbuysell/',
+  },
+] as const;
+
 export const AUTHORITY_WALL_METRICS = [
   { value: LIVE_DATASET_TELEMETRY.mappedStoresFormatted, label: 'Locations Mapped', accent: 'teal' as const },
   { value: '84,000+', label: 'Industry Members', accent: 'gold' as const },
@@ -286,8 +310,7 @@ export const ENGINE_ROOM_ARSENAL: readonly EngineRoomTool[] = [
     id: 'cleanbi',
     name: 'CLEANBI™',
     category: 'Location Intelligence',
-    description:
-      '17-factor address scoring across 35,000+ mapped laundromats with live Census demographics, rival weaknesses, and red-flag grade caps.',
+    description: `17-factor address scoring across ${LIVE_DATASET_TELEMETRY.mappedStoresFormatted} mapped laundromats with live Census demographics, rival weaknesses, and red-flag grade caps.`,
     actionLabel: 'Grade an Address',
     path: '#hero-heading',
   },
@@ -296,7 +319,7 @@ export const ENGINE_ROOM_ARSENAL: readonly EngineRoomTool[] = [
     name: 'Due Diligence Auditor',
     category: 'Field & Lease Ledger',
     description:
-      '19-point institutional inspection dossier covering lease traps, mechanicals, serial-plate age, silent competition, and water-bill verification.',
+      '19-point field and lease inspection dossier covering lease traps, mechanicals, serial-plate age, silent competition, and water-bill verification.',
     actionLabel: 'Open Audit Dossier',
     path: '/due-diligence',
   },
@@ -314,7 +337,7 @@ export const ENGINE_ROOM_ARSENAL: readonly EngineRoomTool[] = [
     name: 'Grand Stage Exits & Marketplace',
     category: 'Brokerage & Deal Flow',
     description:
-      'Confidential store valuations, vetted buyer-match intake, and principal-reviewed brokerage advisory for clean acquisitions and exits.',
+      'Confidential store valuations, NDA and proof-of-funds buyer matching, and principal-reviewed brokerage advisory for clean acquisitions and exits.',
     actionLabel: 'Visit Advisory Desk',
     path: '/broker',
   },
@@ -425,8 +448,7 @@ export const HOMEPAGE_FAQS: readonly FaqItem[] = [
   },
   {
     question: 'Where does the data come from?',
-    answer:
-      'CLEANBI™ combines U.S. Census demographic profiles (renter share, household income, and density), our database of 35,000+ mapped laundromats, and three generations of operator benchmarks.',
+    answer: `CLEANBI™ combines U.S. Census demographic profiles (renter share, household income, and density), our database of ${LIVE_DATASET_TELEMETRY.mappedStoresFormatted} mapped laundromats, and three generations of operator benchmarks.`,
   },
   {
     question: "How does WashBizHub work alongside a broker's listing package?",

@@ -15,8 +15,10 @@
  */
 
 import type { BlogPostRecord } from '../../src/config/blog-seed.ts';
-import { HOMEPAGE_FAQS,
+import {
   BRAND_NAME,
+  DISTRIBUTION_GROUPS,
+  HOMEPAGE_FAQS,
   OPERATOR_NAME,
   SUPPORT_EMAIL,
   VERIFIED_METRICS,
@@ -41,7 +43,11 @@ import {
   PRICING_TIERS,
 } from '../../src/config/pricing.ts';
 import { SEO_METADATA } from '../../src/config/seoMetadata.ts';
-import { EXIT_STRATEGY_GUIDE_SLUGS, getArticleCanonicalPath } from '../../src/config/grand-stage-exits.ts';
+import {
+  EXIT_STRATEGY_GUIDE_SLUGS,
+  GSE_CONTACT,
+  getArticleCanonicalPath,
+} from '../../src/config/grand-stage-exits.ts';
 import {
   BUILDOUT_AEO_FAQS,
   CALCULATOR_AEO_FAQS,
@@ -236,11 +242,17 @@ function renderHomepageSsr(publishedPosts: readonly BlogPostRecord[]): string {
   const workbooks = getPublicOperatorWorkbooks();
   const topPosts = publishedPosts.filter((p) => p.status === 'published').slice(0, 6);
 
+  const distributionLine = DISTRIBUTION_GROUPS.map(
+    (g) =>
+      `<a href="${escapeHtml(g.href)}" target="_blank" rel="noopener noreferrer">${escapeHtml(g.name)}${g.sizeLabel ? ` (${escapeHtml(g.sizeLabel)})` : ''}</a>`
+  ).join(' &middot; ');
+
   return [
     '<section>',
     '  <h1>Commercial Laundromat Valuation, CLEANBI™ Address Grader &amp; SBA 7(a) Deal Simulator</h1>',
     `  <p>${escapeHtml(SEO_METADATA.home.directAnswer || SEO_METADATA.home.description)}</p>`,
     `  <p>Built by third-generation operator ${escapeHtml(OPERATOR_NAME)} and backed by ${escapeHtml(VERIFIED_METRICS.laundromatsMapped)} mapped U.S. laundromats and ${escapeHtml(VERIFIED_METRICS.facebookCommunityMembers)} industry operators.</p>`,
+    `  <p><strong>Distribution:</strong> ${distributionLine}</p>`,
     '</section>',
     '<section>',
     '  <h2>CLEANBI™ 0–100 Location Intelligence Scoring System</h2>',
@@ -261,10 +273,10 @@ function renderHomepageSsr(publishedPosts: readonly BlogPostRecord[]): string {
     '  <ul>',
     '    <li><a href="/laundromat-valuation-calculator">Laundromat Valuation Calculator &amp; Deal Simulator Pro</a> — Calculate Max SBA-Bankable Offer at 1.25x DSCR, SDE vs. EBITDA above $1M, Asset Floor value, and 4 SBA underwriting guardrails.</li>',
     '    <li><a href="/laundromat-buildout-calculator">Commercial Mechanical &amp; Buildout Sizing Suite</a> — Size 199,000 BTU tankless water heaters, dryer exhaust manifolds, make-up air, Schedule 40 gas loops, 200G concrete slabs, and ADA clearances.</li>',
-    '    <li><a href="/marketplace">WashBizHub Laundromat Marketplace</a> — Browse vetted laundromats for sale, sign Mutual NDAs for confidential financials, and register Smart Match buyer alerts.</li>',
+    '    <li><a href="/marketplace">Off-Market Laundromat Alerts &amp; Confidential Deal Flow</a> — Register your state, budget, and financing criteria for off-market alerts, sign Mutual NDAs, and test 1.25x DSCR live in Deal Simulator Pro.</li>',
     '    <li><a href="/templates">Lender-Ready PDF Workbooks &amp; 13-Workbook Excel Vault</a> — Download fillable SBA business plan workbooks and 13 live-formula spreadsheets (2,738 formulas).</li>',
     '    <li><a href="/funding">Commercial Funding &amp; Equipment Hub</a> — Connect with SBA 7(a) acquisition lenders, working capital partners, and nationwide Dexter / Continental equipment distributors.</li>',
-    '    <li><a href="/sell-your-laundromat">Sell Your Laundromat</a> — Request a confidential Broker Opinion of Value (BOV) and match with verified buyers.</li>',
+    '    <li><a href="/sell-your-laundromat">Sell Your Laundromat</a> — Request a free confidential Broker Opinion of Value (BOV), walk through our 4-step exit timeline with Nick Kremers, and reach NDA + proof-of-funds buyers.</li>',
     '  </ul>',
     '</section>',
     '<section>',
@@ -275,7 +287,7 @@ function renderHomepageSsr(publishedPosts: readonly BlogPostRecord[]): string {
       (wb) =>
         `    <li><a href="/templates">${escapeHtml(wb.title)} (${escapeHtml(wb.priceDisplay)})</a> — ${escapeHtml(wb.summary)}</li>`
     ),
-    `    <li><a href="/templates#excel-vault">13-Workbook Excel Financial Model Vault (${EXCEL_VAULT_TOTAL_FORMULAS.toLocaleString()} live formulas)</a> — Singles from $19, Role Packs from $79, or The Full Vault for $199.</li>`,
+    `    <li><a href="/templates#excel-vault">13-Workbook Excel Financial Model Vault (${EXCEL_VAULT_TOTAL_FORMULAS.toLocaleString()} live formulas)</a> — Singles from $19, Role Packs from $79, or The Full Vault for $99.</li>`,
     '  </ul>',
     '</section>',
     topPosts.length > 0
@@ -405,17 +417,17 @@ function renderBuildoutSsr(): string {
 function renderMarketplaceSsr(): string {
   return [
     '<section>',
-    '  <h1>WashBizHub Laundromat Marketplace — Laundromats for Sale &amp; Verified Buyer Matching</h1>',
+    '  <h1>Register for Off-Market Laundromat Alerts &amp; Confidential Deal Flow</h1>',
     `  <p>${escapeHtml(SEO_METADATA.buyers.directAnswer || SEO_METADATA.buyers.description)}</p>`,
     '</section>',
     '<section>',
-    '  <h2>Confidential Deal Rooms, Instant Mutual NDAs &amp; Smart Match Alerts</h2>',
-    '  <p>Browse curated self-serve, wash-dry-fold, real-estate-included, and value-add laundromat listings across U.S. metro markets. Execute a digital Mutual NDA to unlock confidential street addresses, lease abstracts, equipment schedules, and trailing financials, or launch any listing directly into our <a href="/laundromat-valuation-calculator">SBA 7(a) Deal Simulator Pro</a> to build your own offer numbers.</p>',
+    '  <h2>Why Most Deals Trade Off-Market — And How to Get Direct Alerts</h2>',
+    '  <p>We never pad this board with fake or recycled filler listings. Most established laundromats trade privately under Mutual NDA so owners do not spook employees, customers, or landlords. Register your buying criteria on <a href="/buy">Buyer Criteria Intake</a> or set up Smart Match Alerts here to receive blind teasers directly when stores match your strike zone.</p>',
     '  <ul>',
-    '    <li><strong>Independent Underwriting:</strong> Every listing can be modeled privately inside Deal Simulator Pro for custom SDE multiples, 1.25x DSCR debt coverage, and retool CapEx.</li>',
-    '    <li><strong>Digital Mutual NDA Gate:</strong> Protects seller confidentiality until verified buyers sign the electronic confidentiality agreement.</li>',
-    '    <li><strong>Smart Match Buyer Criteria:</strong> Register target states, budget, real estate preference, and deal archetype to receive direct notifications when matching stores hit the market.</li>',
-    '    <li><strong>List Your Store:</strong> Owners can submit a confidential store profile on <a href="/sell-your-laundromat">Sell Your Laundromat</a> to reach pre-qualified, proof-of-funds buyers.</li>',
+    '    <li><strong>4-Pillar Buyer Alert Mandate:</strong> Lock in your target state/metro, asking-price range, store archetype (self-serve, WDF, or real-estate-included), and financing path (SBA 7(a) vs. cash).</li>',
+    '    <li><strong>Mutual NDA + Proof-of-Funds Gate:</strong> Exact street addresses, lease abstracts, equipment schedules, and trailing P&amp;Ls unlock only after executing a binding Mutual NDA.</li>',
+    '    <li><strong>Checkable Live Underwriting:</strong> Push any active public listing or private deal directly into <a href="/laundromat-valuation-calculator">Deal Simulator Pro</a> to test 1.25x SBA DSCR, &le;20% rent ratio, 18–25% utility verification, and SDE-to-EBITDA math above $1M.</li>',
+    '    <li><strong>Selling a Store?</strong> Submit confidentially on <a href="/sell-your-laundromat">Sell Your Laundromat</a> to reach NDA-signed, proof-of-funds buyers across <a href="https://www.facebook.com/groups/thelaundromat/" target="_blank" rel="noopener noreferrer">Laundromats For Sale | WashBizHub (84k)</a>, <a href="https://www.facebook.com/groups/laundromatforsale/" target="_blank" rel="noopener noreferrer">Marketplace USA (~33k)</a>, and <a href="https://www.facebook.com/groups/laundromatbuysell/" target="_blank" rel="noopener noreferrer">Growth Strategies</a>.</li>',
     '  </ul>',
     '</section>',
   ].join('\n');
@@ -428,13 +440,20 @@ function renderSellersSsr(): string {
     `  <p>${escapeHtml(SEO_METADATA.sellers.directAnswer || SEO_METADATA.sellers.description)}</p>`,
     '</section>',
     '<section>',
-    '  <h2>How WashBizHub Protects Your Sale Price &amp; Confidentiality</h2>',
-    '  <ul>',
-    '    <li><strong>Confidential SDE Recast:</strong> Document verifiable add-backs, equipment residual value, and lease transferability before buyers see your store.</li>',
-    '    <li><strong>NDA-Protected Data Room:</strong> Exact store address and tax transcripts stay hidden until buyers execute a binding Mutual NDA.</li>',
-    '    <li><strong>Direct Proof-of-Funds Matching:</strong> Connect with active multi-store operators and SBA-prequalified acquirers in the WashBizHub buyer roster.</li>',
-    '  </ul>',
-    '  <p>Preparing to sell in the next 6–18 months? Check out <a href="/templates#excel-vault">WBH-08 Exit Readiness &amp; Seller Recast</a> or model your target ask in the <a href="/laundromat-valuation-calculator">Laundromat Valuation Calculator</a>.</p>',
+    '  <h2>What Happens After You Submit — 4-Step Process &amp; Timeline</h2>',
+    '  <ol>',
+    '    <li><strong>Step 1 · Day 0 (Confidential Intake):</strong> Share city/state, approximate gross revenue, SDE, and lease status—or upload a P&amp;L. Your store name and street address stay off public portals, with zero contact to employees, customers, or your landlord.</li>',
+    '    <li><strong>Step 2 · Within 24–48 Hours (Line-Item Recast &amp; Call With Nick Kremers):</strong> Nicholas Kremers reviews your rent-to-revenue (&le;20% target, &gt;25% warning), utility ratio (18–25% check), 10-year SBA lease control, and equipment age, then walks through your As-Is vs. Exit-Optimized valuation range by phone.</li>',
+    '    <li><strong>Step 3 · Days 3–14 (Blind Teaser &amp; Mutual NDA + Proof-of-Funds Gate):</strong> If you choose to list, we circulate a blind profile (no store name or address) across <a href="https://www.facebook.com/groups/thelaundromat/" target="_blank" rel="noopener noreferrer">Laundromats For Sale | WashBizHub (84k)</a>, <a href="https://www.facebook.com/groups/laundromatforsale/" target="_blank" rel="noopener noreferrer">Marketplace USA (~33k)</a>, <a href="https://www.facebook.com/groups/laundromatbuysell/" target="_blank" rel="noopener noreferrer">Growth Strategies</a>, and active buyer mandates. Every buyer signs a Mutual NDA and verifies Proof of Funds before seeing your street address.</li>',
+    '    <li><strong>Step 4 · Weeks 3–10 (After-Hours Tours, 1.25x DSCR SBA Package &amp; Closing):</strong> Scheduled off-hours site visits, lender-ready SDE/EBITDA recast (switching to EBITDA above $1M), SBA 7(a) 1.25x DSCR package assembly, and LOI-to-closing coordination.</li>',
+    '  </ol>',
+    '</section>',
+    '<section>',
+    '  <h2>Who Calls You: Nicholas Kremers · Grand Stage Exits</h2>',
+    `  <p><strong>${escapeHtml(GSE_CONTACT.brokerName)}</strong> (${escapeHtml(GSE_CONTACT.brokerRoleLine)}) is a third-generation laundromat operator, founder of WashBizHub, and co-author of <em>The Laundromat Doctrine</em> with Laundromat Larry Larsen. Direct Grand Stage Exits Desk: <strong>${escapeHtml(GSE_CONTACT.deskPhoneDisplay)}</strong> | <a href="mailto:${escapeHtml(SUPPORT_EMAIL)}">${escapeHtml(SUPPORT_EMAIL)}</a>.</p>`,
+    '  <h3>Straight Answer: Broker Relationship &amp; Commission Disclosure</h3>',
+    '  <p>WashBizHub is independently owned by Nick Kremers, who is also an independently contracted business broker with Grand Stage Exits. Your BOV and valuation math are free and follow the exact same published rules on every deal; Nick only earns a brokerage commission if you choose to list and close through Grand Stage Exits.</p>',
+    '  <p>Want to test your own numbers first? Run the <a href="/laundromat-valuation-calculator">Laundromat Valuation Calculator</a> or review <a href="/templates#excel-vault">WBH-08 Exit Readiness &amp; Seller Recast</a>.</p>',
     '</section>',
   ].join('\n');
 }
