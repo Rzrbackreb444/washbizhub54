@@ -1155,6 +1155,28 @@ export default function GrandStageExitsAdvisoryView({
                   </p>
                 </div>
 
+                {/* What happens after you submit + who pays */}
+                <div className="rounded-xl bg-white border border-slate-200 p-4 space-y-2 shadow-sm">
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-[#0A1628]">
+                    What happens after you submit
+                  </div>
+                  <ol className="text-xs text-slate-600 leading-relaxed space-y-1.5 list-none">
+                    <li><strong className="text-slate-800">1. Confidential valuation</strong> — free broker opinion of value, no obligation.</li>
+                    <li><strong className="text-slate-800">2. NDA data room</strong> — financials shared only with proof-of-funds-verified buyers under NDA; staff and customers never know.</li>
+                    <li><strong className="text-slate-800">3. Matched buyers</strong> — shown to qualified buyers from our 84,000-member owner community and buyer registry.</li>
+                    <li><strong className="text-slate-800">4. You decide</strong> — accept, counter, or walk. No pressure, ever.</li>
+                  </ol>
+                  <p className="text-xs text-slate-600 leading-relaxed">
+                    You&rsquo;ll hear from Nicholas Kremers, Grand Stage Exits desk: (833) 473-9487 ext. 1008.
+                    Confidential, no obligation.
+                  </p>
+                  <p className="text-xs text-slate-600 leading-relaxed">
+                    <strong className="text-slate-800">Who pays the broker?</strong> If we sell your store
+                    through Grand Stage Exits, commission is paid at closing — nothing upfront. The valuation
+                    is free either way, and you&rsquo;re never obligated to list.
+                  </p>
+                </div>
+
                 {/* BOV Snapshot Preview Card (Auto-Attached to Submission only once the seller has entered figures or synced a real BOV session) */}
                 {showBovSnapshotCard ? (
                 <div className="rounded-xl bg-[#0F1E36] text-white border border-[#C59B5F]/50 p-5 space-y-3.5 shadow-md">
