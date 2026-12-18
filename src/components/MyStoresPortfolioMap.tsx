@@ -8,7 +8,7 @@ import {
   useMapsLibrary,
 } from '@vis.gl/react-google-maps';
 import { MarkerClusterer, type Marker, type Renderer } from '@googlemaps/markerclusterer';
-import { ExternalLink, LocateFixed, Map as MapIcon, MapPin, Mountain, Satellite } from 'lucide-react';
+import { ExternalLink, FileDown, LocateFixed, Map as MapIcon, MapPin, Mountain, Satellite } from 'lucide-react';
 import { useMapsAvailability } from './GoogleMapsProvider';
 import { InstitutionalEmptyState, MapPanelSkeleton } from './InstitutionalStates';
 import {
@@ -31,6 +31,7 @@ interface MyStoresPortfolioMapProps {
   equipment: EquipmentRecord[];
   selectedStoreId?: string | null;
   onSelectStore?: (locationId: string | null) => void;
+  onExportLocationPdf?: (location: LocationRecord) => void;
 }
 
 interface GeocodedAddressResult {
@@ -334,6 +335,7 @@ function MyStoresPortfolioMapInner({
   equipment,
   selectedStoreId,
   onSelectStore,
+  onExportLocationPdf,
 }: MyStoresPortfolioMapProps) {
   const placesLib = useMapsLibrary('places');
   const [geocodedByAddress, setGeocodedByAddress] = useState<
@@ -619,50 +621,75 @@ function MyStoresPortfolioMapInner({
             </span>
           </div>
 
-          <div className="flex-1 overflow-y-auto divide-y divide-slate-100">
+          <div className="flex-1 overflow-y-auto p-2.5 space-y-2 bg-slate-50/50">
             {mappedStores.map((store) => {
               const isSelected = store.location.id === selectedId;
               return (
-                <button
+                <div
                   key={store.location.id}
-                  type="button"
-                  onClick={() => setSelectedId(store.location.id)}
-                  className={`w-full text-left p-3.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#C8A661] ${
-                    isSelected ? 'bg-slate-100/90' : 'hover:bg-slate-50'
+                  className={`wbh-hover-elevate-card rounded-md border p-3 ${
+                    isSelected
+                      ? 'bg-[#0A1628]/[0.04] border-[#C8A661]/80'
+                      : 'bg-white border-slate-200/90'
                   }`}
                 >
-                  <div className="flex items-start justify-between gap-2">
-                    <span className="text-xs font-semibold text-[#0A1628] truncate">
-                      {store.location.name}
-                    </span>
-                    <span
-                      className={`text-[10px] font-medium shrink-0 ${
-                        store.location.status === 'active'
-                          ? 'text-emerald-700'
-                          : store.location.status === 'maintenance'
-                            ? 'text-amber-700'
-                            : 'text-slate-600'
-                      }`}
-                    >
-                      {LOCATION_STATUS_LABELS[store.location.status]}
-                    </span>
-                  </div>
-                  <div className="text-[11px] text-slate-500 truncate mt-0.5">
-                    {store.formattedAddress}
-                  </div>
-                  <div className="mt-1.5 flex items-center justify-between text-[11px] font-mono tabular-nums text-slate-600">
-                    <span>{formatCurrency(store.location.monthlyRent)}/mo</span>
-                    <span>
-                      {store.machineCount} machine{store.machineCount === 1 ? '' : 's'}
-                    </span>
-                  </div>
-                </button>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedId(store.location.id)}
+                    className="w-full text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C8A661] rounded cursor-pointer"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <span className="text-xs font-semibold text-[#0A1628] truncate">
+                        {store.location.name}
+                      </span>
+                      <span
+                        className={`text-[10px] font-medium shrink-0 ${
+                          store.location.status === 'active'
+                            ? 'text-emerald-700'
+                            : store.location.status === 'maintenance'
+                              ? 'text-amber-700'
+                              : 'text-slate-600'
+                        }`}
+                      >
+                        {LOCATION_STATUS_LABELS[store.location.status]}
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-slate-500 truncate mt-0.5">
+                      {store.formattedAddress}
+                    </div>
+                    <div className="mt-1.5 flex items-center justify-between text-[11px] font-mono tabular-nums text-slate-600">
+                      <span>{formatCurrency(store.location.monthlyRent)}/mo</span>
+                      <span>
+                        {store.machineCount} machine{store.machineCount === 1 ? '' : 's'}
+                      </span>
+                    </div>
+                  </button>
+                  {onExportLocationPdf && (
+                    <div className="mt-2 pt-2 border-t border-slate-100 flex justify-end">
+                      <button
+                        type="button"
+                        data-testid={`map-card-export-pdf-${store.location.id}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onExportLocationPdf(store.location);
+                        }}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-semibold text-[#0A1628] bg-[#C8A661]/15 border border-[#C8A661]/50 hover:bg-[#C8A661]/25 transition-colors cursor-pointer"
+                      >
+                        <FileDown className="w-3 h-3 text-[#0A1628]" aria-hidden="true" />
+                        <span>Equipment &amp; PM PDF</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
               );
             })}
 
             {!resolving &&
               unmappedLocations.map((loc) => (
-                <div key={loc.id} className="p-3.5 bg-amber-50/40">
+                <div
+                  key={loc.id}
+                  className="wbh-hover-elevate-card rounded-md border border-amber-200/80 p-3 bg-amber-50/40"
+                >
                   <div className="flex items-start justify-between gap-2">
                     <span className="text-xs font-semibold text-[#0A1628] truncate">
                       {loc.name}
@@ -674,6 +701,19 @@ function MyStoresPortfolioMapInner({
                   <div className="text-[11px] text-slate-500 truncate mt-0.5">
                     {loc.address}
                   </div>
+                  {onExportLocationPdf && (
+                    <div className="mt-2 pt-2 border-t border-amber-200/60 flex justify-end">
+                      <button
+                        type="button"
+                        data-testid={`map-card-export-pdf-${loc.id}`}
+                        onClick={() => onExportLocationPdf(loc)}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-semibold text-[#0A1628] bg-white border border-[#C8A661]/55 hover:bg-[#C8A661]/15 transition-colors cursor-pointer"
+                      >
+                        <FileDown className="w-3 h-3 text-[#0A1628]" aria-hidden="true" />
+                        <span>Equipment &amp; PM PDF</span>
+                      </button>
+                    </div>
+                  )}
                 </div>
               ))}
           </div>

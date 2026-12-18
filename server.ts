@@ -124,6 +124,7 @@ import {
   RECOMMENDED_STRIPE_WEBHOOK_EVENTS,
 } from './server/services/stripeCatalogSync.ts';
 import { createFundingInquiryRouter } from './server/routes/fundingInquiry.ts';
+import { createSponsorshipInquiryRouter } from './server/routes/sponsorshipInquiry.ts';
 import { createBrokerDealReviewRouter } from './server/routes/brokerDealReview.ts';
 import { createBrokerInquiryRouter } from './server/routes/brokerInquiry.ts';
 import { createMarketplaceRouter } from './server/routes/marketplace.ts';
@@ -2992,7 +2993,7 @@ async function startServer() {
 
     if (!verifiedEmail) {
       if (wantsHtml) {
-        res.status(400).type('html').send(`<!DOCTYPE html><html lang="en"><body style="margin:0;background:#070D17;color:#F8FAFC;font-family:system-ui,sans-serif;padding:40px 16px;"><div style="max-width:520px;margin:0 auto;background:#0F172A;border:1px solid #1E293B;border-top:4px solid #C8A661;border-radius:10px;padding:28px;"><h1 style="margin:0 0 12px;font-size:20px;">Invalid Unsubscribe Link</h1><p style="margin:0;color:#CBD5E1;font-size:14px;line-height:1.6;">This unsubscribe link is invalid or tampered. Email <a href="mailto:nick@washbizhub.com" style="color:#C8A661;">nick@washbizhub.com</a> and we will remove you immediately.</p></div></body></html>`);
+        res.status(400).type('html').send(`<!DOCTYPE html><html lang="en"><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0" /><title>Invalid Unsubscribe Link | WashBizHub</title><meta name="description" content="Manage your WashBizHub email preferences or contact support to unsubscribe immediately." /><meta name="robots" content="noindex, nofollow" /></head><body style="margin:0;background:#070D17;color:#F8FAFC;font-family:system-ui,sans-serif;padding:40px 16px;"><div style="max-width:520px;margin:0 auto;background:#0F172A;border:1px solid #1E293B;border-top:4px solid #C8A661;border-radius:10px;padding:28px;"><h1 style="margin:0 0 12px;font-size:20px;">Invalid Unsubscribe Link</h1><p style="margin:0;color:#CBD5E1;font-size:14px;line-height:1.6;">This unsubscribe link is invalid or tampered. Email <a href="mailto:nick@washbizhub.com" style="color:#C8A661;">nick@washbizhub.com</a> and we will remove you immediately.</p></div></body></html>`);
         return;
       }
       res.status(400).json({
@@ -3013,7 +3014,7 @@ async function startServer() {
         .replace(/&/g, '&amp;')
         .replace(/</g, '&lt;')
         .replace(/>/g, '&gt;');
-      res.status(200).type('html').send(`<!DOCTYPE html><html lang="en"><body style="margin:0;background:#070D17;color:#F8FAFC;font-family:system-ui,sans-serif;padding:40px 16px;"><div style="max-width:520px;margin:0 auto;background:#0F172A;border:1px solid #1E293B;border-top:4px solid #C8A661;border-radius:10px;padding:28px;"><div style="font-size:11px;font-weight:700;letter-spacing:0.12em;color:#C8A661;text-transform:uppercase;">WashBizHub Email Preferences</div><h1 style="margin:8px 0 12px;font-size:22px;">You have been unsubscribed</h1><p style="margin:0 0 18px;color:#CBD5E1;font-size:14px;line-height:1.6;"><strong>${safeEmail}</strong> will no longer receive CLEANBI™ follow-up drip emails from WashBizHub. Transactional receipts for completed orders remain unaffected.</p><a href="/" style="display:inline-block;padding:10px 18px;background:#C8A661;color:#0A1628;font-weight:700;font-size:13px;border-radius:6px;text-decoration:none;">Return to WashBizHub</a></div></body></html>`);
+      res.status(200).type('html').send(`<!DOCTYPE html><html lang="en"><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0" /><title>Unsubscribed | WashBizHub Email Preferences</title><meta name="description" content="Confirmation that your email address has been unsubscribed from WashBizHub follow-up drip emails." /><meta name="robots" content="noindex, nofollow" /></head><body style="margin:0;background:#070D17;color:#F8FAFC;font-family:system-ui,sans-serif;padding:40px 16px;"><div style="max-width:520px;margin:0 auto;background:#0F172A;border:1px solid #1E293B;border-top:4px solid #C8A661;border-radius:10px;padding:28px;"><div style="font-size:11px;font-weight:700;letter-spacing:0.12em;color:#C8A661;text-transform:uppercase;">WashBizHub Email Preferences</div><h1 style="margin:8px 0 12px;font-size:22px;">You have been unsubscribed</h1><p style="margin:0 0 18px;color:#CBD5E1;font-size:14px;line-height:1.6;"><strong>${safeEmail}</strong> will no longer receive CLEANBI™ follow-up drip emails from WashBizHub. Transactional receipts for completed orders remain unaffected.</p><a href="/" style="display:inline-block;padding:10px 18px;background:#C8A661;color:#0A1628;font-weight:700;font-size:13px;border-radius:6px;text-decoration:none;">Return to WashBizHub</a></div></body></html>`);
       return;
     }
 
@@ -3388,6 +3389,14 @@ async function startServer() {
   app.use(
     '/api/funding/inquiry',
     createFundingInquiryRouter({
+      resolveAppBaseUrl,
+    })
+  );
+
+  // Facebook Group Advertising & Sponsorship Inquiry Intake (POST /api/sponsorship/inquiry)
+  app.use(
+    '/api/sponsorship/inquiry',
+    createSponsorshipInquiryRouter({
       resolveAppBaseUrl,
     })
   );

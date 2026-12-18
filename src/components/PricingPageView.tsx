@@ -230,6 +230,17 @@ export default function PricingPageView({
                 </button>
                 <span>are 100% free</span>
               </span>
+              <span className="text-slate-300 hidden sm:inline" aria-hidden="true">
+                ·
+              </span>
+              <button
+                type="button"
+                data-testid="pricing-hero-templates-link"
+                onClick={() => onNavigate('/templates')}
+                className="min-h-[40px] lg:min-h-0 py-1.5 lg:py-0 inline-flex items-center font-bold text-[#1B365D] hover:text-[#2BB5B2] underline underline-offset-2 cursor-pointer"
+              >
+                Lender-Ready Workbooks ($39–$99 Vault) →
+              </button>
             </div>
           </div>
         </section>

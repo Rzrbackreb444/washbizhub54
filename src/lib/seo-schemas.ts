@@ -5,6 +5,7 @@ import {
   SUPPORT_EMAIL,
   VERIFIED_METRICS,
 } from '../config/brand-constants.ts';
+import { ADVERTISE_AEO_FAQS } from '../config/sponsorship-packages.ts';
 import {
   ALL_PRICING_TIERS_ORDER,
   PRICING_TIERS,
@@ -608,6 +609,75 @@ export function buildFundingJsonLd(): Record<string, unknown> {
             position: 2,
             name: 'Funding & Equipment',
             item: fundingUrl,
+          },
+        ],
+      },
+    ],
+  };
+}
+
+export function buildAdvertiseJsonLd(): Record<string, unknown> {
+  const advertiseUrl = `${CANONICAL_SITE_URL}/advertise`;
+  return {
+    '@context': 'https://schema.org',
+    '@graph': [
+      buildOrganizationNode(),
+      {
+        '@type': 'Service',
+        '@id': `${advertiseUrl}#service`,
+        name: 'WashBizHub Facebook Group Advertising & Sponsorships',
+        serviceType: 'B2B Facebook Group Sponsorships & Media Placements',
+        url: advertiseUrl,
+        provider: { '@id': `${CANONICAL_SITE_URL}/#organization` },
+        areaServed: 'US',
+        description:
+          'Sponsored feed posts, 7-day pinned featured posts, 30-day Facebook Group cover image takeovers, founder video demos, and category exclusivity across 117,000+ laundromat owners, buyers, and operators.',
+        offers: [
+          {
+            '@type': 'Offer',
+            name: 'Single Sponsored Feed Post (Flagship 84k Group)',
+            price: '495',
+            priceCurrency: 'USD',
+            url: advertiseUrl,
+          },
+          {
+            '@type': 'Offer',
+            name: '7-Day Pinned Featured Sponsored Post (Flagship 84k Group)',
+            price: '950',
+            priceCurrency: 'USD',
+            url: advertiseUrl,
+          },
+          {
+            '@type': 'Offer',
+            name: '30-Day Group Cover Image Banner Takeover (Flagship 84k Group)',
+            price: '2500',
+            priceCurrency: 'USD',
+            url: advertiseUrl,
+          },
+          {
+            '@type': 'Offer',
+            name: 'Full-Network Takeover Bundle (All 3 Groups · 117,000+ Members)',
+            price: '4500',
+            priceCurrency: 'USD',
+            url: advertiseUrl,
+          },
+        ],
+      },
+      buildFaqPageNode(`${advertiseUrl}#faq`, ADVERTISE_AEO_FAQS),
+      {
+        '@type': 'BreadcrumbList',
+        itemListElement: [
+          {
+            '@type': 'ListItem',
+            position: 1,
+            name: 'Home',
+            item: `${CANONICAL_SITE_URL}/`,
+          },
+          {
+            '@type': 'ListItem',
+            position: 2,
+            name: 'Advertise & Facebook Sponsorships',
+            item: advertiseUrl,
           },
         ],
       },
@@ -1447,3 +1517,63 @@ export function buildUtilityBillScannerJsonLd(description: string): Record<strin
     description,
   });
 }
+
+/** /doctrine interactive 25-chapter book showcase. */
+export function buildDoctrineJsonLd(description: string): Record<string, unknown> {
+  const pageUrl = `${CANONICAL_SITE_URL}/doctrine`;
+  return {
+    '@context': 'https://schema.org',
+    '@graph': [
+      buildOrganizationNode(),
+      {
+        '@type': 'Book',
+        '@id': `${pageUrl}#book`,
+        url: pageUrl,
+        name: DOCTRINE_EDITION.title,
+        alternateName: DOCTRINE_EDITION.subtitle,
+        description,
+        numberOfPages: DOCTRINE_EDITION.pageCount,
+        bookEdition: DOCTRINE_EDITION.edition,
+        image: DOCTRINE_BOOK_COVER_URL,
+        author: {
+          '@type': 'Person',
+          name: OPERATOR_NAME,
+        },
+        publisher: { '@id': `${CANONICAL_SITE_URL}/#organization` },
+      },
+      buildTwoLevelBreadcrumb('The Laundromat Doctrine', '/doctrine'),
+    ],
+  };
+}
+
+/** /equipment interactive AAdvantage equipment retool builder. */
+export function buildEquipmentRetoolJsonLd(description: string): Record<string, unknown> {
+  return buildToolPageJsonLd({
+    path: '/equipment',
+    name: 'WashBizHub Commercial Laundry Equipment Retool Builder',
+    breadcrumbName: 'Equipment Retool Builder',
+    description,
+  });
+}
+
+/** /about three generations story & Grand Stage Exits advisory bio. */
+export function buildAboutJsonLd(description: string): Record<string, unknown> {
+  const pageUrl = `${CANONICAL_SITE_URL}/about`;
+  return {
+    '@context': 'https://schema.org',
+    '@graph': [
+      buildOrganizationNode(),
+      {
+        '@type': 'AboutPage',
+        '@id': `${pageUrl}#about`,
+        url: pageUrl,
+        name: 'About WashBizHub: Three Generations & Grand Stage Exits',
+        description,
+        isPartOf: { '@id': `${CANONICAL_SITE_URL}/#website` },
+        mainEntity: { '@id': `${CANONICAL_SITE_URL}/#organization` },
+      },
+      buildTwoLevelBreadcrumb('About', '/about'),
+    ],
+  };
+}
+

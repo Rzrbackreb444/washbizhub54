@@ -59,6 +59,11 @@ import {
   type SchemaFaqPair,
 } from '../../src/lib/seo-schemas.ts';
 import {
+  ADVERTISE_AEO_FAQS,
+  SPONSORSHIP_NETWORK_GROUPS,
+  SPONSORSHIP_PLACEMENTS,
+} from '../../src/config/sponsorship-packages.ts';
+import {
   EQUIPMENT_BRAND_ORDER,
   EQUIPMENT_BRAND_PROFILES,
 } from '../../src/engines/equipmentValuation.ts';
@@ -69,6 +74,7 @@ import {
   PUBLIC_ERROR_CODES,
   type PublicErrorCodeRecord,
 } from '../../src/config/error-code-slugs.ts';
+import { STATE_DATA, type StateData } from '../../src/data/state-laundromat-data.ts';
 import {
   getMetroMarketBySlug,
   METRO_MARKET_GUIDES,
@@ -1078,6 +1084,83 @@ function renderNotFoundSsr(pathname: string): string {
   ].join('\n');
 }
 
+function renderStateMarketDetailSsr(state: StateData): string {
+  const faqPairs: SchemaFaqPair[] = state.faq.map((item) => ({
+    question: item.q,
+    answer: item.a,
+  }));
+  return [
+    '<article>',
+    `  <p><a href="/">WashBizHub</a> / <a href="/markets">U.S. Laundromat Market Guides</a> / ${escapeHtml(state.name)}</p>`,
+    `  <h1>${escapeHtml(state.name)} Laundromat Valuation, Vend &amp; Utility Benchmarks</h1>`,
+    `  <p>Underwriting benchmarks for ${escapeHtml(state.name)} (${escapeHtml(state.abbr)}): ${escapeHtml(state.laundromatCount)} mapped laundromats, ${escapeHtml(state.avgSalePrice)} average sale price, ${escapeHtml(state.avgRevenue)} average annual revenue, ${escapeHtml(state.demographics.renterPercentage)} renter share, and ${escapeHtml(state.demographics.medianIncome)} median household income.</p>`,
+    '  <section>',
+    `    <h2>${escapeHtml(state.name)} Market Insights</h2>`,
+    '    <ul>',
+    ...state.marketInsights.map((insight) => `      <li>${escapeHtml(insight)}</li>`),
+    '    </ul>',
+    '  </section>',
+    '  <section>',
+    `    <h2>Priority ${escapeHtml(state.name)} Laundromat Cities</h2>`,
+    `    <p>${escapeHtml(state.topCities.join(', '))}</p>`,
+    '    <p><a href="/">Run a Free CLEANBI™ Location Grade</a> · <a href="/laundromat-valuation-calculator">Open the Laundromat Valuation Calculator</a> · <a href="/markets">All U.S. Market Guides</a></p>',
+    '  </section>',
+    faqPairs.length > 0 ? renderFaqSection(`${state.name} Laundromat Market FAQ`, faqPairs) : '',
+    '</article>',
+  ]
+    .filter(Boolean)
+    .join('\n');
+}
+
+function renderAdvertiseSsr(): string {
+  const groupItems = SPONSORSHIP_NETWORK_GROUPS.map(
+    (g) =>
+      `<li><strong>${escapeHtml(g.name)} (${escapeHtml(g.memberCountLabel)}):</strong> ${escapeHtml(g.audienceFocus)}</li>`
+  ).join('\n');
+
+  const rateRows = SPONSORSHIP_PLACEMENTS.map((p) => {
+    const flagship =
+      p.id === 'full-takeover-bundle'
+        ? 'Network Only'
+        : p.id === 'category-exclusivity'
+          ? `+$${p.flagshipPriceUsd.toLocaleString('en-US')}/mo`
+          : `$${p.flagshipPriceUsd.toLocaleString('en-US')}`;
+    const network =
+      p.id === 'category-exclusivity'
+        ? `+$${p.fullNetworkPriceUsd.toLocaleString('en-US')}/mo`
+        : `$${p.fullNetworkPriceUsd.toLocaleString('en-US')}`;
+    return `<tr><td><strong>${escapeHtml(p.name)}</strong> (${escapeHtml(p.cadence)})</td><td>${escapeHtml(flagship)}</td><td>${escapeHtml(network)}</td><td>${escapeHtml(p.summary)}</td></tr>`;
+  }).join('\n');
+
+  return [
+    '<article>',
+    '  <h1>Advertise to 117,000+ Laundromat Owners, Buyers &amp; Operators</h1>',
+    `  <p>Sponsor WashBizHub’s verified Facebook Group network—anchored by the 84,000+ member Laundromats For Sale flagship community—with 30-day Group Cover Image Takeovers (1640×856 px), Sponsored Feed Posts, 7-Day Pinned Featured Posts, Founder Video Demos, and Category Exclusivity. Direct booking via ${escapeHtml(OPERATOR_NAME)} (${escapeHtml(SUPPORT_EMAIL)}).</p>`,
+    '  <section>',
+    '    <h2>Verified WashBizHub Facebook Community Network</h2>',
+    `    <ul>${groupItems}</ul>`,
+    '  </section>',
+    '  <section>',
+    '    <h2>2026 Recommended Facebook Group Sponsorship Rate Card</h2>',
+    '    <table><thead><tr><th>Placement</th><th>Flagship (84k)</th><th>Full Network (117k+)</th><th>Overview</th></tr></thead>',
+    `    <tbody>${rateRows}</tbody></table>`,
+    '    <p>Multi-month partner discounts: Quarterly (3 months) −10%, Semi-Annual (6 months) −15%, Annual (12 months) −20%.</p>',
+    '  </section>',
+    renderFaqSection('Facebook Group Advertising & Sponsorship FAQ', ADVERTISE_AEO_FAQS),
+    '</article>',
+  ].join('\n');
+}
+
+function renderPrivateRouteShellSsr(heading: string, summary: string): string {
+  return [
+    '<main style="max-width:720px;margin:0 auto;padding:32px 20px;font-family:system-ui,sans-serif;color:#0F172A;">',
+    `  <h1>${escapeHtml(heading)}</h1>`,
+    `  <p>${escapeHtml(summary)}</p>`,
+    '  <p><a href="/">Return to WashBizHub</a></p>',
+    '</main>',
+  ].join('\n');
+}
+
 /**
  * Generates full crawlable semantic HTML for any WashBizHub route to be injected
  * inside `<div id="root">...</div>` on the server.
@@ -1094,9 +1177,24 @@ export function buildSsrBodyHtml(
     return renderSiteShell(renderNotFoundSsr(clean));
   }
 
-  // Private broker workspace & unsubscribe remain minimal shells (already noindex)
-  if (lower === '/broker' || lower.startsWith('/broker/') || lower === '/unsubscribe') {
-    return '';
+  // Private broker workspace, shared BOV dossiers & unsubscribe emit minimal zero-leak shells with a valid <h1>
+  if (lower === '/broker' || lower.startsWith('/broker/')) {
+    return renderPrivateRouteShellSsr(
+      'WashBizHub Broker Command',
+      'Authenticated commercial laundry brokerage underwriting workspace.'
+    );
+  }
+  if (lower === '/unsubscribe') {
+    return renderPrivateRouteShellSsr(
+      'Manage WashBizHub Email Preferences',
+      'Update your WashBizHub underwriting report and drip email preferences.'
+    );
+  }
+  if (lower.startsWith('/bov/shared/')) {
+    return renderPrivateRouteShellSsr(
+      'Confidential Broker Opinion of Value (BOV) Dossier',
+      'Private read-only laundromat Broker Opinion of Value dossier prepared via WashBizHub × Grand Stage Exits.'
+    );
   }
 
   if (lower.startsWith('/blog/') && lower.length > '/blog/'.length) {
@@ -1162,6 +1260,10 @@ export function buildSsrBodyHtml(
     if (metro) {
       return renderSiteShell(renderMetroMarketDetailSsr(metro));
     }
+    const state = STATE_DATA[decodedSlug];
+    if (state) {
+      return renderSiteShell(renderStateMarketDetailSsr(state));
+    }
     return renderSiteShell(renderNotFoundSsr(clean));
   }
 
@@ -1179,8 +1281,15 @@ export function buildSsrBodyHtml(
       return renderSiteShell(renderSellersSsr());
     case '/funding':
       return renderSiteShell(renderFundingSsr());
+    case '/advertise':
+    case '/sponsor':
+    case '/sponsorships':
+    case '/media-kit':
+    case '/facebook-advertising':
+      return renderSiteShell(renderAdvertiseSsr());
     case '/templates':
       return renderSiteShell(renderTemplatesSsr());
+    case '/store':
     case '/superstore':
     case '/supplies':
     case '/parts-store':
@@ -1192,7 +1301,40 @@ export function buildSsrBodyHtml(
     <li><strong>OEM &amp; Universal Repair Parts:</strong> Dryer drive belts, braided stainless hoses, drain valves, thermal fuses, and door switches.</li>
     <li><strong>Field Tech Toolkit:</strong> True-RMS clamp multimeters, hollow-shaft nut drivers, thermal cameras, and commercial lint brushes.</li>
     <li><strong>Vend &amp; WDF Supplies:</strong> Single-load detergent boxes, rolling wire laundry carts, digital scales, poly bags, and thermal receipt printers.</li>
-    <li><strong>Heavy Iron &amp; Capital Desk:</strong> Direct commercial distributor quotes, <a href="/funding">SBA 7(a) &amp; equipment financing</a>, and <a href="/templates">lender-ready operator templates</a>.</li>
+    <li><strong>Heavy Iron &amp; Capital Desk:</strong> Direct commercial distributor quotes at <a href="/equipment">/equipment</a>, <a href="/funding">SBA 7(a) &amp; equipment financing</a>, and <a href="/templates">lender-ready operator templates</a>.</li>
+  </ul>
+</article>`);
+    case '/doctrine':
+      return renderSiteShell(`
+<article style="max-width:960px;margin:0 auto;padding:32px 20px;font-family:system-ui,sans-serif;color:#0F172A;">
+  <h1>The Laundromat Doctrine: How to Buy, Build, Run, and Sell a Profitable Laundromat</h1>
+  <p>Explore the 25-chapter Revised and Expanded Edition by Nicholas Kremers with Lawrence &ldquo;Laundromat Larry&rdquo; Larsen: interactive CLEANBI™ 0-100 scoring rubric, lease red-flag checker, 12 Commandments, and 100-Day Launch Plan.</p>
+  <ul>
+    <li><a href="/templates">Lender-Ready Workbooks ($39–$99 Operator Vault)</a></li>
+    <li><a href="/deal-analyzer">Deal Simulator Pro (SBA 7(a) 1.25x DSCR)</a></li>
+    <li><a href="/about">About WashBizHub &amp; Three Generations on the Laundromat Floor</a></li>
+  </ul>
+</article>`);
+    case '/equipment':
+      return renderSiteShell(`
+<article style="max-width:960px;margin:0 auto;padding:32px 20px;font-family:system-ui,sans-serif;color:#0F172A;">
+  <h1>Plan an Equipment Retool &amp; Price Your Commercial Laundry Fleet</h1>
+  <p>Configure a Dexter Laundry, Continental Girbau, LG Commercial, or B&amp;C Technologies commercial laundromat retool with estimated New, Refurbished, and Used planning prices, monthly financing payments, dryer balance checks, and Section 179 tax savings via Official Partner AAdvantage Laundry Systems.</p>
+  <ul>
+    <li><a href="/funding">SBA 7(a) &amp; Commercial Equipment Financing Desk</a></li>
+    <li><a href="/deal-analyzer">Model Your Retool Note in Deal Simulator Pro</a></li>
+    <li><a href="/equipment/compare/speed-queen-vs-maytag-commercial">Speed Queen vs. Maytag Commercial Comparison Guide</a></li>
+  </ul>
+</article>`);
+    case '/about':
+      return renderSiteShell(`
+<article style="max-width:960px;margin:0 auto;padding:32px 20px;font-family:system-ui,sans-serif;color:#0F172A;">
+  <h1>Three Generations on the Laundromat Floor</h1>
+  <p>WashBizHub was built by Nicholas Kremers and a three-generation laundromat operator family—spanning bare-concrete buildouts, hands-on equipment rebuilds, and institutional SBA underwriting—endorsed by Lawrence &ldquo;Laundromat Larry&rdquo; Larsen. Brokerage and exit advisory is handled personally by Nick Kremers as an independently contracted broker with Grand Stage Exits.</p>
+  <ul>
+    <li><a href="/sell-your-laundromat">Confidential Laundromat Seller Valuation &amp; Exit Intake</a></li>
+    <li><a href="/doctrine">The Laundromat Doctrine (25-Chapter Field Manual)</a></li>
+    <li><a href="/contact">Contact WashBizHub Advisory Desk</a></li>
   </ul>
 </article>`);
     case '/pricing':

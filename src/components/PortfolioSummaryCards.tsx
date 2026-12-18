@@ -1,4 +1,4 @@
-import { useId, useMemo } from 'react';
+import { useCallback, useId, useMemo, useState } from 'react';
 import {
   ArrowDownRight,
   ArrowUpRight,
@@ -19,7 +19,6 @@ import { useActiveDeal } from '../context/ActiveDealContext';
 import {
   buildPortfolioHistoricalTrend,
   formatPortfolioTooltipCurrency,
-  formatSignedPortfolioCurrency,
   type PortfolioCleanbiGrade,
   type PortfolioDateRange,
   type PortfolioMonthlyTrendPoint,
@@ -27,6 +26,12 @@ import {
 
 import { buildPortfolioChartSignature } from '../engines/portfolio-dashboard-metrics';
 import CleanbiScoreInfoTooltip from './CleanbiScoreInfoTooltip';
+import AnimatedCounter, {
+  formatFinancialCurrency,
+  formatFinancialPercent,
+  useKpiRefreshPulse,
+  type FinancialCounterNotation,
+} from './ui/AnimatedCounter';
 import type { EquipmentRecord, LocationRecord } from '../types/washbiz';
 
 export interface PortfolioSummaryCardsProps {
@@ -36,10 +41,6 @@ export interface PortfolioSummaryCardsProps {
   isFiltered?: boolean;
   dateRange?: PortfolioDateRange;
   onOpenCleanbiProspector?: () => void;
-}
-
-function formatUsd(value: number): string {
-  return formatPortfolioTooltipCurrency(value);
 }
 
 function formatAxisUsd(value: number): string {
@@ -54,8 +55,7 @@ function formatAxisUsd(value: number): string {
 }
 
 function formatSignedPercent(value: number): string {
-  const sign = value > 0 ? '+' : '';
-  return `${sign}${value.toFixed(1)}%`;
+  return formatFinancialPercent(value, { signed: true, decimals: 1 });
 }
 
 function cleanbiGradeDescriptor(grade: PortfolioCleanbiGrade | null): {
@@ -170,6 +170,25 @@ export default function PortfolioSummaryCards({
 }: PortfolioSummaryCardsProps) {
   const { portfolioLocations, portfolioEquipment, syncedLocation } = useActiveDeal();
   const gradientId = useId().replace(/:/g, '');
+  const [statementNotation, setStatementNotation] = useState<FinancialCounterNotation>('full');
+
+  const formatStatementUsd = useCallback(
+    (value: number) =>
+      formatFinancialCurrency(value, {
+        notation: statementNotation,
+        accountingNegative: true,
+      }),
+    [statementNotation]
+  );
+
+  const formatSignedStatementUsd = useCallback(
+    (value: number) =>
+      formatFinancialCurrency(value, {
+        notation: statementNotation,
+        signed: true,
+      }),
+    [statementNotation]
+  );
 
   const activeLocations = locations ?? portfolioLocations;
   const activeEquipment = equipment ?? portfolioEquipment;
@@ -181,6 +200,9 @@ export default function PortfolioSummaryCards({
     () => buildPortfolioChartSignature(activeLocations, activeEquipment),
     [activeLocations, activeEquipment]
   );
+
+  const kpiFilterSignature = `${dateRange}:${chartSignature}`;
+  const kpiRefreshPulse = useKpiRefreshPulse(kpiFilterSignature);
 
   const trend = useMemo(
     () =>
@@ -232,6 +254,43 @@ export default function PortfolioSummaryCards({
 
   return (
     <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="text-xs text-slate-500">
+          Portfolio Financial Statement Summary
+          <span className="mx-1.5 text-slate-300" aria-hidden="true">
+            ·
+          </span>
+          <span className="font-mono tabular-nums text-slate-600">{trend.rangeLabel}</span>
+        </div>
+        <div
+          role="group"
+          aria-label="Financial statement number format"
+          data-testid="statement-notation-toggle"
+          className="inline-flex items-center p-0.5 bg-slate-100 border border-slate-200 rounded-md"
+        >
+          {(
+            [
+              ['full', 'Exact $'],
+              ['compact', 'Compact'],
+            ] as const
+          ).map(([mode, label]) => (
+            <button
+              key={mode}
+              type="button"
+              onClick={() => setStatementNotation(mode)}
+              aria-pressed={statementNotation === mode}
+              className={`px-2.5 py-1 text-[11px] font-medium rounded transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                statementNotation === mode
+                  ? 'bg-[#0A1628] text-white shadow-xs'
+                  : 'text-slate-600 hover:text-[#0A1628]'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+
       <section
         data-testid="portfolio-summary-cards"
         aria-label="Portfolio Valuation, CLEANBI Score, and Revenue Summary"
@@ -240,16 +299,26 @@ export default function PortfolioSummaryCards({
         {/* Card 1: Total Portfolio Value */}
         <div
           data-testid="summary-card-portfolio-value"
-          className="wbh-kpi-card wbh-stagger-0 border border-slate-200 rounded-lg bg-white p-5 flex flex-col justify-between"
+          className={`wbh-kpi-card wbh-stagger-0 ${kpiRefreshPulse ? 'wbh-kpi-pulse' : ''} border border-slate-200 rounded-lg bg-white p-5 flex flex-col justify-between`}
         >
           <div className="text-xs font-medium text-slate-500">Total Portfolio Value</div>
           <div className="mt-2 text-2xl font-semibold font-mono tabular-nums text-[#0A1628]">
-            {formatUsd(summary.totalPortfolioValue)}
+            <AnimatedCounter
+              value={summary.totalPortfolioValue}
+              formatter={formatStatementUsd}
+              formatKey={statementNotation}
+              transitionKey={kpiFilterSignature}
+              highlightDelta={true}
+            />
           </div>
           <div className="mt-2 text-xs text-slate-600 font-mono tabular-nums">
             {summary.locationCount > 0 ? (
               <>
-                {summary.locationCount}
+                <AnimatedCounter
+                  value={summary.locationCount}
+                  durationMs={260}
+                  transitionKey={kpiFilterSignature}
+                />
                 {isSubsetFiltered && typeof totalLocationsCount === 'number'
                   ? ` of ${totalLocationsCount}`
                   : ''}{' '}
@@ -257,7 +326,14 @@ export default function PortfolioSummaryCards({
                 <span className="mx-1.5 text-slate-300" aria-hidden="true">
                   ·
                 </span>
-                Avg {formatUsd(summary.averageStoreValue)} / store
+                Avg{' '}
+                <AnimatedCounter
+                  value={summary.averageStoreValue}
+                  formatter={formatStatementUsd}
+                  formatKey={statementNotation}
+                  transitionKey={kpiFilterSignature}
+                />{' '}
+                / store
               </>
             ) : isSubsetFiltered && typeof totalLocationsCount === 'number' && totalLocationsCount > 0 ? (
               `0 of ${totalLocationsCount} locations match active filter`
@@ -270,7 +346,7 @@ export default function PortfolioSummaryCards({
         {/* Card 2: Average CLEANBI™ Score */}
         <div
           data-testid="summary-card-average-cleanbi"
-          className="wbh-kpi-card wbh-stagger-1 border border-slate-200 rounded-lg bg-white p-5 flex flex-col justify-between"
+          className={`wbh-kpi-card wbh-stagger-1 ${kpiRefreshPulse ? 'wbh-kpi-pulse' : ''} border border-slate-200 rounded-lg bg-white p-5 flex flex-col justify-between`}
         >
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-medium text-slate-500">Average CLEANBI™ Score</span>
@@ -288,7 +364,13 @@ export default function PortfolioSummaryCards({
           </div>
           <div className="mt-2 flex items-baseline gap-2">
             <span className="text-2xl font-semibold font-mono tabular-nums text-[#0A1628]">
-              {summary.averageCleanbiScore !== null ? summary.averageCleanbiScore.toFixed(1) : '—'}
+              <AnimatedCounter
+                value={summary.averageCleanbiScore}
+                formatter={(n) => n.toFixed(1)}
+                nullFallback="—"
+                transitionKey={kpiFilterSignature}
+                highlightDelta={true}
+              />
             </span>
             {summary.averageCleanbiScore !== null && (
               <span className="text-xs font-mono tabular-nums text-slate-400">/ 100</span>
@@ -302,7 +384,18 @@ export default function PortfolioSummaryCards({
                   ·
                 </span>
                 <span className="text-slate-600 font-mono tabular-nums">
-                  {summary.activeLocationCount}/{summary.locationCount} active
+                  <AnimatedCounter
+                    value={summary.activeLocationCount}
+                    durationMs={260}
+                    transitionKey={kpiFilterSignature}
+                  />
+                  /
+                  <AnimatedCounter
+                    value={summary.locationCount}
+                    durationMs={260}
+                    transitionKey={kpiFilterSignature}
+                  />{' '}
+                  active
                 </span>
               </>
             )}
@@ -312,34 +405,65 @@ export default function PortfolioSummaryCards({
         {/* Card 3: Revenue (Synced with Portfolio Analytics Date Range Filter) */}
         <div
           data-testid="summary-card-annual-revenue"
-          className="wbh-kpi-card wbh-stagger-2 border border-slate-200 rounded-lg bg-white p-5 flex flex-col justify-between"
+          className={`wbh-kpi-card wbh-stagger-2 ${kpiRefreshPulse ? 'wbh-kpi-pulse' : ''} border border-slate-200 rounded-lg bg-white p-5 flex flex-col justify-between`}
         >
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-medium text-slate-500">{revenueCardLabel}</span>
-            <span className="text-xs text-slate-400 font-mono tabular-nums">
+            <span
+              key={`rev-range-${dateRange}`}
+              className="wbh-enter text-xs text-slate-400 font-mono tabular-nums"
+            >
               {trend.rangeLabel}
             </span>
           </div>
           <div className="mt-2 text-2xl font-semibold font-mono tabular-nums text-[#0A1628]">
-            {formatUsd(revenuePrimaryAmount)}
+            <AnimatedCounter
+              value={revenuePrimaryAmount}
+              formatter={formatStatementUsd}
+              formatKey={statementNotation}
+              transitionKey={kpiFilterSignature}
+              highlightDelta={true}
+            />
           </div>
           <div className="mt-2 text-xs text-slate-600 font-mono tabular-nums">
             {trend.averageMonthlyRevenue > 0 ? (
               dateRange === 'all' ? (
                 <>
-                  All Time ({trend.monthCount} mo): {formatUsd(trend.periodRevenue)}
+                  All Time ({trend.monthCount} mo):{' '}
+                  <AnimatedCounter
+                    value={trend.periodRevenue}
+                    formatter={formatStatementUsd}
+                    formatKey={statementNotation}
+                    transitionKey={kpiFilterSignature}
+                  />
                   <span className="mx-1.5 text-slate-300" aria-hidden="true">
                     ·
                   </span>
-                  {periodRentRatio.toFixed(1)}% rent
+                  <AnimatedCounter
+                    value={periodRentRatio}
+                    formatter={(n) => `${n.toFixed(1)}%`}
+                    transitionKey={kpiFilterSignature}
+                  />{' '}
+                  rent
                 </>
               ) : (
                 <>
-                  {formatUsd(trend.averageMonthlyRevenue)}/mo avg
+                  <AnimatedCounter
+                    value={trend.averageMonthlyRevenue}
+                    formatter={formatStatementUsd}
+                    formatKey={statementNotation}
+                    transitionKey={kpiFilterSignature}
+                  />
+                  /mo avg
                   <span className="mx-1.5 text-slate-300" aria-hidden="true">
                     ·
                   </span>
-                  {periodRentRatio.toFixed(1)}% rent ratio
+                  <AnimatedCounter
+                    value={periodRentRatio}
+                    formatter={(n) => `${n.toFixed(1)}%`}
+                    transitionKey={kpiFilterSignature}
+                  />{' '}
+                  rent ratio
                 </>
               )
             ) : (
@@ -367,7 +491,11 @@ export default function PortfolioSummaryCards({
             <p className="text-xs text-slate-600 mt-0.5">
               {trend.rangeLabel} ({trend.monthCount} mo) enterprise value across{' '}
               <span className="font-mono tabular-nums font-medium text-[#0A1628]">
-                {summary.locationCount}
+                <AnimatedCounter
+                  value={summary.locationCount}
+                  durationMs={260}
+                  transitionKey={kpiFilterSignature}
+                />
               </span>
               {isSubsetFiltered && typeof totalLocationsCount === 'number'
                 ? ` of ${totalLocationsCount} filtered`
@@ -384,7 +512,12 @@ export default function PortfolioSummaryCards({
                   data-testid="portfolio-value-current"
                   className="text-base font-semibold font-mono tabular-nums text-[#0A1628]"
                 >
-                  {formatUsd(trend.periodEndPortfolioValue)}
+                  <AnimatedCounter
+                    value={trend.periodEndPortfolioValue}
+                    formatter={formatStatementUsd}
+                    formatKey={statementNotation}
+                    transitionKey={kpiFilterSignature}
+                  />
                 </div>
               </div>
               <div className="pl-4 border-l border-slate-200">
@@ -406,10 +539,21 @@ export default function PortfolioSummaryCards({
                   ) : (
                     <Minus className="w-3 h-3" aria-hidden="true" />
                   )}
-                  <span>{formatSignedPortfolioCurrency(trend.periodValueChangeDollars)}</span>
+                  <AnimatedCounter
+                    value={trend.periodValueChangeDollars}
+                    formatter={formatSignedStatementUsd}
+                    formatKey={statementNotation}
+                    transitionKey={kpiFilterSignature}
+                  />
                   {trend.periodValueChangePercent !== null && (
                     <span className="text-xs">
-                      ({formatSignedPercent(trend.periodValueChangePercent)})
+                      (
+                      <AnimatedCounter
+                        value={trend.periodValueChangePercent}
+                        formatter={formatSignedPercent}
+                        transitionKey={kpiFilterSignature}
+                      />
+                      )
                     </span>
                   )}
                 </div>
@@ -434,12 +578,28 @@ export default function PortfolioSummaryCards({
                 </span>
                 <span className="inline-flex items-center gap-1.5 text-slate-500">
                   <span className="w-4 h-0 border-t-2 border-dashed border-slate-400 inline-block" />
-                  <span>Period Avg ({formatUsd(trend.averagePortfolioValue)})</span>
+                  <span>
+                    Period Avg (
+                    <AnimatedCounter
+                      value={trend.averagePortfolioValue}
+                      formatter={formatStatementUsd}
+                      formatKey={statementNotation}
+                      transitionKey={kpiFilterSignature}
+                    />
+                    )
+                  </span>
                 </span>
               </div>
               {trend.peakPortfolioValuePeriod && (
                 <span className="font-mono tabular-nums text-slate-500">
-                  Peak: {trend.peakPortfolioValuePeriod} ({formatUsd(trend.peakPortfolioValue)})
+                  Peak: {trend.peakPortfolioValuePeriod} (
+                  <AnimatedCounter
+                    value={trend.peakPortfolioValue}
+                    formatter={formatStatementUsd}
+                    formatKey={statementNotation}
+                    transitionKey={kpiFilterSignature}
+                  />
+                  )
                 </span>
               )}
             </div>

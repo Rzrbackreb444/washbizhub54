@@ -12,7 +12,7 @@ export const BLOG_SLUG_MIN_WORDS = 3;
 export const BLOG_SLUG_MAX_WORDS = 6;
 export const BLOG_FAQ_MIN_COUNT = 4;
 
-export const CANONICAL_PATH_REGEX = /^\/(?:[a-z0-9]+(?:-[a-z0-9]+)*)?$/;
+export const CANONICAL_PATH_REGEX = /^\/(?:[a-z0-9]+(?:-[a-z0-9]+)*(?:\/[a-z0-9]+(?:-[a-z0-9]+)*)*)?$/;
 export const BLOG_SLUG_REGEX = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
 export const SEO_STOP_WORDS = new Set<string>([
@@ -64,13 +64,19 @@ export type SeoRouteKey =
   | 'buyers'
   | 'sellers'
   | 'funding'
+  | 'advertise'
   | 'templates'
   | 'superstore'
+  | 'doctrine'
+  | 'equipment'
+  | 'about'
   | 'pricing'
   | 'blog'
   | 'insights'
   | 'errorCodes'
   | 'markets'
+  | 'machineScanner'
+  | 'equipmentCompare'
   | 'privacy'
   | 'tos'
   | 'refundPolicy'
@@ -212,6 +218,15 @@ export const SEO_METADATA: Record<SeoRouteKey, RouteSeoMetadata> = {
     directAnswer:
       'Finance a laundromat acquisition or store retool with SBA 7(a) 10-year business loans, 25-year real-estate-included financing, working capital lines, or manufacturer-backed Dexter and Continental equipment programs. Confirm 1.25x DSCR debt coverage, verify 10-year transferable lease control, and size your mechanical buildout before submitting lender underwriting packages.',
   },
+  advertise: {
+    key: 'advertise',
+    canonicalPath: '/advertise',
+    title: 'Advertise in Laundromat Facebook Groups | WashBizHub',
+    description:
+      'Sponsor WashBizHub’s 117,000+ member laundromat Facebook groups: cover image takeovers, pinned & sponsored posts, recommended pricing & live quote.',
+    ogType: 'website',
+    ogImage: DEFAULT_OG_IMAGE_URL,
+  },
   templates: {
     key: 'templates',
     canonicalPath: '/templates',
@@ -235,6 +250,33 @@ export const SEO_METADATA: Record<SeoRouteKey, RouteSeoMetadata> = {
     directAnswerHeading: 'Direct Answer: WashBizHub Commercial Laundromat Operator Superstore',
     directAnswer:
       'Source commercial laundromat wear parts, Speed Queen and Dexter dryer belts, field diagnostic tools, single-load vending detergents, rolling laundry carts, coin counters, and one-click operator kits with live Amazon catalog pricing—plus direct distributor quotes for commercial equipment retools, SBA financing, and lender-ready workbooks.',
+  },
+  doctrine: {
+    key: 'doctrine',
+    canonicalPath: '/doctrine',
+    title: 'The Laundromat Doctrine: 25-Chapter Manual | WashBizHub',
+    description:
+      'Explore the 25-chapter Laundromat Doctrine field manual: interactive CLEANBI™ rubric, lease red-flag checker, 12 Commandments, and 100-day launch plan.',
+    ogType: 'website',
+    ogImage: DEFAULT_OG_IMAGE_URL,
+  },
+  equipment: {
+    key: 'equipment',
+    canonicalPath: '/equipment',
+    title: 'Commercial Laundry Equipment Retool Builder | WashBizHub',
+    description:
+      'Configure a Dexter, Continental Girbau, LG, or B&C commercial laundry retool, estimate CapEx and Section 179 tax savings, and export AAdvantage quotes.',
+    ogType: 'website',
+    ogImage: DEFAULT_OG_IMAGE_URL,
+  },
+  about: {
+    key: 'about',
+    canonicalPath: '/about',
+    title: 'About WashBizHub: Three Generations & Grand Stage Exits',
+    description:
+      'Meet Nicholas Kremers and the three-generation laundromat operator family behind WashBizHub and Grand Stage Exits brokerage, endorsed by Larry Larsen.',
+    ogType: 'website',
+    ogImage: DEFAULT_OG_IMAGE_URL,
   },
   pricing: {
     key: 'pricing',
@@ -342,6 +384,24 @@ export const SEO_METADATA: Record<SeoRouteKey, RouteSeoMetadata> = {
     ogImage: DEFAULT_OG_IMAGE_URL,
     noIndex: true,
   },
+  machineScanner: {
+    key: 'machineScanner',
+    canonicalPath: '/machine-scanner',
+    title: 'Commercial Laundry Machine Scanner & FMV Lookup | WashBizHub',
+    description:
+      'Scan commercial washer and dryer models to calculate 2026 fair-market residual value, G-force specs, 5-year retool CapEx reserves, and OEM fault codes.',
+    ogType: 'website',
+    ogImage: DEFAULT_OG_IMAGE_URL,
+  },
+  equipmentCompare: {
+    key: 'equipmentCompare',
+    canonicalPath: '/equipment/compare/speed-queen-vs-maytag-commercial',
+    title: 'Speed Queen vs. Maytag Commercial Washers (2026 Guide)',
+    description:
+      'Compare Speed Queen vs. Maytag Commercial washers on 5- and 10-year resale value, Texas municipal water/sewer costs, bearing life, and SBA exit multiples.',
+    ogType: 'article',
+    ogImage: DEFAULT_OG_IMAGE_URL,
+  },
   notFound: {
     key: 'notFound',
     canonicalPath: '/',
@@ -363,8 +423,12 @@ export const PUBLIC_INDEXABLE_SEO_ROUTES: readonly RouteSeoMetadata[] = [
   SEO_METADATA.buyers,
   SEO_METADATA.sellers,
   SEO_METADATA.funding,
+  SEO_METADATA.advertise,
   SEO_METADATA.templates,
   SEO_METADATA.superstore,
+  SEO_METADATA.doctrine,
+  SEO_METADATA.equipment,
+  SEO_METADATA.about,
   SEO_METADATA.pricing,
   SEO_METADATA.blog,
   SEO_METADATA.errorCodes,
@@ -437,9 +501,10 @@ export function clampSeoTitle(rawTitle: string, maxLen = SEO_TITLE_MAX_LENGTH): 
 
 export function clampMetaDescription(
   rawDesc: string,
-  maxLen = SEO_DESCRIPTION_MAX_LENGTH
+  maxLen = SEO_DESCRIPTION_MAX_LENGTH,
+  fallback = SEO_METADATA.home.description
 ): string {
-  const clean = rawDesc.replace(/\s+/g, ' ').trim();
+  const clean = (rawDesc || '').replace(/\s+/g, ' ').trim() || fallback;
   if (clean.length <= maxLen) return clean;
   const sliced = clean.slice(0, maxLen - 1).trim();
   const lastSpace = sliced.lastIndexOf(' ');
@@ -576,13 +641,26 @@ export function getRouteSeoMetadataByPath(pathname: string): RouteSeoMetadata {
       return SEO_METADATA.sellers;
     case '/funding':
       return SEO_METADATA.funding;
+    case '/advertise':
+    case '/sponsor':
+    case '/sponsorships':
+    case '/media-kit':
+    case '/facebook-advertising':
+      return SEO_METADATA.advertise;
     case '/templates':
     case '/workbooks':
       return SEO_METADATA.templates;
+    case '/store':
     case '/superstore':
     case '/supplies':
     case '/parts-store':
       return SEO_METADATA.superstore;
+    case '/doctrine':
+      return SEO_METADATA.doctrine;
+    case '/equipment':
+      return SEO_METADATA.equipment;
+    case '/about':
+      return SEO_METADATA.about;
     case '/pricing':
       return SEO_METADATA.pricing;
     case '/blog':
@@ -593,6 +671,11 @@ export function getRouteSeoMetadataByPath(pathname: string): RouteSeoMetadata {
       return SEO_METADATA.errorCodes;
     case '/markets':
       return SEO_METADATA.markets;
+    case '/machine-scanner':
+    case '/machinescanner':
+      return SEO_METADATA.machineScanner;
+    case '/equipment/compare/speed-queen-vs-maytag-commercial':
+      return SEO_METADATA.equipmentCompare;
     case '/privacy':
       return SEO_METADATA.privacy;
     case '/tos':
@@ -649,6 +732,30 @@ export function buildErrorCodeSeo(item: {
     title: clampSeoTitle(`${item.manufacturer} ${item.code}: ${item.title} Fix | WashBizHub`),
     description: clampMetaDescription(
       `How to fix ${item.manufacturer} ${item.machineType} error code ${item.code} (${item.title}): what it means, step-by-step troubleshooting, OEM part numbers and service test mode.`
+    ),
+  };
+}
+
+/** Title and description for a 50-state market guide, shared by server and client. */
+export function buildStateMarketSeo(state: {
+  name: string;
+  abbr: string;
+  laundromatCount: string;
+  avgSalePrice: string;
+  avgRevenue: string;
+  demographics: { renterPercentage: string };
+}): { title: string; description: string } {
+  const titleCandidates = [
+    `${state.name} Laundromat Market & Benchmarks (2026)`,
+    `${state.name} Laundromat Benchmarks (2026) | WashBizHub`,
+    `${state.name} Laundromat Market Guide | WashBizHub`,
+  ];
+  return {
+    title: clampSeoTitle(
+      titleCandidates.find((candidate) => candidate.length <= SEO_TITLE_MAX_LENGTH) ?? titleCandidates[2]
+    ),
+    description: clampMetaDescription(
+      `2026 ${state.name} (${state.abbr}) laundromat benchmarks: ${state.laundromatCount} stores, ${state.avgSalePrice} avg sale price, ${state.avgRevenue} revenue, and ${state.demographics.renterPercentage} renters.`
     ),
   };
 }

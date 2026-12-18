@@ -2500,6 +2500,18 @@ export default function BovValuationCalculatorView({
                   <p className="text-[11px] text-slate-600 leading-relaxed">
                     {result.buyerPoolReach.primaryUnlockNote}
                   </p>
+                  <div className="pt-2.5 mt-1 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[11px] font-semibold text-[#0A1628]">
+                      Preparing an SBA loan or seller package?
+                    </span>
+                    <a
+                      href="/templates"
+                      data-testid="bov-results-templates-link"
+                      className="text-[11px] font-bold text-[#1B365D] hover:text-[#1B7A78] underline underline-offset-4"
+                    >
+                      Download Lender-Ready Workbooks ($39–$99 Vault) →
+                    </a>
+                  </div>
                 </div>
               </div>
             )}

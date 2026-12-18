@@ -1,10 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  BOV_BENCHMARK_MULTIPLE_PRESETS,
+  BOV_MULTIPLIER_SLIDER_BOUNDS,
   buildLeadMailtoUrl,
   calculateBOV,
   calculateExitPrepLift,
   calculateReferralFee,
+  clampBovSliderMultiple,
   escapeCsvCell,
   exportBuyersToCsv,
   exportDealsToCsv,
@@ -18,6 +21,7 @@ import {
   matchBuyersToDeal,
   matchDealsToBuyer,
   resolveBuyerPipelineStatus,
+  simulateBovAtMultiple,
   verifyRevenueFromWaterBill,
   type BrokerDeal,
   type VerifiedBuyer,
@@ -83,6 +87,58 @@ test('calculateBOV penalizes short lease (<5 yrs) and adds real estate value whe
   assert.equal(withRE.leaseHealth, 'bankable');
   assert.equal(withRE.businessValue.mid, 412500);
   assert.equal(withRE.totalSuggestedPrice.mid, 962500);
+});
+
+test('clampBovSliderMultiple and simulateBovAtMultiple compute variable exit valuations across 2.5x–4.5x', () => {
+  assert.equal(BOV_MULTIPLIER_SLIDER_BOUNDS.min, 2.5);
+  assert.equal(BOV_MULTIPLIER_SLIDER_BOUNDS.max, 4.5);
+  assert.deepEqual(
+    BOV_BENCHMARK_MULTIPLE_PRESETS.map((p) => p.value),
+    [3.0, 3.5, 4.0]
+  );
+  assert.equal(clampBovSliderMultiple(1.9), 2.5);
+  assert.equal(clampBovSliderMultiple(5.2), 4.5);
+  assert.equal(clampBovSliderMultiple(3.33), 3.35);
+
+  const input = {
+    archetype: 'modernized_high_spin' as const,
+    annualGross: 320000,
+    annualSde: 100000,
+    monthlyRent: 4200,
+    leaseYearsRemaining: 10,
+    realEstateValue: 0,
+    capexDeduction: 10000,
+  };
+  const base = calculateBOV(input);
+  // Base mid is 4.0x -> 100k * 4 - 10k = 390,000
+  assert.equal(base.multipleRange.mid, 4.0);
+  assert.equal(base.totalSuggestedPrice.mid, 390000);
+
+  const lowSim = simulateBovAtMultiple(input, 2.5, base);
+  assert.equal(lowSim.simulatedMultiple, 2.5);
+  assert.equal(lowSim.simulatedBusinessValue, 240000);
+  assert.equal(lowSim.simulatedExitPrice, 240000);
+  assert.equal(lowSim.varianceVsModelDollars, -150000);
+  assert.equal(lowSim.pricingPosition, 'below_band');
+  assert.equal(lowSim.impliedGrossMultiple, 0.75);
+
+  const highSim = simulateBovAtMultiple(input, 4.5, base);
+  assert.equal(highSim.simulatedMultiple, 4.5);
+  assert.equal(highSim.simulatedExitPrice, 440000);
+  assert.equal(highSim.varianceVsModelDollars, 50000);
+  assert.equal(highSim.pricingPosition, 'within_band');
+
+  const withRealEstate = simulateBovAtMultiple(
+    {
+      ...input,
+      archetype: 'real_estate_included',
+      realEstateValue: 500000,
+    },
+    4.5
+  );
+  assert.equal(withRealEstate.simulatedBusinessValue, 440000);
+  assert.equal(withRealEstate.simulatedExitPrice, 940000);
+  assert.equal(withRealEstate.realEstateContribution, 500000);
 });
 
 test('calculateExitPrepLift computes compounded SDE and multiple expansion equity gain', () => {

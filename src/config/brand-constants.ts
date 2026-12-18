@@ -448,7 +448,8 @@ export const HOMEPAGE_FAQS: readonly FaqItem[] = [
   },
   {
     question: 'Where does the data come from?',
-    answer: `CLEANBI™ combines U.S. Census demographic profiles (renter share, household income, and density), our database of ${LIVE_DATASET_TELEMETRY.mappedStoresFormatted} mapped laundromats, and three generations of operator benchmarks.`,
+    answer:
+      'CLEANBI™ combines U.S. Census demographic profiles (renter share, household income, and population density), our nationwide store competition database, municipal utility rate schedules, and field-tested SBA underwriting benchmarks.',
   },
   {
     question: "How does WashBizHub work alongside a broker's listing package?",

@@ -93,9 +93,11 @@ export default defineConfig(({ mode }) => {
           navigateFallbackDenylist: [
             /^\/api\//,
             /^\/sitemap\.xml$/,
+            /^\/sitemaps\//,
             /^\/robots\.txt$/,
             /^\/rss\.xml$/,
             /^\/llms.*\.txt$/,
+            /^\/indexnow-key\.txt$/,
           ],
           runtimeCaching: [
             {

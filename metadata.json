@@ -1,7 +1,7 @@
 {
   "name": "WashBizHub",
   "description": "Laundromat underwriting, CLEANBI™ location grading, deal cash-flow simulation, buyer intake, and broker command desk built by a third-generation laundromat family.",
-  "requestFramePermissions": [],
+  "requestFramePermissions": ["camera"],
   "majorCapabilities": [
     "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
   ]

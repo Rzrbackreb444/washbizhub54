@@ -1,11 +1,22 @@
 import { useEffect, useMemo, useState } from 'react';
+import { RotateCcw, SlidersHorizontal } from 'lucide-react';
 import {
+  BOV_BENCHMARK_MULTIPLE_PRESETS,
+  BOV_MULTIPLIER_SLIDER_BOUNDS,
   calculateBOV,
   calculateExitPrepLift,
+  clampBovSliderMultiple,
+  simulateBovAtMultiple,
   verifyRevenueFromWaterBill,
   type BrokerDeal,
   type StoreArchetype,
 } from '../engines/broker-underwriting';
+import PrecisionSlider, { type PrecisionSliderMarker } from './PrecisionSlider';
+import AnimatedCounter, {
+  formatFinancialCurrency,
+  formatFinancialMultiple,
+  formatFinancialPercent,
+} from './ui/AnimatedCounter';
 
 export type UnderwritingTab = 'water' | 'bov' | 'inspection';
 
@@ -29,11 +40,7 @@ const INSPECTION_ITEMS: InspectionItem[] = [
 ];
 
 function fmtUSD(value: number): string {
-  return new Intl.NumberFormat('en-US', {
-    style: 'currency',
-    currency: 'USD',
-    maximumFractionDigits: 0,
-  }).format(value);
+  return formatFinancialCurrency(value, { notation: 'full' });
 }
 
 export default function UnderwritingBovView({
@@ -64,6 +71,8 @@ export default function UnderwritingBovView({
   const [bovLeaseYrs, setBovLeaseYrs] = useState(prefilledDeal?.leaseYearsRemaining ?? 8);
   const [bovRealEstate, setBovRealEstate] = useState(550000);
   const [bovCapex, setBovCapex] = useState(0);
+  // Null = synced automatically to underwritten archetype/lease model midpoint; number = broker simulated override (2.5x–4.5x)
+  const [simulatedMultipleOverride, setSimulatedMultipleOverride] = useState<number | null>(null);
 
   useEffect(() => {
     setSubTab(initialSubTab);
@@ -79,6 +88,7 @@ export default function UnderwritingBovView({
     if (prefilledDeal.annualSde > 0) setBovSde(prefilledDeal.annualSde);
     setBovRent(prefilledDeal.monthlyRent);
     setBovLeaseYrs(prefilledDeal.leaseYearsRemaining);
+    setSimulatedMultipleOverride(null);
   }, [prefilledDeal]);
 
   // Exit strategy pre-sale levers (6-18 mo)
@@ -107,32 +117,96 @@ export default function UnderwritingBovView({
     [waterGal, galPerWash, avgVend, dryerRatio, wdfRev, monthlyUtils, sellerClaimed]
   );
 
-  const bov = useMemo(
-    () =>
-      calculateBOV({
-        archetype,
-        annualGross: bovGross,
-        annualSde: bovSde,
-        monthlyRent: bovRent,
-        leaseYearsRemaining: bovLeaseYrs,
-        realEstateValue: bovRealEstate,
-        capexDeduction: bovCapex,
-      }),
+  const bovInput = useMemo(
+    () => ({
+      archetype,
+      annualGross: bovGross,
+      annualSde: bovSde,
+      monthlyRent: bovRent,
+      leaseYearsRemaining: bovLeaseYrs,
+      realEstateValue: bovRealEstate,
+      capexDeduction: bovCapex,
+    }),
     [archetype, bovGross, bovSde, bovRent, bovLeaseYrs, bovRealEstate, bovCapex]
   );
+
+  const bov = useMemo(() => calculateBOV(bovInput), [bovInput]);
+
+  const activeMultiple =
+    simulatedMultipleOverride !== null ? simulatedMultipleOverride : bov.multipleRange.mid;
+  const sliderValue = clampBovSliderMultiple(activeMultiple);
+  const isCustomMultipleActive =
+    simulatedMultipleOverride !== null &&
+    Math.abs(simulatedMultipleOverride - bov.multipleRange.mid) >= 0.01;
+
+  const simulatedBov = useMemo(
+    () => simulateBovAtMultiple(bovInput, activeMultiple, bov),
+    [bovInput, activeMultiple, bov]
+  );
+
+  const multiplierMarkers = useMemo<PrecisionSliderMarker[]>(() => {
+    const markers: PrecisionSliderMarker[] = [
+      {
+        value: 2.5,
+        label: '2.5x Floor',
+        tone: 'amber',
+        onClick: () => setSimulatedMultipleOverride(2.5),
+      },
+      {
+        value: 3.0,
+        label: '3.0x',
+        tone: 'amber',
+        onClick: () => setSimulatedMultipleOverride(3.0),
+      },
+      {
+        value: 3.5,
+        label: '3.5x',
+        tone: 'teal',
+        onClick: () => setSimulatedMultipleOverride(3.5),
+      },
+      {
+        value: 4.0,
+        label: '4.0x',
+        tone: 'gold',
+        onClick: () => setSimulatedMultipleOverride(4.0),
+      },
+      {
+        value: 4.5,
+        label: '4.5x Ceiling',
+        tone: 'emerald',
+        onClick: () => setSimulatedMultipleOverride(4.5),
+      },
+    ];
+
+    const modelMid = bov.multipleRange.mid;
+    if (
+      modelMid >= BOV_MULTIPLIER_SLIDER_BOUNDS.min &&
+      modelMid <= BOV_MULTIPLIER_SLIDER_BOUNDS.max &&
+      !markers.some((m) => Math.abs(m.value - modelMid) < 0.08)
+    ) {
+      markers.push({
+        value: modelMid,
+        label: `Model (${modelMid.toFixed(2)}x)`,
+        tone: 'gold',
+        onClick: () => setSimulatedMultipleOverride(null),
+      });
+    }
+
+    return markers.sort((a, b) => a.value - b.value);
+  }, [bov.multipleRange.mid]);
 
   const exitPrep = useMemo(
     () =>
       calculateExitPrepLift({
         currentAnnualGross: bovGross,
         currentAnnualSde: bovSde,
-        currentMultiple: bov.multipleRange.mid,
+        currentMultiple: activeMultiple,
         vendPriceLiftPercent: vendLiftPct,
         utilityTrimPercentOfGross: utilTrimPct,
         addedMonthlyWdfNet: addedWdfNet,
         leaseExtensionMultipleLift: leaseExtMultLift,
       }),
-    [bovGross, bovSde, bov.multipleRange.mid, vendLiftPct, utilTrimPct, addedWdfNet, leaseExtMultLift]
+    [bovGross, bovSde, activeMultiple, vendLiftPct, utilTrimPct, addedWdfNet, leaseExtMultLift]
   );
 
   const inspectionSummary = useMemo(() => {
@@ -323,18 +397,181 @@ export default function UnderwritingBovView({
             </section>
 
             <section className="lg:col-span-7 space-y-5">
-              <div className="border border-slate-200 rounded-lg bg-[#0A1628] text-white p-6">
-                <div className="flex flex-wrap items-baseline justify-between gap-2">
-                  <div className="text-xs text-white/70">Suggested Market Listing Price (Midpoint)</div>
-                  <div className="text-xs font-mono tabular-nums text-[#C8A661]">
-                    {bov.multipleRange.low}x – {bov.multipleRange.high}x SDE
+              <div
+                data-testid="broker-bov-valuation-card"
+                className="border border-slate-200 rounded-lg bg-[#0A1628] text-white p-6 space-y-5"
+              >
+                <div>
+                  <div className="flex flex-wrap items-baseline justify-between gap-2">
+                    <div className="text-xs text-white/75">
+                      {isCustomMultipleActive
+                        ? 'Simulated Exit Valuation (Custom SDE Multiple)'
+                        : 'Suggested Market Listing Price (Model Midpoint)'}
+                    </div>
+                    <div className="flex items-center gap-3 text-xs font-mono tabular-nums">
+                      <span className="text-[#C8A661] font-semibold">
+                        {formatFinancialMultiple(activeMultiple)} SDE
+                      </span>
+                      {isCustomMultipleActive && (
+                        <button
+                          type="button"
+                          onClick={() => setSimulatedMultipleOverride(null)}
+                          data-testid="bov-reset-multiple-btn"
+                          className="inline-flex items-center gap-1 text-white/75 hover:text-white underline underline-offset-2 cursor-pointer whitespace-nowrap"
+                        >
+                          <RotateCcw className="w-3 h-3" aria-hidden="true" />
+                          <span>Reset ({bov.multipleRange.mid.toFixed(2)}x)</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  <div
+                    data-testid="bov-simulated-exit-price"
+                    className="mt-1.5 text-3xl sm:text-4xl font-bold font-mono tabular-nums text-[#C8A661]"
+                  >
+                    <AnimatedCounter
+                      value={simulatedBov.simulatedExitPrice}
+                      formatter={fmtUSD}
+                      durationMs={180}
+                    />
+                  </div>
+
+                  <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-white/75 font-mono tabular-nums">
+                    <span>
+                      Model Comp Band: {fmtUSD(bov.totalSuggestedPrice.low)} –{' '}
+                      {fmtUSD(bov.totalSuggestedPrice.high)} ({bov.multipleRange.low}x–
+                      {bov.multipleRange.high}x)
+                    </span>
+                    {isCustomMultipleActive && (
+                      <>
+                        <span className="text-white/30" aria-hidden="true">
+                          ·
+                        </span>
+                        <span
+                          data-testid="bov-simulated-variance"
+                          className={
+                            simulatedBov.varianceVsModelDollars > 0
+                              ? 'text-emerald-300 font-semibold'
+                              : simulatedBov.varianceVsModelDollars < 0
+                                ? 'text-amber-300 font-semibold'
+                                : 'text-white/80'
+                          }
+                        >
+                          <AnimatedCounter
+                            value={simulatedBov.varianceVsModelDollars}
+                            formatter={(n) =>
+                              formatFinancialCurrency(n, { notation: 'full', signed: true })
+                            }
+                            durationMs={180}
+                          />{' '}
+                          (
+                          {formatFinancialPercent(simulatedBov.varianceVsModelPercent, {
+                            signed: true,
+                          })}
+                          ) vs. model
+                        </span>
+                      </>
+                    )}
                   </div>
                 </div>
-                <div className="mt-1.5 text-3xl font-bold font-mono tabular-nums text-[#C8A661]">
-                  {fmtUSD(bov.totalSuggestedPrice.mid)}
-                </div>
-                <div className="mt-1 text-xs text-white/75 font-mono tabular-nums">
-                  Comp Range: {fmtUSD(bov.totalSuggestedPrice.low)} – {fmtUSD(bov.totalSuggestedPrice.high)}
+
+                {/* Interactive SDE Multiplier Simulator (2.5x – 4.5x) */}
+                <div
+                  data-testid="bov-sde-multiplier-simulator"
+                  className="border-t border-white/15 pt-4 space-y-3"
+                >
+                  {/* Benchmark Market Rate Quick-Snap Preset Buttons (3.0x, 3.5x, 4.0x) */}
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <span className="text-[11px] font-medium text-white/70">
+                      Benchmark Market Rates
+                    </span>
+                    <div
+                      role="group"
+                      aria-label="Benchmark SDE multiple presets"
+                      data-testid="bov-multiple-presets"
+                      className="grid grid-cols-3 gap-2 sm:flex sm:items-center"
+                    >
+                      {BOV_BENCHMARK_MULTIPLE_PRESETS.map((preset) => {
+                        const isActive = Math.abs(activeMultiple - preset.value) < 0.01;
+                        const presetExitPrice = simulateBovAtMultiple(
+                          bovInput,
+                          preset.value,
+                          bov
+                        ).simulatedExitPrice;
+                        return (
+                          <button
+                            key={preset.value}
+                            type="button"
+                            data-testid={`bov-preset-${preset.label}`}
+                            aria-pressed={isActive}
+                            onClick={() => setSimulatedMultipleOverride(preset.value)}
+                            className={`min-h-[38px] px-3 py-1.5 rounded-md border text-xs font-mono tabular-nums transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer flex items-center justify-center gap-1.5 ${
+                              isActive
+                                ? 'bg-[#C8A661] border-[#C8A661] text-[#07101F] font-bold shadow-xs'
+                                : 'bg-white/5 border-white/15 text-white hover:border-[#C8A661]/70 hover:bg-white/10 font-semibold'
+                            }`}
+                            title={`Snap to ${preset.label} SDE (${preset.tier} · ${fmtUSD(presetExitPrice)})`}
+                          >
+                            <span>{preset.label}</span>
+                            <span
+                              className={`hidden sm:inline text-[10px] font-sans font-medium ${
+                                isActive ? 'text-[#07101F]/80' : 'text-white/60'
+                              }`}
+                            >
+                              {preset.tier}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <PrecisionSlider
+                    id="bov-sde-multiplier-slider"
+                    ariaLabel="Simulate Exit Valuation SDE Multiplier"
+                    label={
+                      <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-white">
+                        <SlidersHorizontal
+                          className="w-3.5 h-3.5 text-[#C8A661]"
+                          aria-hidden="true"
+                        />
+                        <span>SDE Multiplier Exit Simulator</span>
+                      </span>
+                    }
+                    value={sliderValue}
+                    min={BOV_MULTIPLIER_SLIDER_BOUNDS.min}
+                    max={BOV_MULTIPLIER_SLIDER_BOUNDS.max}
+                    step={BOV_MULTIPLIER_SLIDER_BOUNDS.step}
+                    onChange={(nextVal) => setSimulatedMultipleOverride(nextVal)}
+                    formatValue={(v) => `${v.toFixed(2)}x SDE`}
+                    formatTooltip={(v) =>
+                      `${v.toFixed(2)}x · ${fmtUSD(
+                        simulateBovAtMultiple(bovInput, v, bov).simulatedExitPrice
+                      )}`
+                    }
+                    accentTone={
+                      simulatedBov.pricingPosition === 'below_band'
+                        ? 'amber'
+                        : simulatedBov.pricingPosition === 'above_band'
+                          ? 'emerald'
+                          : 'gold'
+                    }
+                    darkSurface={true}
+                    markers={multiplierMarkers}
+                    statusHint={
+                      <span className="text-[11px] text-white/65 font-mono tabular-nums">
+                        {simulatedBov.pricingPosition === 'below_band'
+                          ? 'Below comp band'
+                          : simulatedBov.pricingPosition === 'above_band'
+                            ? 'Above comp band'
+                            : 'Inside comp band'}
+                      </span>
+                    }
+                    helperLeft="2.50x Floor"
+                    helperCenter={`SDE Base: ${fmtUSD(bovSde)}/yr`}
+                    helperRight="4.50x Ceiling"
+                  />
                 </div>
               </div>
 
@@ -354,17 +591,49 @@ export default function UnderwritingBovView({
                     {bov.leaseHealth === 'extension_needed' && 'Extension Recommended'}
                     {bov.leaseHealth === 'deal_killer' && 'Deal Killer (<5 yrs)'}
                   </div>
+                  <div className="mt-1 text-[11px] font-mono tabular-nums text-slate-500">
+                    {archetype === 'real_estate_included'
+                      ? `CRE Included (${fmtUSD(bovRealEstate)})`
+                      : `${bovLeaseYrs} yr${bovLeaseYrs === 1 ? '' : 's'} remaining`}
+                  </div>
                 </div>
                 <div className="p-4">
                   <div className="text-xs text-slate-500">Rent-to-Revenue</div>
                   <div className="mt-1 text-lg font-semibold font-mono tabular-nums text-[#0A1628]">
                     {bov.rentToRevenuePercent}%
                   </div>
+                  <div className="mt-1 text-[11px] font-mono tabular-nums text-slate-500">
+                    Implied Gross:{' '}
+                    <AnimatedCounter
+                      value={simulatedBov.impliedGrossMultiple}
+                      formatter={(n) => formatFinancialMultiple(n, 2)}
+                      durationMs={180}
+                    />
+                  </div>
                 </div>
                 <div className="p-4">
-                  <div className="text-xs text-slate-500">Adjusted Business Value</div>
-                  <div className="mt-1 text-lg font-semibold font-mono tabular-nums text-[#0A1628]">
-                    {fmtUSD(bov.businessValue.mid)}
+                  <div className="text-xs text-slate-500">
+                    {isCustomMultipleActive
+                      ? `Simulated Business Value (${activeMultiple.toFixed(2)}x)`
+                      : 'Adjusted Business Value'}
+                  </div>
+                  <div
+                    data-testid="bov-simulated-business-value"
+                    className="mt-1 text-lg font-semibold font-mono tabular-nums text-[#0A1628]"
+                  >
+                    <AnimatedCounter
+                      value={simulatedBov.simulatedBusinessValue}
+                      formatter={fmtUSD}
+                      durationMs={180}
+                    />
+                  </div>
+                  <div className="mt-1 text-[11px] font-mono tabular-nums text-slate-500">
+                    SDE Yield:{' '}
+                    <AnimatedCounter
+                      value={simulatedBov.impliedSdeYieldPercent}
+                      formatter={(n) => formatFinancialPercent(n, { decimals: 1 })}
+                      durationMs={180}
+                    />
                   </div>
                 </div>
               </div>
@@ -394,7 +663,20 @@ export default function UnderwritingBovView({
               <div className="text-left sm:text-right shrink-0">
                 <div className="text-xs text-slate-500">Projected Pre-Sale Equity Gain</div>
                 <div className="text-xl font-bold font-mono tabular-nums text-emerald-700">
-                  +{fmtUSD(exitPrep.equityGain)} (+{exitPrep.equityGainPercent}%)
+                  <AnimatedCounter
+                    value={exitPrep.equityGain}
+                    formatter={(n) =>
+                      formatFinancialCurrency(n, { notation: 'full', signed: true })
+                    }
+                    durationMs={200}
+                  />{' '}
+                  (
+                  <AnimatedCounter
+                    value={exitPrep.equityGainPercent}
+                    formatter={(n) => formatFinancialPercent(n, { signed: true, decimals: 1 })}
+                    durationMs={200}
+                  />
+                  )
                 </div>
               </div>
             </div>
@@ -408,21 +690,33 @@ export default function UnderwritingBovView({
 
             <div className="grid grid-cols-1 sm:grid-cols-3 border border-slate-200 rounded-lg divide-y sm:divide-y-0 sm:divide-x divide-slate-200 bg-slate-50/50">
               <div className="p-4">
-                <div className="text-xs text-slate-500">Current Exit Value ({bov.multipleRange.mid}x)</div>
+                <div className="text-xs text-slate-500">
+                  Current Exit Value ({activeMultiple.toFixed(2)}x)
+                </div>
                 <div className="mt-1 text-lg font-semibold font-mono tabular-nums text-[#0A1628]">
-                  {fmtUSD(exitPrep.currentValue)}
+                  <AnimatedCounter value={exitPrep.currentValue} formatter={fmtUSD} durationMs={180} />
                 </div>
               </div>
               <div className="p-4">
-                <div className="text-xs text-slate-500">Prepped SDE ({exitPrep.projectedMultiple}x)</div>
+                <div className="text-xs text-slate-500">
+                  Prepped SDE ({exitPrep.projectedMultiple.toFixed(2)}x)
+                </div>
                 <div className="mt-1 text-lg font-semibold font-mono tabular-nums text-[#0A1628]">
-                  {fmtUSD(exitPrep.projectedAnnualSde)}
+                  <AnimatedCounter
+                    value={exitPrep.projectedAnnualSde}
+                    formatter={fmtUSD}
+                    durationMs={180}
+                  />
                 </div>
               </div>
               <div className="p-4">
                 <div className="text-xs text-slate-500">Post-Prep Target Exit Price</div>
                 <div className="mt-1 text-lg font-semibold font-mono tabular-nums text-[#C8A661]">
-                  {fmtUSD(exitPrep.projectedExitValue)}
+                  <AnimatedCounter
+                    value={exitPrep.projectedExitValue}
+                    formatter={fmtUSD}
+                    durationMs={180}
+                  />
                 </div>
               </div>
             </div>

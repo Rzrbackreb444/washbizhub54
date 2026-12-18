@@ -9,6 +9,7 @@ import {
   Building2,
   Calculator,
   Calendar,
+  Camera,
   ClipboardCheck,
   Clock,
   Compass,
@@ -26,6 +27,7 @@ import {
   Package,
   Pencil,
   Plus,
+  QrCode,
   Radar,
   Search,
   Share2,
@@ -135,6 +137,9 @@ const RevenueToRentEfficiencyChart = lazyWithRetry(
 const PortfolioRevenueTrendChart = lazyWithRetry(
   () => import('../../components/PortfolioRevenueTrendChart')
 );
+const PortfolioRevenueRentCoverageChart = lazyWithRetry(
+  () => import('../../components/PortfolioRevenueRentCoverageChart')
+);
 const PortfolioRevenueForecastChart = lazyWithRetry(
   () => import('../../components/PortfolioRevenueForecastChart')
 );
@@ -148,6 +153,8 @@ import { computeCleanbiScoreBreakdown } from '../../engines/cleanbi-scoring-brea
 import {
   buildMaintenanceHealthReport,
   buildPortfolioSummaryMetrics,
+  DEFAULT_SERVICE_INTERVAL_HOURS,
+  resolveEquipmentServiceIntervalHours,
   type LocationPerformanceTier,
   type PortfolioDateRange,
   type PortfolioStoreMetric,
@@ -176,6 +183,15 @@ import {
   buildLiveDealDossierSnapshotFromActiveDeal,
   downloadPortfolioExecutivePdf,
 } from '../../lib/portfolioExecutivePdfExport';
+import { downloadPortfolioEquipmentValuationPdf } from '../../lib/portfolioEquipmentValuationPdf';
+import { downloadLocationEquipmentMaintenancePdf } from '../../lib/locationEquipmentMaintenancePdf';
+import {
+  toMachineQrDescriptor,
+  type MachineQrDescriptor,
+} from '../../utils/machineQrHelper';
+import MachineQrCodeModal from '../../components/MachineQrCodeModal';
+import LiveQrScannerModal from '../../components/diagnostics/LiveQrScannerModal';
+import AnimatedCounter, { useKpiRefreshPulse } from '../../components/ui/AnimatedCounter';
 import type { SavedBrokerDossier } from '../../types/deal-dossier';
 import LocationStatusLegend, { LocationStatusBadge } from '../../components/LocationStatusLegend';
 import { useActiveDeal } from '../../context/ActiveDealContext';
@@ -325,6 +341,9 @@ export default function BrokerWorkspaceApp({
     DEFAULT_PORTFOLIO_ROI_ASSUMPTIONS
   );
   const [exportingExecutivePdf, setExportingExecutivePdf] = useState<boolean>(false);
+  const [exportingEquipmentPdf, setExportingEquipmentPdf] = useState<boolean>(false);
+  const [qrModalMachines, setQrModalMachines] = useState<MachineQrDescriptor[] | null>(null);
+  const [showLiveQrScanner, setShowLiveQrScanner] = useState<boolean>(false);
   const [selectedLocationIds, setSelectedLocationIds] = useState<string[]>([]);
   const [batchTargetStatus, setBatchTargetStatus] = useState<LocationStatus>('maintenance');
   const [batchTagInput, setBatchTagInput] = useState<string>('');
@@ -354,6 +373,10 @@ export default function BrokerWorkspaceApp({
   const [eqCapacity, setEqCapacity] = useState<string>('');
   const [eqStatus, setEqStatus] = useState<EquipmentStatus>('operational');
   const [eqVendPrice, setEqVendPrice] = useState<string>('');
+  const [eqOperatingHours, setEqOperatingHours] = useState<string>('');
+  const [eqServiceIntervalHours, setEqServiceIntervalHours] = useState<string>(
+    String(DEFAULT_SERVICE_INTERVAL_HOURS.Washer)
+  );
 
 
   useEffect(() => {
@@ -447,7 +470,7 @@ export default function BrokerWorkspaceApp({
         const list: EquipmentRecord[] = snapshot.docs
           .map((snap) => {
             const d = snap.data() as Record<string, unknown>;
-            return {
+            const record: EquipmentRecord = {
               id: snap.id,
               locationId: String(d.locationId ?? ''),
               label: String(d.label ?? ''),
@@ -457,6 +480,16 @@ export default function BrokerWorkspaceApp({
               vendPrice: Number(d.vendPrice ?? 0),
               createdAt: timestampToIso(d.createdAt),
             };
+            if (typeof d.operatingHours === 'number' && Number.isFinite(d.operatingHours)) {
+              record.operatingHours = d.operatingHours;
+            }
+            if (
+              typeof d.serviceIntervalHours === 'number' &&
+              Number.isFinite(d.serviceIntervalHours)
+            ) {
+              record.serviceIntervalHours = d.serviceIntervalHours;
+            }
+            return record;
           })
           .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
         setEquipment(list);
@@ -573,6 +606,21 @@ export default function BrokerWorkspaceApp({
       syncedLocation?.score,
       portfolioDateRange,
     ]
+  );
+
+  const kpiStripRefreshPulse = useKpiRefreshPulse(
+    [
+      locationStatusFilter,
+      locationTagFilter,
+      equipmentFilter,
+      leaseRenewalOnlyFilter ? 'lease' : 'all',
+      searchQuery.trim().toLowerCase(),
+      portfolioDateRange,
+      metrics.locationCount,
+      metrics.equipmentCount,
+      metrics.serviceNeeded,
+      metrics.totalRent,
+    ].join('|')
   );
 
   const portfolioMaintenanceReport = useMemo(
@@ -916,6 +964,8 @@ export default function BrokerWorkspaceApp({
     setEqCapacity('');
     setEqStatus('operational');
     setEqVendPrice('');
+    setEqOperatingHours('');
+    setEqServiceIntervalHours(String(DEFAULT_SERVICE_INTERVAL_HOURS.Washer));
     setActiveModal('equipment');
   }
 
@@ -989,30 +1039,53 @@ export default function BrokerWorkspaceApp({
     event.preventDefault();
     const trimmedLabel = eqLabel.trim();
     const parsedVend = eqVendPrice.trim() === '' ? 0 : Number(eqVendPrice);
+    const hasHoursInput = eqOperatingHours.trim() !== '';
+    const parsedHours = hasHoursInput ? Number(eqOperatingHours) : null;
+    const hasIntervalInput = eqServiceIntervalHours.trim() !== '';
+    const parsedInterval = hasIntervalInput ? Number(eqServiceIntervalHours) : null;
 
     if (!trimmedLabel) {
       setFormError('Enter a unit identifier (for example, Washer 04).');
       return;
     }
-    if (Number.isNaN(parsedVend) || parsedVend < 0) {
-      setFormError('Vend price must be a valid non-negative number.');
+    if (Number.isNaN(parsedVend) || parsedVend < 0 || parsedVend > 500) {
+      setFormError('Vend price must be a valid number between $0 and $500.');
+      return;
+    }
+    if (parsedHours !== null && (!Number.isFinite(parsedHours) || parsedHours < 0 || parsedHours > 250000)) {
+      setFormError('Operating hours must be between 0 and 250,000.');
+      return;
+    }
+    if (
+      parsedInterval !== null &&
+      (!Number.isFinite(parsedInterval) || parsedInterval < 50 || parsedInterval > 50000)
+    ) {
+      setFormError('Service interval must be between 50 and 50,000 hours.');
       return;
     }
 
     const eqId = `eq-${crypto.randomUUID().replace(/[^a-zA-Z0-9_-]/g, '')}`;
+    const payload: Record<string, unknown> = {
+      id: eqId,
+      workspaceScope: WORKSPACE_SCOPE,
+      locationId: eqLocationId,
+      label: trimmedLabel.slice(0, 120),
+      category: eqCategory,
+      capacity: (eqCapacity.trim() || 'Standard').slice(0, 60),
+      status: eqStatus,
+      vendPrice: parsedVend,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
+    if (parsedHours !== null) {
+      payload.operatingHours = Math.round(parsedHours);
+    }
+    if (parsedInterval !== null) {
+      payload.serviceIntervalHours = Math.round(parsedInterval);
+    }
+
     try {
-      await setDoc(doc(db, 'equipment', eqId), {
-        id: eqId,
-        workspaceScope: WORKSPACE_SCOPE,
-        locationId: eqLocationId,
-        label: trimmedLabel.slice(0, 120),
-        category: eqCategory,
-        capacity: (eqCapacity.trim() || 'Standard').slice(0, 60),
-        status: eqStatus,
-        vendPrice: parsedVend,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
+      await setDoc(doc(db, 'equipment', eqId), payload);
       setSection('overview');
       setActiveModal('none');
     } catch (err) {
@@ -1055,6 +1128,59 @@ export default function BrokerWorkspaceApp({
       });
     } catch (err) {
       handleFirestoreError(err, OperationType.UPDATE, `equipment/${item.id}`);
+    }
+  }
+
+  async function handleUpdateEquipmentHours(
+    equipmentId: string,
+    updates: {
+      operatingHours: number;
+      serviceIntervalHours: number;
+      status?: EquipmentStatus;
+    }
+  ): Promise<void> {
+    const safeHours = Math.min(250000, Math.max(0, Math.round(updates.operatingHours)));
+    const safeInterval = Math.min(50000, Math.max(50, Math.round(updates.serviceIntervalHours)));
+    const patch: Record<string, unknown> = {
+      operatingHours: safeHours,
+      serviceIntervalHours: safeInterval,
+      updatedAt: serverTimestamp(),
+    };
+    if (updates.status) {
+      patch.status = updates.status;
+    }
+    try {
+      await updateDoc(doc(db, 'equipment', equipmentId), patch);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `equipment/${equipmentId}`);
+    }
+  }
+
+  async function handleFlagEquipmentServiceDue(equipmentId: string): Promise<void> {
+    try {
+      await updateDoc(doc(db, 'equipment', equipmentId), {
+        status: 'service_due',
+        updatedAt: serverTimestamp(),
+      });
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `equipment/${equipmentId}`);
+    }
+  }
+
+  async function handleLogEquipmentServiceReset(
+    equipmentId: string,
+    serviceIntervalHours: number
+  ): Promise<void> {
+    const safeInterval = Math.min(50000, Math.max(50, Math.round(serviceIntervalHours)));
+    try {
+      await updateDoc(doc(db, 'equipment', equipmentId), {
+        operatingHours: 0,
+        serviceIntervalHours: safeInterval,
+        status: 'operational',
+        updatedAt: serverTimestamp(),
+      });
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `equipment/${equipmentId}`);
     }
   }
 
@@ -1177,6 +1303,46 @@ export default function BrokerWorkspaceApp({
     } finally {
       setExportingExecutivePdf(false);
     }
+  }
+
+  function handleExportEquipmentValuationPdf(): void {
+    if (exportingEquipmentPdf) return;
+    setExportingEquipmentPdf(true);
+    try {
+      const targetLocations =
+        filteredLocations.length > 0 ? filteredLocations : locations;
+      const targetEquipment =
+        filteredEquipment.length > 0 ? filteredEquipment : equipment;
+      const filename = downloadPortfolioEquipmentValuationPdf({
+        locations: targetLocations,
+        equipment: targetEquipment,
+        portfolioTitle: 'Portfolio Equipment Depreciation & Valuation',
+        preparedFor: effectiveBrokerEmail || 'Portfolio Operator',
+      });
+      setPortfolioNotice(
+        `Downloaded Equipment Depreciation & Valuation PDF (${targetEquipment.length} tracked machine${
+          targetEquipment.length === 1 ? '' : 's'
+        } across ${targetLocations.length} location${
+          targetLocations.length === 1 ? '' : 's'
+        }) to ${filename}.`
+      );
+    } finally {
+      setExportingEquipmentPdf(false);
+    }
+  }
+
+  function handleExportLocationEquipmentPdf(loc: LocationRecord): void {
+    const locEquipment = equipment.filter((item) => item.locationId === loc.id);
+    const filename = downloadLocationEquipmentMaintenancePdf({
+      location: loc,
+      equipment: equipment,
+      preparedFor: effectiveBrokerEmail || 'Store Operator',
+    });
+    setPortfolioNotice(
+      `Downloaded Equipment Report & Maintenance Schedule PDF for ${loc.name} (${locEquipment.length} tracked machine${
+        locEquipment.length === 1 ? '' : 's'
+      }) to ${filename}.`
+    );
   }
 
   async function handleBulkImportLocations(rows: ParsedLocationImportRow[]): Promise<void> {
@@ -1756,6 +1922,24 @@ export default function BrokerWorkspaceApp({
                     </button>
                     <button
                       type="button"
+                      onClick={handleExportEquipmentValuationPdf}
+                      disabled={
+                        exportingEquipmentPdf ||
+                        (locations.length === 0 && equipment.length === 0)
+                      }
+                      className="min-h-[40px] px-3.5 py-2 rounded-md border border-slate-200 bg-white text-[#0A1628] text-sm font-medium hover:bg-slate-50 disabled:opacity-50 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                    >
+                      {exportingEquipmentPdf ? (
+                        <Loader2 className="w-4 h-4 animate-spin text-[#0A1628]" aria-hidden="true" />
+                      ) : (
+                        <FileDown className="w-4 h-4 text-[#2BB5B2]" aria-hidden="true" />
+                      )}
+                      <span>
+                        {exportingEquipmentPdf ? 'Building PDF...' : 'Equipment Valuation PDF'}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
                       onClick={openLocationModal}
                       className="min-h-[40px] px-4 py-2 rounded-md bg-[#0A1628] text-white text-sm font-medium hover:bg-[#132542] whitespace-nowrap shrink-0"
                     >
@@ -1788,72 +1972,108 @@ export default function BrokerWorkspaceApp({
                   </div>
                 )}
 
-                {/* KPI Summary Strip (Reflects Real-Time Filtered Metrics) */}
+                {/* KPI Summary Strip (Reflects Real-Time Filtered Metrics with Smooth Slide-Up Entry & Number Morph Transitions) */}
                 <section
                   aria-label="Store portfolio metrics"
                   data-testid="my-stores-kpi-strip"
                   className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3"
                 >
                   <div
-                    className="wbh-kpi-card wbh-stagger-0 border border-slate-200 rounded-lg bg-white p-5"
+                    className={`wbh-kpi-card wbh-kpi-slide-up wbh-stagger-0 ${kpiStripRefreshPulse ? 'wbh-kpi-pulse' : ''} border border-slate-200 rounded-lg bg-white p-5`}
                     data-testid="kpi-card-locations"
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-xs font-medium text-slate-500">Locations</span>
                       {dashboardState.isLocationFiltered && (
-                        <span className="text-[11px] font-mono tabular-nums text-slate-400">
+                        <span
+                          key={`loc-filter-${metrics.locationCount}-${metrics.totalLocationCount}`}
+                          className="wbh-enter text-[11px] font-mono tabular-nums text-slate-400"
+                        >
                           of {metrics.totalLocationCount}
                         </span>
                       )}
                     </div>
                     <div className="mt-2 text-2xl font-semibold font-mono tabular-nums text-[#0A1628]">
-                      {metrics.locationCount}
+                      <AnimatedCounter
+                        value={metrics.locationCount}
+                        transitionKey={`${portfolioDateRange}:${metrics.locationCount}:${metrics.equipmentCount}:${metrics.serviceNeeded}:${metrics.totalRent}`}
+                        highlightDelta={true}
+                        morphDigits={true}
+                      />
                     </div>
                   </div>
                   <div
-                    className="wbh-kpi-card wbh-stagger-1 border border-slate-200 rounded-lg bg-white p-5"
+                    className={`wbh-kpi-card wbh-kpi-slide-up wbh-stagger-1 ${kpiStripRefreshPulse ? 'wbh-kpi-pulse' : ''} border border-slate-200 rounded-lg bg-white p-5`}
                     data-testid="kpi-card-machines"
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-xs font-medium text-slate-500">Tracked Machines</span>
                       {dashboardState.isFiltered && (
-                        <span className="text-[11px] font-mono tabular-nums text-slate-400">
+                        <span
+                          key={`eq-filter-${metrics.equipmentCount}-${metrics.totalEquipmentCount}`}
+                          className="wbh-enter text-[11px] font-mono tabular-nums text-slate-400"
+                        >
                           of {metrics.totalEquipmentCount}
                         </span>
                       )}
                     </div>
                     <div className="mt-2 text-2xl font-semibold font-mono tabular-nums text-[#0A1628]">
-                      {metrics.equipmentCount}
+                      <AnimatedCounter
+                        value={metrics.equipmentCount}
+                        transitionKey={`${portfolioDateRange}:${metrics.locationCount}:${metrics.equipmentCount}:${metrics.serviceNeeded}:${metrics.totalRent}`}
+                        highlightDelta={true}
+                        morphDigits={true}
+                      />
                     </div>
                   </div>
                   <div
-                    className="wbh-kpi-card wbh-stagger-2 border border-slate-200 rounded-lg bg-white p-5"
+                    className={`wbh-kpi-card wbh-kpi-slide-up wbh-stagger-2 ${kpiStripRefreshPulse ? 'wbh-kpi-pulse' : ''} border border-slate-200 rounded-lg bg-white p-5`}
                     data-testid="kpi-card-service"
                   >
-                    <div className="text-xs font-medium text-slate-500">Service Attention</div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-medium text-slate-500">Service Attention</span>
+                      {portfolioMaintenanceReport.overdueIntervalCount > 0 && (
+                        <span className="wbh-enter text-[11px] font-mono tabular-nums font-semibold text-red-700">
+                          {portfolioMaintenanceReport.overdueIntervalCount} past PM hrs
+                        </span>
+                      )}
+                    </div>
                     <div
-                      className={`mt-2 text-2xl font-semibold font-mono tabular-nums ${
-                        metrics.serviceNeeded > 0 ? 'text-amber-700' : 'text-[#0A1628]'
+                      className={`mt-2 text-2xl font-semibold font-mono tabular-nums transition-colors duration-200 ${
+                        metrics.serviceNeeded > 0 || portfolioMaintenanceReport.overdueIntervalCount > 0
+                          ? 'text-amber-700'
+                          : 'text-[#0A1628]'
                       }`}
                     >
-                      {metrics.serviceNeeded}
+                      <AnimatedCounter
+                        value={metrics.serviceNeeded}
+                        transitionKey={`${portfolioDateRange}:${metrics.locationCount}:${metrics.equipmentCount}:${metrics.serviceNeeded}:${metrics.totalRent}`}
+                        highlightDelta={true}
+                        morphDigits={true}
+                      />
                     </div>
                   </div>
                   <div
-                    className="wbh-kpi-card wbh-stagger-3 border border-slate-200 rounded-lg bg-white p-5"
+                    className={`wbh-kpi-card wbh-kpi-slide-up wbh-stagger-3 ${kpiStripRefreshPulse ? 'wbh-kpi-pulse' : ''} border border-slate-200 rounded-lg bg-white p-5`}
                     data-testid="kpi-card-rent"
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-xs font-medium text-slate-500">Monthly Lease Total</span>
                       {dashboardState.isLocationFiltered &&
                         metrics.totalRent !== metrics.totalPortfolioRent && (
-                          <span className="text-[11px] font-mono tabular-nums text-slate-400">
+                          <span className="wbh-enter text-[11px] font-mono tabular-nums text-slate-400">
                             Filtered
                           </span>
                         )}
                     </div>
                     <div className="mt-2 text-2xl font-semibold font-mono tabular-nums text-[#C8A661]">
-                      {formatCurrency(metrics.totalRent)}
+                      <AnimatedCounter
+                        value={metrics.totalRent}
+                        formatter={formatCurrency}
+                        transitionKey={`${portfolioDateRange}:${metrics.locationCount}:${metrics.equipmentCount}:${metrics.serviceNeeded}:${metrics.totalRent}`}
+                        highlightDelta={true}
+                        morphDigits={true}
+                      />
                     </div>
                     {portfolioLeaseSummary.alertCount > 0 ? (
                       <button
@@ -2055,6 +2275,7 @@ export default function BrokerWorkspaceApp({
                       setSelectedMaintenanceStoreId(locationId);
                     }
                   }}
+                  onExportLocationPdf={handleExportLocationEquipmentPdf}
                 />
 
                 {/* Maintenance Health & Portfolio Analytics */}
@@ -2067,9 +2288,22 @@ export default function BrokerWorkspaceApp({
                     setSelectedMapStoreId(id === 'all' ? null : id);
                   }}
                   onChecklistGenerated={(msg) => setPortfolioNotice(msg)}
+                  onUpdateEquipmentHours={handleUpdateEquipmentHours}
+                  onFlagServiceDue={handleFlagEquipmentServiceDue}
+                  onLogServiceReset={handleLogEquipmentServiceReset}
                 />
 
                 <PortfolioRevenueTrendChart
+                  locations={filteredLocations}
+                  equipment={chartEquipment}
+                  totalLocationsCount={locations.length}
+                  isFiltered={dashboardState.isFiltered}
+                  onResetFilters={resetPortfolioFilters}
+                  dateRange={portfolioDateRange}
+                  onDateRangeChange={setPortfolioDateRange}
+                />
+
+                <PortfolioRevenueRentCoverageChart
                   locations={filteredLocations}
                   equipment={chartEquipment}
                   totalLocationsCount={locations.length}
@@ -2552,9 +2786,9 @@ export default function BrokerWorkspaceApp({
                     />
                   ) : (
                     <div className="border border-slate-200 rounded-lg bg-white overflow-x-auto">
-                      <table className="w-full text-left border-collapse text-sm">
+                      <table className="w-full text-left border-separate border-spacing-0 text-sm">
                         <thead>
-                          <tr className="border-b border-slate-200 bg-slate-50 text-xs font-medium text-slate-500">
+                          <tr className="bg-slate-50 text-xs font-medium text-slate-500 [&>th]:border-b [&>th]:border-slate-200">
                             <th className="py-3 pl-4 pr-2 w-10">
                               <input
                                 ref={selectAllLocationsRef}
@@ -2826,11 +3060,11 @@ export default function BrokerWorkspaceApp({
                                   return (
                                     <tr
                                       key={loc.id}
-                                      className={
+                                      className={`wbh-hover-elevate-row [&>td]:border-b [&>td]:border-slate-200/90 ${
                                         isSelected
-                                          ? 'bg-[#0A1628]/[0.04] hover:bg-[#0A1628]/[0.06]'
-                                          : 'hover:bg-slate-50/70'
-                                      }
+                                          ? 'bg-[#0A1628]/[0.04]'
+                                          : 'bg-white'
+                                      }`}
                                     >
                                       <td className="py-3 pl-4 pr-2 w-10">
                                         <input
@@ -2993,7 +3227,19 @@ export default function BrokerWorkspaceApp({
                                     </div>
                                   </td>
                                   <td className="py-3 px-4 text-right">
-                                    <div className="inline-flex items-center justify-end gap-1">
+                                    <div className="inline-flex items-center justify-end gap-1.5">
+                                      <button
+                                        type="button"
+                                        data-testid={`location-export-pdf-${loc.id}`}
+                                        disabled={batchBusy}
+                                        onClick={() => handleExportLocationEquipmentPdf(loc)}
+                                        title={`Export equipment report and maintenance schedule PDF for ${loc.name}`}
+                                        aria-label={`Export equipment report and maintenance schedule PDF for ${loc.name}`}
+                                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-[#0A1628] bg-[#C8A661]/15 border border-[#C8A661]/55 hover:bg-[#C8A661]/25 disabled:opacity-40 rounded transition-colors whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C8A661]"
+                                      >
+                                        <FileDown className="w-3.5 h-3.5 text-[#0A1628]" aria-hidden="true" />
+                                        <span>Report PDF</span>
+                                      </button>
                                       <button
                                         type="button"
                                         data-testid={`location-edit-${loc.id}`}
@@ -3040,13 +3286,57 @@ export default function BrokerWorkspaceApp({
 
                 {/* Equipment */}
                 <section className="space-y-3">
-                  <div className="flex items-center justify-between">
-                    <h2 className="text-base font-semibold text-[#0A1628]">
-                      Tracked Floor Equipment
-                    </h2>
-                    <span className="text-xs text-slate-500 font-mono tabular-nums">
-                      {filteredEquipment.length} shown
-                    </span>
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-2.5">
+                      <h2 className="text-base font-semibold text-[#0A1628]">
+                        Tracked Floor Equipment
+                      </h2>
+                      <span className="text-xs text-slate-500 font-mono tabular-nums">
+                        {filteredEquipment.length} shown
+                      </span>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setShowLiveQrScanner(true)}
+                        className="min-h-[38px] px-3 py-1.5 rounded-md bg-[#0A1628] text-white text-xs font-semibold hover:bg-[#132542] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                      >
+                        <Camera className="w-3.5 h-3.5 text-[#C8A661]" aria-hidden="true" />
+                        <span>Scan Machine QR</span>
+                      </button>
+
+                      {filteredEquipment.length > 0 && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setQrModalMachines(
+                                filteredEquipment.map((item) =>
+                                  toMachineQrDescriptor(
+                                    item,
+                                    locationMap.get(item.locationId)?.name
+                                  )
+                                )
+                              )
+                            }
+                            className="min-h-[38px] px-3 py-1.5 rounded-md border border-slate-200 bg-white text-[#0A1628] text-xs font-medium hover:bg-slate-50 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                          >
+                            <QrCode className="w-3.5 h-3.5 text-[#0A1628]" aria-hidden="true" />
+                            <span>Print All QR Labels</span>
+                          </button>
+                        <button
+                          type="button"
+                          onClick={handleExportEquipmentValuationPdf}
+                          disabled={exportingEquipmentPdf}
+                          className="min-h-[38px] px-3 py-1.5 rounded-md border border-[#C8A661]/60 bg-[#C8A661]/15 text-[#0A1628] text-xs font-semibold hover:bg-[#C8A661]/25 disabled:opacity-50 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                        >
+                          <FileDown className="w-3.5 h-3.5 text-[#0A1628]" aria-hidden="true" />
+                          <span>Depreciation &amp; Valuation PDF</span>
+                          </button>
+                        </>
+                      )}
+                    </div>
                   </div>
 
                   {equipment.length === 0 ? (
@@ -3080,26 +3370,59 @@ export default function BrokerWorkspaceApp({
                     />
                   ) : (
                     <div className="border border-slate-200 rounded-lg bg-white overflow-x-auto">
-                      <table className="w-full text-left border-collapse text-sm">
+                      <table className="w-full text-left border-separate border-spacing-0 text-sm">
                         <thead>
-                          <tr className="border-b border-slate-200 bg-slate-50 text-xs font-medium text-slate-500">
+                          <tr className="bg-slate-50 text-xs font-medium text-slate-500 [&>th]:border-b [&>th]:border-slate-200">
                             <th className="py-3 px-4">Unit</th>
                             <th className="py-3 px-4">Details</th>
                             <th className="py-3 px-4">Location</th>
+                            <th className="py-3 px-4">Hour Meter</th>
                             <th className="py-3 px-4">Status</th>
                             <th className="py-3 px-4 text-right">Vend Price</th>
-                            <th className="py-3 px-4 text-right">Action</th>
+                            <th className="py-3 px-4 text-right">Fault QR &amp; Action</th>
                           </tr>
                         </thead>
-                        <tbody className="divide-y divide-slate-200">
-                          {filteredEquipment.map((item) => (
-                            <tr key={item.id} className="hover:bg-slate-50/70">
+                        <tbody>
+                          {filteredEquipment.map((item) => {
+                            const intervalHours = resolveEquipmentServiceIntervalHours(item);
+                            const loggedHours =
+                              typeof item.operatingHours === 'number' &&
+                              Number.isFinite(item.operatingHours)
+                                ? Math.round(item.operatingHours)
+                                : null;
+                            const isIntervalExceeded =
+                              loggedHours !== null && loggedHours >= intervalHours;
+                            const isIntervalApproaching =
+                              loggedHours !== null &&
+                              loggedHours < intervalHours &&
+                              loggedHours / intervalHours >= 0.9;
+                            return (
+                            <tr key={item.id} className="wbh-hover-elevate-row bg-white [&>td]:border-b [&>td]:border-slate-200/90">
                               <td className="py-3 px-4 font-medium text-[#0A1628]">{item.label}</td>
                               <td className="py-3 px-4 text-slate-600">
                                 {item.category} · {item.capacity}
                               </td>
                               <td className="py-3 px-4 text-slate-600">
                                 {locationMap.get(item.locationId)?.name ?? 'Unassigned'}
+                              </td>
+                              <td className="py-3 px-4 font-mono tabular-nums text-xs whitespace-nowrap">
+                                {loggedHours !== null ? (
+                                  <span
+                                    className={
+                                      isIntervalExceeded
+                                        ? 'font-semibold text-red-700'
+                                        : isIntervalApproaching
+                                          ? 'font-semibold text-amber-800'
+                                          : 'text-slate-600'
+                                    }
+                                  >
+                                    {loggedHours.toLocaleString('en-US')} /{' '}
+                                    {intervalHours.toLocaleString('en-US')}h
+                                    {isIntervalExceeded ? ' (Overdue)' : ''}
+                                  </span>
+                                ) : (
+                                  <span className="text-slate-400">—</span>
+                                )}
                               </td>
                               <td className="py-3 px-4">
                                 <button
@@ -3120,17 +3443,57 @@ export default function BrokerWorkspaceApp({
                                 {formatCurrency(item.vendPrice)}
                               </td>
                               <td className="py-3 px-4 text-right">
-                                <button
-                                  type="button"
-                                  onClick={() => void handleDeleteEquipment(item.id)}
-                                  aria-label={`Remove ${item.label}`}
-                                  className="p-2 text-slate-400 hover:text-red-600 rounded"
-                                >
-                                  <Trash2 className="w-4 h-4" aria-hidden="true" />
-                                </button>
+                                <div className="inline-flex items-center justify-end gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setQrModalMachines([
+                                        toMachineQrDescriptor(
+                                          item,
+                                          locationMap.get(item.locationId)?.name
+                                        ),
+                                      ])
+                                    }
+                                    data-service-due={item.status === 'service_due' ? 'true' : undefined}
+                                    title={
+                                      item.status === 'service_due'
+                                        ? 'Service due — open fault-code QR sticker for rapid diagnostics'
+                                        : 'Generate fault-code QR sticker'
+                                    }
+                                    aria-label={
+                                      item.status === 'service_due'
+                                        ? `Service due: generate fault-code QR sticker for ${item.label}`
+                                        : `Generate fault-code QR sticker for ${item.label}`
+                                    }
+                                    className={`min-h-[34px] px-2.5 py-1 rounded border text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
+                                      item.status === 'service_due'
+                                        ? 'wbh-qr-service-due-pulse border-amber-400/90 bg-amber-50/80 hover:bg-amber-100/80 hover:border-amber-500 text-amber-950 font-semibold'
+                                        : 'border-slate-200 hover:border-[#C8A661] hover:bg-[#C8A661]/10 text-[#0A1628]'
+                                    }`}
+                                  >
+                                    <QrCode
+                                      className={`w-3.5 h-3.5 ${
+                                        item.status === 'service_due'
+                                          ? 'text-amber-700'
+                                          : 'text-[#0A1628]'
+                                      }`}
+                                      aria-hidden="true"
+                                    />
+                                    <span>QR Code</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleDeleteEquipment(item.id)}
+                                    aria-label={`Remove ${item.label}`}
+                                    className="p-2 text-slate-400 hover:text-red-600 rounded"
+                                  >
+                                    <Trash2 className="w-4 h-4" aria-hidden="true" />
+                                  </button>
+                                </div>
                               </td>
                             </tr>
-                          ))}
+                            );
+                          })}
                         </tbody>
                       </table>
                     </div>
@@ -3490,7 +3853,11 @@ export default function BrokerWorkspaceApp({
                   <select
                     id="eq-category"
                     value={eqCategory}
-                    onChange={(e) => setEqCategory(e.target.value as EquipmentCategory)}
+                    onChange={(e) => {
+                      const nextCategory = e.target.value as EquipmentCategory;
+                      setEqCategory(nextCategory);
+                      setEqServiceIntervalHours(String(DEFAULT_SERVICE_INTERVAL_HOURS[nextCategory]));
+                    }}
                     className="w-full min-h-[40px] px-3 py-2 text-sm border border-slate-200 rounded-md bg-white"
                   >
                     {EQUIPMENT_CATEGORIES.map((category) => (
@@ -3581,6 +3948,48 @@ export default function BrokerWorkspaceApp({
                 </div>
               </div>
 
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label
+                    htmlFor="eq-operating-hours"
+                    className="block text-xs font-medium text-slate-700 mb-1"
+                  >
+                    Operating Hours (Optional)
+                  </label>
+                  <input
+                    id="eq-operating-hours"
+                    type="number"
+                    min="0"
+                    max="250000"
+                    step="10"
+                    value={eqOperatingHours}
+                    onChange={(e) => setEqOperatingHours(e.target.value)}
+                    placeholder="e.g. 1200"
+                    className="w-full min-h-[40px] px-3 py-2 text-sm font-mono tabular-nums border border-slate-200 rounded-md"
+                  />
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="eq-service-interval"
+                    className="block text-xs font-medium text-slate-700 mb-1"
+                  >
+                    PM Service Interval (hrs)
+                  </label>
+                  <input
+                    id="eq-service-interval"
+                    type="number"
+                    min="50"
+                    max="50000"
+                    step="50"
+                    value={eqServiceIntervalHours}
+                    onChange={(e) => setEqServiceIntervalHours(e.target.value)}
+                    placeholder={String(DEFAULT_SERVICE_INTERVAL_HOURS[eqCategory])}
+                    className="w-full min-h-[40px] px-3 py-2 text-sm font-mono tabular-nums border border-slate-200 rounded-md"
+                  />
+                </div>
+              </div>
+
               <div className="flex items-center justify-end gap-3 pt-2">
                 <button
                   type="button"
@@ -3609,6 +4018,21 @@ export default function BrokerWorkspaceApp({
             onImport={handleBulkImportLocations}
           />
         </Suspense>
+      )}
+      {/* Machine Fault-Code QR Sticker Modal */}
+      {qrModalMachines && qrModalMachines.length > 0 && (
+        <MachineQrCodeModal
+          machines={qrModalMachines}
+          onClose={() => setQrModalMachines(null)}
+          onNavigate={navigateTo}
+        />
+      )}
+      {/* Live Camera Machine QR Scanner Modal */}
+      {showLiveQrScanner && (
+        <LiveQrScannerModal
+          onClose={() => setShowLiveQrScanner(false)}
+          onNavigate={navigateTo}
+        />
       )}
     </div>
   );

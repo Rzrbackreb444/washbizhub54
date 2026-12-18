@@ -230,15 +230,24 @@ export default function ContextualDealActionBar({
               Jump to nationwide distributor quotes and manufacturer equipment financing pre-filled for {fmtUsd(retoolAmount)}.
             </p>
           </div>
-          <button
-            type="button"
-            data-testid="next-move-retool-btn"
-            onClick={() => onNavigate(equipmentFundingUrl)}
-            className="w-full min-h-[42px] px-3.5 py-2 rounded-md bg-[#0A1628] hover:bg-[#132542] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors"
-          >
-            <span>Request Equipment Quotes</span>
-            <ArrowRight className="w-3.5 h-3.5 text-[#2BB5B2]" aria-hidden="true" />
-          </button>
+          <div className="space-y-2">
+            <button
+              type="button"
+              data-testid="next-move-retool-btn"
+              onClick={() => onNavigate('/equipment')}
+              className="w-full min-h-[42px] px-3.5 py-2 rounded-md bg-[#0A1628] hover:bg-[#132542] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+            >
+              <span>Launch Equipment Retool Builder</span>
+              <ArrowRight className="w-3.5 h-3.5 text-[#2BB5B2]" aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate(equipmentFundingUrl)}
+              className="w-full text-center text-[11px] font-semibold text-slate-600 hover:text-[#0A1628] underline underline-offset-4 cursor-pointer"
+            >
+              Pre-fill equipment financing intake →
+            </button>
+          </div>
         </article>
 
         {/* Card 3: Second Set of Eyes Before LOI */}

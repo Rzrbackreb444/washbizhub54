@@ -47,6 +47,8 @@ export interface EquipmentRecord {
   capacity: string;
   status: EquipmentStatus;
   vendPrice: number;
+  operatingHours?: number;
+  serviceIntervalHours?: number;
   createdAt: string;
 }
 

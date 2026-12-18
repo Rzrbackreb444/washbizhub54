@@ -10,7 +10,7 @@ import { recordSiteVisitBeacon } from './lib/site-analytics';
 import ErrorBoundary from './components/ErrorBoundary';
 import OfflineIndicator from './components/OfflineIndicator';
 import SeoHead from './components/SeoHead';
-import { SEO_METADATA } from './config/seoMetadata';
+import { getRouteSeoMetadataByPath, SEO_METADATA } from './config/seoMetadata';
 import { buildBuyerIntakeJsonLd, buildSuperstoreJsonLd } from './lib/seo-schemas';
 import {
   extractBlogSlug,
@@ -22,11 +22,16 @@ import {
 } from './lib/public-routes';
 import { getErrorCodeBySlug } from './config/error-code-slugs';
 import { getMetroMarketBySlug } from './config/metro-markets';
+import { STATE_DATA } from './data/state-laundromat-data';
 import {
+  buildAboutJsonLd,
+  buildAdvertiseJsonLd,
   buildBrokeragePageJsonLd,
   buildBuildoutCalculatorJsonLd,
   buildCalculatorJsonLd,
+  buildDoctrineJsonLd,
   buildDueDiligenceJsonLd,
+  buildEquipmentRetoolJsonLd,
   buildFundingJsonLd,
   buildHomepageJsonLd,
   buildPricingJsonLd,
@@ -50,8 +55,12 @@ const GrandStageExitsAdvisoryView = lazyWithRetry(
 );
 const BuyerIntakePage = lazyWithRetry(() => import('./pages/BuyerIntakePage'));
 const FundingPage = lazyWithRetry(() => import('./pages/FundingPage'));
+const AdvertisePage = lazyWithRetry(() => import('./pages/AdvertisePage'));
 const TemplatesPage = lazyWithRetry(() => import('./pages/TemplatesPage'));
 const SuperstorePage = lazyWithRetry(() => import('./pages/SuperstorePage'));
+const DoctrinePage = lazyWithRetry(() => import('./pages/DoctrinePage'));
+const EquipmentRetoolPage = lazyWithRetry(() => import('./pages/EquipmentRetoolPage'));
+const AboutPage = lazyWithRetry(() => import('./pages/AboutPage'));
 const BuildoutCalculatorPage = lazyWithRetry(() => import('./pages/BuildoutCalculatorPage'));
 const PricingPageView = lazyWithRetry(() => import('./components/PricingPageView'));
 const ResourcesBlogView = lazyWithRetry(() => import('./components/ResourcesBlogView'));
@@ -75,23 +84,63 @@ const UnsubscribeView = lazyWithRetry(() => import('./components/UnsubscribeView
 const SharedBovDossierPage = lazyWithRetry(() => import('./pages/SharedBovDossierPage'));
 const NotFoundView = lazyWithRetry(() => import('./components/NotFoundView'));
 
-function RouteLoadingFallback() {
+function resolveRouteFallbackHeading(pathname: string): string {
+  const clean = pathname.split('?')[0].replace(/\/+$/, '').toLowerCase() || '/';
+  const blogSlug = extractBlogSlug(clean);
+  if (blogSlug) {
+    const words = blogSlug
+      .split('-')
+      .filter(Boolean)
+      .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+      .join(' ');
+    return words.slice(0, 120) || 'WashBizHub Laundromat Underwriting Guide';
+  }
+  const errorSlug = extractErrorCodeSlug(clean);
+  if (errorSlug) {
+    const code = getErrorCodeBySlug(errorSlug);
+    if (code) {
+      return `${code.manufacturer} Error Code ${code.code} — ${code.title}`.slice(0, 120);
+    }
+  }
+  const marketSlug = extractMarketSlug(clean);
+  if (marketSlug) {
+    const metro = getMetroMarketBySlug(marketSlug);
+    if (metro) {
+      return `Buying & Valuing a Laundromat in ${metro.city}, ${metro.state}`;
+    }
+    const state = STATE_DATA[marketSlug];
+    if (state) {
+      return `${state.name} Laundromat Valuation, Vend & Utility Benchmarks`;
+    }
+  }
+  if (extractSharedBovToken(pathname)) {
+    return 'Confidential Broker Opinion of Value (BOV) Dossier';
+  }
+  const meta = getRouteSeoMetadataByPath(clean);
+  return meta.title.replace(/\s*\|\s*WashBizHub.*$/i, '').trim() || 'WashBizHub Laundromat Underwriting';
+}
+
+function RouteLoadingFallback({ pathname }: { pathname: string }) {
+  const heading = resolveRouteFallbackHeading(pathname);
   return (
-    <div
+    <main
       role="status"
       aria-live="polite"
       className="min-h-screen bg-[#07101F] text-slate-300 flex items-center justify-center p-6"
     >
-      <div className="flex flex-col items-center gap-3 text-center">
+      <div className="flex flex-col items-center gap-3 text-center max-w-xl">
         <div
           className="w-8 h-8 rounded-full border-2 border-[#C8A661]/30 border-t-[#C8A661] animate-spin"
           aria-hidden="true"
         />
+        <h1 className="text-lg sm:text-xl font-bold tracking-tight text-white">
+          {heading}
+        </h1>
         <span className="text-xs font-mono uppercase tracking-widest text-slate-400">
           Loading WashBizHub...
         </span>
       </div>
-    </div>
+    </main>
   );
 }
 
@@ -343,7 +392,7 @@ export default function App() {
 
       case 'market-detail': {
         const marketSlug = extractMarketSlug(pathname) ?? '';
-        if (!getMetroMarketBySlug(marketSlug)) {
+        if (!getMetroMarketBySlug(marketSlug) && !STATE_DATA[marketSlug]) {
           return (
             <>
               <SeoHead
@@ -447,6 +496,23 @@ export default function App() {
           </>
         );
 
+      case 'advertise':
+        return (
+          <>
+            <SeoHead
+              title={SEO_METADATA.advertise.title}
+              description={SEO_METADATA.advertise.description}
+              canonicalPath={SEO_METADATA.advertise.canonicalPath}
+              jsonLd={buildAdvertiseJsonLd()}
+            />
+            <AdvertisePage
+              onNavigate={navigateTo}
+              isAdmin={isAdmin}
+              userEmail={effectiveUserEmail}
+            />
+          </>
+        );
+
       case 'buildout':
         return (
           <>
@@ -494,6 +560,57 @@ export default function App() {
               jsonLd={buildSuperstoreJsonLd(SEO_METADATA.superstore.description)}
             />
             <SuperstorePage
+              onNavigate={navigateTo}
+              isAdmin={isAdmin}
+              userEmail={effectiveUserEmail}
+            />
+          </>
+        );
+
+      case 'doctrine':
+        return (
+          <>
+            <SeoHead
+              title={SEO_METADATA.doctrine.title}
+              description={SEO_METADATA.doctrine.description}
+              canonicalPath={SEO_METADATA.doctrine.canonicalPath}
+              jsonLd={buildDoctrineJsonLd(SEO_METADATA.doctrine.description)}
+            />
+            <DoctrinePage
+              onNavigate={navigateTo}
+              isAdmin={isAdmin}
+              userEmail={effectiveUserEmail}
+            />
+          </>
+        );
+
+      case 'equipment':
+        return (
+          <>
+            <SeoHead
+              title={SEO_METADATA.equipment.title}
+              description={SEO_METADATA.equipment.description}
+              canonicalPath={SEO_METADATA.equipment.canonicalPath}
+              jsonLd={buildEquipmentRetoolJsonLd(SEO_METADATA.equipment.description)}
+            />
+            <EquipmentRetoolPage
+              onNavigate={navigateTo}
+              isAdmin={isAdmin}
+              userEmail={effectiveUserEmail}
+            />
+          </>
+        );
+
+      case 'about':
+        return (
+          <>
+            <SeoHead
+              title={SEO_METADATA.about.title}
+              description={SEO_METADATA.about.description}
+              canonicalPath={SEO_METADATA.about.canonicalPath}
+              jsonLd={buildAboutJsonLd(SEO_METADATA.about.description)}
+            />
+            <AboutPage
               onNavigate={navigateTo}
               isAdmin={isAdmin}
               userEmail={effectiveUserEmail}
@@ -732,7 +849,9 @@ export default function App() {
 
   return (
     <ErrorBoundary resetKey={pathname}>
-      <Suspense fallback={<RouteLoadingFallback />}>{renderActiveRoute()}</Suspense>
+      <Suspense fallback={<RouteLoadingFallback pathname={pathname} />}>
+        {renderActiveRoute()}
+      </Suspense>
       <OfflineIndicator />
     </ErrorBoundary>
   );

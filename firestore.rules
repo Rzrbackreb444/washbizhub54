@@ -219,7 +219,7 @@ service cloud.firestore {
         'status', 'vendPrice', 'createdAt', 'updatedAt'
       ]) && data.keys().hasOnly([
         'id', 'workspaceScope', 'locationId', 'label', 'category', 'capacity',
-        'status', 'vendPrice', 'createdAt', 'updatedAt'
+        'status', 'vendPrice', 'operatingHours', 'serviceIntervalHours', 'createdAt', 'updatedAt'
       ]) &&
       isValidId(data.id) &&
       data.workspaceScope == 'broker_admin' &&
@@ -230,6 +230,12 @@ service cloud.firestore {
       data.capacity is string && data.capacity.size() >= 1 && data.capacity.size() <= 60 &&
       data.status in ['operational', 'service_due', 'out_of_service'] &&
       data.vendPrice is number && data.vendPrice >= 0 && data.vendPrice <= 500 &&
+      (!('operatingHours' in data) || (
+        data.operatingHours is number && data.operatingHours >= 0 && data.operatingHours <= 250000
+      )) &&
+      (!('serviceIntervalHours' in data) || (
+        data.serviceIntervalHours is number && data.serviceIntervalHours >= 50 && data.serviceIntervalHours <= 50000
+      )) &&
       data.createdAt is timestamp &&
       data.updatedAt is timestamp;
     }
@@ -904,7 +910,11 @@ service cloud.firestore {
           incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) ||
           incoming().diff(existing()).affectedKeys().hasOnly(['locationId', 'updatedAt']) ||
           incoming().diff(existing()).affectedKeys().hasOnly([
-            'locationId', 'label', 'category', 'capacity', 'status', 'vendPrice', 'updatedAt'
+            'operatingHours', 'serviceIntervalHours', 'status', 'updatedAt'
+          ]) ||
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'locationId', 'label', 'category', 'capacity', 'status', 'vendPrice',
+            'operatingHours', 'serviceIntervalHours', 'updatedAt'
           ])
         ) &&
         isAdmin() &&

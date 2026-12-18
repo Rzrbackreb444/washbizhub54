@@ -11,8 +11,10 @@ import {
   calculateLocationPerformanceScore,
   calculateStorePerformanceTrend,
   classifyLocationPerformanceTier,
+  evaluateServiceIntervalAlerts,
   formatPortfolioTooltipCurrency,
   formatSignedPortfolioCurrency,
+  resolveEquipmentServiceIntervalHours,
   scoreToPortfolioCleanbiGrade,
 } from './portfolio-analytics';
 import type { EquipmentRecord, LocationRecord } from '../types/washbiz';
@@ -705,6 +707,84 @@ test('buildPortfolioThreeYearForecast respects growth overrides, owned real esta
     assert.equal(Number.isFinite(pt.baseRevenue), true);
     assert.equal(Number.isFinite(pt.rentToRevenueBasePercent), true);
   }
+});
+
+test('evaluateServiceIntervalAlerts flags approaching, overdue, and critical operating hours in priority order and emits them in checklist PDF', () => {
+  const meteredEquipment: EquipmentRecord[] = [
+    {
+      id: 'eq-ok',
+      locationId: 'loc-1',
+      label: 'Washer 01',
+      category: 'Washer',
+      capacity: '40 lb',
+      status: 'operational',
+      vendPrice: 5.5,
+      operatingHours: 800,
+      serviceIntervalHours: 1500,
+      createdAt: '2026-11-01T00:00:00.000Z',
+    },
+    {
+      id: 'eq-approaching',
+      locationId: 'loc-1',
+      label: 'Dryer 04',
+      category: 'Dryer',
+      capacity: '45 lb',
+      status: 'operational',
+      vendPrice: 2.5,
+      operatingHours: 940,
+      createdAt: '2026-11-01T00:00:00.000Z',
+    },
+    {
+      id: 'eq-overdue',
+      locationId: 'loc-1',
+      label: 'Washer 07',
+      category: 'Washer',
+      capacity: '60 lb',
+      status: 'operational',
+      vendPrice: 7.5,
+      operatingHours: 1650,
+      createdAt: '2026-11-01T00:00:00.000Z',
+    },
+    {
+      id: 'eq-critical',
+      locationId: 'loc-2',
+      label: 'Dryer 12',
+      category: 'Dryer',
+      capacity: '75 lb',
+      status: 'service_due',
+      vendPrice: 3.0,
+      operatingHours: 1400,
+      serviceIntervalHours: 1000,
+      createdAt: '2026-11-01T00:00:00.000Z',
+    },
+  ];
+
+  assert.equal(resolveEquipmentServiceIntervalHours(meteredEquipment[1]), 1000);
+  assert.equal(resolveEquipmentServiceIntervalHours(meteredEquipment[2]), 1500);
+
+  const alerts = evaluateServiceIntervalAlerts(SAMPLE_LOCATIONS, meteredEquipment, 'all');
+  assert.equal(alerts.length, 3);
+  assert.equal(alerts[0].equipmentId, 'eq-critical');
+  assert.equal(alerts[0].severity, 'critical');
+  assert.equal(alerts[0].hoursOverdue, 400);
+  assert.equal(alerts[1].equipmentId, 'eq-overdue');
+  assert.equal(alerts[1].severity, 'overdue');
+  assert.equal(alerts[1].hoursOverdue, 150);
+  assert.equal(alerts[2].equipmentId, 'eq-approaching');
+  assert.equal(alerts[2].severity, 'approaching');
+  assert.equal(alerts[2].hoursOverdue, -60);
+
+  const report = buildMaintenanceHealthReport(SAMPLE_LOCATIONS, meteredEquipment, 'all');
+  assert.equal(report.monitoredHoursCount, 4);
+  assert.equal(report.criticalOverdueCount, 1);
+  assert.equal(report.overdueIntervalCount, 2);
+  assert.equal(report.approachingIntervalCount, 1);
+
+  const pdfBytes = buildMaintenanceChecklistPdfBytes(report, '2026-12-16');
+  const decoded = new TextDecoder().decode(pdfBytes);
+  assert.ok(decoded.includes('OPERATING HOURS EXCEEDING SERVICE INTERVAL'));
+  assert.ok(decoded.includes('Dryer 12'));
+  assert.ok(decoded.includes('Washer 07'));
 });
 
 

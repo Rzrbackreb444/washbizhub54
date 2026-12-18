@@ -9,6 +9,7 @@ import {
   CreditCard,
   Loader2,
   Mail,
+  Megaphone,
   ShieldCheck,
   Store,
   Users,
@@ -53,6 +54,14 @@ const QUICK_LINKS = [
     description:
       'Compare Free CLEANBI™ grades, $49–$249 single-deal reports, $149/mo Pro, and $399/mo Broker/Elite subscriptions.',
     icon: CreditCard,
+    accent: 'text-[#2BB5B2]',
+  },
+  {
+    href: '/advertise',
+    title: 'Advertise in Our Facebook Groups (/advertise)',
+    description:
+      'Sponsor 117,000+ laundromat owners & buyers with cover image takeovers, pinned featured posts, and category exclusivity.',
+    icon: Megaphone,
     accent: 'text-[#2BB5B2]',
   },
   {

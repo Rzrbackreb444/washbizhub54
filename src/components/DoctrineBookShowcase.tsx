@@ -43,6 +43,7 @@ interface DoctrineBookShowcaseProps {
   onScoreFree: () => void;
   onNavigate: (path: string) => void;
   embedded?: boolean;
+  asPageHero?: boolean;
 }
 
 const EXPLORER_TABS: readonly {
@@ -61,6 +62,7 @@ export default function DoctrineBookShowcase({
   onScoreFree,
   onNavigate,
   embedded = false,
+  asPageHero = false,
 }: DoctrineBookShowcaseProps) {
   const [activeTab, setActiveTab] = useState<DoctrineExplorerTab>('chapters');
   const [activePartIndex, setActivePartIndex] = useState<number>(0);
@@ -97,6 +99,8 @@ export default function DoctrineBookShowcase({
     return 'bg-red-50 border-red-300 text-red-950';
   }
 
+  const HeadingTag = asPageHero ? 'h1' : 'h2';
+
   return (
     <section
       id="the-laundromat-doctrine"
@@ -107,7 +111,7 @@ export default function DoctrineBookShowcase({
         className={
           embedded
             ? 'p-5 sm:p-7 space-y-8'
-            : 'max-w-6xl mx-auto px-4 sm:px-6 py-16 sm:py-20 space-y-12'
+            : 'max-w-6xl mx-auto px-4 sm:px-6 py-12 sm:py-16 space-y-12'
         }
       >
         {/* Top Row: Official 2:3 Book Cover + Edition Overview & Endorsement */}
@@ -121,7 +125,7 @@ export default function DoctrineBookShowcase({
                   alt="The Laundromat Doctrine: How to Buy, Build, Run and Sell a Profitable Laundromat Business — Revised and Expanded Edition by Nicholas Kremers with Lawrence Laundromat Larry Larsen"
                   width={1600}
                   height={2400}
-                  loading="lazy"
+                  loading={asPageHero ? 'eager' : 'lazy'}
                   className="w-full h-full object-cover object-center block"
                 />
               </div>
@@ -168,15 +172,15 @@ export default function DoctrineBookShowcase({
                 <BookOpen className="w-4 h-4 shrink-0" aria-hidden="true" />
                 <span>{DOCTRINE_EDITION.heritage}</span>
               </div>
-              <h2
+              <HeadingTag
                 id="doctrine-book-heading"
-                className="text-2xl sm:text-4xl font-extrabold tracking-tight text-[#0A1628] leading-[1.12] [text-wrap:balance]"
+                className="text-3xl sm:text-4xl font-extrabold tracking-tight text-[#0A1628] leading-[1.12] [text-wrap:balance]"
               >
                 {DOCTRINE_EDITION.title}
                 <span className="block mt-2 text-lg sm:text-2xl font-semibold text-slate-600 tracking-normal leading-snug">
                   {DOCTRINE_EDITION.subtitle}
                 </span>
-              </h2>
+              </HeadingTag>
               <p className="text-sm sm:text-base text-slate-600 leading-relaxed">
                 By <strong className="text-[#0A1628]">{DOCTRINE_EDITION.authors}</strong> ({DOCTRINE_EDITION.publisher}). Built on 2026 industry data, this 312-page field manual documents the exact {SCORE_NAME}™ scoring rubric, lease-negotiation red flags, water-bill revenue checks, and operating systems powering WashBizHub.
               </p>

@@ -4,8 +4,12 @@ export type PublicRouteId =
   | 'buyers'
   | 'sellers'
   | 'funding'
+  | 'advertise'
   | 'templates'
   | 'superstore'
+  | 'doctrine'
+  | 'equipment'
+  | 'about'
   | 'simulator'
   | 'due-diligence'
   | 'store-command'
@@ -106,10 +110,27 @@ export function resolvePublicRoute(pathname: string): PublicRouteId {
   if (clean === '/buy-a-laundromat' || clean === '/marketplace' || clean === '/buyers') return 'buyers';
   if (clean === '/sell-your-laundromat' || clean === '/sellers' || clean === '/sell') return 'sellers';
   if (clean === '/funding') return 'funding';
+  if (
+    clean === '/advertise' ||
+    clean === '/sponsor' ||
+    clean === '/sponsorships' ||
+    clean === '/media-kit' ||
+    clean === '/facebook-advertising'
+  ) {
+    return 'advertise';
+  }
   if (clean === '/templates' || clean === '/workbooks') return 'templates';
-  if (clean === '/superstore' || clean === '/supplies' || clean === '/parts-store') {
+  if (
+    clean === '/store' ||
+    clean === '/superstore' ||
+    clean === '/supplies' ||
+    clean === '/parts-store'
+  ) {
     return 'superstore';
   }
+  if (clean === '/doctrine') return 'doctrine';
+  if (clean === '/equipment') return 'equipment';
+  if (clean === '/about') return 'about';
   if (clean === '/due-diligence') return 'due-diligence';
   if (clean === '/store-command' || clean === '/operations') return 'store-command';
   if (clean === '/utility-bill-scanner' || clean === '/utility-bill-auditor') {
@@ -191,6 +212,14 @@ export function getCanonicalComplianceRedirect(pathname: string): string | null 
   if (clean === '/utility-bill-auditor') return '/utility-bill-scanner';
   if (clean === '/operations') return '/store-command';
   if (clean === '/blogs') return '/blog';
+  if (
+    clean === '/sponsor' ||
+    clean === '/sponsorships' ||
+    clean === '/media-kit' ||
+    clean === '/facebook-advertising'
+  ) {
+    return '/advertise';
+  }
   return null;
 }
 

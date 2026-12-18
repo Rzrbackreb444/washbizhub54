@@ -220,9 +220,8 @@ test('HTTP 301 middleware redirects every legacy indexed URL (exact and trailing
     ['/utility-bill-auditor', '/utility-bill-scanner'],
     ['/operations', '/store-command'],
     ['/all-features', '/pricing'],
-    ['/aadvantage-equipment', '/funding'],
+    ['/aadvantage-equipment', '/equipment'],
     ['/facebook-group', '/buy-a-laundromat'],
-    ['/doctrine', '/blog'],
     // Master Redirect Map (Nov 24–30, 2026 GA4 404 recovery)
     ['/blog/laundromat-pricing-strategy-guide-2026', '/pricing'],
     ['/blog/15000-sq-ft-laundromat-startup-guide', '/templates'],
@@ -267,11 +266,17 @@ test('HTTP 301 middleware redirects every legacy indexed URL (exact and trailing
     }
 
     // Confirm query string preservation and non-legacy SPA pass-through
-    const withQuery = await fetch(`${baseUrl}/doctrine/?utm_source=google`, {
+    const withQuery = await fetch(`${baseUrl}/operations/?utm_source=google`, {
       redirect: 'manual',
     });
     assert.equal(withQuery.status, 301);
-    assert.equal(withQuery.headers.get('location'), '/blog?utm_source=google');
+    assert.equal(withQuery.headers.get('location'), '/store-command?utm_source=google');
+
+    // Confirm new dedicated routes (/doctrine, /equipment, /store, /about) pass through as HTTP 200
+    for (const liveRoute of ['/doctrine', '/equipment', '/store', '/about']) {
+      const liveResp = await fetch(`${baseUrl}${liveRoute}`, { redirect: 'manual' });
+      assert.equal(liveResp.status, 200, `Expected HTTP 200 for ${liveRoute}, got ${liveResp.status}`);
+    }
 
     // Confirm HTTP 302 temporary redirect for /buyer-intake (exact, trailing slash, and query passthrough)
     const buyerIntakeTarget =
@@ -641,4 +646,58 @@ test('Unit 9: unknown frontend URLs return HTTP 404 + noindex, valid SPA routes 
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
 });
+
+test('Exhaustive Bing & Google Site Scan compliance: every route emits non-empty meta description and single <h1> <=150 chars in real index.html', async () => {
+  const fsMod = await import('node:fs');
+  const pathMod = await import('node:path');
+  const { STATIC_SITEMAP_ROUTES, VALID_SPA_ROUTES } = await import('./seoService.ts');
+  const { buildSsrBodyHtml } = await import('./ssrContentService.ts');
+  const { STATE_DATA } = await import('../../src/data/state-laundromat-data.ts');
+
+  const realIndexHtml = fsMod.readFileSync(pathMod.resolve(process.cwd(), 'index.html'), 'utf8');
+  const allPaths = new Set<string>([
+    ...STATIC_SITEMAP_ROUTES.map((r) => r.path),
+    ...Array.from(VALID_SPA_ROUTES),
+    ...SEEDED_BLOG_POSTS.map((p) => `/blog/${p.slug}`),
+    ...SEEDED_BLOG_POSTS.map((p) => `/insights/${p.slug}`),
+    ...PUBLIC_ERROR_CODES.map((c) => `/error-codes/${c.slug}`),
+    ...METRO_MARKET_GUIDES.map((m) => `/markets/${m.slug}`),
+    ...Object.values(STATE_DATA).map((s) => `/markets/${s.slug}`),
+    '/bov/shared/bov_0123456789abcdef0123456789abcdef0123',
+    '/nonexistent-test-404',
+  ]);
+
+  assert.ok(allPaths.size >= 170, `Expected >=170 total routes audited, got ${allPaths.size}`);
+
+  for (const routePath of allPaths) {
+    const seo = resolveServerRouteSeo(routePath, SEEDED_BLOG_POSTS);
+    const ssr = buildSsrBodyHtml(routePath, SEEDED_BLOG_POSTS, seo.isNotFound);
+    const html = injectRouteSeoIntoHtml(realIndexHtml, seo, ssr);
+
+    // Exactly 1 non-empty <meta name="description">
+    const descTags = html.match(/<meta\b[^>]*\bname="description"[^>]*>/gi) ?? [];
+    assert.equal(descTags.length, 1, `Expected exactly 1 meta description tag on ${routePath}`);
+    const descContentMatch = descTags[0].match(/\bcontent="([^"]*)"/i);
+    assert.ok(descContentMatch && descContentMatch[1].trim().length >= 50, `Missing/short meta description on ${routePath}`);
+
+    // Exactly 1 non-empty <h1> <= 150 chars
+    const h1Matches = html.match(/<h1\b[^>]*>[\s\S]*?<\/h1>/gi) ?? [];
+    assert.equal(h1Matches.length, 1, `Expected exactly 1 <h1> tag on ${routePath}, got ${h1Matches.length}`);
+    const h1Text = h1Matches[0].replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
+    assert.ok(h1Text.length >= 5 && h1Text.length <= 150, `Invalid <h1> length (${h1Text.length}) on ${routePath}: "${h1Text}"`);
+
+    // Exactly 1 <title> and 1 <link rel="canonical">
+    assert.equal((html.match(/<title>[\s\S]*?<\/title>/gi) ?? []).length, 1, `Expected 1 <title> on ${routePath}`);
+    assert.equal((html.match(/<link\b[^>]*\brel="canonical"[^>]*>/gi) ?? []).length, 1, `Expected 1 canonical on ${routePath}`);
+  }
+
+  // Empty description input must still emit non-empty fallback <meta name="description">
+  const fallbackHtml = injectRouteSeoIntoHtml(realIndexHtml, {
+    ...resolveServerRouteSeo('/', SEEDED_BLOG_POSTS),
+    description: '   ',
+  });
+  const fallbackDesc = fallbackHtml.match(/<meta\s+name="description"\s+content="([^"]*)"/i);
+  assert.ok(fallbackDesc && fallbackDesc[1].trim().length >= 50, 'Fallback meta description must never be empty');
+});
+
 

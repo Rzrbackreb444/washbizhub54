@@ -27,7 +27,11 @@ import {
 } from '../engines/market-benchmarks';
 import { getEiaStateBaseline } from '../../shared/data/eiaStateBaselines';
 import type { UsStateCode } from '../../shared/schemas/underwritingIntel';
-import { buildMetroMarketSeo, SEO_METADATA } from '../config/seoMetadata';
+import {
+  buildMetroMarketSeo,
+  buildStateMarketSeo,
+  SEO_METADATA,
+} from '../config/seoMetadata';
 import {
   buildMarketsHubJsonLd,
   buildMetroMarketJsonLd,
@@ -468,11 +472,13 @@ export default function MetroMarketsPage({
         ? liveBenchmark
         : buildBaselineBenchmarkForState(activeState);
 
+    const stateSeo = buildStateMarketSeo(activeState);
+
     return (
       <div className="min-h-screen bg-[#07101F] text-slate-100 flex flex-col">
         <SeoHead
-          title={`${activeState.name} Laundromat Market Benchmarks (2026) | WashBizHub`}
-          description={`Live ${activeState.name} laundromat acquisition benchmarks: ${bench.renterSharePct}% renter share, ${bench.sdeMultipleBand}, HUD SAFMR $${bench.vendPrice20lbUsd.toFixed(2)} 20-lb vend benchmark, and ${bench.electricCentsPerKwh}¢/kWh NREL/EIA commercial power.`}
+          title={stateSeo.title}
+          description={stateSeo.description}
           canonicalPath={`/markets/${activeState.slug}`}
         />
         <Header

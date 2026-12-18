@@ -297,7 +297,7 @@ export default function ZeroParalysisPricingSection({
             <div className="flex flex-wrap items-center gap-3 pt-1 text-[11px] text-slate-300">
               <span className="inline-flex items-center gap-1">
                 <ShieldCheck className="w-3.5 h-3.5 text-[#2BB3A3]" aria-hidden="true" />
-                All OEM, AAdvantage &amp; Amazon parts links stay 100% free on every plan
+                All OEM &amp; distributor parts links stay 100% free on every plan
               </span>
               <button
                 type="button"

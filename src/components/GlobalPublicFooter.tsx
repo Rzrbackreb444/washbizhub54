@@ -15,6 +15,8 @@ interface GlobalPublicFooterProps {
   onNavigate: (path: string) => void;
   /** Adds bottom clearance on pages that render a fixed mobile CTA bar (e.g. Homepage). */
   extraBottomPaddingMobile?: boolean;
+  /** Suppresses the mapped-stores stat line on pages that already mention it once (e.g. Homepage). */
+  hideMappedStoresStat?: boolean;
 }
 
 const PLATFORM_LINKS = [
@@ -24,14 +26,18 @@ const PLATFORM_LINKS = [
   { label: 'Store Command Center', href: '/store-command' },
   { label: 'Utility & Water Verifier', href: '/utility-bill-scanner' },
   { label: 'Service Guy AI & Codes', href: '/error-codes' },
-  { label: 'Operator Superstore', href: '/superstore' },
+  { label: 'The Laundromat Doctrine', href: '/doctrine' },
+  { label: 'Equipment Retool Builder', href: '/equipment' },
+  { label: 'Operator Superstore', href: '/store' },
+  { label: 'Templates & Workbooks', href: '/templates' },
   { label: 'Valuation Calculator', href: '/laundromat-valuation-calculator' },
   { label: 'Buildout Calculator', href: '/laundromat-buildout-calculator' },
-  { label: 'Templates & Workbooks', href: '/templates' },
-  { label: 'Funding & Equipment', href: '/funding' },
+  { label: 'SBA Funding Desk', href: '/funding' },
+  { label: 'Advertise / FB Sponsors', href: '/advertise' },
   { label: 'Pricing', href: '/pricing' },
   { label: 'Buy a Laundromat', href: '/buy' },
   { label: 'Sell Your Laundromat', href: '/sell-your-laundromat' },
+  { label: 'About WashBizHub', href: '/about' },
   { label: 'U.S. Markets', href: '/markets' },
   { label: 'Insights & Guides', href: '/insights' },
   { label: 'Broker Desk', href: '/broker' },
@@ -47,6 +53,7 @@ const TOP_METRO_LINKS = [
 ] as const;
 
 const COMPLIANCE_LINKS = [
+  { label: 'About & Lineage', href: '/about' },
   { label: 'Privacy Policy', href: '/privacy' },
   { label: 'Terms of Service', href: '/tos' },
   { label: '30-Day Refund Policy', href: '/refund-policy' },
@@ -56,6 +63,7 @@ const COMPLIANCE_LINKS = [
 export default function GlobalPublicFooter({
   onNavigate,
   extraBottomPaddingMobile = false,
+  hideMappedStoresStat = false,
 }: GlobalPublicFooterProps) {
   function handleSpaLinkClick(e: MouseEvent<HTMLAnchorElement>, href: string) {
     if (
@@ -105,10 +113,14 @@ export default function GlobalPublicFooter({
               >
                 {SUPPORT_EMAIL}
               </a>
-              <span aria-hidden="true" className="text-slate-600">
-                ·
-              </span>
-              <span>{VERIFIED_METRICS.laundromatsMapped} laundromats mapped</span>
+              {!hideMappedStoresStat && (
+                <>
+                  <span aria-hidden="true" className="text-slate-600">
+                    ·
+                  </span>
+                  <span>{VERIFIED_METRICS.laundromatsMapped} laundromats mapped</span>
+                </>
+              )}
             </div>
 
             {/* Grand Stage Exits Brokerage Desk Contact Block */}

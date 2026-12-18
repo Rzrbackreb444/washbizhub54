@@ -52,9 +52,22 @@ test('404 SSR body escapes arbitrary pathnames safely', () => {
   assert.ok(html.includes('Page Not Found (404)'));
 });
 
-test('Private /broker routes return empty SSR body (no private content leaked)', () => {
-  assert.equal(buildSsrBodyHtml('/broker', SEEDED_BLOG_POSTS, false), '');
-  assert.equal(buildSsrBodyHtml('/broker/crm', SEEDED_BLOG_POSTS, false), '');
+test('Private /broker, /unsubscribe & /bov/shared routes emit minimal zero-leak shells with a valid <h1>', () => {
+  const brokerHtml = buildSsrBodyHtml('/broker', SEEDED_BLOG_POSTS, false);
+  const brokerCrmHtml = buildSsrBodyHtml('/broker/crm', SEEDED_BLOG_POSTS, false);
+  const unsubHtml = buildSsrBodyHtml('/unsubscribe', SEEDED_BLOG_POSTS, false);
+  const bovHtml = buildSsrBodyHtml(
+    '/bov/shared/bov_0123456789abcdef0123456789abcdef0123',
+    SEEDED_BLOG_POSTS,
+    false
+  );
+  for (const html of [brokerHtml, brokerCrmHtml, unsubHtml, bovHtml]) {
+    assert.equal((html.match(/<h1\b[^>]*>[\s\S]*?<\/h1>/gi) ?? []).length, 1);
+    assert.ok(!html.includes('buyerId'), 'Must not leak private CRM fields');
+    assert.ok(!html.includes('stripe'), 'Must not leak billing internals');
+  }
+  const texasHtml = buildSsrBodyHtml('/markets/texas', SEEDED_BLOG_POSTS, false);
+  assert.ok(texasHtml.includes('<h1>Texas Laundromat Valuation, Vend &amp; Utility Benchmarks</h1>'));
 });
 
 test('Every public indexable route renders semantic HTML with zero undefined strings', () => {

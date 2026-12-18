@@ -608,6 +608,105 @@ export function calculateBOV(input: BOVInput): BOVResult {
   };
 }
 
+export const BOV_MULTIPLIER_SLIDER_BOUNDS = {
+  min: 2.5,
+  max: 4.5,
+  step: 0.05,
+} as const;
+
+export interface BovBenchmarkMultiplePreset {
+  value: number;
+  label: string;
+  tier: string;
+}
+
+export const BOV_BENCHMARK_MULTIPLE_PRESETS: readonly BovBenchmarkMultiplePreset[] = [
+  { value: 3.0, label: '3.0x', tier: 'Value-Add' },
+  { value: 3.5, label: '3.5x', tier: 'Market Avg' },
+  { value: 4.0, label: '4.0x', tier: 'Prime Store' },
+] as const;
+
+export interface SimulatedBOVResult {
+  simulatedMultiple: number;
+  modelMidMultiple: number;
+  multipleDeltaVsModel: number;
+  simulatedBusinessValue: number;
+  simulatedExitPrice: number;
+  realEstateContribution: number;
+  varianceVsModelDollars: number;
+  varianceVsModelPercent: number;
+  impliedGrossMultiple: number;
+  impliedSdeYieldPercent: number;
+  isWithinModelBand: boolean;
+  pricingPosition: 'below_band' | 'within_band' | 'above_band';
+}
+
+export function clampBovSliderMultiple(value: number): number {
+  const safe = Number.isFinite(value) ? value : BOV_MULTIPLIER_SLIDER_BOUNDS.min;
+  const clamped = Math.min(
+    BOV_MULTIPLIER_SLIDER_BOUNDS.max,
+    Math.max(BOV_MULTIPLIER_SLIDER_BOUNDS.min, safe)
+  );
+  return Number((Math.round(clamped / BOV_MULTIPLIER_SLIDER_BOUNDS.step) * BOV_MULTIPLIER_SLIDER_BOUNDS.step).toFixed(2));
+}
+
+export function simulateBovAtMultiple(
+  input: BOVInput,
+  simulatedMultiple: number,
+  baseBov?: BOVResult
+): SimulatedBOVResult {
+  const bov = baseBov ?? calculateBOV(input);
+  const multiple = Number(
+    Math.min(6.0, Math.max(1.0, Number.isFinite(simulatedMultiple) ? simulatedMultiple : bov.multipleRange.mid)).toFixed(2)
+  );
+  const sde = Math.max(0, input.annualSde);
+  const capex = Math.max(0, input.capexDeduction);
+  const realEstateContribution =
+    input.archetype === 'real_estate_included' ? Math.max(0, input.realEstateValue) : 0;
+
+  const simulatedBusinessValue = Math.max(0, Math.round(sde * multiple - capex));
+  const simulatedExitPrice = simulatedBusinessValue + realEstateContribution;
+
+  const modelMidPrice = bov.totalSuggestedPrice.mid;
+  const varianceVsModelDollars = simulatedExitPrice - modelMidPrice;
+  const varianceVsModelPercent =
+    modelMidPrice > 0
+      ? Number(((varianceVsModelDollars / modelMidPrice) * 100).toFixed(1))
+      : 0;
+  const multipleDeltaVsModel = Number((multiple - bov.multipleRange.mid).toFixed(2));
+
+  const impliedGrossMultiple =
+    input.annualGross > 0
+      ? Number((simulatedBusinessValue / input.annualGross).toFixed(2))
+      : 0;
+  const impliedSdeYieldPercent =
+    simulatedExitPrice > 0
+      ? Number(((sde / simulatedExitPrice) * 100).toFixed(1))
+      : 0;
+
+  let pricingPosition: SimulatedBOVResult['pricingPosition'] = 'within_band';
+  if (multiple < bov.multipleRange.low - 0.001) {
+    pricingPosition = 'below_band';
+  } else if (multiple > bov.multipleRange.high + 0.001) {
+    pricingPosition = 'above_band';
+  }
+
+  return {
+    simulatedMultiple: multiple,
+    modelMidMultiple: bov.multipleRange.mid,
+    multipleDeltaVsModel,
+    simulatedBusinessValue,
+    simulatedExitPrice,
+    realEstateContribution,
+    varianceVsModelDollars,
+    varianceVsModelPercent,
+    impliedGrossMultiple,
+    impliedSdeYieldPercent,
+    isWithinModelBand: pricingPosition === 'within_band',
+    pricingPosition,
+  };
+}
+
 export interface ExitPrepInput {
   currentAnnualGross: number;
   currentAnnualSde: number;

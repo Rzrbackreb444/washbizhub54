@@ -20,18 +20,23 @@ import { EXIT_STRATEGY_GUIDE_SLUGS, getArticleCanonicalPath } from '../../src/co
 import {
   buildErrorCodeSeo,
   buildMetroMarketSeo,
+  buildStateMarketSeo,
   clampMetaDescription,
   clampSeoTitle,
   DEFAULT_OG_IMAGE_URL,
   getRouteSeoMetadataByPath,
   PUBLIC_INDEXABLE_SEO_ROUTES,
+  SEO_METADATA,
   SITE_NAME,
   SITE_ORIGIN,
 } from '../../src/config/seoMetadata.ts';
 import {
+  buildAboutJsonLd,
   buildBlogArticleJsonLd,
   buildBlogIndexJsonLd,
   buildBuyerIntakeJsonLd,
+  buildDoctrineJsonLd,
+  buildEquipmentRetoolJsonLd,
   buildInsightsIndexJsonLd,
   buildSuperstoreJsonLd,
   buildStoreCommandJsonLd,
@@ -44,6 +49,7 @@ import {
   buildErrorCodeDetailJsonLd,
   buildErrorCodesHubJsonLd,
   buildFundingJsonLd,
+  buildAdvertiseJsonLd,
   buildHomepageJsonLd,
   buildMachineScannerJsonLd,
   buildMarketsHubJsonLd,
@@ -61,6 +67,7 @@ import {
   getMetroMarketBySlug,
   METRO_MARKET_GUIDES,
 } from '../../src/config/metro-markets.ts';
+import { STATE_DATA } from '../../src/data/state-laundromat-data.ts';
 
 export const CANONICAL_ORIGIN = SITE_ORIGIN;
 
@@ -81,10 +88,14 @@ export const STATIC_SITEMAP_ROUTES: readonly StaticSitemapRoute[] = [
   { path: '/laundromat-buildout-calculator', changefreq: 'weekly', priority: '0.95', lastmod: '2026-11-28' },
   { path: '/templates', changefreq: 'weekly', priority: '0.95', lastmod: '2026-12-01' },
   { path: '/superstore', changefreq: 'daily', priority: '0.92', lastmod: '2026-12-14' },
+  { path: '/doctrine', changefreq: 'weekly', priority: '0.92', lastmod: '2026-12-17' },
+  { path: '/equipment', changefreq: 'weekly', priority: '0.92', lastmod: '2026-12-17' },
+  { path: '/about', changefreq: 'monthly', priority: '0.85', lastmod: '2026-12-17' },
   { path: '/marketplace', changefreq: 'daily', priority: '0.95', lastmod: '2026-12-01' },
   { path: '/buy', changefreq: 'weekly', priority: '0.95', lastmod: '2026-12-14' },
   { path: '/sell-your-laundromat', changefreq: 'weekly', priority: '0.9', lastmod: '2026-11-28' },
   { path: '/funding', changefreq: 'weekly', priority: '0.9', lastmod: '2026-12-14' },
+  { path: '/advertise', changefreq: 'weekly', priority: '0.88', lastmod: '2026-12-17' },
   { path: '/pricing', changefreq: 'weekly', priority: '0.9', lastmod: '2026-12-14' },
   { path: '/insights', changefreq: 'daily', priority: '0.92', lastmod: '2026-12-14' },
   { path: '/blog', changefreq: 'daily', priority: '0.9', lastmod: '2026-12-08' },
@@ -179,16 +190,16 @@ export function sitemapSectionForPath(path: string): SitemapSectionId | null {
   const p = path.split('?')[0].replace(/\/+$/, '') || '/';
   const under = (prefix: string) => p === prefix || p.startsWith(`${prefix}/`);
   if (
-    ['/', '/laundromat-valuation-calculator', '/laundromat-buildout-calculator', '/pricing', '/contact', '/privacy', '/tos', '/refund-policy'].includes(p)
+    ['/', '/laundromat-valuation-calculator', '/laundromat-buildout-calculator', '/pricing', '/advertise', '/about', '/contact', '/privacy', '/tos', '/refund-policy'].includes(p)
   ) {
     return 'valuation';
   }
   if (p === '/sell-your-laundromat' || under('/insights') || under('/blog')) return 'selling';
-  if (['/buy', '/marketplace', '/due-diligence', '/deal-analyzer', '/funding'].includes(p) || under('/markets')) {
+  if (['/buy', '/marketplace', '/due-diligence', '/deal-analyzer', '/funding', '/doctrine'].includes(p) || under('/markets')) {
     return 'buying';
   }
   if (
-    ['/store-command', '/utility-bill-scanner', '/templates', '/superstore', '/machine-scanner'].includes(p) ||
+    ['/store-command', '/utility-bill-scanner', '/templates', '/store', '/superstore', '/machine-scanner'].includes(p) ||
     under('/error-codes') ||
     under('/equipment')
   ) {
@@ -250,6 +261,16 @@ function buildSitemapEntries(publishedPosts: readonly BlogPostRecord[], nowIso: 
       lastmod: metro.updatedAt ? toIsoDate(metro.updatedAt) : undefined,
       changefreq: 'monthly',
       priority: '0.85',
+    });
+  }
+
+  for (const state of Object.values(STATE_DATA)) {
+    if (getMetroMarketBySlug(state.slug)) continue;
+    entries.push({
+      path: `/markets/${encodeURIComponent(state.slug)}`,
+      lastmod: '2026-12-01',
+      changefreq: 'monthly',
+      priority: '0.78',
     });
   }
 
@@ -666,7 +687,6 @@ export const LEGACY_INDEXED_301_REDIRECTS: Readonly<Record<string, string>> = {
   '/cleanbi': '/',
   '/cleanbi-grader': '/',
   '/workbooks': '/templates',
-  '/store': '/templates',
   '/vault': '/templates',
   '/water-heater-sizing-calculator': '/laundromat-buildout-calculator',
   '/buildout-calculator': '/laundromat-buildout-calculator',
@@ -679,11 +699,9 @@ export const LEGACY_INDEXED_301_REDIRECTS: Readonly<Record<string, string>> = {
   '/sba': '/funding',
   '/lenders': '/funding',
   '/financing': '/funding',
-  '/equipment': '/funding',
   '/resources': '/blog',
   '/articles': '/blog',
   '/guides': '/blog',
-  '/about': '/contact',
   '/privacy-policy': '/privacy',
   '/terms-of-service': '/tos',
   '/terms': '/tos',
@@ -694,9 +712,8 @@ export const LEGACY_INDEXED_301_REDIRECTS: Readonly<Record<string, string>> = {
   '/utility-bill-auditor': '/utility-bill-scanner',
   '/operations': '/store-command',
   '/all-features': '/pricing',
-  '/aadvantage-equipment': '/funding',
+  '/aadvantage-equipment': '/equipment',
   '/facebook-group': '/buy-a-laundromat',
-  '/doctrine': '/blog',
   // Master Redirect Map: Nov 24–30, 2026 legacy blog slugs, equipment partner aliases & typos
   '/blog/laundromat-pricing-strategy-guide-2026': '/pricing',
   '/blog/15000-sq-ft-laundromat-startup-guide': '/templates',
@@ -709,6 +726,10 @@ export const LEGACY_INDEXED_301_REDIRECTS: Readonly<Record<string, string>> = {
   '/blog/laundromat-valuation-calculator': '/laundromat-valuation-calculator',
   '/laundromat-valuation-calculators': '/laundromat-valuation-calculator',
   '/blogs': '/blog',
+  '/sponsor': '/advertise',
+  '/sponsorships': '/advertise',
+  '/media-kit': '/advertise',
+  '/facebook-advertising': '/advertise',
 };
 
 /**
@@ -825,10 +846,15 @@ export const VALID_SPA_ROUTES: ReadonlySet<string> = new Set([
   '/buy-a-laundromat',
   '/sell-your-laundromat',
   '/funding',
+  '/advertise',
   '/templates',
+  '/store',
   '/superstore',
   '/supplies',
   '/parts-store',
+  '/doctrine',
+  '/equipment',
+  '/about',
   '/pricing',
   '/blog',
   '/insights',
@@ -898,7 +924,7 @@ export function isValidSpaRoute(
     } catch {
       decodedSlug = remainder.toLowerCase();
     }
-    return Boolean(getMetroMarketBySlug(decodedSlug));
+    return Boolean(getMetroMarketBySlug(decodedSlug) || STATE_DATA[decodedSlug]);
   }
 
   return false;
@@ -1062,6 +1088,54 @@ export function resolveServerRouteSeo(
           jsonLd: buildMetroMarketJsonLd(metro),
         };
       }
+      const state = STATE_DATA[decodedSlug];
+      if (state) {
+        const { title, description } = buildStateMarketSeo(state);
+        const stateCanonical = `${CANONICAL_ORIGIN}/markets/${encodeURIComponent(state.slug)}`;
+        return {
+          title,
+          description,
+          canonicalUrl: stateCanonical,
+          ogType: 'article',
+          ogImage: DEFAULT_OG_IMAGE_URL,
+          robots: 'index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1',
+          isNotFound: false,
+          modifiedTime: '2026-12-01',
+          jsonLd: {
+            '@context': 'https://schema.org',
+            '@graph': [
+              {
+                '@type': 'WebPage',
+                '@id': `${stateCanonical}#webpage`,
+                url: stateCanonical,
+                name: title,
+                description,
+                isPartOf: { '@id': `${CANONICAL_ORIGIN}/#website` },
+              },
+              {
+                '@type': 'BreadcrumbList',
+                itemListElement: [
+                  { '@type': 'ListItem', position: 1, name: 'Home', item: `${CANONICAL_ORIGIN}/` },
+                  { '@type': 'ListItem', position: 2, name: 'U.S. Markets', item: `${CANONICAL_ORIGIN}/markets` },
+                  { '@type': 'ListItem', position: 3, name: state.name, item: stateCanonical },
+                ],
+              },
+              ...(state.faq.length > 0
+                ? [
+                    {
+                      '@type': 'FAQPage',
+                      mainEntity: state.faq.map((pair) => ({
+                        '@type': 'Question',
+                        name: pair.q,
+                        acceptedAnswer: { '@type': 'Answer', text: pair.a },
+                      })),
+                    },
+                  ]
+                : []),
+            ],
+          },
+        };
+      }
     }
     return {
       title: 'Market Guide Not Found (404) | WashBizHub',
@@ -1150,6 +1224,9 @@ export function resolveServerRouteSeo(
     case 'funding':
       jsonLd = buildFundingJsonLd();
       break;
+    case 'advertise':
+      jsonLd = buildAdvertiseJsonLd();
+      break;
     case 'templates':
       jsonLd = buildTemplatesJsonLd();
       break;
@@ -1176,6 +1253,15 @@ export function resolveServerRouteSeo(
       break;
     case 'superstore':
       jsonLd = buildSuperstoreJsonLd(meta.description);
+      break;
+    case 'doctrine':
+      jsonLd = buildDoctrineJsonLd(meta.description);
+      break;
+    case 'equipment':
+      jsonLd = buildEquipmentRetoolJsonLd(meta.description);
+      break;
+    case 'about':
+      jsonLd = buildAboutJsonLd(meta.description);
       break;
     case 'buy':
       jsonLd = buildBuyerIntakeJsonLd(meta.description);
@@ -1220,25 +1306,28 @@ export function injectRouteSeoIntoHtml(
   seo: ServerRouteSeoPayload,
   ssrBodyHtml?: string
 ): string {
-  const safeTitle = escapeHtmlAttr(seo.title);
-  const safeDesc = escapeHtmlAttr(seo.description);
+  const guaranteedTitle = (seo.title || '').trim() || SEO_METADATA.home.title;
+  const guaranteedDescription =
+    (seo.description || '').trim() || SEO_METADATA.home.description;
+  const safeTitle = escapeHtmlAttr(guaranteedTitle);
+  const safeDesc = escapeHtmlAttr(guaranteedDescription);
   const safeCanonical = escapeHtmlAttr(seo.canonicalUrl);
   const safeImage = escapeHtmlAttr(seo.ogImage);
-  const safeImageAlt = escapeHtmlAttr(seo.ogImageAlt || seo.title);
+  const safeImageAlt = escapeHtmlAttr(seo.ogImageAlt || guaranteedTitle);
   const safeRobots = escapeHtmlAttr(seo.robots);
   const safeSiteName = escapeHtmlAttr(SITE_NAME);
   const safeOgType = escapeHtmlAttr(seo.ogType);
 
-  // Strip existing static SEO head tags so there are never duplicate title/meta/canonical tags
+  // Strip existing static SEO head tags regardless of attribute ordering so there are never duplicate or empty tags
   let out = html
     .replace(/<title>[\s\S]*?<\/title>/gi, '')
-    .replace(/<meta\s+name=["']description["'][^>]*>/gi, '')
-    .replace(/<meta\s+name=["']robots["'][^>]*>/gi, '')
-    .replace(/<link\s+rel=["']canonical["'][^>]*>/gi, '')
-    .replace(/<link\s+rel=["']alternate["'][^>]*type=["']application\/rss\+xml["'][^>]*>/gi, '')
-    .replace(/<meta\s+property=["']og:[^"']+["'][^>]*>/gi, '')
-    .replace(/<meta\s+property=["']article:[^"']+["'][^>]*>/gi, '')
-    .replace(/<meta\s+name=["']twitter:[^"']+["'][^>]*>/gi, '')
+    .replace(/<meta\b[^>]*\bname=["']description["'][^>]*>/gi, '')
+    .replace(/<meta\b[^>]*\bname=["']robots["'][^>]*>/gi, '')
+    .replace(/<link\b[^>]*\brel=["']canonical["'][^>]*>/gi, '')
+    .replace(/<link\b[^>]*\brel=["']alternate["'][^>]*type=["']application\/rss\+xml["'][^>]*>/gi, '')
+    .replace(/<meta\b[^>]*\bproperty=["']og:[^"']+["'][^>]*>/gi, '')
+    .replace(/<meta\b[^>]*\bproperty=["']article:[^"']+["'][^>]*>/gi, '')
+    .replace(/<meta\b[^>]*\bname=["']twitter:[^"']+["'][^>]*>/gi, '')
     .replace(
       /<script\s+type=["']application\/ld\+json["'][^>]*data-wbh-seo-jsonld=["']true["'][^>]*>[\s\S]*?<\/script>/gi,
       ''

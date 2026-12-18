@@ -542,14 +542,14 @@ export default function BlogArticleView({
           modifiedTime={post.updatedAt || post.publishedAt}
           jsonLd={buildBlogArticleJsonLd(post)}
         />
-      ) : (
+      ) : !loading ? (
         <SeoHead
           title="Article Not Found | WashBizHub Insights"
           description="Browse WashBizHub's laundromat underwriting, SBA 7(a) financing, and equipment depreciation guides."
           canonicalPath={getArticleCanonicalPath(slug)}
           noIndex={notFound}
         />
-      )}
+      ) : null}
 
       <PublicMegaMenuHeader
         activePath={getArticleCanonicalPath(slug)}
@@ -561,6 +561,13 @@ export default function BlogArticleView({
       <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-8 sm:py-12">
         {loading && !post ? (
           <div className="bg-white border border-slate-200 rounded-xl p-10 text-center space-y-3">
+            <h1 className="text-xl sm:text-2xl font-extrabold text-[#0A1628]">
+              {slug
+                .split('-')
+                .filter(Boolean)
+                .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+                .join(' ') || 'WashBizHub Underwriting Guide'}
+            </h1>
             <div className="text-sm font-semibold text-[#1D3461]">Loading article...</div>
           </div>
         ) : notFound || !post ? (

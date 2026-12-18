@@ -11,9 +11,11 @@ import {
   ExternalLink,
   Lock,
   Package,
+  QrCode,
   Search,
   Sparkles,
   Wrench,
+  X,
 } from 'lucide-react';
 import Header from '../components/Header';
 import GlobalPublicFooter from '../components/GlobalPublicFooter';
@@ -27,6 +29,7 @@ import PhotoDiagnosisPanel, {
 import FixOrReplacePanel from '../components/diagnostics/FixOrReplacePanel';
 import SymptomQuickStartPanel from '../components/diagnostics/SymptomQuickStartPanel';
 import DiagnosticTechWorkflowsPanel from '../components/diagnostics/DiagnosticTechWorkflowsPanel';
+import LiveQrScannerPanel from '../components/diagnostics/LiveQrScannerPanel';
 import { PlainEnglishMetricGrid } from '../components/PlainEnglishCallout';
 import { translateFaultCodeDiagnosis } from '../engines/plain-english-translator';
 import {
@@ -52,6 +55,11 @@ import {
   buildErrorCodeDetailJsonLd,
   buildErrorCodesHubJsonLd,
 } from '../lib/seo-schemas';
+import {
+  parseMachineQrSearchParams,
+  type ParsedMachineQrContext,
+  type ScannedQrDecodeResult,
+} from '../utils/machineQrHelper';
 
 interface FaultCodesHubPageProps {
   slug?: string | null;
@@ -60,7 +68,7 @@ interface FaultCodesHubPageProps {
   userEmail?: string | null;
 }
 
-type DiagnosticsHubTab = 'codes' | 'photo' | 'fix_or_replace';
+type DiagnosticsHubTab = 'codes' | 'qr_scanner' | 'photo' | 'fix_or_replace';
 
 function severityClasses(severity: string): string {
   const s = severity.toLowerCase();
@@ -124,6 +132,10 @@ export default function FaultCodesHubPage({
 
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedBrand, setSelectedBrand] = useState<string>('ALL');
+  const [selectedMachineTypeFilter, setSelectedMachineTypeFilter] = useState<string>('ALL');
+  const [scannedMachine, setScannedMachine] = useState<ParsedMachineQrContext | null>(() =>
+    typeof window !== 'undefined' ? parseMachineQrSearchParams(window.location.search) : null
+  );
   const [activeTab, setActiveTab] = useState<DiagnosticsHubTab>('codes');
   const [fixOrReplacePrefill, setFixOrReplacePrefill] =
     useState<FixOrReplacePrefillPayload | null>(null);
@@ -131,6 +143,32 @@ export default function FaultCodesHubPage({
 
   const brands = useMemo(() => getErrorCodeBrands(), []);
   const activeCode = useMemo(() => (slug ? getErrorCodeBySlug(slug) : undefined), [slug]);
+
+  // Hydrate brand & machine-type filters automatically when arriving via a scanned Machine QR sticker
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const parsed = parseMachineQrSearchParams(window.location.search);
+    setScannedMachine(parsed);
+    if (!parsed) return;
+    if (parsed.brand) {
+      const matched = brands.find(
+        (b) => b.toLowerCase() === parsed.brand!.toLowerCase()
+      );
+      if (matched) {
+        setSelectedBrand(matched);
+      }
+    }
+    if (parsed.machineType) {
+      const lowerType = parsed.machineType.toLowerCase();
+      if (lowerType.includes('washer')) {
+        setSelectedMachineTypeFilter('washer');
+      } else if (lowerType.includes('dryer') || lowerType.includes('stack')) {
+        setSelectedMachineTypeFilter('dryer');
+      } else {
+        setSelectedMachineTypeFilter('ALL');
+      }
+    }
+  }, [brands]);
 
   // Track 2 free fault-code detail lookups per calendar month without double-counting revisits
   useEffect(() => {
@@ -152,6 +190,17 @@ export default function FaultCodesHubPage({
     const q = searchQuery.trim().toLowerCase();
     return PUBLIC_ERROR_CODES.filter((item) => {
       if (selectedBrand !== 'ALL' && item.manufacturer !== selectedBrand) return false;
+      if (selectedMachineTypeFilter !== 'ALL') {
+        const itemType = item.machineType.toLowerCase();
+        if (selectedMachineTypeFilter === 'washer' && !itemType.includes('wash')) return false;
+        if (
+          selectedMachineTypeFilter === 'dryer' &&
+          !itemType.includes('dry') &&
+          !itemType.includes('stack')
+        ) {
+          return false;
+        }
+      }
       if (!q) return true;
       return (
         item.code.toLowerCase().includes(q) ||
@@ -163,7 +212,28 @@ export default function FaultCodesHubPage({
         item.possibleCauses.some((c) => c.toLowerCase().includes(q))
       );
     });
-  }, [searchQuery, selectedBrand]);
+  }, [searchQuery, selectedBrand, selectedMachineTypeFilter]);
+
+  function handleApplyScannedQrToCatalog(decoded: ScannedQrDecodeResult) {
+    setScannedMachine(decoded.context);
+    if (decoded.context.brand) {
+      const matched = brands.find(
+        (b) => b.toLowerCase() === decoded.context.brand!.toLowerCase()
+      );
+      if (matched) setSelectedBrand(matched);
+    }
+    if (decoded.context.machineType) {
+      const lowerType = decoded.context.machineType.toLowerCase();
+      if (lowerType.includes('wash')) setSelectedMachineTypeFilter('washer');
+      else if (lowerType.includes('dry') || lowerType.includes('stack'))
+        setSelectedMachineTypeFilter('dryer');
+      else setSelectedMachineTypeFilter('ALL');
+    }
+    if (decoded.detectedFaultToken) {
+      setSearchQuery(decoded.detectedFaultToken);
+    }
+    setActiveTab('codes');
+  }
 
   function handleHandoffToFixOrReplace(payload: FixOrReplacePrefillPayload) {
     setFixOrReplacePrefill(payload);
@@ -455,6 +525,41 @@ export default function FaultCodesHubPage({
                       : `Run Fix vs. Replace Math (~$${estTotalRepairUsd} est. repair)`}
                   </span>
                 </button>
+
+                <div
+                  data-testid="fault-code-superstore-kits"
+                  className="pt-3 mt-2 border-t border-slate-800 space-y-2"
+                >
+                  <div className="text-[11px] font-mono uppercase tracking-wider text-[#2BB5B2] font-bold">
+                    Operator Superstore · 1-Click Kits
+                  </div>
+                  <p className="text-[11px] text-slate-300 leading-relaxed">
+                    Keep spares and diagnostic gear on hand so one fault code never stalls weekend turns.
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    <a
+                      href="/store?kit=emergency-repair"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        onNavigate('/store?kit=emergency-repair');
+                      }}
+                      className="px-3 py-1.5 rounded-md bg-[#C8A661] hover:bg-[#d8b873] text-[#07101F] text-[11px] font-extrabold inline-flex items-center gap-1 transition-colors"
+                    >
+                      <span>Load Emergency Repair Kit</span>
+                      <ArrowRight className="w-3 h-3" aria-hidden="true" />
+                    </a>
+                    <a
+                      href="/store?dept=tech-tools"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        onNavigate('/store?dept=tech-tools');
+                      }}
+                      className="px-2.5 py-1.5 rounded-md bg-[#0A1628] border border-slate-700 hover:border-[#2BB5B2] text-[11px] font-semibold text-slate-200 hover:text-white inline-flex items-center gap-1 transition-colors"
+                    >
+                      <span>Field Tech Tools</span>
+                    </a>
+                  </div>
+                </div>
               </section>
             </aside>
           </div>
@@ -627,6 +732,93 @@ export default function FaultCodesHubPage({
             </p>
           </div>
 
+          {/* Mobile QR Scan Context Card */}
+          {scannedMachine && (
+            <div
+              role="region"
+              aria-label="Scanned machine details"
+              className="rounded-xl bg-[#07101F] border border-[#C8A661]/55 p-4 flex flex-col md:flex-row md:items-center justify-between gap-4"
+            >
+              <div className="flex items-start gap-3 min-w-0">
+                <div className="w-10 h-10 rounded-lg bg-[#C8A661]/15 border border-[#C8A661]/40 flex items-center justify-center shrink-0">
+                  <QrCode className="w-5 h-5 text-[#C8A661]" aria-hidden="true" />
+                </div>
+                <div className="min-w-0 space-y-0.5">
+                  <div className="text-xs font-mono text-[#E5C989]">
+                    Scanned Machine QR · Instant Fault Lookup
+                  </div>
+                  <div className="text-base font-bold text-white truncate">
+                    {scannedMachine.machineLabel || scannedMachine.brand || 'Tracked Floor Unit'}
+                  </div>
+                  <div className="text-xs text-slate-400 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                    {scannedMachine.brand && <span>{scannedMachine.brand}</span>}
+                    {scannedMachine.machineType && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span>{scannedMachine.machineType}</span>
+                      </>
+                    )}
+                    {scannedMachine.capacity && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span>{scannedMachine.capacity}</span>
+                      </>
+                    )}
+                    {scannedMachine.locationName && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span>Store: {scannedMachine.locationName}</span>
+                      </>
+                    )}
+                    {scannedMachine.serialNumber && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span className="font-mono text-slate-300">
+                          S/N {scannedMachine.serialNumber}
+                        </span>
+                      </>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {selectedMachineTypeFilter !== 'ALL' && (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedMachineTypeFilter('ALL')}
+                    className="min-h-[38px] px-3 py-1.5 rounded-lg border border-slate-700 hover:border-slate-500 text-xs font-medium text-slate-200 whitespace-nowrap shrink-0"
+                  >
+                    Show All Types
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('photo')}
+                  className="min-h-[38px] px-3 py-1.5 rounded-lg bg-[#C8A661] hover:bg-[#d8b873] text-[#07101F] text-xs font-extrabold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                >
+                  <Camera className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Scan LED Photo</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setScannedMachine(null);
+                    setSelectedBrand('ALL');
+                    setSelectedMachineTypeFilter('ALL');
+                    if (typeof window !== 'undefined') {
+                      window.history.replaceState({}, '', '/error-codes');
+                    }
+                  }}
+                  aria-label="Clear scanned machine filter"
+                  className="min-h-[38px] px-2.5 py-1.5 rounded-lg border border-slate-700 hover:border-slate-500 text-slate-400 hover:text-white"
+                >
+                  <X className="w-4 h-4" aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+          )}
+
           {/* Search & Brand Filter */}
           <div className="flex flex-col sm:flex-row gap-3">
             <div className="relative flex-1">
@@ -664,6 +856,14 @@ export default function FaultCodesHubPage({
                 </option>
               ))}
             </select>
+            <button
+              type="button"
+              onClick={() => setActiveTab((prev) => (prev === 'qr_scanner' ? 'codes' : 'qr_scanner'))}
+              className="min-h-[44px] px-4 py-2 rounded-lg bg-[#C8A661] hover:bg-[#d8b873] text-[#07101F] text-sm font-extrabold inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0 transition-colors"
+            >
+              <QrCode className="w-4 h-4" aria-hidden="true" />
+              <span>{activeTab === 'qr_scanner' ? 'Back to Codes' : 'Scan Machine QR'}</span>
+            </button>
           </div>
 
           {/* Brand Quick Chips */}
@@ -705,7 +905,7 @@ export default function FaultCodesHubPage({
           <div
             role="tablist"
             aria-label="Diagnostics workspace mode"
-            className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-2 border-t border-slate-800/80"
+            className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 pt-2 border-t border-slate-800/80"
           >
             <button
               type="button"
@@ -727,6 +927,30 @@ export default function FaultCodesHubPage({
                   }`}
                 >
                   {PUBLIC_ERROR_CODES.length} OEM codes + AI symptom triage
+                </div>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'qr_scanner'}
+              onClick={() => setActiveTab('qr_scanner')}
+              className={`min-h-[46px] px-4 py-2.5 rounded-xl border text-left transition-colors flex items-center gap-2.5 ${
+                activeTab === 'qr_scanner'
+                  ? 'bg-[#C8A661] border-[#C8A661] text-[#07101F]'
+                  : 'bg-[#07101F] border-slate-800 hover:border-slate-600 text-slate-200'
+              }`}
+            >
+              <QrCode className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <div className="min-w-0">
+                <div className="text-xs font-extrabold leading-tight">Live QR Camera Scanner</div>
+                <div
+                  className={`text-[11px] truncate ${
+                    activeTab === 'qr_scanner' ? 'text-[#07101F]/80' : 'text-slate-400'
+                  }`}
+                >
+                  Instant mobile camera tag lookup (Free)
                 </div>
               </div>
             </button>
@@ -835,6 +1059,13 @@ export default function FaultCodesHubPage({
               </button>
             </div>
           </section>
+        )}
+
+        {activeTab === 'qr_scanner' && (
+          <LiveQrScannerPanel
+            onNavigate={onNavigate}
+            onApplyToCatalog={handleApplyScannedQrToCatalog}
+          />
         )}
 
         {activeTab === 'photo' && (

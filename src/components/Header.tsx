@@ -218,7 +218,13 @@ export default function Header({
     cleanPath === '/error-codes' || cleanPath.startsWith('/error-codes/');
   const isTemplatesActive = cleanPath === '/templates' || cleanPath === '/workbooks';
   const isSuperstoreActive =
-    cleanPath === '/superstore' || cleanPath === '/supplies' || cleanPath === '/parts-store';
+    cleanPath === '/store' ||
+    cleanPath === '/superstore' ||
+    cleanPath === '/supplies' ||
+    cleanPath === '/parts-store';
+  const isDoctrineActive = cleanPath === '/doctrine';
+  const isEquipmentActive = cleanPath === '/equipment';
+  const isAboutActive = cleanPath === '/about';
   const isBuildoutActive = cleanPath === '/laundromat-buildout-calculator';
   const isFundingActive = cleanPath === '/funding';
   const isPricingActive = cleanPath === '/pricing';
@@ -235,74 +241,104 @@ export default function Header({
     isDiagnosticsActive ||
     isSuperstoreActive ||
     isTemplatesActive ||
+    isDoctrineActive ||
+    isEquipmentActive ||
+    isAboutActive ||
     isPricingActive ||
     isMarketsActive ||
     isFundingActive ||
     isBuildoutActive ||
     isBlogActive;
 
-  const dealToolsItems = [
+  const dealToolsColumns = [
     {
-      label: 'Buy a Laundromat (Buyer Intake)',
-      desc: 'Grand Stage Exits off-market auto-match portal',
-      path: '/buy',
-      active: isBuyIntakeActive,
+      heading: 'Underwriting & Operations',
+      items: [
+        {
+          label: 'Deal Analyzer',
+          desc: 'SBA 7(a) DSCR & capital stack simulator',
+          path: '/deal-analyzer',
+          active: isDealAnalyzerActive,
+        },
+        {
+          label: '19-Point Due Diligence',
+          desc: 'Red-flag auditor & retrade calculator',
+          path: '/due-diligence',
+          active: isDueDiligenceActive,
+        },
+        {
+          label: 'Store Command & Utility OCR',
+          desc: 'Operations telemetry & water-bill audit',
+          path: '/store-command',
+          active: isOperationsActive,
+        },
+        {
+          label: 'Service Guy AI',
+          desc: 'Commercial washer/dryer error diagnostics',
+          path: '/error-codes',
+          active: isDiagnosticsActive,
+        },
+        {
+          label: 'Buy a Laundromat (Intake)',
+          desc: 'Grand Stage Exits off-market auto-match',
+          path: '/buy',
+          active: isBuyIntakeActive,
+        },
+        {
+          label: 'U.S. Markets & Funding',
+          desc: 'Metro renter density & SBA 7(a) desk',
+          path: '/markets',
+          active: isMarketsActive,
+        },
+      ],
     },
     {
-      label: 'Deal Analyzer',
-      desc: 'SBA 7(a) DSCR & capital stack simulator',
-      path: '/deal-analyzer',
-      active: isDealAnalyzerActive,
-    },
-    {
-      label: '19-Point Due Diligence',
-      desc: 'Red-flag auditor & retrade calculator',
-      path: '/due-diligence',
-      active: isDueDiligenceActive,
-    },
-    {
-      label: 'Store Command & Utility OCR',
-      desc: 'Operations telemetry & water-bill audit',
-      path: '/store-command',
-      active: isOperationsActive,
-    },
-    {
-      label: 'Service Guy AI',
-      desc: 'Commercial washer/dryer error diagnostics',
-      path: '/error-codes',
-      active: isDiagnosticsActive,
-    },
-    {
-      label: 'Equipment Retools & AAdvantage',
-      desc: 'Build Dexter/Girbau schedules & export quotes',
-      path: '/funding#equipment-retool-builder',
-      active: isFundingActive,
-    },
-    {
-      label: 'Operator Superstore',
-      desc: 'Commercial parts, carts & supplies',
-      path: '/superstore',
-      active: isSuperstoreActive,
-    },
-    {
-      label: 'Templates & Workbooks',
-      desc: 'SBA spreadsheets & operator SOPs',
-      path: '/templates',
-      active: isTemplatesActive,
-    },
-    {
-      label: 'Pricing',
-      desc: 'Credit packs, Pro & Broker plans',
-      path: '/pricing',
-      active: isPricingActive,
-    },
-    {
-      label: 'U.S. Markets',
-      desc: 'Metro renter density & vend benchmarks',
-      path: '/markets',
-      active: isMarketsActive,
+      heading: 'Doctrine, Retools & Store',
+      items: [
+        {
+          label: 'The Laundromat Doctrine',
+          desc: 'Interactive 25-chapter manual & rubric',
+          path: '/doctrine',
+          active: isDoctrineActive,
+        },
+        {
+          label: 'Lender-Ready Workbooks',
+          desc: 'SBA spreadsheets & $99 Operator Vault',
+          path: '/templates',
+          active: isTemplatesActive,
+        },
+        {
+          label: 'Equipment Retool Builder',
+          desc: 'AAdvantage Dexter/Girbau CapEx planner',
+          path: '/equipment',
+          active: isEquipmentActive,
+        },
+        {
+          label: 'Operator Superstore',
+          desc: '1-click Amazon kits, parts & tech tools',
+          path: '/store',
+          active: isSuperstoreActive,
+        },
+        {
+          label: 'About & Grand Stage Exits',
+          desc: 'Operator lineage & brokerage bio',
+          path: '/about',
+          active: isAboutActive,
+        },
+        {
+          label: 'Pricing & Credit Packs',
+          desc: 'Free Scout, Pro, Broker & Service Guy AI',
+          path: '/pricing',
+          active: isPricingActive,
+        },
+      ],
     },
   ] as const;
+
+  const dealToolsItems = [
+    ...dealToolsColumns[0].items,
+    ...dealToolsColumns[1].items,
+  ];
 
   function closeMenus() {
     setAccountOpen(false);
@@ -470,32 +506,39 @@ export default function Header({
               {dealToolsOpen && (
                 <div
                   role="menu"
-                  aria-label="Deal Tools destinations"
+                  aria-label="Tools mega menu"
                   data-testid="nav-deal-tools-menu"
-                  className="absolute left-0 top-full mt-1.5 w-72 max-w-[calc(100vw-2rem)] rounded-lg bg-[#0F172A] border border-slate-700/90 shadow-2xl p-2 z-50 space-y-0.5"
+                  className="absolute left-1/2 -translate-x-1/2 top-full mt-1.5 w-[560px] max-w-[calc(100vw-2rem)] rounded-xl bg-[#0F172A] border border-slate-700/90 shadow-2xl p-3 z-50 grid grid-cols-2 gap-3"
                 >
-                  {dealToolsItems.map((item) => (
-                    <button
-                      key={item.path}
-                      type="button"
-                      role="menuitem"
-                      onClick={() => handleNav(item.path)}
-                      className={`w-full text-left px-3 py-2 rounded-md flex items-center justify-between gap-2 transition-colors cursor-pointer ${
-                        item.active
-                          ? 'bg-[#C8A661]/15 text-[#E5C989]'
-                          : 'text-slate-200 hover:text-white hover:bg-slate-800/80'
-                      }`}
-                    >
-                      <span className="min-w-0">
-                        <span className="block text-xs font-semibold leading-tight">
-                          {item.label}
-                        </span>
-                        <span className="block text-[11px] text-slate-400 truncate mt-0.5">
-                          {item.desc}
-                        </span>
-                      </span>
-                      <ArrowRight className="w-3.5 h-3.5 text-slate-500 shrink-0" aria-hidden="true" />
-                    </button>
+                  {dealToolsColumns.map((col) => (
+                    <div key={col.heading} className="space-y-1">
+                      <div className="px-2.5 pt-1 pb-1 text-[10px] font-mono uppercase tracking-[0.14em] text-[#C8A661] font-semibold">
+                        {col.heading}
+                      </div>
+                      {col.items.map((item) => (
+                        <button
+                          key={item.path}
+                          type="button"
+                          role="menuitem"
+                          onClick={() => handleNav(item.path)}
+                          className={`w-full text-left px-2.5 py-2 rounded-md flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                            item.active
+                              ? 'bg-[#C8A661]/15 text-[#E5C989]'
+                              : 'text-slate-200 hover:text-white hover:bg-slate-800/80'
+                          }`}
+                        >
+                          <span className="min-w-0">
+                            <span className="block text-xs font-semibold leading-tight">
+                              {item.label}
+                            </span>
+                            <span className="block text-[11px] text-slate-400 truncate mt-0.5">
+                              {item.desc}
+                            </span>
+                          </span>
+                          <ArrowRight className="w-3.5 h-3.5 text-slate-500 shrink-0" aria-hidden="true" />
+                        </button>
+                      ))}
+                    </div>
                   ))}
                 </div>
               )}

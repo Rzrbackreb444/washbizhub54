@@ -22,6 +22,7 @@ import {
   Sliders,
   Sparkles,
   TrendingUp,
+  Wrench,
 } from 'lucide-react';
 import {
   calculateDSCR,
@@ -1979,6 +1980,20 @@ export default function CalculatorsView({
                           />
                         </div>
                       )}
+                      <div className="pt-2.5 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <span className="text-slate-600">
+                          Need exact Dexter, Continental Girbau, LG, or B&amp;C fleet pricing?
+                        </span>
+                        <button
+                          type="button"
+                          data-testid="sim-pro-open-retool-builder"
+                          onClick={() => navigateToPath('/equipment')}
+                          className="font-bold text-[#1B365D] hover:text-[#1B7A78] inline-flex items-center gap-1 underline underline-offset-4 cursor-pointer"
+                        >
+                          <span>Launch Equipment Retool Builder (AAdvantage)</span>
+                          <ArrowRight className="w-3.5 h-3.5 text-[#C8A661]" aria-hidden="true" />
+                        </button>
+                      </div>
                     </section>
 
                     {/* Vend-Price & TPD Equity Lever Sliders */}
@@ -2365,14 +2380,32 @@ export default function CalculatorsView({
                 </button>
                 <button
                   type="button"
-                  onClick={() => navigateToPath('/#the-laundromat-doctrine')}
+                  data-testid="sim-pro-workflow-equipment-btn"
+                  onClick={() => navigateToPath('/equipment')}
                   className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-left text-xs font-bold text-[#0A1628] transition hover:border-[#0A1628] hover:bg-white cursor-pointer"
                 >
                   <span className="inline-flex items-center gap-2">
-                    <BookOpen className="w-3.5 h-3.5 text-[#C8A661] shrink-0" aria-hidden="true" />
-                    <span>The Laundromat Doctrine</span>
+                    <Wrench className="w-3.5 h-3.5 text-[#2BB5B2] shrink-0" aria-hidden="true" />
+                    <span>Equipment Retool Builder</span>
                   </span>
                   <ArrowRight className="w-3.5 h-3.5 text-slate-400 shrink-0" aria-hidden="true" />
+                </button>
+              </div>
+              <div className="mt-2.5 flex flex-wrap items-center justify-end gap-x-5 gap-y-1 text-xs">
+                <button
+                  type="button"
+                  onClick={() => navigateToPath('/doctrine')}
+                  className="inline-flex items-center gap-1 font-semibold text-slate-600 hover:text-[#0A1628] underline underline-offset-4 cursor-pointer"
+                >
+                  <BookOpen className="w-3.5 h-3.5 text-[#C8A661] shrink-0" aria-hidden="true" />
+                  <span>Read The Laundromat Doctrine (/doctrine)</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => navigateToPath('/templates')}
+                  className="inline-flex items-center gap-1 font-semibold text-slate-600 hover:text-[#0A1628] underline underline-offset-4 cursor-pointer"
+                >
+                  <span>Lender-Ready Workbooks (/templates)</span>
                 </button>
               </div>
             </div>

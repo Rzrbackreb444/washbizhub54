@@ -13,6 +13,7 @@ import {
   Mail,
   Minus,
   Plus,
+  QrCode,
   ScanBarcode,
   Search,
   ShieldCheck,
@@ -28,6 +29,13 @@ import PhotoDiagnosisPanel, {
   type ScannerAutoFillPayload,
 } from '../components/diagnostics/PhotoDiagnosisPanel';
 import { saveBovHandoffSession } from '../components/BovValuationCalculatorView';
+import MachineQrCodeModal from '../components/MachineQrCodeModal';
+import LiveQrScannerPanel from '../components/diagnostics/LiveQrScannerPanel';
+import {
+  inferEquipmentBrandIdFromLabel,
+  type MachineQrDescriptor,
+  type ScannedQrDecodeResult,
+} from '../utils/machineQrHelper';
 import { EQUIPMENT_DATABASE_2025, type EquipmentItem2025 } from '../data/equipment-database-2025';
 import {
   buildFleetManifestCsv,
@@ -191,6 +199,7 @@ export default function MachineScannerPage({
   const [serialModelHint, setSerialModelHint] = useState<string>('');
   const [selectedCandidateYear, setSelectedCandidateYear] = useState<number | null>(null);
   const [showPhotoScanner, setShowPhotoScanner] = useState<boolean>(false);
+  const [showQrCameraScanner, setShowQrCameraScanner] = useState<boolean>(false);
 
   // Section 02: Live Machine Bank Appraiser
   const [selectedBrand, setSelectedBrand] = useState<EquipmentBrandId>('speed_queen');
@@ -214,6 +223,7 @@ export default function MachineScannerPage({
   const [floorSellerClaimedAge, setFloorSellerClaimedAge] = useState<string>('');
   const [copiedClause, setCopiedClause] = useState<boolean>(false);
   const [bovPushedNotice, setBovPushedNotice] = useState<boolean>(false);
+  const [qrModalMachines, setQrModalMachines] = useState<MachineQrDescriptor[] | null>(null);
 
   // Section 04: Catalog Search
   const [searchQuery, setSearchQuery] = useState('');
@@ -309,6 +319,28 @@ export default function MachineScannerPage({
     setBankSerialVerified(Boolean(payload.serialVerified));
     setBankAddedNotice(`Loaded ${payload.modelLabel} from AI Photo Inspection into the Bank Appraiser.`);
     document.getElementById('bank-appraiser-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
+  const handleQrCameraScanned = (decoded: ScannedQrDecodeResult) => {
+    const brandHint = decoded.context.brand || decoded.context.machineLabel || '';
+    const inferredBrand = inferEquipmentBrandIdFromLabel(brandHint);
+    if (inferredBrand && inferredBrand !== 'other') {
+      setSerialBrand(inferredBrand as SerialDecoderBrandId);
+      setSelectedBrand(inferredBrand);
+    } else if (/\badc\b|american\s*dryer/i.test(brandHint)) {
+      setSerialBrand('adc');
+    }
+    if (decoded.context.machineLabel) {
+      setSerialModelHint(decoded.context.machineLabel);
+      setSelectedModelLabel(decoded.context.machineLabel);
+    }
+    if (decoded.context.serialNumber) {
+      setSerialInput(decoded.context.serialNumber);
+      setBankSerialNumber(decoded.context.serialNumber);
+    }
+    if (decoded.context.capacity) {
+      setBankCapacityLabel(decoded.context.capacity);
+    }
   };
 
   // Single-bank live appraisal
@@ -625,14 +657,36 @@ export default function MachineScannerPage({
                 01. OEM Serial-Number &amp; Rating-Plate Date Decoder
               </h2>
             </div>
-            <button
-              type="button"
-              onClick={() => setShowPhotoScanner((prev) => !prev)}
-              className="min-h-[40px] px-3.5 py-2 rounded-lg bg-slate-900 border border-slate-700 hover:border-[#C8A661] text-xs font-semibold text-slate-200 inline-flex items-center gap-2 whitespace-nowrap shrink-0"
-            >
-              <Camera className="w-3.5 h-3.5 text-[#C8A661]" aria-hidden="true" />
-              <span>{showPhotoScanner ? 'Close AI Photo Scanner' : 'Or Snap Data Plate Photo'}</span>
-            </button>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowQrCameraScanner((prev) => !prev);
+                  if (!showQrCameraScanner) setShowPhotoScanner(false);
+                }}
+                className={`min-h-[40px] px-3.5 py-2 rounded-lg border text-xs font-semibold inline-flex items-center gap-2 whitespace-nowrap shrink-0 transition-colors ${
+                  showQrCameraScanner
+                    ? 'bg-[#C8A661] border-[#C8A661] text-[#0A1628]'
+                    : 'bg-[#07101F] border-[#C8A661]/55 hover:border-[#C8A661] text-[#E5C989]'
+                }`}
+              >
+                <QrCode className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>
+                  {showQrCameraScanner ? 'Close Live QR Scanner' : 'Scan Machine QR (Camera)'}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowPhotoScanner((prev) => !prev);
+                  if (!showPhotoScanner) setShowQrCameraScanner(false);
+                }}
+                className="min-h-[40px] px-3.5 py-2 rounded-lg bg-slate-900 border border-slate-700 hover:border-[#C8A661] text-xs font-semibold text-slate-200 inline-flex items-center gap-2 whitespace-nowrap shrink-0"
+              >
+                <Camera className="w-3.5 h-3.5 text-[#C8A661]" aria-hidden="true" />
+                <span>{showPhotoScanner ? 'Close AI Photo Scanner' : 'Or Snap Data Plate Photo'}</span>
+              </button>
+            </div>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-12 gap-4">
@@ -829,6 +883,18 @@ export default function MachineScannerPage({
                   </ul>
                 </div>
               )}
+            </div>
+          )}
+
+          {/* Collapsible Real-Time Mobile Camera QR Scanner */}
+          {showQrCameraScanner && (
+            <div className="pt-2">
+              <LiveQrScannerPanel
+                autoStart
+                compact
+                onNavigate={onNavigate}
+                onScanned={handleQrCameraScanned}
+              />
             </div>
           )}
 
@@ -1471,14 +1537,42 @@ export default function MachineScannerPage({
                           </span>
                         </td>
                         <td className="py-3 px-3 text-right">
-                          <button
-                            type="button"
-                            onClick={() => handleRemoveBank(b.entry.id)}
-                            aria-label={`Remove ${b.entry.label}`}
-                            className="p-2 rounded text-slate-500 hover:text-red-400 hover:bg-red-950/30 transition-colors"
-                          >
-                            <Trash2 className="w-4 h-4" aria-hidden="true" />
-                          </button>
+                          <div className="inline-flex items-center justify-end gap-1">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setQrModalMachines([
+                                  {
+                                    id: b.entry.id,
+                                    label: b.entry.label,
+                                    category:
+                                      b.entry.machineType === 'washer'
+                                        ? 'Washer'
+                                        : b.entry.machineType === 'dryer' ||
+                                            b.entry.machineType === 'stack'
+                                          ? 'Dryer'
+                                          : 'Other',
+                                    capacity: b.entry.capacityLabel || '',
+                                    locationName: storeLabel.trim() || undefined,
+                                    serialNumber: b.entry.serialNumber,
+                                  },
+                                ])
+                              }
+                              aria-label={`Generate fault-code QR sticker for ${b.entry.label}`}
+                              className="p-2 rounded text-slate-300 hover:text-[#C8A661] hover:bg-slate-800 transition-colors"
+                              title="Generate fault-code QR sticker"
+                            >
+                              <QrCode className="w-4 h-4" aria-hidden="true" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveBank(b.entry.id)}
+                              aria-label={`Remove ${b.entry.label}`}
+                              className="p-2 rounded text-slate-500 hover:text-red-400 hover:bg-red-950/30 transition-colors"
+                            >
+                              <Trash2 className="w-4 h-4" aria-hidden="true" />
+                            </button>
+                          </div>
                         </td>
                       </tr>
                     ))}
@@ -1588,6 +1682,30 @@ export default function MachineScannerPage({
                       <span>Copy LOI Schedule A Clause</span>
                     </>
                   )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setQrModalMachines(
+                      floorManifest.banks.map((b) => ({
+                        id: b.entry.id,
+                        label: b.entry.label,
+                        category:
+                          b.entry.machineType === 'washer'
+                            ? 'Washer'
+                            : b.entry.machineType === 'dryer' || b.entry.machineType === 'stack'
+                              ? 'Dryer'
+                              : 'Other',
+                        capacity: b.entry.capacityLabel || '',
+                        locationName: storeLabel.trim() || undefined,
+                        serialNumber: b.entry.serialNumber,
+                      }))
+                    )
+                  }
+                  className="min-h-[46px] px-4 py-2.5 rounded-lg bg-slate-900 border border-slate-700 hover:border-[#C8A661] text-slate-100 text-sm font-semibold inline-flex items-center gap-2 whitespace-nowrap shrink-0"
+                >
+                  <QrCode className="w-4 h-4 text-[#C8A661]" aria-hidden="true" />
+                  <span>Print Floor QR Labels</span>
                 </button>
               </div>
             </div>
@@ -1844,6 +1962,14 @@ export default function MachineScannerPage({
       </main>
 
       <GlobalPublicFooter onNavigate={onNavigate} />
+
+      {qrModalMachines && qrModalMachines.length > 0 && (
+        <MachineQrCodeModal
+          machines={qrModalMachines}
+          onClose={() => setQrModalMachines(null)}
+          onNavigate={onNavigate}
+        />
+      )}
     </div>
   );
 }

@@ -149,6 +149,14 @@
         "capacity": { "type": "string", "minLength": 1, "maxLength": 60 },
         "status": { "type": "string", "enum": ["operational", "service_due", "out_of_service"] },
         "vendPrice": { "type": "number" },
+        "operatingHours": {
+          "type": "number",
+          "description": "Optional cumulative machine operating hours since last preventive maintenance service (0 to 250000)."
+        },
+        "serviceIntervalHours": {
+          "type": "number",
+          "description": "Optional target operating-hour service interval threshold before triggering automated maintenance alerts (50 to 50000)."
+        },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },

@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import {
   DEFAULT_OG_IMAGE_URL,
+  SEO_METADATA,
   SITE_NAME,
   SITE_ORIGIN,
 } from '../config/seoMetadata';
@@ -23,9 +24,14 @@ function upsertMetaTag(
   content: string
 ): void {
   if (typeof document === 'undefined') return;
-  let el = document.head.querySelector<HTMLMetaElement>(
-    `meta[${selectorAttr}="${attrValue}"]`
+  const matches = Array.from(
+    document.head.querySelectorAll<HTMLMetaElement>(`meta[${selectorAttr}="${attrValue}"]`)
   );
+  let el = matches[0] ?? null;
+  // Remove any accidental duplicates so crawlers always see one authoritative tag
+  for (let i = 1; i < matches.length; i += 1) {
+    matches[i].remove();
+  }
   if (!el) {
     el = document.createElement('meta');
     el.setAttribute(selectorAttr, attrValue);
@@ -36,10 +42,9 @@ function upsertMetaTag(
 
 function removeMetaTag(selectorAttr: 'name' | 'property', attrValue: string): void {
   if (typeof document === 'undefined') return;
-  const el = document.head.querySelector<HTMLMetaElement>(
-    `meta[${selectorAttr}="${attrValue}"]`
-  );
-  if (el) el.remove();
+  document.head
+    .querySelectorAll<HTMLMetaElement>(`meta[${selectorAttr}="${attrValue}"]`)
+    .forEach((node) => node.remove());
 }
 
 function upsertCanonicalLink(href: string): void {
@@ -92,6 +97,8 @@ export default function SeoHead({
   useEffect(() => {
     if (typeof document === 'undefined') return;
 
+    const safeTitle = (title || '').trim() || SEO_METADATA.home.title;
+    const safeDescription = (description || '').trim() || SEO_METADATA.home.description;
     const normalizedPath = canonicalPath.startsWith('/')
       ? canonicalPath
       : `/${canonicalPath}`;
@@ -100,9 +107,9 @@ export default function SeoHead({
       ? ogImage
       : `${SITE_ORIGIN}${ogImage.startsWith('/') ? ogImage : `/${ogImage}`}`;
 
-    document.title = title;
+    document.title = safeTitle;
 
-    upsertMetaTag('name', 'description', description);
+    upsertMetaTag('name', 'description', safeDescription);
     upsertMetaTag(
       'name',
       'robots',
@@ -116,13 +123,13 @@ export default function SeoHead({
     upsertMetaTag('property', 'og:site_name', SITE_NAME);
     upsertMetaTag('property', 'og:locale', 'en_US');
     upsertMetaTag('property', 'og:type', ogType);
-    upsertMetaTag('property', 'og:title', title);
-    upsertMetaTag('property', 'og:description', description);
+    upsertMetaTag('property', 'og:title', safeTitle);
+    upsertMetaTag('property', 'og:description', safeDescription);
     upsertMetaTag('property', 'og:url', canonicalUrl);
     upsertMetaTag('property', 'og:image', resolvedImage);
     upsertMetaTag('property', 'og:image:width', '1200');
     upsertMetaTag('property', 'og:image:height', '630');
-    upsertMetaTag('property', 'og:image:alt', title);
+    upsertMetaTag('property', 'og:image:alt', safeTitle);
 
     if (ogType === 'article' && publishedTime) {
       upsertMetaTag('property', 'article:published_time', publishedTime);
@@ -138,10 +145,10 @@ export default function SeoHead({
 
     // Twitter Cards
     upsertMetaTag('name', 'twitter:card', 'summary_large_image');
-    upsertMetaTag('name', 'twitter:title', title);
-    upsertMetaTag('name', 'twitter:description', description);
+    upsertMetaTag('name', 'twitter:title', safeTitle);
+    upsertMetaTag('name', 'twitter:description', safeDescription);
     upsertMetaTag('name', 'twitter:image', resolvedImage);
-    upsertMetaTag('name', 'twitter:image:alt', title);
+    upsertMetaTag('name', 'twitter:image:alt', safeTitle);
 
     // Structured JSON-LD
     syncJsonLdScripts(serializedJsonLd ? (JSON.parse(serializedJsonLd) as Record<string, unknown>) : null);

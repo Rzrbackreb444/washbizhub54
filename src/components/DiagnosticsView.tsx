@@ -234,6 +234,17 @@ export default function DiagnosticsView() {
                       </tbody>
                     </table>
                   </div>
+                  <div className="rounded-md bg-[#0A1628] text-white px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <span className="text-slate-200">
+                      Need wear parts, multimeter gear, or a 1-click Emergency Repair Kit?
+                    </span>
+                    <a
+                      href="/store?kit=emergency-repair"
+                      className="font-bold text-[#E5C989] hover:text-white underline underline-offset-4 whitespace-nowrap"
+                    >
+                      Shop Operator Superstore (/store) →
+                    </a>
+                  </div>
                 </div>
               )}
             </>

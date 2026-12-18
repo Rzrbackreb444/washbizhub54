@@ -373,32 +373,211 @@
 @keyframes wbh-kpi-enter {
   0% {
     opacity: 0;
-    transform: translateY(8px);
+    transform: translateY(10px) scale(0.985);
   }
   100% {
     opacity: 1;
-    transform: translateY(0);
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes wbh-kpi-slide-up {
+  0% {
+    opacity: 0;
+    transform: translateY(18px) scale(0.986);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes wbh-kpi-refresh {
+  0% {
+    opacity: 0.78;
+    transform: translateY(5px) scale(0.992);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes wbh-statement-morph {
+  0% {
+    opacity: 0.52;
+    transform: translateY(3px) scale(0.985);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes wbh-digit-morph-up {
+  0% {
+    opacity: 0.25;
+    transform: translateY(0.32em) scale(0.94);
+    filter: blur(1.4px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+    filter: blur(0);
+  }
+}
+
+@keyframes wbh-digit-morph-down {
+  0% {
+    opacity: 0.25;
+    transform: translateY(-0.32em) scale(0.94);
+    filter: blur(1.4px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+    filter: blur(0);
+  }
+}
+
+@keyframes wbh-digit-morph-settle {
+  0% {
+    opacity: 0.45;
+    transform: translateY(0.18em) scale(0.97);
+    filter: blur(1px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+    filter: blur(0);
   }
 }
 
 .wbh-kpi-card {
-  animation: wbh-kpi-enter 260ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+  animation: wbh-kpi-enter 280ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+  will-change: transform;
   transition:
-    transform 180ms cubic-bezier(0.16, 1, 0.3, 1),
-    box-shadow 180ms cubic-bezier(0.16, 1, 0.3, 1),
-    border-color 180ms cubic-bezier(0.16, 1, 0.3, 1);
+    transform 190ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 190ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 190ms cubic-bezier(0.16, 1, 0.3, 1),
+    background-color 190ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.wbh-kpi-card.wbh-kpi-slide-up {
+  animation: wbh-kpi-slide-up 420ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+}
+
+.wbh-kpi-card.wbh-kpi-pulse {
+  animation: wbh-kpi-refresh 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 .wbh-kpi-card:hover {
-  transform: translateY(-2px);
-  border-color: #cbd5e1;
+  transform: translateY(-2px) scale(1.015);
+  border-color: rgba(200, 166, 97, 0.65);
   box-shadow:
-    0 10px 22px -14px rgba(10, 22, 40, 0.18),
-    0 2px 6px -2px rgba(10, 22, 40, 0.08);
+    0 14px 28px -16px rgba(10, 22, 40, 0.2),
+    0 4px 10px -4px rgba(10, 22, 40, 0.08);
+}
+
+.wbh-kpi-card:active {
+  transform: translateY(-1px) scale(1.006);
 }
 
 .wbh-kpi-card:focus-within {
   border-color: #c8a661;
+}
+
+.wbh-statement-counter {
+  display: inline-flex;
+  align-items: baseline;
+  letter-spacing: -0.015em;
+  transition:
+    color 220ms cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 180ms cubic-bezier(0.16, 1, 0.3, 1),
+    transform 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.wbh-statement-counter-morph {
+  animation: wbh-statement-morph 210ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.wbh-morph-char {
+  display: inline-block;
+  will-change: transform, opacity, filter;
+}
+
+.wbh-digit-morph-up {
+  animation: wbh-digit-morph-up 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.wbh-digit-morph-down {
+  animation: wbh-digit-morph-down 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.wbh-digit-morph-settle {
+  animation: wbh-digit-morph-settle 230ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes wbh-service-due-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(217, 119, 6, 0.34);
+  }
+  55% {
+    box-shadow: 0 0 0 6px rgba(217, 119, 6, 0);
+  }
+}
+
+.wbh-qr-service-due-pulse {
+  animation: wbh-service-due-pulse 2.3s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+  transition:
+    background-color 160ms ease,
+    border-color 160ms ease,
+    box-shadow 160ms ease,
+    transform 160ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.wbh-qr-service-due-pulse:hover,
+.wbh-qr-service-due-pulse:focus-visible {
+  animation-play-state: paused;
+}
+
+/* Smooth hover elevation & shadow transitions for portfolio table rows and store cards */
+.wbh-hover-elevate-row {
+  position: relative;
+  transition:
+    transform 190ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 190ms cubic-bezier(0.16, 1, 0.3, 1),
+    background-color 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.wbh-hover-elevate-row:hover {
+  z-index: 10;
+  transform: translateY(-2px);
+  background-color: #ffffff;
+  box-shadow:
+    0 12px 24px -14px rgba(10, 22, 40, 0.24),
+    0 4px 10px -4px rgba(10, 22, 40, 0.08),
+    inset 3px 0 0 #c8a661;
+}
+
+.wbh-hover-elevate-card {
+  position: relative;
+  will-change: transform;
+  transition:
+    transform 190ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 190ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 190ms cubic-bezier(0.16, 1, 0.3, 1),
+    background-color 190ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.wbh-hover-elevate-card:hover {
+  z-index: 10;
+  transform: translateY(-2px);
+  border-color: rgba(200, 166, 97, 0.65);
+  box-shadow:
+    0 14px 28px -16px rgba(10, 22, 40, 0.22),
+    0 4px 10px -4px rgba(10, 22, 40, 0.09);
 }
 
 .wbh-stagger-0 {
@@ -406,15 +585,15 @@
 }
 
 .wbh-stagger-1 {
-  animation-delay: 55ms;
+  animation-delay: 60ms;
 }
 
 .wbh-stagger-2 {
-  animation-delay: 110ms;
+  animation-delay: 120ms;
 }
 
 .wbh-stagger-3 {
-  animation-delay: 165ms;
+  animation-delay: 180ms;
 }
 
 .wbh-tooltip-surface {
@@ -443,13 +622,27 @@
   .wbh-enter,
   .wbh-roi-enter,
   .wbh-tab-enter,
-  .wbh-kpi-card {
+  .wbh-kpi-card,
+  .wbh-kpi-card.wbh-kpi-slide-up,
+  .wbh-kpi-card.wbh-kpi-pulse,
+  .wbh-statement-counter-morph,
+  .wbh-digit-morph-up,
+  .wbh-digit-morph-down,
+  .wbh-digit-morph-settle,
+  .wbh-qr-service-due-pulse {
     animation: none !important;
   }
-  .wbh-kpi-card {
+  .wbh-kpi-card,
+  .wbh-statement-counter,
+  .wbh-qr-service-due-pulse,
+  .wbh-hover-elevate-row,
+  .wbh-hover-elevate-card {
     transition: none !important;
   }
-  .wbh-kpi-card:hover {
+  .wbh-kpi-card:hover,
+  .wbh-kpi-card:active,
+  .wbh-hover-elevate-row:hover,
+  .wbh-hover-elevate-card:hover {
     transform: none !important;
   }
   .wbh-tooltip-surface {

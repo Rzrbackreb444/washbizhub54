@@ -4,8 +4,6 @@ import {
   ArrowRight,
   Calculator,
   ClipboardCheck,
-  Droplets,
-  Handshake,
   LineChart,
   Wrench,
 } from 'lucide-react';
@@ -30,7 +28,7 @@ interface Door {
   bullets: string[];
   icon: IconType;
   primary: DoorAction;
-  secondary?: DoorAction;
+  secondary: DoorAction;
   featured?: boolean;
 }
 
@@ -52,7 +50,7 @@ const DOORS: Door[] = [
     ],
     icon: Calculator,
     primary: { label: 'Check a Deal', path: '/due-diligence', icon: ClipboardCheck },
-    secondary: { label: 'Deal Analyzer', path: '/deal-analyzer' },
+    secondary: { label: 'Open Deal Analyzer', path: '/deal-analyzer' },
   },
   {
     id: 'sell',
@@ -67,7 +65,7 @@ const DOORS: Door[] = [
     ],
     icon: LineChart,
     primary: { label: 'Value My Store', path: '/laundromat-valuation-calculator', icon: LineChart },
-    secondary: { label: 'Sell Confidentially', path: '/sell-your-laundromat', icon: Handshake },
+    secondary: { label: 'Sell confidentially with Grand Stage Exits', path: '/sell-your-laundromat' },
     featured: true,
   },
   {
@@ -83,7 +81,7 @@ const DOORS: Door[] = [
     ],
     icon: Activity,
     primary: { label: 'Store Command', path: '/store-command' },
-    secondary: { label: 'Utility Verifier', path: '/utility-bill-scanner', icon: Droplets },
+    secondary: { label: 'Audit water & utility bills', path: '/utility-bill-scanner' },
   },
   {
     id: 'fix',
@@ -98,6 +96,7 @@ const DOORS: Door[] = [
     ],
     icon: Wrench,
     primary: { label: 'Look Up a Code', path: '/error-codes', icon: Wrench },
+    secondary: { label: 'Shop 1-click parts & tech kits', path: '/store' },
   },
 ];
 
@@ -117,8 +116,15 @@ export default function ThreeDoorSelectorBand({ onNavigate }: ThreeDoorSelectorB
             Buying, selling, running or fixing. One place for all of it.
           </h2>
           <p className="text-sm sm:text-base text-slate-600 leading-relaxed">
-            Every tool runs on the same rules three generations of our family used to buy, build
-            and sell real stores, written down in <em>The Laundromat Doctrine</em>.
+            Every tool runs on the same published SBA rules and field-tested benchmarks codified in{' '}
+            <button
+              type="button"
+              onClick={() => onNavigate('/doctrine')}
+              className="font-semibold text-[#1B365D] hover:text-[#1B7A78] underline decoration-slate-300 hover:decoration-[#1B7A78] underline-offset-4 cursor-pointer"
+            >
+              <em>The Laundromat Doctrine</em>
+            </button>
+            .
           </p>
         </div>
 
@@ -126,7 +132,6 @@ export default function ThreeDoorSelectorBand({ onNavigate }: ThreeDoorSelectorB
           {DOORS.map((door) => {
             const Icon = door.icon;
             const PrimaryIcon = door.primary.icon;
-            const SecondaryIcon = door.secondary?.icon;
             return (
               <article
                 key={door.id}
@@ -196,11 +201,11 @@ export default function ThreeDoorSelectorBand({ onNavigate }: ThreeDoorSelectorB
                   </ul>
                 </div>
 
-                <div className="flex flex-col gap-2">
+                <div className="flex flex-col items-center gap-2.5">
                   <button
                     type="button"
                     onClick={() => onNavigate(door.primary.path)}
-                    className={`w-full min-h-[44px] px-4 py-2.5 rounded-lg text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-[#C8A661] ${
+                    className={`w-full min-h-[44px] px-4 py-2.5 rounded-lg text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-[#C8A661] ${
                       door.featured
                         ? 'bg-[#C8A661] hover:bg-[#D9B977] text-[#0A1628] focus-visible:ring-offset-[#0A1628]'
                         : 'bg-[#0A1628] hover:bg-[#142746] text-white'
@@ -213,20 +218,18 @@ export default function ThreeDoorSelectorBand({ onNavigate }: ThreeDoorSelectorB
                       aria-hidden="true"
                     />
                   </button>
-                  {door.secondary && (
-                    <button
-                      type="button"
-                      onClick={() => onNavigate(door.secondary!.path)}
-                      className={`w-full min-h-[44px] px-4 py-2.5 rounded-lg text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C8A661] ${
-                        door.featured
-                          ? 'border border-white/25 text-white hover:bg-white/10'
-                          : 'border border-slate-300 bg-white text-[#0A1628] hover:bg-slate-50'
-                      }`}
-                    >
-                      {SecondaryIcon && <SecondaryIcon className="w-4 h-4" aria-hidden="true" />}
-                      <span>{door.secondary.label}</span>
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    onClick={() => onNavigate(door.secondary.path)}
+                    className={`py-1 text-xs font-semibold inline-flex items-center gap-1 underline underline-offset-4 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C8A661] rounded ${
+                      door.featured
+                        ? 'text-slate-300 decoration-slate-600 hover:text-[#E5C989] hover:decoration-[#E5C989]'
+                        : 'text-slate-600 decoration-slate-300 hover:text-[#0A1628] hover:decoration-[#0A1628]'
+                    }`}
+                  >
+                    <span>{door.secondary.label}</span>
+                    <ArrowRight className="w-3 h-3 shrink-0" aria-hidden="true" />
+                  </button>
                 </div>
               </article>
             );

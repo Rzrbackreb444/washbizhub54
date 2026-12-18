@@ -6,6 +6,33 @@ import type {
   LocationStatus,
 } from '../types/washbiz';
 
+export const DEFAULT_SERVICE_INTERVAL_HOURS: Record<EquipmentCategory, number> = {
+  Washer: 1500,
+  Dryer: 1000,
+  'Payment Terminal': 2500,
+  'Water Heater': 2000,
+  Other: 1500,
+};
+
+export type ServiceIntervalAlertSeverity = 'approaching' | 'overdue' | 'critical';
+
+export interface ServiceIntervalAlert {
+  equipmentId: string;
+  locationId: string;
+  storeName: string;
+  storeAddress: string;
+  label: string;
+  category: EquipmentCategory;
+  capacity: string;
+  status: EquipmentStatus;
+  operatingHours: number;
+  serviceIntervalHours: number;
+  hoursOverdue: number;
+  utilizationPercent: number;
+  severity: ServiceIntervalAlertSeverity;
+  recommendedAction: string;
+}
+
 export interface MaintenanceFlaggedItem {
   equipmentId: string;
   locationId: string;
@@ -16,6 +43,9 @@ export interface MaintenanceFlaggedItem {
   capacity: string;
   status: EquipmentStatus;
   vendPrice: number;
+  operatingHours?: number;
+  serviceIntervalHours?: number;
+  hoursOverdue?: number;
   recommendedAction: string;
 }
 
@@ -28,6 +58,7 @@ export interface StoreMaintenanceSummary {
   serviceDueCount: number;
   outOfServiceCount: number;
   flaggedCount: number;
+  overdueIntervalCount: number;
   healthPercent: number;
 }
 
@@ -41,6 +72,11 @@ export interface MaintenanceHealthReport {
   flaggedCount: number;
   healthPercent: number;
   flaggedItems: MaintenanceFlaggedItem[];
+  intervalAlerts: ServiceIntervalAlert[];
+  overdueIntervalCount: number;
+  criticalOverdueCount: number;
+  approachingIntervalCount: number;
+  monitoredHoursCount: number;
   byLocation: StoreMaintenanceSummary[];
 }
 
@@ -101,6 +137,99 @@ function recommendedActionForEquipment(
   return 'Perform scheduled PM inspection and verify normal vend operation.';
 }
 
+export function resolveEquipmentServiceIntervalHours(
+  item: Pick<EquipmentRecord, 'category' | 'serviceIntervalHours'>
+): number {
+  if (
+    typeof item.serviceIntervalHours === 'number' &&
+    Number.isFinite(item.serviceIntervalHours) &&
+    item.serviceIntervalHours >= 50
+  ) {
+    return Math.round(item.serviceIntervalHours);
+  }
+  return DEFAULT_SERVICE_INTERVAL_HOURS[item.category] ?? 1500;
+}
+
+export function evaluateServiceIntervalAlerts(
+  locations: LocationRecord[],
+  equipment: EquipmentRecord[],
+  selectedLocationId: string = 'all'
+): ServiceIntervalAlert[] {
+  const locationById = new globalThis.Map<string, LocationRecord>(
+    locations.map((loc) => [loc.id, loc])
+  );
+
+  const scopedEquipment =
+    selectedLocationId === 'all'
+      ? equipment
+      : equipment.filter((eq) => eq.locationId === selectedLocationId);
+
+  const severityRank: Record<ServiceIntervalAlertSeverity, number> = {
+    critical: 0,
+    overdue: 1,
+    approaching: 2,
+  };
+
+  const alerts: ServiceIntervalAlert[] = [];
+
+  for (const eq of scopedEquipment) {
+    if (
+      typeof eq.operatingHours !== 'number' ||
+      !Number.isFinite(eq.operatingHours) ||
+      eq.operatingHours < 0
+    ) {
+      continue;
+    }
+
+    const operatingHours = Math.round(eq.operatingHours);
+    const serviceIntervalHours = resolveEquipmentServiceIntervalHours(eq);
+    const utilizationPercent = Math.round((operatingHours / serviceIntervalHours) * 100);
+    const hoursOverdue = operatingHours - serviceIntervalHours;
+
+    let severity: ServiceIntervalAlertSeverity | null = null;
+    if (utilizationPercent >= 125) {
+      severity = 'critical';
+    } else if (operatingHours >= serviceIntervalHours) {
+      severity = 'overdue';
+    } else if (utilizationPercent >= 90) {
+      severity = 'approaching';
+    }
+
+    if (!severity) continue;
+
+    const store = eq.locationId ? locationById.get(eq.locationId) : undefined;
+    alerts.push({
+      equipmentId: eq.id,
+      locationId: eq.locationId,
+      storeName: store?.name ?? 'Unassigned Inventory',
+      storeAddress: store?.address ?? 'No store assigned',
+      label: eq.label,
+      category: eq.category,
+      capacity: eq.capacity,
+      status: eq.status,
+      operatingHours,
+      serviceIntervalHours,
+      hoursOverdue,
+      utilizationPercent,
+      severity,
+      recommendedAction: recommendedActionForEquipment(
+        severity === 'critical' ? 'out_of_service' : 'service_due',
+        eq.category
+      ),
+    });
+  }
+
+  return alerts.sort((a, b) => {
+    if (severityRank[a.severity] !== severityRank[b.severity]) {
+      return severityRank[a.severity] - severityRank[b.severity];
+    }
+    if (b.hoursOverdue !== a.hoursOverdue) {
+      return b.hoursOverdue - a.hoursOverdue;
+    }
+    return a.storeName.localeCompare(b.storeName) || a.label.localeCompare(b.label);
+  });
+}
+
 export function buildMaintenanceHealthReport(
   locations: LocationRecord[],
   equipment: EquipmentRecord[],
@@ -117,6 +246,12 @@ export function buildMaintenanceHealthReport(
     const serviceDueCount = storeEq.filter((eq) => eq.status === 'service_due').length;
     const outOfServiceCount = storeEq.filter((eq) => eq.status === 'out_of_service').length;
     const flaggedCount = serviceDueCount + outOfServiceCount;
+    const overdueIntervalCount = storeEq.filter((eq) => {
+      if (typeof eq.operatingHours !== 'number' || !Number.isFinite(eq.operatingHours)) {
+        return false;
+      }
+      return eq.operatingHours >= resolveEquipmentServiceIntervalHours(eq);
+    }).length;
     const healthPercent =
       totalMachines > 0 ? Math.round((operationalCount / totalMachines) * 100) : 100;
 
@@ -129,6 +264,7 @@ export function buildMaintenanceHealthReport(
       serviceDueCount,
       outOfServiceCount,
       flaggedCount,
+      overdueIntervalCount,
       healthPercent,
     };
   });
@@ -146,6 +282,22 @@ export function buildMaintenanceHealthReport(
   const healthPercent =
     totalMachines > 0 ? Math.round((operationalCount / totalMachines) * 100) : 100;
 
+  const monitoredHoursCount = scopedEquipment.filter(
+    (eq) =>
+      typeof eq.operatingHours === 'number' &&
+      Number.isFinite(eq.operatingHours) &&
+      eq.operatingHours >= 0
+  ).length;
+
+  const intervalAlerts = evaluateServiceIntervalAlerts(locations, equipment, selectedLocationId);
+  const criticalOverdueCount = intervalAlerts.filter((a) => a.severity === 'critical').length;
+  const overdueIntervalCount = intervalAlerts.filter(
+    (a) => a.severity === 'critical' || a.severity === 'overdue'
+  ).length;
+  const approachingIntervalCount = intervalAlerts.filter(
+    (a) => a.severity === 'approaching'
+  ).length;
+
   const flaggedItems: MaintenanceFlaggedItem[] = scopedEquipment
     .filter((eq) => eq.status === 'service_due' || eq.status === 'out_of_service')
     .sort((a, b) => {
@@ -158,6 +310,12 @@ export function buildMaintenanceHealthReport(
     })
     .map((eq) => {
       const store = eq.locationId ? locationById.get(eq.locationId) : undefined;
+      const hasHours =
+        typeof eq.operatingHours === 'number' &&
+        Number.isFinite(eq.operatingHours) &&
+        eq.operatingHours >= 0;
+      const interval = resolveEquipmentServiceIntervalHours(eq);
+      const operatingHours = hasHours ? Math.round(eq.operatingHours as number) : undefined;
       return {
         equipmentId: eq.id,
         locationId: eq.locationId,
@@ -168,6 +326,9 @@ export function buildMaintenanceHealthReport(
         capacity: eq.capacity,
         status: eq.status,
         vendPrice: eq.vendPrice,
+        operatingHours,
+        serviceIntervalHours: hasHours ? interval : undefined,
+        hoursOverdue: operatingHours !== undefined ? operatingHours - interval : undefined,
         recommendedAction: recommendedActionForEquipment(eq.status, eq.category),
       };
     });
@@ -187,6 +348,11 @@ export function buildMaintenanceHealthReport(
     flaggedCount,
     healthPercent,
     flaggedItems,
+    intervalAlerts,
+    overdueIntervalCount,
+    criticalOverdueCount,
+    approachingIntervalCount,
+    monitoredHoursCount,
     byLocation,
   };
 }
@@ -358,6 +524,27 @@ export function buildMaintenanceChecklistPdfBytes(
         lines.push({ text: wrapped, size: 9.5, bold: true, spacingAfter: 13 });
       }
       const actionLine = `    Action: ${item.recommendedAction}   Tech Notes: ____________________`;
+      for (const wrapped of wrapTextLine(actionLine, 92)) {
+        lines.push({ text: wrapped, size: 9, spacingAfter: 15 });
+      }
+    });
+  }
+
+  const overdueAlerts = report.intervalAlerts.filter((a) => a.hoursOverdue >= 0);
+  if (overdueAlerts.length > 0) {
+    lines.push({
+      text: `OPERATING HOURS EXCEEDING SERVICE INTERVAL (${overdueAlerts.length})`,
+      size: 10.5,
+      bold: true,
+      spacingAfter: 16,
+    });
+    overdueAlerts.forEach((alert, index) => {
+      const badge = alert.severity === 'critical' ? 'CRITICAL OVERDUE' : 'INTERVAL EXCEEDED';
+      const headerLine = `[ ] ${index + 1}. ${alert.label} [${badge}: ${alert.operatingHours} / ${alert.serviceIntervalHours} hrs, +${alert.hoursOverdue} hrs] @ ${alert.storeName}`;
+      for (const wrapped of wrapTextLine(headerLine, 88)) {
+        lines.push({ text: wrapped, size: 9.5, bold: true, spacingAfter: 13 });
+      }
+      const actionLine = `    PM Action: ${alert.recommendedAction}   Reset Hour Meter: [ ]`;
       for (const wrapped of wrapTextLine(actionLine, 92)) {
         lines.push({ text: wrapped, size: 9, spacingAfter: 15 });
       }
@@ -2177,4 +2364,208 @@ export function buildPortfolioThreeYearForecast(
   };
 }
 
+export type PortfolioRentCoverageStatus =
+  | 'sba_bankable'
+  | 'watch'
+  | 'tight'
+  | 'debt_free'
+  | 'no_data';
 
+export interface PortfolioRevenueRentCoveragePoint {
+  period: string;
+  fullPeriodLabel: string;
+  monthIndex: number;
+  year: number;
+  monthlyRevenue: number;
+  monthlyRent: number;
+  netAfterRent: number;
+  rentToRevenuePercent: number;
+  /** Monthly revenue divided by monthly rent (e.g. 5.0 = 20% rent-to-revenue SBA benchmark). Null when rent is $0. */
+  rentCoverageRatio: number | null;
+  projectedRevenue: number;
+  projectedRent: number;
+  projectedRentCoverageRatio: number | null;
+  /** Spread in coverage turns against the 5.0x SBA target (positive = above target). */
+  coverageSpreadVsTarget: number | null;
+  revenueMomPercent: number | null;
+  coverageMomDelta: number | null;
+  coverageStatus: PortfolioRentCoverageStatus;
+  activeStoreCount: number;
+}
+
+export interface PortfolioRevenueRentCoverageResult {
+  dateRange: PortfolioDateRange;
+  rangeLabel: string;
+  monthCount: number;
+  sbaTargetCoverage: number;
+  series: PortfolioRevenueRentCoveragePoint[];
+  averageMonthlyRevenue: number;
+  averageMonthlyRent: number;
+  averageRentCoverageRatio: number | null;
+  averageRentToRevenuePercent: number;
+  latestRevenue: number;
+  latestRent: number;
+  latestRentCoverageRatio: number | null;
+  latestRentToRevenuePercent: number;
+  latestCoverageStatus: PortfolioRentCoverageStatus;
+  latestPeriodLabel: string | null;
+  peakCoverageRatio: number | null;
+  peakCoveragePeriod: string | null;
+  troughCoverageRatio: number | null;
+  troughCoveragePeriod: string | null;
+  monthsMeetingSbaTarget: number;
+  coverageTrendDelta: number | null;
+  revenueGrowthPercent: number | null;
+  hasRevenueData: boolean;
+  hasRentData: boolean;
+}
+
+export const SBA_RENT_COVERAGE_TARGET = 5.0;
+
+function classifyRentCoverageStatus(
+  monthlyRevenue: number,
+  monthlyRent: number,
+  ratio: number | null
+): PortfolioRentCoverageStatus {
+  if (monthlyRevenue <= 0 && monthlyRent <= 0) return 'no_data';
+  if (monthlyRent <= 0 && monthlyRevenue > 0) return 'debt_free';
+  if (ratio === null) return 'no_data';
+  if (ratio >= SBA_RENT_COVERAGE_TARGET) return 'sba_bankable';
+  if (ratio >= 4.0) return 'watch';
+  return 'tight';
+}
+
+/**
+ * Computes a synchronized monthly Revenue ($) & Rent Coverage Ratio (x) trend
+ * series from the portfolio historical & projected timeline, filterable by
+ * date range ('6m', 'ytd', '12m', 'all').
+ */
+export function buildPortfolioRevenueRentCoverageTrend(
+  locations: LocationRecord[],
+  equipment: EquipmentRecord[],
+  options?: PortfolioAnalyticsOptions
+): PortfolioRevenueRentCoverageResult {
+  const historical = buildPortfolioHistoricalTrend(locations, equipment, options);
+  const projectedByIndex = historical.projectedSeries;
+
+  let peakCoverageRatio: number | null = null;
+  let peakCoveragePeriod: string | null = null;
+  let troughCoverageRatio: number | null = null;
+  let troughCoveragePeriod: string | null = null;
+  let monthsMeetingSbaTarget = 0;
+
+  const series: PortfolioRevenueRentCoveragePoint[] = historical.series.map((pt, idx) => {
+    const rawCoverage =
+      pt.monthlyRent > 0 ? Math.round((pt.monthlyRevenue / pt.monthlyRent) * 100) / 100 : null;
+    const proj = projectedByIndex[idx];
+    const projectedRevenue = proj ? proj.projectedRevenue : pt.monthlyRevenue;
+    const projectedRent = proj ? proj.projectedRent : pt.monthlyRent;
+    const projectedRentCoverageRatio =
+      projectedRent > 0 ? Math.round((projectedRevenue / projectedRent) * 100) / 100 : null;
+
+    const coverageStatus = classifyRentCoverageStatus(
+      pt.monthlyRevenue,
+      pt.monthlyRent,
+      rawCoverage
+    );
+
+    if (
+      coverageStatus === 'sba_bankable' ||
+      coverageStatus === 'debt_free'
+    ) {
+      monthsMeetingSbaTarget += 1;
+    }
+
+    if (rawCoverage !== null) {
+      if (peakCoverageRatio === null || rawCoverage > peakCoverageRatio) {
+        peakCoverageRatio = rawCoverage;
+        peakCoveragePeriod = pt.fullPeriodLabel;
+      }
+      if (troughCoverageRatio === null || rawCoverage < troughCoverageRatio) {
+        troughCoverageRatio = rawCoverage;
+        troughCoveragePeriod = pt.fullPeriodLabel;
+      }
+    }
+
+    const prevPoint = idx > 0 ? historical.series[idx - 1] : null;
+    const prevCoverage =
+      prevPoint && prevPoint.monthlyRent > 0
+        ? Math.round((prevPoint.monthlyRevenue / prevPoint.monthlyRent) * 100) / 100
+        : null;
+    const coverageMomDelta =
+      rawCoverage !== null && prevCoverage !== null
+        ? Math.round((rawCoverage - prevCoverage) * 100) / 100
+        : null;
+
+    return {
+      period: pt.period,
+      fullPeriodLabel: pt.fullPeriodLabel,
+      monthIndex: pt.monthIndex,
+      year: pt.year,
+      monthlyRevenue: pt.monthlyRevenue,
+      monthlyRent: pt.monthlyRent,
+      netAfterRent: pt.netAfterRent,
+      rentToRevenuePercent: pt.rentToRevenuePercent,
+      rentCoverageRatio: rawCoverage,
+      projectedRevenue,
+      projectedRent,
+      projectedRentCoverageRatio,
+      coverageSpreadVsTarget:
+        rawCoverage !== null
+          ? Math.round((rawCoverage - SBA_RENT_COVERAGE_TARGET) * 100) / 100
+          : null,
+      revenueMomPercent: pt.revenueMomPercent,
+      coverageMomDelta,
+      coverageStatus,
+      activeStoreCount: pt.activeStoreCount,
+    };
+  });
+
+  const averageRentCoverageRatio =
+    historical.periodRentalCost > 0
+      ? Math.round((historical.periodRevenue / historical.periodRentalCost) * 100) / 100
+      : null;
+
+  const averageRentToRevenuePercent =
+    historical.periodRevenue > 0
+      ? Math.round((historical.periodRentalCost / historical.periodRevenue) * 1000) / 10
+      : 0;
+
+  const first = series[0] ?? null;
+  const latest = series[series.length - 1] ?? null;
+
+  const coverageTrendDelta =
+    first?.rentCoverageRatio !== null &&
+    first?.rentCoverageRatio !== undefined &&
+    latest?.rentCoverageRatio !== null &&
+    latest?.rentCoverageRatio !== undefined
+      ? Math.round((latest.rentCoverageRatio - first.rentCoverageRatio) * 100) / 100
+      : null;
+
+  return {
+    dateRange: historical.dateRange,
+    rangeLabel: historical.rangeLabel,
+    monthCount: historical.monthCount,
+    sbaTargetCoverage: SBA_RENT_COVERAGE_TARGET,
+    series,
+    averageMonthlyRevenue: historical.averageMonthlyRevenue,
+    averageMonthlyRent: historical.averageMonthlyRent,
+    averageRentCoverageRatio,
+    averageRentToRevenuePercent,
+    latestRevenue: latest?.monthlyRevenue ?? 0,
+    latestRent: latest?.monthlyRent ?? 0,
+    latestRentCoverageRatio: latest?.rentCoverageRatio ?? null,
+    latestRentToRevenuePercent: latest?.rentToRevenuePercent ?? 0,
+    latestCoverageStatus: latest?.coverageStatus ?? 'no_data',
+    latestPeriodLabel: latest?.fullPeriodLabel ?? null,
+    peakCoverageRatio,
+    peakCoveragePeriod,
+    troughCoverageRatio,
+    troughCoveragePeriod,
+    monthsMeetingSbaTarget,
+    coverageTrendDelta,
+    revenueGrowthPercent: historical.periodGrowthPercent,
+    hasRevenueData: historical.periodRevenue > 0,
+    hasRentData: historical.periodRentalCost > 0,
+  };
+}

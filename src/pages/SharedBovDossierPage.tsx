@@ -231,15 +231,18 @@ export default function SharedBovDossierPage({
   if (loading) {
     return (
       <div className="min-h-screen bg-[#F4F7FA] text-[#0A1628]">
-        <div className="bg-[#0A1628] text-white border-b border-[#C8A661]/30">
+        <header className="bg-[#0A1628] text-white border-b border-[#C8A661]/30">
           <div className="max-w-5xl mx-auto px-4 sm:px-6 py-4 flex items-center justify-between">
             <span className="text-sm font-extrabold tracking-tight">
               WashBizHub <span className="text-[#C8A661]">×</span> Grand Stage Exits
             </span>
             <span className="text-xs font-mono text-slate-400">Loading Private Dossier...</span>
           </div>
-        </div>
+        </header>
         <main className="max-w-5xl mx-auto px-4 sm:px-6 py-10 space-y-5">
+          <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight text-[#0A1628]">
+            Confidential Broker Opinion of Value (BOV) Dossier
+          </h1>
           <div className="h-56 rounded-xl bg-white border border-slate-200 animate-pulse" />
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div className="h-28 rounded-xl bg-white border border-slate-200 animate-pulse" />

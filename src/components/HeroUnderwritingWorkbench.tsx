@@ -20,7 +20,6 @@ import ValuePorthole, { ValuePortholeLegend } from './ValuePorthole';
 import {
   DISTRIBUTION_GROUPS,
   SCORE_NAME,
-  VERIFIED_METRICS,
 } from '../config/brand-constants';
 import { usePlatformTelemetry } from '../lib/platform-telemetry';
 import {
@@ -355,29 +354,29 @@ export default function HeroUnderwritingWorkbench({
       aria-labelledby="hero-bov-heading"
       className="relative bg-gradient-to-b from-[#0A1628] via-[#0F1E36] to-[#0A1628] text-white border-b border-[#C59B5F]/30 overflow-x-clip"
     >
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 lg:py-10">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-7 lg:gap-8 items-stretch">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 lg:py-7">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-7 items-stretch">
           {/* LEFT SIDE (7 cols): Seller Authority Headline + 3-Tab Interactive BOV Workbench */}
-          <div className="lg:col-span-7 flex flex-col justify-between space-y-5">
-            <div className="space-y-3">
-              <p className="text-sm font-medium text-[#E5C989]">
-                Built by a third-generation laundromat family
+          <div className="lg:col-span-7 min-w-0 flex flex-col justify-between space-y-4">
+            <div className="space-y-2.5">
+              <p className="text-xs sm:text-sm font-medium text-[#E5C989]">
+                Laundromat Valuation &amp; SBA 7(a) Deal Underwriting
               </p>
 
               <h1
                 id="hero-bov-heading"
-                className="text-3xl sm:text-4xl xl:text-[42px] font-extrabold tracking-tight leading-[1.1] text-white text-balance"
+                className="text-3xl sm:text-4xl xl:text-[40px] font-extrabold tracking-tight leading-[1.08] text-white text-balance"
               >
                 Know What Your Laundromat Is Really Worth Before You Talk to a Buyer.
               </h1>
 
-              <p className="text-sm sm:text-base text-slate-300 leading-relaxed max-w-2xl">
-                A bank-ready value range in about a minute, built on the same rules our family used to
-                buy, build and sell real stores for three generations. Free to start, no signup.
+              <p className="text-sm sm:text-[15px] text-slate-300 leading-relaxed max-w-2xl">
+                A bank-ready value range in about a minute, built on published SBA 7(a) coverage
+                rules and real laundromat comps. Free to start, no signup.
               </p>
               <ul
                 aria-label="Why owners trust this valuation"
-                className="flex flex-wrap gap-x-4 gap-y-1.5 text-xs text-slate-300"
+                className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-300"
               >
                 {['Free, no signup', 'Same published method on every deal', '30-day money-back on paid reports'].map(
                   (point) => (
@@ -412,7 +411,7 @@ export default function HeroUnderwritingWorkbench({
                       aria-selected={isActive}
                       data-testid={`hero-tab-${tab.id}`}
                       onClick={() => setActiveTab(tab.id)}
-                      className={`px-2 sm:px-3.5 py-2.5 sm:py-3 text-[11px] sm:text-xs font-bold leading-tight text-center transition-colors border-b-2 cursor-pointer min-w-0 ${
+                      className={`flex items-center justify-center w-full min-w-0 px-1.5 sm:px-3 py-2.5 sm:py-3 text-[11px] sm:text-xs font-bold leading-snug text-center text-balance sm:whitespace-nowrap transition-colors border-b-2 cursor-pointer ${
                         isActive
                           ? 'bg-[#0F1E36] text-[#E5C989] border-[#C59B5F]'
                           : 'text-slate-400 hover:text-white border-transparent'
@@ -706,26 +705,6 @@ export default function HeroUnderwritingWorkbench({
                 </div>
               )}
             </div>
-
-            {/* Proof row: real figures only */}
-            <dl className="grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-4 border-t border-white/10 pt-5 max-w-xl">
-              <div>
-                <dt className="text-xs text-slate-400">Laundromats mapped</dt>
-                <dd className="mt-0.5 text-base sm:text-lg font-semibold text-white">{telemetry.mappedStoresFormatted}</dd>
-              </div>
-              <div>
-                <dt className="text-xs text-slate-400">Written down in</dt>
-                <dd className="mt-0.5 text-base sm:text-lg font-semibold text-white">The Laundromat Doctrine</dd>
-              </div>
-              <div className="col-span-2 sm:col-span-1">
-                <dt className="text-xs text-slate-400">Valuation desk</dt>
-                <dd className="mt-0.5 text-base sm:text-lg font-semibold text-white">
-                  <a href="tel:+1-833-473-9487;ext=1008" className="hover:text-[#E5C989] transition-colors whitespace-nowrap">
-                    (833) 473-9487
-                  </a>
-                </dd>
-              </div>
-            </dl>
           </div>
 
           {/* RIGHT SIDE (5 cols): live valuation instrument */}
@@ -734,7 +713,7 @@ export default function HeroUnderwritingWorkbench({
               data-testid="hero-bov-preview-card"
               className="flex-1 flex flex-col rounded-2xl bg-gradient-to-b from-[#13253F] to-[#0A1628] ring-1 ring-white/10 shadow-[0_24px_48px_-24px_rgba(0,0,0,0.8)] overflow-hidden"
             >
-              <div className="flex items-start justify-between gap-3 px-6 pt-5">
+              <div className="flex items-start justify-between gap-3 px-5 pt-4">
                 <div className="min-w-0">
                   <div className="text-sm font-semibold text-white">Live valuation</div>
                   <div className="text-xs text-slate-400 truncate">
@@ -746,21 +725,21 @@ export default function HeroUnderwritingWorkbench({
                 </span>
               </div>
 
-              <div className="px-10 sm:px-14 lg:px-10 xl:px-12 pt-5">
+              <div className="px-10 sm:px-14 lg:px-8 xl:px-10 pt-3">
                 <ValuePorthole
                   asIsLow={bovResult.asIsLow}
                   asIsTarget={bovResult.asIsTarget}
                   asIsHigh={bovResult.asIsHigh}
                   exitTarget={displayedExitTarget}
                   sbaCeiling={bovResult.maxSbaSupportablePurchasePrice}
-                  className="mx-auto max-w-[300px]"
+                  className="mx-auto max-w-[260px]"
                 />
               </div>
-              <div className="px-6 pt-4">
+              <div className="px-5 pt-3">
                 <ValuePortholeLegend sbaCeiling={bovResult.maxSbaSupportablePurchasePrice} />
               </div>
 
-              <div className="p-6 flex-1 flex flex-col justify-end gap-4">
+              <div className="p-5 flex-1 flex flex-col justify-end gap-3.5">
                 <dl className="grid grid-cols-3 divide-x divide-white/10 rounded-xl bg-black/25 ring-1 ring-white/10 text-center">
                   <div className="px-2 py-3">
                     <dt className="text-[11px] text-slate-400">Multiple</dt>
@@ -850,14 +829,14 @@ export default function HeroUnderwritingWorkbench({
           </div>
         </div>
 
-        {/* One-line named distribution proof strip under the hero */}
+        {/* One-line named distribution proof strip under the hero (sole homepage mention of 84k & 30,950+) */}
         <div
           aria-label="WashBizHub operator distribution network"
-          className="mt-6 pt-4 border-t border-slate-800/80 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-xs text-slate-300"
+          className="mt-5 pt-3.5 border-t border-slate-800/80 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-xs text-slate-300"
         >
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <span className="font-semibold text-[#E5C989] uppercase tracking-wider text-[11px]">
-              Distribution:
+              Community:
             </span>
             {DISTRIBUTION_GROUPS.map((group, idx) => (
               <span key={group.name} className="inline-flex items-center gap-x-2">
@@ -881,7 +860,7 @@ export default function HeroUnderwritingWorkbench({
             ))}
           </div>
           <span className="text-[11px] text-slate-400 tabular-nums">
-            {VERIFIED_METRICS.laundromatsMapped} mapped U.S. laundromats
+            {telemetry.mappedStoresFormatted} mapped U.S. laundromats
           </span>
         </div>
       </div>
