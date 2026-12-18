@@ -69,8 +69,13 @@ test('buildContentSecurityPolicy restricts frame-ancestors strictly to self in p
 test('production CSP lets the SearchAtlas OTTO script load and reach its API, and nothing broader', () => {
   const csp = buildContentSecurityPolicy({ isProduction: true });
   const directive = (name: string) => csp.split('; ').find((d) => d.startsWith(`${name} `)) ?? '';
-  assert.ok(directive('script-src').includes('https://*.searchatlas.com'));
-  assert.ok(directive('connect-src').includes('https://*.searchatlas.com'));
+  const sources = (name: string) => directive(name).split(' ').filter((s) => s.includes('searchatlas'));
+  assert.deepEqual(sources('script-src'), [
+    'https://dashboard.searchatlas.com',
+    'https://static-assets.searchatlas.com',
+  ]);
+  assert.deepEqual(sources('connect-src'), ['https://sa.searchatlas.com', 'https://ot.searchatlas.com']);
+  assert.ok(!csp.includes('*.searchatlas.com'));
   // Production keeps inline and eval'd scripts blocked
   assert.ok(!directive('script-src').includes("'unsafe-inline'"));
   assert.ok(!directive('script-src').includes("'unsafe-eval'"));
