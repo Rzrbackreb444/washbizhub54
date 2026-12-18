@@ -16,6 +16,7 @@ import {
   Info,
   RotateCcw,
   Tag,
+  Target,
 } from 'lucide-react';
 import {
   DEFAULT_PORTFOLIO_ROI_ASSUMPTIONS,
@@ -26,6 +27,9 @@ import {
   type PortfolioYearlyCashFlowRow,
 } from '../engines/portfolio-roi-projection';
 import { parseLocationTag } from '../engines/portfolio-tags';
+import PrecisionSlider from './PrecisionSlider';
+import AnimatedCounter, { formatFinancialPercent } from './ui/AnimatedCounter';
+import { createAnimatedChartDot } from './ui/AnimatedChartDot';
 
 export interface PortfolioRoiCalculatorCardProps {
   projection: PortfolioRoiProjectionResult;
@@ -285,6 +289,109 @@ export default function PortfolioRoiCalculatorCard({
     onChangeAssumptions({ ...DEFAULT_PORTFOLIO_ROI_ASSUMPTIONS });
   };
 
+  // Dynamic slider bounds calibrated to the included portfolio's tracked monthly run-rate
+  const targetSliderConfig = useMemo(() => {
+    const baseRev = Math.max(0, projection.baselineMonthlyGrossRevenue);
+    const activeRev = Math.max(0, projection.year1MonthlyGrossRevenue);
+    const baseEbitda = Math.max(0, projection.baselineMonthlyEbitda);
+    const activeEbitda = Math.max(0, projection.year1MonthlyNoi);
+
+    const revStep = baseRev >= 150_000 ? 2_500 : baseRev >= 40_000 ? 1_000 : 500;
+    const revAnchor = baseRev > 0 ? baseRev : 25_000;
+    const revMin = Math.max(1_000, Math.floor((revAnchor * 0.7) / revStep) * revStep);
+    const revMax = Math.max(
+      revMin + revStep * 10,
+      Math.ceil((Math.max(revAnchor * 2.5, activeRev * 1.15)) / revStep) * revStep
+    );
+
+    const ebitdaStep = baseEbitda >= 80_000 ? 1_000 : baseEbitda >= 20_000 ? 500 : 250;
+    const ebitdaCeiling = Math.max(
+      ebitdaStep * 8,
+      Math.floor(projection.maxAchievableMonthlyEbitda / ebitdaStep) * ebitdaStep,
+      Math.ceil((Math.max(baseEbitda, activeEbitda) * 1.15) / ebitdaStep) * ebitdaStep
+    );
+    const ebitdaMin = Math.max(
+      0,
+      Math.min(
+        ebitdaCeiling - ebitdaStep * 4,
+        Math.floor((Math.max(baseEbitda, 2_000) * 0.5) / ebitdaStep) * ebitdaStep
+      )
+    );
+
+    return {
+      baseRev,
+      activeRev,
+      baseEbitda,
+      activeEbitda,
+      revStep,
+      revMin,
+      revMax,
+      ebitdaStep,
+      ebitdaMin,
+      ebitdaMax: Math.max(ebitdaMin + ebitdaStep * 4, ebitdaCeiling),
+    };
+  }, [
+    projection.baselineMonthlyGrossRevenue,
+    projection.year1MonthlyGrossRevenue,
+    projection.baselineMonthlyEbitda,
+    projection.year1MonthlyNoi,
+    projection.maxAchievableMonthlyEbitda,
+  ]);
+
+  const applyGrowthTargetPreset = (revMultiplier: number | null, ebitdaMultiplier: number | null) => {
+    if (revMultiplier === null && ebitdaMultiplier === null) {
+      onChangeAssumptions({
+        ...assumptions,
+        targetMonthlyGrossRevenueUsd: null,
+        targetMonthlyEbitdaUsd: null,
+      });
+      return;
+    }
+
+    const baseRev = targetSliderConfig.baseRev > 0 ? targetSliderConfig.baseRev : 25_000;
+    const baseEbitda =
+      targetSliderConfig.baseEbitda > 0
+        ? targetSliderConfig.baseEbitda
+        : Math.round(baseRev * 0.38);
+    const nextRev =
+      revMultiplier !== null
+        ? Math.round((baseRev * revMultiplier) / targetSliderConfig.revStep) *
+          targetSliderConfig.revStep
+        : null;
+    const nextEbitda =
+      ebitdaMultiplier !== null
+        ? Math.round((baseEbitda * ebitdaMultiplier) / targetSliderConfig.ebitdaStep) *
+          targetSliderConfig.ebitdaStep
+        : null;
+
+    onChangeAssumptions({
+      ...assumptions,
+      targetMonthlyGrossRevenueUsd: nextRev,
+      targetMonthlyEbitdaUsd: nextEbitda,
+    });
+  };
+
+  const activePresetId = useMemo(() => {
+    if (
+      assumptions.targetMonthlyGrossRevenueUsd === null &&
+      assumptions.targetMonthlyEbitdaUsd === null
+    ) {
+      return 'baseline';
+    }
+    if (targetSliderConfig.baseRev <= 0) return 'custom';
+    const ratio =
+      (assumptions.targetMonthlyGrossRevenueUsd ?? targetSliderConfig.baseRev) /
+      targetSliderConfig.baseRev;
+    if (Math.abs(ratio - 1.2) < 0.04) return 'growth20';
+    if (Math.abs(ratio - 1.45) < 0.05) return 'aggressive45';
+    if (Math.abs(ratio - 2.0) < 0.06) return 'scale2x';
+    return 'custom';
+  }, [
+    assumptions.targetMonthlyGrossRevenueUsd,
+    assumptions.targetMonthlyEbitdaUsd,
+    targetSliderConfig.baseRev,
+  ]);
+
   // Distinct tag groups present on stores in this ROI model so operators can scope NOI by Region/Franchise/Tier
   const storeTagGroups = useMemo(() => {
     const map = new Map<string, { tag: string; label: string; locationIds: string[] }>();
@@ -477,7 +584,11 @@ export default function PortfolioRoiCalculatorCard({
                   projection.year1AggregateNoi >= 0 ? 'text-[#0A1628]' : 'text-red-700'
                 }`}
               >
-                {fmtUsd(projection.year1AggregateNoi)}
+                <AnimatedCounter
+                  value={projection.year1AggregateNoi}
+                  formatter={fmtUsd}
+                  durationMs={260}
+                />
               </div>
               <div className="mt-1.5 text-xs text-slate-600 font-mono tabular-nums">
                 {fmtUsd(projection.year1MonthlyNoi)}/mo · {projection.year1NoiMarginPct.toFixed(1)}% margin
@@ -502,7 +613,11 @@ export default function PortfolioRoiCalculatorCard({
                   projection.year1NetCashFlow >= 0 ? 'text-emerald-700' : 'text-red-700'
                 }`}
               >
-                {fmtUsd(projection.year1NetCashFlow)}
+                <AnimatedCounter
+                  value={projection.year1NetCashFlow}
+                  formatter={fmtUsd}
+                  durationMs={260}
+                />
               </div>
               <div className="mt-1.5 text-xs font-mono tabular-nums">
                 <span className={`font-semibold ${dscrToneClass}`}>
@@ -529,7 +644,11 @@ export default function PortfolioRoiCalculatorCard({
                 data-testid="roi-cash-on-cash"
                 className="mt-1.5 text-2xl font-semibold font-mono tabular-nums text-[#1B7A78]"
               >
-                {projection.year1CashOnCashRoiPct.toFixed(1)}%
+                <AnimatedCounter
+                  value={projection.year1CashOnCashRoiPct}
+                  formatter={(v) => formatFinancialPercent(v, { decimals: 1 })}
+                  durationMs={260}
+                />
               </div>
               <div className="mt-1.5 text-xs text-slate-600 font-mono tabular-nums">
                 {projection.estimatedIrrPct.toFixed(1)}% IRR · Cap {projection.portfolioCapRatePct.toFixed(1)}%
@@ -553,7 +672,11 @@ export default function PortfolioRoiCalculatorCard({
                 data-testid="roi-terminal-equity"
                 className="mt-1.5 text-2xl font-semibold font-mono tabular-nums text-[#0A1628]"
               >
-                {fmtUsd(projection.terminalNetEquity)}
+                <AnimatedCounter
+                  value={projection.terminalNetEquity}
+                  formatter={fmtUsd}
+                  durationMs={260}
+                />
               </div>
               <div className="mt-1.5 text-xs text-slate-600 font-mono tabular-nums">
                 {projection.equityMultipleMoic.toFixed(2)}x MOIC
@@ -645,6 +768,270 @@ export default function PortfolioRoiCalculatorCard({
                     onToggle={toggleLocationIncluded}
                   />
                 ))}
+              </div>
+            </div>
+
+            {/* Interactive Monthly Revenue & EBITDA Target Simulator for Aggressive Growth Scenarios */}
+            <div
+              data-testid="roi-growth-target-simulator"
+              className="rounded-lg border border-slate-200 bg-white p-4 space-y-3.5 shadow-2xs"
+            >
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5 text-xs font-semibold text-[#0A1628]">
+                    <Target className="w-3.5 h-3.5 text-[#1B7A78] shrink-0" aria-hidden="true" />
+                    <span>Monthly Revenue &amp; EBITDA Target Simulator</span>
+                    <RoiHoverTooltip
+                      label="Aggressive Growth Target Sliders"
+                      align="left"
+                      body="Simulate aggressive top-line revenue expansion (WDF, commercial accounts, retool volume) and target monthly EBITDA efficiency. All multi-year cash flows, DSCR, IRR, and terminal exit equity recalculate live."
+                      metricLine={`Baseline ${fmtUsd(targetSliderConfig.baseRev)}/mo Rev · ${fmtUsd(targetSliderConfig.baseEbitda)}/mo EBITDA`}
+                    />
+                  </div>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    Drag either target to stress-test aggressive growth, WDF expansion, or margin optimization against current lease &amp; debt obligations.
+                  </p>
+                </div>
+
+                <div
+                  role="group"
+                  aria-label="Aggressive growth scenario presets"
+                  className="flex flex-wrap items-center gap-1.5 shrink-0"
+                >
+                  {(
+                    [
+                      { id: 'baseline', label: 'Baseline', rev: null, ebitda: null },
+                      { id: 'growth20', label: '+20% Growth', rev: 1.2, ebitda: 1.3 },
+                      { id: 'aggressive45', label: '+45% Aggressive', rev: 1.45, ebitda: 1.65 },
+                      { id: 'scale2x', label: '2x Scale', rev: 2.0, ebitda: 2.25 },
+                    ] as const
+                  ).map((preset) => {
+                    const isActive = activePresetId === preset.id;
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        data-testid={`roi-preset-${preset.id}`}
+                        onClick={() => applyGrowthTargetPreset(preset.rev, preset.ebitda)}
+                        className={`min-h-[30px] px-2.5 py-1 rounded text-[11px] font-semibold transition-colors duration-150 cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C8A661] ${
+                          isActive
+                            ? 'bg-[#0A1628] text-white'
+                            : 'bg-slate-50 border border-slate-200 text-slate-700 hover:border-[#C8A661] hover:text-[#0A1628]'
+                        }`}
+                      >
+                        {preset.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-1">
+                {/* Monthly Revenue Target Slider */}
+                <div className="rounded-md border border-slate-200/90 bg-[#F8FAFC]/80 px-3.5 py-3">
+                  <PrecisionSlider
+                    id="roi-slider-target-monthly-revenue"
+                    ariaLabel="Target Monthly Portfolio Gross Revenue"
+                    label={
+                      <span className="inline-flex items-center gap-1.5">
+                        <span>Target Monthly Revenue</span>
+                        {assumptions.targetMonthlyGrossRevenueUsd !== null && (
+                          <button
+                            type="button"
+                            data-testid="roi-clear-target-revenue"
+                            onClick={() => updateField('targetMonthlyGrossRevenueUsd', null)}
+                            className="text-[10px] font-semibold text-[#1B7A78] hover:underline cursor-pointer"
+                          >
+                            Reset
+                          </button>
+                        )}
+                      </span>
+                    }
+                    value={
+                      assumptions.targetMonthlyGrossRevenueUsd ?? targetSliderConfig.activeRev
+                    }
+                    min={targetSliderConfig.revMin}
+                    max={targetSliderConfig.revMax}
+                    step={targetSliderConfig.revStep}
+                    accentTone="teal"
+                    formatValue={(v) => `${fmtUsd(v)}/mo`}
+                    formatTooltip={(v) => `${fmtUsd(v)}/mo (${fmtCompactUsd(v * 12)}/yr)`}
+                    statusHint={
+                      projection.targetRevenueLiftPct !== null ? (
+                        <span
+                          data-testid="roi-target-revenue-delta"
+                          className={`text-[10px] font-mono tabular-nums font-semibold ${
+                            projection.targetRevenueLiftPct >= 0
+                              ? 'text-emerald-700'
+                              : 'text-amber-700'
+                          }`}
+                        >
+                          {projection.targetRevenueLiftPct >= 0 ? '+' : ''}
+                          {projection.targetRevenueLiftPct.toFixed(1)}% vs base
+                        </span>
+                      ) : (
+                        <span className="text-[10px] font-mono tabular-nums text-slate-400">
+                          Tracked run-rate
+                        </span>
+                      )
+                    }
+                    markers={
+                      targetSliderConfig.baseRev > 0
+                        ? [
+                            {
+                              value: targetSliderConfig.baseRev,
+                              label: `Base ${fmtCompactUsd(targetSliderConfig.baseRev)}`,
+                              tone: 'navy',
+                              onClick: () => updateField('targetMonthlyGrossRevenueUsd', null),
+                            },
+                            {
+                              value: Math.min(
+                                targetSliderConfig.revMax,
+                                Math.round(
+                                  (targetSliderConfig.baseRev * 1.45) / targetSliderConfig.revStep
+                                ) * targetSliderConfig.revStep
+                              ),
+                              label: '+45%',
+                              tone: 'teal',
+                              onClick: () =>
+                                updateField(
+                                  'targetMonthlyGrossRevenueUsd',
+                                  Math.round(
+                                    (targetSliderConfig.baseRev * 1.45) /
+                                      targetSliderConfig.revStep
+                                  ) * targetSliderConfig.revStep
+                                ),
+                            },
+                            {
+                              value: Math.min(
+                                targetSliderConfig.revMax,
+                                Math.round(
+                                  (targetSliderConfig.baseRev * 2) / targetSliderConfig.revStep
+                                ) * targetSliderConfig.revStep
+                              ),
+                              label: '2x',
+                              tone: 'emerald',
+                              onClick: () =>
+                                updateField(
+                                  'targetMonthlyGrossRevenueUsd',
+                                  Math.round(
+                                    (targetSliderConfig.baseRev * 2) / targetSliderConfig.revStep
+                                  ) * targetSliderConfig.revStep
+                                ),
+                            },
+                          ]
+                        : undefined
+                    }
+                    helperLeft={fmtCompactUsd(targetSliderConfig.revMin)}
+                    helperCenter={`Annualized ${fmtCompactUsd(projection.year1GrossRevenue)}/yr`}
+                    helperRight={fmtCompactUsd(targetSliderConfig.revMax)}
+                    onChange={(nextRev) => {
+                      // Keep EBITDA target within the new revenue ceiling when user adjusts revenue downward
+                      const annualRent = projection.year1AnnualRent;
+                      const nextMaxEbitda = Math.max(0, Math.floor((nextRev * 12 - annualRent) / 12));
+                      const clampedEbitda =
+                        assumptions.targetMonthlyEbitdaUsd !== null
+                          ? Math.min(assumptions.targetMonthlyEbitdaUsd, nextMaxEbitda)
+                          : null;
+                      onChangeAssumptions({
+                        ...assumptions,
+                        targetMonthlyGrossRevenueUsd: nextRev,
+                        targetMonthlyEbitdaUsd: clampedEbitda,
+                      });
+                    }}
+                  />
+                </div>
+
+                {/* Monthly EBITDA / NOI Target Slider */}
+                <div className="rounded-md border border-slate-200/90 bg-[#F8FAFC]/80 px-3.5 py-3">
+                  <PrecisionSlider
+                    id="roi-slider-target-monthly-ebitda"
+                    ariaLabel="Target Monthly Portfolio EBITDA"
+                    label={
+                      <span className="inline-flex items-center gap-1.5">
+                        <span>Target Monthly EBITDA</span>
+                        {assumptions.targetMonthlyEbitdaUsd !== null && (
+                          <button
+                            type="button"
+                            data-testid="roi-clear-target-ebitda"
+                            onClick={() => updateField('targetMonthlyEbitdaUsd', null)}
+                            className="text-[10px] font-semibold text-[#9A742B] hover:underline cursor-pointer"
+                          >
+                            Reset
+                          </button>
+                        )}
+                      </span>
+                    }
+                    value={
+                      assumptions.targetMonthlyEbitdaUsd ?? targetSliderConfig.activeEbitda
+                    }
+                    min={targetSliderConfig.ebitdaMin}
+                    max={targetSliderConfig.ebitdaMax}
+                    step={targetSliderConfig.ebitdaStep}
+                    accentTone="gold"
+                    formatValue={(v) => `${fmtUsd(v)}/mo`}
+                    formatTooltip={(v) => `${fmtUsd(v)}/mo (${fmtCompactUsd(v * 12)}/yr NOI)`}
+                    statusHint={
+                      projection.targetEbitdaLiftPct !== null ? (
+                        <span
+                          data-testid="roi-target-ebitda-delta"
+                          className={`text-[10px] font-mono tabular-nums font-semibold ${
+                            projection.targetEbitdaLiftPct >= 0
+                              ? 'text-emerald-700'
+                              : 'text-amber-700'
+                          }`}
+                        >
+                          {projection.targetEbitdaLiftPct >= 0 ? '+' : ''}
+                          {projection.targetEbitdaLiftPct.toFixed(1)}% · {projection.year1NoiMarginPct.toFixed(1)}% margin
+                        </span>
+                      ) : (
+                        <span className="text-[10px] font-mono tabular-nums text-slate-400">
+                          {projection.year1NoiMarginPct.toFixed(1)}% NOI margin
+                        </span>
+                      )
+                    }
+                    markers={
+                      targetSliderConfig.baseEbitda > 0
+                        ? [
+                            {
+                              value: targetSliderConfig.baseEbitda,
+                              label: `Base ${fmtCompactUsd(targetSliderConfig.baseEbitda)}`,
+                              tone: 'navy',
+                              onClick: () => updateField('targetMonthlyEbitdaUsd', null),
+                            },
+                            {
+                              value: Math.min(
+                                targetSliderConfig.ebitdaMax,
+                                Math.round(
+                                  (targetSliderConfig.baseEbitda * 1.4) /
+                                    targetSliderConfig.ebitdaStep
+                                ) * targetSliderConfig.ebitdaStep
+                              ),
+                              label: '+40%',
+                              tone: 'gold',
+                              onClick: () =>
+                                updateField(
+                                  'targetMonthlyEbitdaUsd',
+                                  Math.min(
+                                    targetSliderConfig.ebitdaMax,
+                                    Math.round(
+                                      (targetSliderConfig.baseEbitda * 1.4) /
+                                        targetSliderConfig.ebitdaStep
+                                    ) * targetSliderConfig.ebitdaStep
+                                  )
+                                ),
+                            },
+                          ]
+                        : undefined
+                    }
+                    helperLeft={fmtCompactUsd(targetSliderConfig.ebitdaMin)}
+                    helperCenter={`Annual NOI ${fmtCompactUsd(projection.year1AggregateNoi)}/yr`}
+                    helperRight={`Max ${fmtCompactUsd(targetSliderConfig.ebitdaMax)}`}
+                    onChange={(nextEbitda) =>
+                      updateField('targetMonthlyEbitdaUsd', nextEbitda)
+                    }
+                  />
+                </div>
               </div>
             </div>
 
@@ -927,7 +1314,14 @@ export default function PortfolioRoiCalculatorCard({
                     name="Cumulative Cash Flow"
                     stroke="#C8A661"
                     strokeWidth={2.5}
-                    dot={{ r: 3.5, fill: '#FFFFFF', stroke: '#C8A661', strokeWidth: 2 }}
+                    dot={createAnimatedChartDot({
+                      animationKey: `roi-cum-${assumptions.projectionYears}-${projection.includedLocationCount}`,
+                      r: 3.5,
+                      fill: '#FFFFFF',
+                      stroke: '#C8A661',
+                      strokeWidth: 2,
+                      baseDelayMs: 90,
+                    })}
                     animationDuration={480}
                   />
                 </ComposedChart>

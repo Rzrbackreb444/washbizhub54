@@ -172,6 +172,13 @@ import {
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+const DIST_DIR = path.resolve(__dirname, 'dist');
+const IS_TSX_RUNTIME = process.execArgv.some((arg) => arg.includes('tsx'));
+const IS_PRODUCTION =
+  process.env.NODE_ENV === 'production' ||
+  (process.env.NODE_ENV !== 'development' &&
+    !IS_TSX_RUNTIME &&
+    fs.existsSync(path.join(DIST_DIR, 'index.html')));
 
 function resolveServerPort(): number {
   const args = process.argv.slice(2);
@@ -185,7 +192,7 @@ function resolveServerPort(): number {
       if (Number.isInteger(parsed) && parsed > 0 && parsed < 65536) return parsed;
     }
   }
-  if (process.env.NODE_ENV === 'production') {
+  if (IS_PRODUCTION) {
     const envPort = Number(process.env.PORT);
     if (Number.isInteger(envPort) && envPort > 0 && envPort < 65536) return envPort;
   }
@@ -568,6 +575,24 @@ const webhookSettingsSchema = z.object({
 
 const webhookTestSchema = z.object({
   webhookUrl: z.string().trim().min(1).max(500),
+});
+
+const revenueThresholdAlertSchema = z.object({
+  channel: z.enum(['email', 'slack', 'both']),
+  recipientEmail: z.string().trim().email().max(160).optional().or(z.literal('')),
+  webhookUrl: z.string().trim().max(500).optional().or(z.literal('')),
+  severity: z.enum(['warning', 'critical']),
+  rangeLabel: z.string().trim().min(1).max(60),
+  storeCount: z.number().int().min(1).max(500),
+  targetMonthlyRevenueUsd: z.number().finite().positive().max(50_000_000),
+  thresholdFloorUsd: z.number().finite().nonnegative().max(50_000_000),
+  breachedMonthCount: z.number().int().min(1).max(120),
+  totalMonthCount: z.number().int().min(1).max(120),
+  worstMonthLabel: z.string().trim().min(1).max(80),
+  worstMonthActualUsd: z.number().finite().nonnegative().max(50_000_000),
+  worstMonthShortfallPercent: z.number().finite().min(0).max(100),
+  worstMonthShortfallDollars: z.number().finite().nonnegative().max(50_000_000),
+  alertSignature: z.string().trim().min(1).max(160),
 });
 
 const freeGradeDripSchema = z.object({
@@ -2529,6 +2554,161 @@ async function startServer() {
     res.json({ ok: true, result });
   });
 
+  // Authenticated operator endpoint: Send revenue threshold (>10% shortfall) alert via Email and/or Slack/HTTPS webhook
+  app.post('/api/alerts/revenue-threshold', async (req, res) => {
+    const authResult = await verifyUserBearerToken(req);
+    if (!authResult.ok) {
+      res.status(authResult.status).json({ error: authResult.error });
+      return;
+    }
+
+    const clientIp = getClientIpHash(req);
+    if (!(await checkRateLimit(clientIp, 10, 'revenue_threshold_alert'))) {
+      res.status(429).json({
+        error: 'Too many revenue alert dispatches. Please wait a minute before sending another.',
+      });
+      return;
+    }
+
+    const parsed = revenueThresholdAlertSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        error: parsed.error.issues[0]?.message || 'Invalid revenue threshold alert payload.',
+      });
+      return;
+    }
+
+    const data = parsed.data;
+    const wantsEmail = data.channel === 'email' || data.channel === 'both';
+    const wantsSlack = data.channel === 'slack' || data.channel === 'both';
+    const webhookUrl = (data.webhookUrl || '').trim();
+
+    if (wantsSlack && !webhookUrl) {
+      res.status(400).json({
+        error: 'Enter a valid HTTPS Slack or custom webhook URL to send webhook alerts.',
+      });
+      return;
+    }
+
+    const fmtUsd = (val: number) => `$${Math.round(val).toLocaleString('en-US')}`;
+    const severityTitle =
+      data.severity === 'critical' ? 'Critical Revenue Shortfall Alert' : 'Revenue Threshold Watch';
+
+    let emailStatus: 'sent' | 'failed' | 'queued' | 'skipped' = 'skipped';
+    let emailError = '';
+    let deliveredToEmail: string | null = null;
+
+    if (wantsEmail) {
+      // Prevent open-relay abuse: standard operators deliver to their verified account email;
+      // verified admins may optionally target a custom recipient email.
+      const adminCheck = await resolveOptionalVerifiedAdmin(req);
+      const requestedEmail = (data.recipientEmail || '').trim().toLowerCase();
+      const accountEmail = authResult.user.email.trim().toLowerCase();
+      const targetEmail =
+        adminCheck.isAdmin && requestedEmail ? requestedEmail : accountEmail;
+
+      const safeRange = escapeHtmlAttr(data.rangeLabel);
+      const safeWorstMonth = escapeHtmlAttr(data.worstMonthLabel);
+      const safeSeverity = escapeHtmlAttr(severityTitle);
+      const safeDashboardUrl = escapeHtmlAttr(`${resolveAppBaseUrl(req)}/dashboard`);
+
+      const subject = `[WashBizHub] ${severityTitle}: ${data.worstMonthLabel} fell ${data.worstMonthShortfallPercent.toFixed(1)}% below target`;
+      const html = `
+        <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 600px; margin: 0 auto; color: #0A1628;">
+          <div style="background: #0A1628; color: #ffffff; padding: 20px 24px; border-bottom: 3px solid #C8A661;">
+            <div style="font-size: 11px; text-transform: uppercase; letter-spacing: 1px; color: #C8A661; font-weight: 700;">WashBizHub Portfolio Monitor</div>
+            <h1 style="margin: 6px 0 0; font-size: 18px; font-weight: 800;">${safeSeverity}</h1>
+          </div>
+          <div style="padding: 24px; border: 1px solid #E2E8F0; border-top: none; background: #ffffff;">
+            <p style="margin: 0 0 16px; font-size: 14px; line-height: 1.5; color: #334155;">
+              Actual monthly gross revenue dropped more than <strong>10%</strong> below your operator target in
+              <strong>${data.breachedMonthCount} of ${data.totalMonthCount} months</strong> (${safeRange}) across
+              <strong>${data.storeCount} store${data.storeCount === 1 ? '' : 's'}</strong>.
+            </p>
+            <table style="width: 100%; border-collapse: collapse; margin-bottom: 18px; font-size: 13px;">
+              <tr>
+                <td style="padding: 8px 10px; border: 1px solid #E2E8F0; background: #F8FAFC; font-weight: 600;">Monthly Target</td>
+                <td style="padding: 8px 10px; border: 1px solid #E2E8F0; font-family: monospace; font-weight: 700;">${fmtUsd(data.targetMonthlyRevenueUsd)}/mo</td>
+              </tr>
+              <tr>
+                <td style="padding: 8px 10px; border: 1px solid #E2E8F0; background: #F8FAFC; font-weight: 600;">-10% Alert Floor</td>
+                <td style="padding: 8px 10px; border: 1px solid #E2E8F0; font-family: monospace; font-weight: 700;">${fmtUsd(data.thresholdFloorUsd)}/mo</td>
+              </tr>
+              <tr>
+                <td style="padding: 8px 10px; border: 1px solid #E2E8F0; background: #F8FAFC; font-weight: 600;">Deepest Gap (${safeWorstMonth})</td>
+                <td style="padding: 8px 10px; border: 1px solid #E2E8F0; font-family: monospace; font-weight: 700; color: #B91C1C;">${fmtUsd(data.worstMonthActualUsd)} (-${data.worstMonthShortfallPercent.toFixed(1)}%, -${fmtUsd(data.worstMonthShortfallDollars)})</td>
+              </tr>
+            </table>
+            <a href="${safeDashboardUrl}" style="display: inline-block; background: #0A1628; color: #ffffff; text-decoration: none; font-weight: 700; font-size: 13px; padding: 10px 18px; border-radius: 6px;">Review Portfolio Analytics</a>
+          </div>
+        </div>
+      `;
+      const text = `${severityTitle}\n${data.breachedMonthCount} of ${data.totalMonthCount} months (${data.rangeLabel}) dropped >10% below your ${fmtUsd(data.targetMonthlyRevenueUsd)}/mo target across ${data.storeCount} store(s).\nDeepest gap: ${data.worstMonthLabel} at ${fmtUsd(data.worstMonthActualUsd)} (-${data.worstMonthShortfallPercent.toFixed(1)}%, -${fmtUsd(data.worstMonthShortfallDollars)}).`;
+
+      const emailLog = await dispatchViaResend({
+        templateKey: 'revenue_threshold_alert',
+        to: targetEmail,
+        subject,
+        html,
+        text,
+        metadataSummary: `Revenue threshold alert (${data.severity}) | ${data.worstMonthLabel} -${data.worstMonthShortfallPercent.toFixed(1)}%`,
+      });
+      emailStatus = emailLog.status;
+      deliveredToEmail = targetEmail;
+      if (emailLog.status === 'failed') {
+        emailError = emailLog.errorMessage || 'Email delivery failed.';
+      }
+    }
+
+    let webhookStatus: 'sent' | 'failed' | 'skipped' = 'skipped';
+    let webhookError = '';
+    if (wantsSlack) {
+      const hookResult = await dispatchCustomWebhook({
+        url: webhookUrl,
+        eventType: 'revenue_threshold_alert',
+        payload: {
+          triggeredBy: authResult.user.email,
+          severity: data.severity,
+          rangeLabel: data.rangeLabel,
+          storeCount: data.storeCount,
+          targetMonthlyRevenueUsd: data.targetMonthlyRevenueUsd,
+          thresholdFloorUsd: data.thresholdFloorUsd,
+          breachedMonthCount: data.breachedMonthCount,
+          totalMonthCount: data.totalMonthCount,
+          worstMonthLabel: data.worstMonthLabel,
+          worstMonthActualUsd: data.worstMonthActualUsd,
+          worstMonthShortfallPercent: data.worstMonthShortfallPercent,
+          worstMonthShortfallDollars: data.worstMonthShortfallDollars,
+          alertSignature: data.alertSignature,
+        },
+      });
+      webhookStatus = hookResult.status;
+      if (hookResult.status === 'failed') {
+        webhookError = hookResult.errorMessage || 'Webhook delivery failed.';
+      }
+    }
+
+    const emailOk = !wantsEmail || emailStatus === 'sent' || emailStatus === 'queued';
+    const webhookOk = !wantsSlack || webhookStatus === 'sent';
+    if (!emailOk && !webhookOk) {
+      res.status(400).json({
+        ok: false,
+        emailStatus,
+        webhookStatus,
+        error: webhookError || emailError || 'Could not deliver revenue threshold alert.',
+      });
+      return;
+    }
+
+    res.json({
+      ok: true,
+      emailStatus,
+      deliveredToEmail,
+      webhookStatus,
+      warnings: [emailError, webhookError].filter(Boolean),
+    });
+  });
+
   // Admin-only: Retry a failed buyer or seller admin alert email via Resend
   app.post('/api/broker/retry-lead-email', async (req, res) => {
     const authResult = await verifyAdminBearerToken(req);
@@ -3539,9 +3719,7 @@ async function startServer() {
     });
   });
 
-  const isProd = process.env.NODE_ENV === 'production';
-
-  if (!isProd) {
+  if (!IS_PRODUCTION) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true, hmr: false, ws: false },
@@ -3580,7 +3758,7 @@ async function startServer() {
       }
     });
   } else {
-    const distDir = path.resolve(__dirname, 'dist');
+    const distDir = DIST_DIR;
     app.use(
       express.static(distDir, {
         index: false,

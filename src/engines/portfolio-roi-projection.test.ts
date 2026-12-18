@@ -154,3 +154,65 @@ test('solvePortfolioIrrPct matches known exact textbook cash-flow IRR', () => {
   const irr = solvePortfolioIrrPct([-100, 20, 20, 20, 20, 120]);
   assert.ok(Math.abs(irr - 20.0) <= 0.2, `Expected ~20%, got ${irr}%`);
 });
+
+test('targetMonthlyGrossRevenueUsd simulates aggressive revenue growth with operating leverage and exact store reconciliation', () => {
+  const base = evaluatePortfolioRoiProjection(SAMPLE_LOCATIONS, SAMPLE_EQUIPMENT);
+  const aggressiveRevMonthly = Math.round(base.baselineMonthlyGrossRevenue * 1.5);
+  const simulated = evaluatePortfolioRoiProjection(SAMPLE_LOCATIONS, SAMPLE_EQUIPMENT, {
+    targetMonthlyGrossRevenueUsd: aggressiveRevMonthly,
+  });
+
+  assert.equal(simulated.targetScenarioActive, true);
+  assert.equal(simulated.year1GrossRevenue, aggressiveRevMonthly * 12);
+  assert.equal(simulated.year1MonthlyGrossRevenue, aggressiveRevMonthly);
+  assert.ok(simulated.targetRevenueLiftPct !== null && simulated.targetRevenueLiftPct > 45);
+  assert.ok(simulated.year1AggregateNoi > base.year1AggregateNoi);
+  assert.ok(simulated.year1NoiMarginPct > base.year1NoiMarginPct);
+  assert.ok(simulated.year1CashOnCashRoiPct > base.year1CashOnCashRoiPct);
+  assert.ok(simulated.terminalNetEquity > base.terminalNetEquity);
+
+  // Per-store revenues and NOIs reconcile exactly to portfolio totals
+  const summedRev = simulated.storeRows
+    .filter((r) => r.included)
+    .reduce((sum, r) => sum + r.projectedYear1Revenue, 0);
+  const summedNoi = simulated.storeRows
+    .filter((r) => r.included)
+    .reduce((sum, r) => sum + r.annualNoi, 0);
+  assert.equal(summedRev, simulated.year1GrossRevenue);
+  assert.equal(summedNoi, simulated.year1AggregateNoi);
+});
+
+test('targetMonthlyEbitdaUsd calibrates Year-1 NOI, DSCR, IRR, and respects contractual lease ceiling', () => {
+  const base = evaluatePortfolioRoiProjection(SAMPLE_LOCATIONS, SAMPLE_EQUIPMENT);
+  const targetRev = Math.round(base.baselineMonthlyGrossRevenue * 1.45);
+  const targetEbitda = Math.round(base.baselineMonthlyEbitda * 1.65);
+
+  const simulated = evaluatePortfolioRoiProjection(SAMPLE_LOCATIONS, SAMPLE_EQUIPMENT, {
+    targetMonthlyGrossRevenueUsd: targetRev,
+    targetMonthlyEbitdaUsd: targetEbitda,
+  });
+
+  assert.equal(simulated.targetScenarioActive, true);
+  assert.equal(simulated.year1AggregateNoi, targetEbitda * 12);
+  assert.equal(simulated.year1MonthlyNoi, targetEbitda);
+  assert.ok(simulated.year1Dscr !== null && base.year1Dscr !== null);
+  assert.ok(simulated.year1Dscr > base.year1Dscr);
+  assert.ok(simulated.estimatedIrrPct > base.estimatedIrrPct);
+
+  // Exact per-store reconciliation still holds
+  const summedNoi = simulated.storeRows
+    .filter((r) => r.included)
+    .reduce((sum, r) => sum + r.annualNoi, 0);
+  assert.equal(summedNoi, simulated.year1AggregateNoi);
+
+  // Requesting EBITDA above gross revenue minus rent clamps cleanly at maxAchievableMonthlyEbitda
+  const overCapped = evaluatePortfolioRoiProjection(SAMPLE_LOCATIONS, SAMPLE_EQUIPMENT, {
+    targetMonthlyEbitdaUsd: 2_000_000,
+  });
+  assert.equal(
+    overCapped.year1AggregateNoi,
+    overCapped.year1GrossRevenue - overCapped.year1AnnualRent
+  );
+  assert.ok(overCapped.year1OperatingExpenses >= overCapped.year1AnnualRent);
+});
+

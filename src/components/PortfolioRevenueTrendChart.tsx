@@ -27,6 +27,7 @@ import {
 import { buildPortfolioChartSignature } from '../engines/portfolio-dashboard-metrics';
 import type { EquipmentRecord, LocationRecord } from '../types/washbiz';
 import PortfolioDateRangePicker from './PortfolioDateRangePicker';
+import { createAnimatedChartDot } from './ui/AnimatedChartDot';
 
 type TrendMetricView = 'revenue' | 'rent';
 type TrendSeriesMode = 'historical' | 'projected';
@@ -713,12 +714,14 @@ export default function PortfolioRevenueTrendChart({
                     name={isRevenueView ? 'Projected Revenue' : 'Projected Rental Cost'}
                     stroke={isRevenueView ? '#10B981' : '#C8A661'}
                     strokeWidth={2.5}
-                    dot={{
+                    dot={createAnimatedChartDot({
+                      animationKey: `projected-${metricView}-${activeDateRange}`,
                       r: activeDateRange === 'all' ? 2.5 : 3.5,
                       fill: '#FFFFFF',
                       stroke: isRevenueView ? '#10B981' : '#C8A661',
                       strokeWidth: 2,
-                    }}
+                      baseDelayMs: 90,
+                    })}
                     activeDot={{
                       r: 5.5,
                       fill: isRevenueView ? '#047857' : '#9A742B',
@@ -806,12 +809,14 @@ export default function PortfolioRevenueTrendChart({
                     name={isRevenueView ? 'Monthly Revenue' : 'Monthly Rental Cost'}
                     stroke={isRevenueView ? '#2BB5B2' : '#C8A661'}
                     strokeWidth={2.5}
-                    dot={{
+                    dot={createAnimatedChartDot({
+                      animationKey: `historical-${metricView}-${activeDateRange}`,
                       r: activeDateRange === 'all' ? 2.5 : 3.5,
                       fill: '#FFFFFF',
                       stroke: isRevenueView ? '#2BB5B2' : '#C8A661',
                       strokeWidth: 2,
-                    }}
+                      baseDelayMs: 70,
+                    })}
                     activeDot={{
                       r: 5.5,
                       fill: isRevenueView ? '#0A1628' : '#9A742B',

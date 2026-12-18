@@ -534,7 +534,7 @@ export default function DueDiligencePage({
       </div>
 
       {/* Main printable root */}
-      <main className="due-diligence-print-root flex-1">
+      <main className="due-diligence-print-root flex-1 pb-24 lg:pb-0">
         {/* COHESIVE EXECUTIVE SUMMARY DOSSIER HEADER */}
         <section
           aria-labelledby="due-diligence-heading"
@@ -1190,7 +1190,7 @@ export default function DueDiligencePage({
                                 <div
                                   role="group"
                                   aria-label={`Inspection status for ${item.code} ${item.title}`}
-                                  className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-slate-100 p-1 self-start no-print"
+                                  className="grid w-full grid-cols-2 sm:w-auto sm:inline-flex shrink-0 items-center gap-1.5 sm:gap-1 rounded-lg bg-slate-100 p-1.5 sm:p-1 self-start no-print"
                                 >
                                   <button
                                     type="button"
@@ -1198,13 +1198,13 @@ export default function DueDiligencePage({
                                     onClick={() =>
                                       setItemStatus(item.id, isPassed ? 'unverified' : 'pass')
                                     }
-                                    className={`min-h-[34px] inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-bold transition whitespace-nowrap cursor-pointer ${
+                                    className={`min-h-[44px] sm:min-h-[36px] inline-flex items-center justify-center gap-1.5 rounded-md px-3 py-2 sm:py-1.5 text-xs font-bold transition whitespace-nowrap cursor-pointer ${
                                       isPassed
                                         ? 'bg-emerald-600 text-white shadow-xs'
                                         : 'text-slate-700 hover:bg-white hover:text-emerald-700'
                                     }`}
                                   >
-                                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                                    <CheckCircle2 className="h-4 w-4 sm:h-3.5 sm:w-3.5 shrink-0" />
                                     <span>Verified Clean</span>
                                   </button>
                                   <button
@@ -1213,7 +1213,7 @@ export default function DueDiligencePage({
                                     onClick={() =>
                                       setItemStatus(item.id, isFlagged ? 'unverified' : 'flagged')
                                     }
-                                    className={`min-h-[34px] inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-bold transition whitespace-nowrap cursor-pointer ${
+                                    className={`min-h-[44px] sm:min-h-[36px] inline-flex items-center justify-center gap-1.5 rounded-md px-3 py-2 sm:py-1.5 text-xs font-bold transition whitespace-nowrap cursor-pointer ${
                                       isFlagged
                                         ? isDealBreaker
                                           ? 'bg-rose-600 text-white shadow-xs'
@@ -1223,7 +1223,7 @@ export default function DueDiligencePage({
                                           : 'text-slate-700 hover:bg-white hover:text-amber-700'
                                     }`}
                                   >
-                                    <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                                    <AlertTriangle className="h-4 w-4 sm:h-3.5 sm:w-3.5 shrink-0" />
                                     <span>{isDealBreaker ? 'Deal-Breaker' : 'Flagged Risk'}</span>
                                   </button>
                                 </div>
@@ -1704,7 +1704,7 @@ export default function DueDiligencePage({
                   </a>
                   <button
                     type="button"
-                    onClick={() => onNavigate('/#the-laundromat-doctrine')}
+                    onClick={() => onNavigate('/doctrine')}
                     className="min-h-[40px] flex w-full items-center justify-between rounded-lg border border-slate-200 px-3.5 py-2 text-left text-xs font-bold text-[#0A1628] transition hover:border-[#0A1628] hover:bg-slate-50 cursor-pointer"
                   >
                     <span className="flex items-center gap-2">
@@ -1719,6 +1719,53 @@ export default function DueDiligencePage({
           </div>
         </section>
       </main>
+
+      {/* Sticky Mobile On-Site Field Walk Verdict & 1-Tap Action Bar */}
+      <div
+        data-testid="dd-mobile-field-bar"
+        className="lg:hidden fixed bottom-0 inset-x-0 z-40 border-t border-slate-700 bg-[#0A1628]/98 backdrop-blur-md text-white px-3.5 py-2.5 pb-[max(0.65rem,env(safe-area-inset-bottom))] shadow-2xl no-print"
+      >
+        <div className="mx-auto max-w-2xl flex items-center justify-between gap-2.5">
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5 text-[10px] font-mono uppercase tracking-wider text-slate-300">
+              <span>Risk {summary.riskScore}/100</span>
+              <span aria-hidden="true">&middot;</span>
+              <span className={summary.flaggedCount > 0 ? 'text-amber-300 font-bold' : 'text-emerald-300'}>
+                {summary.flaggedCount} Flag{summary.flaggedCount === 1 ? '' : 's'}
+              </span>
+            </div>
+            <div className="text-xs font-extrabold font-mono tabular-nums text-white truncate">
+              {summary.recommendedCapexDeduction > 0
+                ? `Retrade −${formatMoney(summary.recommendedCapexDeduction)}`
+                : `${summary.verifiedCount}/${summary.totalItems} Checked (${summary.completionPercent}%)`}
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              data-testid="dd-mobile-broker-btn"
+              onClick={() => setShowGrandStageModal(true)}
+              className="min-h-[44px] px-3 py-2 rounded-md border border-slate-600 bg-[#132542] text-white text-xs font-bold whitespace-nowrap cursor-pointer"
+            >
+              Broker Eyes
+            </button>
+            <button
+              type="button"
+              data-testid="dd-mobile-memo-btn"
+              onClick={() =>
+                openDealUnlockModal(
+                  '100-pt CLEANBI™ Dossier & Acquisition Memo',
+                  'acquisition_memo'
+                )
+              }
+              className="min-h-[44px] px-3.5 py-2 rounded-md bg-[#C8A661] text-[#0A1628] text-xs font-extrabold whitespace-nowrap cursor-pointer"
+            >
+              Unlock Memo
+            </button>
+          </div>
+        </div>
+      </div>
 
       <div className="no-print">
         <GlobalPublicFooter onNavigate={onNavigate} />

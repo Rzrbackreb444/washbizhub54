@@ -1,4 +1,5 @@
 import type { FreeGradeResult } from '../engines/cleanbi-free-grade';
+import type { DealSimulatorProInput } from '../engines/deal-simulator-pro';
 import type { CleanbiLiveLookupResponse } from '../types/cleanbi-live';
 import type { LatLngPoint } from '../lib/google-maps';
 
@@ -31,6 +32,14 @@ export interface ComparedStoreRecord {
   valuationLow: number;
   valuationMid: number;
   valuationHigh: number;
+  /** Optional Deal Simulator Pro underwriting financials for side-by-side deal comparison */
+  askingPrice?: number | null;
+  monthlyGrossRevenue?: number | null;
+  annualSde?: number | null;
+  sbaDscr?: number | null;
+  cashOnCashRoi?: number | null;
+  rentToRevenuePercent?: number | null;
+  simProSnapshot?: Partial<DealSimulatorProInput> | null;
   gradeResultSnapshot?: FreeGradeResult | null;
   liveLookupSnapshot?: CleanbiLiveLookupResponse | null;
 }
@@ -54,6 +63,13 @@ export interface ComparedStoreUpsertInput {
   valuationLow: number;
   valuationMid: number;
   valuationHigh: number;
+  askingPrice?: number | null;
+  monthlyGrossRevenue?: number | null;
+  annualSde?: number | null;
+  sbaDscr?: number | null;
+  cashOnCashRoi?: number | null;
+  rentToRevenuePercent?: number | null;
+  simProSnapshot?: Partial<DealSimulatorProInput> | null;
   gradeResultSnapshot?: FreeGradeResult | null;
   liveLookupSnapshot?: CleanbiLiveLookupResponse | null;
   analyzedAt?: number;
@@ -68,11 +84,24 @@ export type ComparisonMetricKey =
   | 'electricRateCentsKwh'
   | 'gasRateDollarsMcf'
   | 'monthlyUtilityBenchmark'
-  | 'valuationMid';
+  | 'valuationMid'
+  | 'askingPrice'
+  | 'monthlyGrossRevenue'
+  | 'annualSde'
+  | 'sbaDscr'
+  | 'cashOnCashRoi'
+  | 'rentToRevenuePercent';
 
 export interface ComparisonMetricWinner {
   winnerIds: string[];
   bestValue: number | null;
+}
+
+export interface OverallComparisonWinner {
+  winnerStoreId: string | null;
+  winCount: number;
+  totalScoredMetrics: number;
+  isTie: boolean;
 }
 
 export function normalizeStoreAddressKey(address: string): string {
@@ -204,6 +233,34 @@ export function upsertComparedStore(
     valuationLow: Math.max(0, Math.round(safeFinite(incoming.valuationLow, 0))),
     valuationMid: Math.max(0, Math.round(safeFinite(incoming.valuationMid, 0))),
     valuationHigh: Math.max(0, Math.round(safeFinite(incoming.valuationHigh, 0))),
+    askingPrice:
+      incoming.askingPrice !== undefined
+        ? safeNullableFinite(incoming.askingPrice)
+        : existing?.askingPrice ?? null,
+    monthlyGrossRevenue:
+      incoming.monthlyGrossRevenue !== undefined
+        ? safeNullableFinite(incoming.monthlyGrossRevenue)
+        : existing?.monthlyGrossRevenue ?? null,
+    annualSde:
+      incoming.annualSde !== undefined
+        ? safeNullableFinite(incoming.annualSde)
+        : existing?.annualSde ?? null,
+    sbaDscr:
+      incoming.sbaDscr !== undefined
+        ? safeNullableFinite(incoming.sbaDscr)
+        : existing?.sbaDscr ?? null,
+    cashOnCashRoi:
+      incoming.cashOnCashRoi !== undefined
+        ? safeNullableFinite(incoming.cashOnCashRoi)
+        : existing?.cashOnCashRoi ?? null,
+    rentToRevenuePercent:
+      incoming.rentToRevenuePercent !== undefined
+        ? safeNullableFinite(incoming.rentToRevenuePercent)
+        : existing?.rentToRevenuePercent ?? null,
+    simProSnapshot:
+      incoming.simProSnapshot !== undefined
+        ? incoming.simProSnapshot
+        : existing?.simProSnapshot ?? null,
     gradeResultSnapshot:
       incoming.gradeResultSnapshot !== undefined
         ? incoming.gradeResultSnapshot
@@ -343,6 +400,12 @@ export function computeComparisonWinners(
     gasRateDollarsMcf: 'min',
     monthlyUtilityBenchmark: 'min',
     valuationMid: 'max',
+    askingPrice: 'min',
+    monthlyGrossRevenue: 'max',
+    annualSde: 'max',
+    sbaDscr: 'max',
+    cashOnCashRoi: 'max',
+    rentToRevenuePercent: 'min',
   };
 
   const result = {} as Record<ComparisonMetricKey, ComparisonMetricWinner>;
@@ -379,4 +442,78 @@ export function computeComparisonWinners(
   });
 
   return result;
+}
+
+/**
+ * Tallies distinct metric wins across all compared stores to highlight the overall leader
+ * when at least 2 stores are stacked side by side.
+ */
+export function computeOverallComparisonWinner(
+  stores: readonly ComparedStoreRecord[],
+  winners: Record<ComparisonMetricKey, ComparisonMetricWinner>
+): OverallComparisonWinner {
+  if (stores.length < 2) {
+    return {
+      winnerStoreId: null,
+      winCount: 0,
+      totalScoredMetrics: 0,
+      isTie: false,
+    };
+  }
+
+  const counts = new Map<string, number>();
+  stores.forEach((s) => counts.set(s.id, 0));
+
+  let totalScoredMetrics = 0;
+  (Object.keys(winners) as ComparisonMetricKey[]).forEach((metric) => {
+    const entry = winners[metric];
+    if (!entry || entry.winnerIds.length === 0) return;
+    // Only count metrics where at least 2 stores had valid values
+    const validCount = stores.filter((s) => {
+      const val = s[metric];
+      return typeof val === 'number' && Number.isFinite(val);
+    }).length;
+    if (validCount < 2) return;
+
+    totalScoredMetrics += 1;
+    entry.winnerIds.forEach((id) => {
+      counts.set(id, (counts.get(id) ?? 0) + 1);
+    });
+  });
+
+  if (totalScoredMetrics === 0) {
+    return {
+      winnerStoreId: null,
+      winCount: 0,
+      totalScoredMetrics: 0,
+      isTie: false,
+    };
+  }
+
+  let bestScore = -1;
+  let leaders: string[] = [];
+  counts.forEach((score, id) => {
+    if (score > bestScore) {
+      bestScore = score;
+      leaders = [id];
+    } else if (score === bestScore) {
+      leaders.push(id);
+    }
+  });
+
+  if (bestScore <= 0) {
+    return {
+      winnerStoreId: null,
+      winCount: 0,
+      totalScoredMetrics,
+      isTie: false,
+    };
+  }
+
+  return {
+    winnerStoreId: leaders.length === 1 ? leaders[0] : null,
+    winCount: bestScore,
+    totalScoredMetrics,
+    isTie: leaders.length > 1,
+  };
 }

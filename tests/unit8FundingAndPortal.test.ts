@@ -250,7 +250,7 @@ test('POST /api/stripe/portal enforces 401 auth guard, 503 unconfigured, 400 mis
   });
 });
 
-test('GET /aadvantage-equipment and /aadvantage-equipment/ return HTTP 301 to /funding', async () => {
+test('GET /aadvantage-equipment and /aadvantage-equipment/ return HTTP 301 to /equipment', async () => {
   const app = express();
   app.use(createLegacyRedirectMiddleware());
   app.use((_req, res) => res.status(200).send('SPA fallback'));
@@ -259,7 +259,7 @@ test('GET /aadvantage-equipment and /aadvantage-equipment/ return HTTP 301 to /f
     for (const path of ['/aadvantage-equipment', '/aadvantage-equipment/']) {
       const resp = await fetch(`${baseUrl}${path}`, { redirect: 'manual' });
       assert.equal(resp.status, 301, `Expected 301 for ${path}`);
-      assert.equal(resp.headers.get('location'), '/funding');
+      assert.equal(resp.headers.get('location'), '/equipment');
     }
   });
 });

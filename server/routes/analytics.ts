@@ -5,7 +5,7 @@ import {
   readPublicMetricCountFromFirestore,
   recordSiteVisitInFirestore,
 } from '../firestore-rest.ts';
-import { getDatasetTelemetry } from '../../src/lib/platform-telemetry.ts';
+import { getDatasetTelemetry } from '../../src/lib/dataset-telemetry.ts';
 import {
   getActiveLeadRoutingSettings,
   setActiveLeadRoutingSettings,

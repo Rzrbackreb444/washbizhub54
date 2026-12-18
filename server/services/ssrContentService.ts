@@ -1306,33 +1306,60 @@ export function buildSsrBodyHtml(
 </article>`);
     case '/doctrine':
       return renderSiteShell(`
-<article style="max-width:960px;margin:0 auto;padding:32px 20px;font-family:system-ui,sans-serif;color:#0F172A;">
+<article style="max-width:960px;margin:0 auto;padding:32px 20px;font-family:system-ui,sans-serif;color:#E2E8F0;">
   <h1>The Laundromat Doctrine: How to Buy, Build, Run, and Sell a Profitable Laundromat</h1>
-  <p>Explore the 25-chapter Revised and Expanded Edition by Nicholas Kremers with Lawrence &ldquo;Laundromat Larry&rdquo; Larsen: interactive CLEANBI™ 0-100 scoring rubric, lease red-flag checker, 12 Commandments, and 100-Day Launch Plan.</p>
+  <p>Explore the 25-chapter Revised and Expanded Edition by Nicholas Kremers with Lawrence &ldquo;Laundromat Larry&rdquo; Larsen: an operator-grade acquisition playbook covering location underwriting, commercial lease traps, water-bill revenue verification, equipment mix engineering, SBA 7(a) debt structuring, and multi-store exit readiness.</p>
+  <h2>What First-Time Buyers &amp; Multi-Store Operators Learn</h2>
   <ul>
-    <li><a href="/templates">Lender-Ready Workbooks ($39–$99 Operator Vault)</a></li>
-    <li><a href="/deal-analyzer">Deal Simulator Pro (SBA 7(a) 1.25x DSCR)</a></li>
-    <li><a href="/about">About WashBizHub &amp; Three Generations on the Laundromat Floor</a></li>
+    <li><strong>CLEANBI™ 0–100 Location Scoring:</strong> Evaluate renter density, household income bands, parking ratios, visibility, and local competition before signing a Letter of Intent (LOI).</li>
+    <li><strong>Commercial Lease Red-Flag Defense:</strong> Negotiate 10–20 year terms with renewal options, exclusivity clauses, CAM pass-through caps, and clean assignment rights so lenders approve financing and future buyers pay top multiples.</li>
+    <li><strong>Forensic Water-Bill &amp; Utility Verification:</strong> Cross-check seller P&amp;L revenue claims against municipal water gallons, sewer charges, natural gas rates, and electric tariffs to catch inflated cash claims early.</li>
+    <li><strong>12 Commandments &amp; 100-Day Launch Plan:</strong> Execute weekly KPI dashboards, preventive maintenance cycles, wash-dry-fold expansion, and exit-ready books from day one.</li>
+  </ul>
+  <h2>Continue Your Underwriting Workflow</h2>
+  <ul>
+    <li><a href="/templates" style="color:#E5C989;">Lender-Ready Workbooks ($39–$99 Operator Vault)</a></li>
+    <li><a href="/deal-analyzer" style="color:#E5C989;">Deal Simulator Pro (SBA 7(a) 1.25x DSCR)</a></li>
+    <li><a href="/due-diligence" style="color:#E5C989;">19-Point On-Site Due Diligence &amp; CapEx Retrade Auditor</a></li>
+    <li><a href="/about" style="color:#E5C989;">About WashBizHub &amp; Three Generations on the Laundromat Floor</a></li>
   </ul>
 </article>`);
     case '/equipment':
       return renderSiteShell(`
-<article style="max-width:960px;margin:0 auto;padding:32px 20px;font-family:system-ui,sans-serif;color:#0F172A;">
+<article style="max-width:960px;margin:0 auto;padding:32px 20px;font-family:system-ui,sans-serif;color:#E2E8F0;">
   <h1>Plan an Equipment Retool &amp; Price Your Commercial Laundry Fleet</h1>
-  <p>Configure a Dexter Laundry, Continental Girbau, LG Commercial, or B&amp;C Technologies commercial laundromat retool with estimated New, Refurbished, and Used planning prices, monthly financing payments, dryer balance checks, and Section 179 tax savings via Official Partner AAdvantage Laundry Systems.</p>
+  <p>Configure a Dexter Laundry, Continental Girbau, LG Commercial, or B&amp;C Technologies commercial laundromat retool with transparent New, Refurbished, and Used planning prices, monthly commercial financing payments, dryer-to-washer balance checks, and Section 179 bonus depreciation tax savings via Official Partner AAdvantage Laundry Systems.</p>
+  <h2>Core Equipment Planning &amp; Sizing Benchmarks</h2>
   <ul>
-    <li><a href="/funding">SBA 7(a) &amp; Commercial Equipment Financing Desk</a></li>
-    <li><a href="/deal-analyzer">Model Your Retool Note in Deal Simulator Pro</a></li>
-    <li><a href="/equipment/compare/speed-queen-vs-maytag-commercial">Speed Queen vs. Maytag Commercial Comparison Guide</a></li>
+    <li><strong>High-Spin Washer-Extractors (20 lb to 100 lb):</strong> Balance small, medium, and mega-capacity cylinders to maximize vend price per turn while cutting hot-water and gas drying costs with 200G–400G extraction.</li>
+    <li><strong>Stack Dryer Capacity Ratio:</strong> Maintain a 1.15x to 1.35x drying pocket-to-washer ratio so weekend peak bottlenecks never stall customer turns or suppress store gross revenue.</li>
+    <li><strong>Financing, Payback &amp; Section 179 Planning:</strong> Stress-test 60- to 84-month manufacturer equipment notes against projected vend-price lifts and utility savings before locking in a distributor order.</li>
+    <li><strong>Direct Distributor Sizing &amp; Parts Support:</strong> Request a turnkey store layout and official commercial quote, or source OEM repair kits for existing floors.</li>
+  </ul>
+  <h2>Connected Equipment &amp; Acquisition Tools</h2>
+  <ul>
+    <li><a href="/funding" style="color:#E5C989;">SBA 7(a) &amp; Commercial Equipment Financing Desk</a></li>
+    <li><a href="/deal-analyzer" style="color:#E5C989;">Model Your Retool Note in Deal Simulator Pro</a></li>
+    <li><a href="/equipment/compare/speed-queen-vs-maytag-commercial" style="color:#E5C989;">Speed Queen vs. Maytag Commercial Comparison Guide</a></li>
+    <li><a href="/store" style="color:#E5C989;">WashBizHub Operator Superstore &amp; OEM Repair Kits</a></li>
   </ul>
 </article>`);
     case '/about':
       return renderSiteShell(`
 <article style="max-width:960px;margin:0 auto;padding:32px 20px;font-family:system-ui,sans-serif;color:#0F172A;">
   <h1>Three Generations on the Laundromat Floor</h1>
-  <p>WashBizHub was built by Nicholas Kremers and a three-generation laundromat operator family—spanning bare-concrete buildouts, hands-on equipment rebuilds, and institutional SBA underwriting—endorsed by Lawrence &ldquo;Laundromat Larry&rdquo; Larsen. Brokerage and exit advisory is handled personally by Nick Kremers as an independently contracted broker with Grand Stage Exits.</p>
+  <p>WashBizHub was built by Nicholas Kremers and a three-generation laundromat operator family—spanning bare-concrete buildouts, hands-on Dexter and Huebsch equipment rebuilds, water-bill forensic audits, and institutional SBA 7(a) acquisition underwriting—endorsed by Lawrence &ldquo;Laundromat Larry&rdquo; Larsen. Brokerage and exit advisory is handled personally by Nick Kremers as an independently contracted broker with Grand Stage Exits.</p>
+  <h2>Why First-Time Buyers &amp; Multi-Store Operators Trust WashBizHub</h2>
+  <p>Most small-business acquisitions fail during the first ninety days because buyers trust unverified broker spreadsheets instead of checking real municipal water bills, commercial lease assignment traps, and local demographic saturation. WashBizHub replaces guesswork with verifiable data: Census ACS renter density, live EIA commercial electric and natural gas tariffs, 1.5-mile competitor mapping, and deterministic SBA Debt Service Coverage Ratio (DSCR) stress testing.</p>
+  <h2>Our Core Advisory &amp; Underwriting Standards</h2>
+  <ul>
+    <li><strong>CLEANBI&trade; Location Intelligence:</strong> Every store address is graded on a transparent 0&ndash;100 viability scale across demographics, competition, lease terms, equipment age, and utility load.</li>
+    <li><strong>Forensic Water &amp; Utility Verification:</strong> Cross-check claimed gross revenue against metered gallons per turn so buyers never overpay for inflated cash projections.</li>
+    <li><strong>Confidential Exit &amp; Buyer Representation:</strong> Direct introductions to SBA 7(a) lenders, national commercial laundry distributors, and vetted laundromat buyers nationwide.</li>
+  </ul>
   <ul>
     <li><a href="/sell-your-laundromat">Confidential Laundromat Seller Valuation &amp; Exit Intake</a></li>
+    <li><a href="/buyers">Buyer Mandate &amp; Off-Market Deal Intake</a></li>
     <li><a href="/doctrine">The Laundromat Doctrine (25-Chapter Field Manual)</a></li>
     <li><a href="/contact">Contact WashBizHub Advisory Desk</a></li>
   </ul>

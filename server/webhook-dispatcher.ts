@@ -231,6 +231,90 @@ export async function validateWebhookUrlWithDns(
   }
 }
 
+export function isSlackWebhookHostname(hostname: string): boolean {
+  const host = hostname.trim().toLowerCase();
+  return (
+    host === 'hooks.slack.com' ||
+    host.endsWith('.hooks.slack.com') ||
+    host === 'hooks.gov.slack.com'
+  );
+}
+
+export function buildWebhookRequestBody(params: {
+  hostname: string;
+  eventType: string;
+  payload: Record<string, unknown>;
+  sentAt?: string;
+}): Record<string, unknown> {
+  const sentAt = params.sentAt ?? new Date().toISOString();
+
+  if (params.eventType === 'revenue_threshold_alert' && isSlackWebhookHostname(params.hostname)) {
+    const severity = String(params.payload.severity ?? 'warning').toUpperCase();
+    const worstMonthLabel = String(params.payload.worstMonthLabel ?? 'Recent period');
+    const targetUsd = Number(params.payload.targetMonthlyRevenueUsd ?? 0);
+    const floorUsd = Number(params.payload.thresholdFloorUsd ?? 0);
+    const actualUsd = Number(params.payload.worstMonthActualUsd ?? 0);
+    const shortfallPct = Number(params.payload.worstMonthShortfallPercent ?? 0);
+    const shortfallUsd = Number(params.payload.worstMonthShortfallDollars ?? 0);
+    const breachedCount = Number(params.payload.breachedMonthCount ?? 0);
+    const totalCount = Number(params.payload.totalMonthCount ?? 0);
+    const storeCount = Number(params.payload.storeCount ?? 1);
+    const rangeLabel = String(params.payload.rangeLabel ?? 'Trailing 12M');
+
+    const fmtUsd = (n: number) => `$${Math.round(Number.isFinite(n) ? n : 0).toLocaleString('en-US')}`;
+    const summaryText = `[WashBizHub ${severity}] Monthly gross revenue dropped ${shortfallPct.toFixed(1)}% below target in ${worstMonthLabel} (${fmtUsd(actualUsd)} actual vs. ${fmtUsd(targetUsd)}/mo target).`;
+
+    return {
+      text: summaryText,
+      blocks: [
+        {
+          type: 'header',
+          text: {
+            type: 'plain_text',
+            text: `WashBizHub Revenue Target Alert (${severity})`,
+            emoji: false,
+          },
+        },
+        {
+          type: 'section',
+          text: {
+            type: 'mrkdwn',
+            text: `*${breachedCount} of ${totalCount} months* in *${rangeLabel}* fell more than 10% below your operator target across *${storeCount} store${storeCount === 1 ? '' : 's'}*.`,
+          },
+        },
+        {
+          type: 'section',
+          fields: [
+            { type: 'mrkdwn', text: `*Monthly Target:*\n${fmtUsd(targetUsd)}/mo` },
+            { type: 'mrkdwn', text: `*-10% Alert Floor:*\n${fmtUsd(floorUsd)}/mo` },
+            {
+              type: 'mrkdwn',
+              text: `*Deepest Shortfall (${worstMonthLabel}):*\n${fmtUsd(actualUsd)} (-${shortfallPct.toFixed(1)}%)`,
+            },
+            { type: 'mrkdwn', text: `*Dollar Gap:*\n-${fmtUsd(shortfallUsd)}` },
+          ],
+        },
+        {
+          type: 'context',
+          elements: [
+            {
+              type: 'mrkdwn',
+              text: `WashBizHub Portfolio Analytics · Sent ${sentAt}`,
+            },
+          ],
+        },
+      ],
+    };
+  }
+
+  return {
+    source: 'WashBizHub',
+    event: params.eventType,
+    sentAt,
+    data: params.payload,
+  };
+}
+
 export async function dispatchCustomWebhook(params: {
   url: string;
   eventType:
@@ -242,7 +326,8 @@ export async function dispatchCustomWebhook(params: {
     | 'checkout_started'
     | 'purchase_completed'
     | 'abandoned_cart'
-    | 'nda_signed';
+    | 'nda_signed'
+    | 'revenue_threshold_alert';
   payload: Record<string, unknown>;
 }): Promise<WebhookDispatchResult> {
   if (!params.url.trim()) {
@@ -258,6 +343,11 @@ export async function dispatchCustomWebhook(params: {
   }
 
   const parsed = new URL(validation.normalizedUrl);
+  const requestBody = buildWebhookRequestBody({
+    hostname: parsed.hostname,
+    eventType: params.eventType,
+    payload: params.payload,
+  });
 
   try {
     const resp = await fetch(validation.normalizedUrl, {
@@ -269,12 +359,7 @@ export async function dispatchCustomWebhook(params: {
         'User-Agent': 'WashBizHub-Webhook/1.0',
         'X-WashBizHub-Event': params.eventType,
       },
-      body: JSON.stringify({
-        source: 'WashBizHub',
-        event: params.eventType,
-        sentAt: new Date().toISOString(),
-        data: params.payload,
-      }),
+      body: JSON.stringify(requestBody),
     });
 
     if (!resp.ok) {

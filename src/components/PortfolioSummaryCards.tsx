@@ -32,6 +32,7 @@ import AnimatedCounter, {
   useKpiRefreshPulse,
   type FinancialCounterNotation,
 } from './ui/AnimatedCounter';
+import { createAnimatedChartDot } from './ui/AnimatedChartDot';
 import type { EquipmentRecord, LocationRecord } from '../types/washbiz';
 
 export interface PortfolioSummaryCardsProps {
@@ -661,12 +662,14 @@ export default function PortfolioSummaryCards({
                     stroke="#B8903D"
                     strokeWidth={2.5}
                     fill={`url(#portfolioValueFill-${gradientId})`}
-                    dot={{
+                    dot={createAnimatedChartDot({
+                      animationKey: `portfolio-value-${dateRange}`,
                       r: dateRange === 'all' ? 2.5 : 3.5,
                       fill: '#FFFFFF',
                       stroke: '#B8903D',
                       strokeWidth: 2,
-                    }}
+                      baseDelayMs: 75,
+                    })}
                     activeDot={{
                       r: 5.5,
                       fill: '#0A1628',

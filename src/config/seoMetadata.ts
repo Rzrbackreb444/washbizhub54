@@ -755,7 +755,7 @@ export function buildStateMarketSeo(state: {
       titleCandidates.find((candidate) => candidate.length <= SEO_TITLE_MAX_LENGTH) ?? titleCandidates[2]
     ),
     description: clampMetaDescription(
-      `2026 ${state.name} (${state.abbr}) laundromat benchmarks: ${state.laundromatCount} stores, ${state.avgSalePrice} avg sale price, ${state.avgRevenue} revenue, and ${state.demographics.renterPercentage} renters.`
+      `2026 ${state.name} (${state.abbr}) laundromat market data: ${state.laundromatCount} stores, ${state.avgSalePrice} avg sale price, ${state.avgRevenue} annual revenue, ${state.demographics.renterPercentage} renters, and SBA 7(a) multiples.`
     ),
   };
 }

@@ -21,7 +21,8 @@ export type EmailTemplateKey =
   | 'grand_stage_exits_seller_receipt'
   | 'team_otp_login'
   | 'bov_client_report'
-  | 'custom_broker_outreach';
+  | 'custom_broker_outreach'
+  | 'revenue_threshold_alert';
 
 export interface EmailLogRecord {
   id: string;

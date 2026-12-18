@@ -29,6 +29,7 @@ import {
 } from '../engines/portfolio-analytics';
 import { buildPortfolioChartSignature } from '../engines/portfolio-dashboard-metrics';
 import type { EquipmentRecord, LocationRecord } from '../types/washbiz';
+import { createAnimatedChartDot } from './ui/AnimatedChartDot';
 
 export interface PortfolioRevenueForecastChartProps {
   locations?: LocationRecord[];
@@ -757,7 +758,18 @@ export default function PortfolioRevenueForecastChart({
                           stroke="#10B981"
                           strokeWidth={scenarioFocus === 'upside' ? 2.75 : 2}
                           fill={`url(#upsideFill-${gradientId})`}
-                          dot={granularity === 'quarterly' ? { r: 3, fill: '#FFFFFF', stroke: '#10B981', strokeWidth: 2 } : false}
+                          dot={
+                            granularity === 'quarterly'
+                              ? createAnimatedChartDot({
+                                  animationKey: `forecast-upside-${granularity}-${scenarioFocus}`,
+                                  r: 3,
+                                  fill: '#FFFFFF',
+                                  stroke: '#10B981',
+                                  strokeWidth: 2,
+                                  baseDelayMs: 90,
+                                })
+                              : false
+                          }
                           activeDot={{ r: 5, fill: '#0A1628', stroke: '#10B981', strokeWidth: 2 }}
                           isAnimationActive={true}
                           animationDuration={500}
@@ -771,7 +783,18 @@ export default function PortfolioRevenueForecastChart({
                           stroke="#2BB5B2"
                           strokeWidth={scenarioFocus === 'base' || scenarioFocus === 'all' ? 2.75 : 2}
                           fill={`url(#baseFill-${gradientId})`}
-                          dot={granularity === 'quarterly' ? { r: 3.5, fill: '#FFFFFF', stroke: '#2BB5B2', strokeWidth: 2 } : false}
+                          dot={
+                            granularity === 'quarterly'
+                              ? createAnimatedChartDot({
+                                  animationKey: `forecast-base-${granularity}-${scenarioFocus}`,
+                                  r: 3.5,
+                                  fill: '#FFFFFF',
+                                  stroke: '#2BB5B2',
+                                  strokeWidth: 2,
+                                  baseDelayMs: 65,
+                                })
+                              : false
+                          }
                           activeDot={{ r: 5.5, fill: '#0A1628', stroke: '#2BB5B2', strokeWidth: 2 }}
                           isAnimationActive={true}
                           animationDuration={500}
@@ -785,7 +808,18 @@ export default function PortfolioRevenueForecastChart({
                           stroke="#64748B"
                           strokeWidth={scenarioFocus === 'conservative' ? 2.5 : 1.75}
                           strokeDasharray="5 4"
-                          dot={granularity === 'quarterly' ? { r: 2.5, fill: '#FFFFFF', stroke: '#64748B', strokeWidth: 1.5 } : false}
+                          dot={
+                            granularity === 'quarterly'
+                              ? createAnimatedChartDot({
+                                  animationKey: `forecast-cons-${granularity}-${scenarioFocus}`,
+                                  r: 2.5,
+                                  fill: '#FFFFFF',
+                                  stroke: '#64748B',
+                                  strokeWidth: 1.5,
+                                  baseDelayMs: 115,
+                                })
+                              : false
+                          }
                           activeDot={{ r: 4.5, fill: '#0A1628', stroke: '#64748B', strokeWidth: 2 }}
                           isAnimationActive={true}
                           animationDuration={500}
@@ -802,7 +836,18 @@ export default function PortfolioRevenueForecastChart({
                       stroke="#C8A661"
                       strokeWidth={2}
                       strokeDasharray="4 4"
-                      dot={granularity === 'annual' ? { r: 3.5, fill: '#FFFFFF', stroke: '#C8A661', strokeWidth: 2 } : false}
+                      dot={
+                        granularity === 'annual'
+                          ? createAnimatedChartDot({
+                              animationKey: `forecast-rent-${granularity}-${scenarioFocus}`,
+                              r: 3.5,
+                              fill: '#FFFFFF',
+                              stroke: '#C8A661',
+                              strokeWidth: 2,
+                              baseDelayMs: 110,
+                            })
+                          : false
+                      }
                       activeDot={{ r: 4.5, fill: '#0A1628', stroke: '#C8A661', strokeWidth: 2 }}
                       isAnimationActive={true}
                       animationDuration={500}

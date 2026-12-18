@@ -137,6 +137,9 @@ const RevenueToRentEfficiencyChart = lazyWithRetry(
 const PortfolioRevenueTrendChart = lazyWithRetry(
   () => import('../../components/PortfolioRevenueTrendChart')
 );
+const PortfolioMonthlyGrossRevenueComparisonChart = lazyWithRetry(
+  () => import('../../components/PortfolioMonthlyGrossRevenueComparisonChart')
+);
 const PortfolioRevenueRentCoverageChart = lazyWithRetry(
   () => import('../../components/PortfolioRevenueRentCoverageChart')
 );
@@ -152,6 +155,7 @@ import PerformanceScoreSparkline from '../../components/PerformanceScoreSparklin
 import { computeCleanbiScoreBreakdown } from '../../engines/cleanbi-scoring-breakdown';
 import {
   buildMaintenanceHealthReport,
+  buildMyStoresKpiMonthlySparklines,
   buildPortfolioSummaryMetrics,
   DEFAULT_SERVICE_INTERVAL_HOURS,
   resolveEquipmentServiceIntervalHours,
@@ -192,6 +196,7 @@ import {
 import MachineQrCodeModal from '../../components/MachineQrCodeModal';
 import LiveQrScannerModal from '../../components/diagnostics/LiveQrScannerModal';
 import AnimatedCounter, { useKpiRefreshPulse } from '../../components/ui/AnimatedCounter';
+import KpiMonthlyGrowthSparkline from '../../components/ui/KpiMonthlyGrowthSparkline';
 import type { SavedBrokerDossier } from '../../types/deal-dossier';
 import LocationStatusLegend, { LocationStatusBadge } from '../../components/LocationStatusLegend';
 import { useActiveDeal } from '../../context/ActiveDealContext';
@@ -626,6 +631,14 @@ export default function BrokerWorkspaceApp({
   const portfolioMaintenanceReport = useMemo(
     () => buildMaintenanceHealthReport(filteredLocations, chartEquipment, 'all'),
     [filteredLocations, chartEquipment]
+  );
+
+  const myStoresKpiSparklines = useMemo(
+    () =>
+      buildMyStoresKpiMonthlySparklines(filteredLocations, filteredEquipment, {
+        dateRange: portfolioDateRange,
+      }),
+    [filteredLocations, filteredEquipment, portfolioDateRange]
   );
 
   const portfolioLeaseSummary = useMemo(
@@ -1972,7 +1985,7 @@ export default function BrokerWorkspaceApp({
                   </div>
                 )}
 
-                {/* KPI Summary Strip (Reflects Real-Time Filtered Metrics with Smooth Slide-Up Entry & Number Morph Transitions) */}
+                {/* KPI Summary Strip (Reflects Real-Time Filtered Metrics with Smooth Slide-Up Entry, Number Morphs & Monthly Growth Sparklines) */}
                 <section
                   aria-label="Store portfolio metrics"
                   data-testid="my-stores-kpi-strip"
@@ -1993,12 +2006,18 @@ export default function BrokerWorkspaceApp({
                         </span>
                       )}
                     </div>
-                    <div className="mt-2 text-2xl font-semibold font-mono tabular-nums text-[#0A1628]">
-                      <AnimatedCounter
-                        value={metrics.locationCount}
-                        transitionKey={`${portfolioDateRange}:${metrics.locationCount}:${metrics.equipmentCount}:${metrics.serviceNeeded}:${metrics.totalRent}`}
-                        highlightDelta={true}
-                        morphDigits={true}
+                    <div className="mt-2 flex items-end justify-between gap-3">
+                      <div className="text-2xl font-semibold font-mono tabular-nums text-[#0A1628] leading-none">
+                        <AnimatedCounter
+                          value={metrics.locationCount}
+                          transitionKey={`${portfolioDateRange}:${metrics.locationCount}:${metrics.equipmentCount}:${metrics.serviceNeeded}:${metrics.totalRent}`}
+                          highlightDelta={true}
+                          morphDigits={true}
+                        />
+                      </div>
+                      <KpiMonthlyGrowthSparkline
+                        data={myStoresKpiSparklines.locations}
+                        transitionKey={`${portfolioDateRange}:${metrics.locationCount}`}
                       />
                     </div>
                   </div>
@@ -2017,12 +2036,18 @@ export default function BrokerWorkspaceApp({
                         </span>
                       )}
                     </div>
-                    <div className="mt-2 text-2xl font-semibold font-mono tabular-nums text-[#0A1628]">
-                      <AnimatedCounter
-                        value={metrics.equipmentCount}
-                        transitionKey={`${portfolioDateRange}:${metrics.locationCount}:${metrics.equipmentCount}:${metrics.serviceNeeded}:${metrics.totalRent}`}
-                        highlightDelta={true}
-                        morphDigits={true}
+                    <div className="mt-2 flex items-end justify-between gap-3">
+                      <div className="text-2xl font-semibold font-mono tabular-nums text-[#0A1628] leading-none">
+                        <AnimatedCounter
+                          value={metrics.equipmentCount}
+                          transitionKey={`${portfolioDateRange}:${metrics.locationCount}:${metrics.equipmentCount}:${metrics.serviceNeeded}:${metrics.totalRent}`}
+                          highlightDelta={true}
+                          morphDigits={true}
+                        />
+                      </div>
+                      <KpiMonthlyGrowthSparkline
+                        data={myStoresKpiSparklines.machines}
+                        transitionKey={`${portfolioDateRange}:${metrics.equipmentCount}`}
                       />
                     </div>
                   </div>
@@ -2038,18 +2063,24 @@ export default function BrokerWorkspaceApp({
                         </span>
                       )}
                     </div>
-                    <div
-                      className={`mt-2 text-2xl font-semibold font-mono tabular-nums transition-colors duration-200 ${
-                        metrics.serviceNeeded > 0 || portfolioMaintenanceReport.overdueIntervalCount > 0
-                          ? 'text-amber-700'
-                          : 'text-[#0A1628]'
-                      }`}
-                    >
-                      <AnimatedCounter
-                        value={metrics.serviceNeeded}
-                        transitionKey={`${portfolioDateRange}:${metrics.locationCount}:${metrics.equipmentCount}:${metrics.serviceNeeded}:${metrics.totalRent}`}
-                        highlightDelta={true}
-                        morphDigits={true}
+                    <div className="mt-2 flex items-end justify-between gap-3">
+                      <div
+                        className={`text-2xl font-semibold font-mono tabular-nums leading-none transition-colors duration-200 ${
+                          metrics.serviceNeeded > 0 || portfolioMaintenanceReport.overdueIntervalCount > 0
+                            ? 'text-amber-700'
+                            : 'text-[#0A1628]'
+                        }`}
+                      >
+                        <AnimatedCounter
+                          value={metrics.serviceNeeded}
+                          transitionKey={`${portfolioDateRange}:${metrics.locationCount}:${metrics.equipmentCount}:${metrics.serviceNeeded}:${metrics.totalRent}`}
+                          highlightDelta={true}
+                          morphDigits={true}
+                        />
+                      </div>
+                      <KpiMonthlyGrowthSparkline
+                        data={myStoresKpiSparklines.service}
+                        transitionKey={`${portfolioDateRange}:${metrics.serviceNeeded}`}
                       />
                     </div>
                   </div>
@@ -2066,13 +2097,20 @@ export default function BrokerWorkspaceApp({
                           </span>
                         )}
                     </div>
-                    <div className="mt-2 text-2xl font-semibold font-mono tabular-nums text-[#C8A661]">
-                      <AnimatedCounter
-                        value={metrics.totalRent}
-                        formatter={formatCurrency}
-                        transitionKey={`${portfolioDateRange}:${metrics.locationCount}:${metrics.equipmentCount}:${metrics.serviceNeeded}:${metrics.totalRent}`}
-                        highlightDelta={true}
-                        morphDigits={true}
+                    <div className="mt-2 flex items-end justify-between gap-3">
+                      <div className="text-2xl font-semibold font-mono tabular-nums text-[#C8A661] leading-none min-w-0 truncate">
+                        <AnimatedCounter
+                          value={metrics.totalRent}
+                          formatter={formatCurrency}
+                          transitionKey={`${portfolioDateRange}:${metrics.locationCount}:${metrics.equipmentCount}:${metrics.serviceNeeded}:${metrics.totalRent}`}
+                          highlightDelta={true}
+                          morphDigits={true}
+                        />
+                      </div>
+                      <KpiMonthlyGrowthSparkline
+                        data={myStoresKpiSparklines.lease}
+                        formatValue={formatCurrency}
+                        transitionKey={`${portfolioDateRange}:${metrics.totalRent}`}
                       />
                     </div>
                     {portfolioLeaseSummary.alertCount > 0 ? (
@@ -2301,6 +2339,23 @@ export default function BrokerWorkspaceApp({
                   onResetFilters={resetPortfolioFilters}
                   dateRange={portfolioDateRange}
                   onDateRangeChange={setPortfolioDateRange}
+                />
+
+                <PortfolioMonthlyGrossRevenueComparisonChart
+                  locations={filteredLocations}
+                  equipment={chartEquipment}
+                  totalLocationsCount={locations.length}
+                  isFiltered={dashboardState.isFiltered}
+                  onResetFilters={resetPortfolioFilters}
+                  dateRange={portfolioDateRange}
+                  onDateRangeChange={setPortfolioDateRange}
+                  operatorTargetMonthlyRevenue={roiAssumptions.targetMonthlyGrossRevenueUsd}
+                  onChangeOperatorTargetMonthlyRevenue={(nextTarget) =>
+                    setRoiAssumptions((prev) => ({
+                      ...prev,
+                      targetMonthlyGrossRevenueUsd: nextTarget,
+                    }))
+                  }
                 />
 
                 <PortfolioRevenueRentCoverageChart

@@ -4,6 +4,8 @@ import {
   ArrowRight,
   CheckCircle2,
   Eye,
+  FileSpreadsheet,
+  FileText,
   Landmark,
   Loader2,
   Wrench,
@@ -272,12 +274,50 @@ export default function ContextualDealActionBar({
               setSubmittedLeadId(null);
               setDrawerOpen(true);
             }}
-            className="w-full min-h-[42px] px-3.5 py-2 rounded-md bg-[#C8A661] hover:bg-[#d8b873] text-[#0A1628] text-xs font-extrabold inline-flex items-center justify-center gap-1.5 transition-colors"
+            className="w-full min-h-[42px] px-3.5 py-2 rounded-md bg-[#C8A661] hover:bg-[#d8b873] text-[#0A1628] text-xs font-extrabold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
           >
             <span>Request Broker Deal Review</span>
             <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
           </button>
         </article>
+      </div>
+
+      {/* Tighter Paid Conversion Strip: Acquisition Memo / Operator Pro / Excel Workbooks */}
+      <div
+        data-testid="next-move-upgrade-strip"
+        className="rounded-lg bg-[#0F1E36] border border-[#2BB5B2]/35 px-4 py-3 flex flex-col lg:flex-row lg:items-center justify-between gap-3"
+      >
+        <div className="min-w-0 space-y-0.5">
+          <div className="text-[11px] font-mono uppercase tracking-wider font-bold text-[#2BB5B2]">
+            First-Time Buyer Fast Track · Lender-Ready Deliverables
+          </div>
+          <p className="text-xs text-slate-200 leading-relaxed">
+            Turn this free underwriting run into a{' '}
+            <strong className="text-white">100-pt Acquisition Memo ($129)</strong>, unlock unlimited
+            grades with <strong className="text-[#E5C989]">Operator Pro</strong>, or grab editable
+            SBA Excel models.
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            data-testid="next-move-upgrade-memo-btn"
+            onClick={() => onNavigate('/pricing#acquisition-memo')}
+            className="min-h-[42px] px-3.5 py-2 rounded-md bg-[#2BB5B2] hover:bg-[#239c99] text-[#0A1628] text-xs font-extrabold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer"
+          >
+            <FileText className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            <span>Unlock $129 Acquisition Memo</span>
+          </button>
+          <button
+            type="button"
+            data-testid="next-move-workbooks-btn"
+            onClick={() => onNavigate('/templates')}
+            className="min-h-[42px] px-3.5 py-2 rounded-md border border-slate-600 bg-[#0A1628] hover:border-[#C8A661] text-slate-100 hover:text-white text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer"
+          >
+            <FileSpreadsheet className="w-3.5 h-3.5 text-[#C8A661] shrink-0" aria-hidden="true" />
+            <span>Excel Workbooks ($39–$99)</span>
+          </button>
+        </div>
       </div>
 
       {/* Inline "Request Broker Deal Review" Slide-Over Drawer */}

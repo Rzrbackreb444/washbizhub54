@@ -45,6 +45,10 @@ export interface PortfolioRoiAssumptions {
   customEquityInvestedUsd: number | null;
   /** Exit valuation multiple applied to terminal Year-N NOI/SDE (null = weighted CLEANBI multiple) */
   exitMultipleOverride: number | null;
+  /** Optional simulated monthly portfolio gross revenue target ($); null = tracked store run-rate */
+  targetMonthlyGrossRevenueUsd: number | null;
+  /** Optional simulated monthly portfolio EBITDA / NOI target ($); null = derived from OpEx ratios */
+  targetMonthlyEbitdaUsd: number | null;
   /** Location IDs excluded from the active scenario */
   excludedLocationIds: string[];
 }
@@ -62,6 +66,8 @@ export const DEFAULT_PORTFOLIO_ROI_ASSUMPTIONS: PortfolioRoiAssumptions = {
   debtTermYears: 10,
   customEquityInvestedUsd: null,
   exitMultipleOverride: null,
+  targetMonthlyGrossRevenueUsd: null,
+  targetMonthlyEbitdaUsd: null,
   excludedLocationIds: [],
 };
 
@@ -154,6 +160,14 @@ export interface PortfolioRoiProjectionResult {
   equityMultipleMoic: number;
   estimatedIrrPct: number;
   paybackYears: number | null;
+  /** Baseline vs. target scenario diagnostics for interactive sliders */
+  baselineMonthlyGrossRevenue: number;
+  year1MonthlyGrossRevenue: number;
+  baselineMonthlyEbitda: number;
+  targetScenarioActive: boolean;
+  targetRevenueLiftPct: number | null;
+  targetEbitdaLiftPct: number | null;
+  maxAchievableMonthlyEbitda: number;
   storeRows: PortfolioStoreNoiRow[];
   yearlySchedule: PortfolioYearlyCashFlowRow[];
 }
@@ -199,6 +213,18 @@ function sanitizeAssumptions(
       Number.isFinite(merged.exitMultipleOverride) &&
       merged.exitMultipleOverride >= 2.0
         ? Math.round(clamp(merged.exitMultipleOverride, 2.0, 6.5) * 100) / 100
+        : null,
+    targetMonthlyGrossRevenueUsd:
+      typeof merged.targetMonthlyGrossRevenueUsd === 'number' &&
+      Number.isFinite(merged.targetMonthlyGrossRevenueUsd) &&
+      merged.targetMonthlyGrossRevenueUsd > 0
+        ? Math.round(clamp(merged.targetMonthlyGrossRevenueUsd, 1_000, 5_000_000))
+        : null,
+    targetMonthlyEbitdaUsd:
+      typeof merged.targetMonthlyEbitdaUsd === 'number' &&
+      Number.isFinite(merged.targetMonthlyEbitdaUsd) &&
+      merged.targetMonthlyEbitdaUsd >= 0
+        ? Math.round(clamp(merged.targetMonthlyEbitdaUsd, 0, 4_000_000))
         : null,
     excludedLocationIds: Array.isArray(merged.excludedLocationIds)
       ? Array.from(new Set(merged.excludedLocationIds.filter((id) => typeof id === 'string')))
@@ -349,13 +375,176 @@ export function evaluatePortfolioRoiProjection(
     };
   });
 
-  const includedRows = rawStoreRows.filter((row) => row.included);
+  const adjustedStoreRows: PortfolioStoreNoiRow[] = rawStoreRows.map((row) => ({ ...row }));
+  const baselineIncludedRows = adjustedStoreRows.filter((row) => row.included);
+  const baselineIncludedAnnualGross = baselineIncludedRows.reduce(
+    (s, r) => s + r.projectedYear1Revenue,
+    0
+  );
+  const baselineIncludedAnnualNoi = baselineIncludedRows.reduce((s, r) => s + r.annualNoi, 0);
+  const baselineMonthlyGrossRevenue = Math.round(baselineIncludedAnnualGross / 12);
+  const baselineMonthlyEbitda = Math.round(baselineIncludedAnnualNoi / 12);
+
+  // Locate primary included store for exact-dollar rounding reconciliation
+  let anchorIdx = -1;
+  for (let i = 0; i < adjustedStoreRows.length; i += 1) {
+    if (!adjustedStoreRows[i].included) continue;
+    if (
+      anchorIdx === -1 ||
+      adjustedStoreRows[i].projectedYear1Revenue >
+        adjustedStoreRows[anchorIdx].projectedYear1Revenue
+    ) {
+      anchorIdx = i;
+    }
+  }
+
+  // Step A: Apply Monthly Gross Revenue target scenario override (with operating leverage on upside)
+  if (assumptions.targetMonthlyGrossRevenueUsd !== null && baselineIncludedRows.length > 0) {
+    const targetAnnualGross = Math.round(assumptions.targetMonthlyGrossRevenueUsd * 12);
+    const revScale =
+      baselineIncludedAnnualGross > 0 ? targetAnnualGross / baselineIncludedAnnualGross : 0;
+
+    let assignedGross = 0;
+    for (const row of adjustedStoreRows) {
+      if (!row.included) continue;
+      const prevRev = row.projectedYear1Revenue;
+      const nextRev =
+        baselineIncludedAnnualGross > 0
+          ? Math.round(prevRev * revScale)
+          : Math.round(targetAnnualGross / baselineIncludedRows.length);
+      assignedGross += nextRev;
+      const deltaRev = nextRev - prevRev;
+
+      if (baselineIncludedAnnualGross > 0 && prevRev > 0) {
+        if (deltaRev >= 0) {
+          // Operating leverage on aggressive growth: incremental revenue carries lower marginal OpEx
+          row.annualUtilities = Math.max(
+            0,
+            Math.round(row.annualUtilities + deltaRev * utilRate * 0.55)
+          );
+          row.annualLabor = Math.max(
+            0,
+            Math.round(row.annualLabor + deltaRev * laborRate * 0.45)
+          );
+          row.annualMaintenance = Math.max(
+            0,
+            Math.round(row.annualMaintenance + deltaRev * maintRate * 0.6)
+          );
+        } else {
+          const downScale = nextRev / prevRev;
+          row.annualUtilities = Math.max(0, Math.round(row.annualUtilities * downScale));
+          row.annualLabor = Math.max(0, Math.round(row.annualLabor * downScale));
+          row.annualMaintenance = Math.max(0, Math.round(row.annualMaintenance * downScale));
+        }
+      } else {
+        row.annualUtilities = Math.round(nextRev * utilRate);
+        row.annualLabor = Math.round(nextRev * laborRate);
+        row.annualMaintenance = Math.round(nextRev * maintRate);
+      }
+
+      row.projectedYear1Revenue = nextRev;
+    }
+
+    if (anchorIdx !== -1 && assignedGross !== targetAnnualGross) {
+      adjustedStoreRows[anchorIdx].projectedYear1Revenue += targetAnnualGross - assignedGross;
+    }
+
+    for (const row of adjustedStoreRows) {
+      if (!row.included) continue;
+      row.annualOperatingExpenses =
+        row.annualRent + row.annualUtilities + row.annualLabor + row.annualMaintenance;
+      row.annualNoi = row.projectedYear1Revenue - row.annualOperatingExpenses;
+      row.monthlyNoi = Math.round(row.annualNoi / 12);
+      row.noiMarginPct =
+        row.projectedYear1Revenue > 0
+          ? Math.round((row.annualNoi / row.projectedYear1Revenue) * 1000) / 10
+          : 0;
+      row.rentToRevenuePct =
+        row.projectedYear1Revenue > 0
+          ? Math.round((row.annualRent / row.projectedYear1Revenue) * 1000) / 10
+          : 0;
+      row.sbaRentStatus =
+        row.rentToRevenuePct <= 20 ? 'healthy' : row.rentToRevenuePct <= 25 ? 'watch' : 'over_cap';
+    }
+  }
+
+  const postRevIncludedRows = adjustedStoreRows.filter((row) => row.included);
+  const postRevAnnualGross = postRevIncludedRows.reduce((s, r) => s + r.projectedYear1Revenue, 0);
+  const postRevAnnualRent = postRevIncludedRows.reduce((s, r) => s + r.annualRent, 0);
+  const maxAchievableAnnualEbitda = Math.max(0, postRevAnnualGross - postRevAnnualRent);
+  const maxAchievableMonthlyEbitda = Math.floor(maxAchievableAnnualEbitda / 12);
+
+  // Step B: Apply Monthly EBITDA / NOI target scenario override (calibrates variable OpEx efficiency)
+  if (assumptions.targetMonthlyEbitdaUsd !== null && postRevIncludedRows.length > 0) {
+    const desiredAnnualEbitda = Math.round(assumptions.targetMonthlyEbitdaUsd * 12);
+    const effectiveAnnualEbitda = Math.min(desiredAnnualEbitda, maxAchievableAnnualEbitda);
+    const requiredVariableOpEx = Math.max(
+      0,
+      postRevAnnualGross - postRevAnnualRent - effectiveAnnualEbitda
+    );
+    const currentVariableOpEx = postRevIncludedRows.reduce(
+      (s, r) => s + r.annualUtilities + r.annualLabor + r.annualMaintenance,
+      0
+    );
+    const totalRateSum = Math.max(0.01, utilRate + laborRate + maintRate);
+
+    let assignedVariableOpEx = 0;
+    for (const row of adjustedStoreRows) {
+      if (!row.included) continue;
+      if (currentVariableOpEx > 0) {
+        const factor = requiredVariableOpEx / currentVariableOpEx;
+        row.annualUtilities = Math.max(0, Math.round(row.annualUtilities * factor));
+        row.annualLabor = Math.max(0, Math.round(row.annualLabor * factor));
+        row.annualMaintenance = Math.max(0, Math.round(row.annualMaintenance * factor));
+      } else if (requiredVariableOpEx > 0) {
+        const share =
+          postRevAnnualGross > 0
+            ? row.projectedYear1Revenue / postRevAnnualGross
+            : 1 / postRevIncludedRows.length;
+        const rowVar = requiredVariableOpEx * share;
+        row.annualUtilities = Math.round(rowVar * (utilRate / totalRateSum));
+        row.annualLabor = Math.round(rowVar * (laborRate / totalRateSum));
+        row.annualMaintenance = Math.round(rowVar * (maintRate / totalRateSum));
+      } else {
+        row.annualUtilities = 0;
+        row.annualLabor = 0;
+        row.annualMaintenance = 0;
+      }
+      assignedVariableOpEx += row.annualUtilities + row.annualLabor + row.annualMaintenance;
+    }
+
+    if (anchorIdx !== -1 && assignedVariableOpEx !== requiredVariableOpEx) {
+      const diff = requiredVariableOpEx - assignedVariableOpEx;
+      const anchor = adjustedStoreRows[anchorIdx];
+      if (anchor.annualUtilities + diff >= 0) {
+        anchor.annualUtilities += diff;
+      } else if (anchor.annualLabor + diff >= 0) {
+        anchor.annualLabor += diff;
+      } else if (anchor.annualMaintenance + diff >= 0) {
+        anchor.annualMaintenance += diff;
+      }
+    }
+
+    for (const row of adjustedStoreRows) {
+      if (!row.included) continue;
+      row.annualOperatingExpenses =
+        row.annualRent + row.annualUtilities + row.annualLabor + row.annualMaintenance;
+      row.annualNoi = row.projectedYear1Revenue - row.annualOperatingExpenses;
+      row.monthlyNoi = Math.round(row.annualNoi / 12);
+      row.noiMarginPct =
+        row.projectedYear1Revenue > 0
+          ? Math.round((row.annualNoi / row.projectedYear1Revenue) * 1000) / 10
+          : 0;
+    }
+  }
+
+  const includedRows = adjustedStoreRows.filter((row) => row.included);
   const positiveIncludedNoiSum = includedRows.reduce(
     (sum, row) => sum + Math.max(0, row.annualNoi),
     0
   );
 
-  const storeRows: PortfolioStoreNoiRow[] = rawStoreRows
+  const storeRows: PortfolioStoreNoiRow[] = adjustedStoreRows
     .map((row) => ({
       ...row,
       noiSharePct:
@@ -570,6 +759,23 @@ export function evaluatePortfolioRoiProjection(
   const estimatedIrrPct =
     totalEquityInvested > 0 ? solvePortfolioIrrPct(irrFlows) : 0;
 
+  const year1MonthlyGrossRevenue = Math.round(year1GrossRevenue / 12);
+  const targetScenarioActive =
+    assumptions.targetMonthlyGrossRevenueUsd !== null ||
+    assumptions.targetMonthlyEbitdaUsd !== null;
+  const targetRevenueLiftPct =
+    baselineIncludedAnnualGross > 0 && year1GrossRevenue !== baselineIncludedAnnualGross
+      ? Math.round(
+          ((year1GrossRevenue - baselineIncludedAnnualGross) / baselineIncludedAnnualGross) * 1000
+        ) / 10
+      : null;
+  const targetEbitdaLiftPct =
+    baselineIncludedAnnualNoi > 0 && year1AggregateNoi !== baselineIncludedAnnualNoi
+      ? Math.round(
+          ((year1AggregateNoi - baselineIncludedAnnualNoi) / baselineIncludedAnnualNoi) * 1000
+        ) / 10
+      : null;
+
   return {
     assumptions,
     summary,
@@ -608,6 +814,13 @@ export function evaluatePortfolioRoiProjection(
     equityMultipleMoic,
     estimatedIrrPct,
     paybackYears,
+    baselineMonthlyGrossRevenue,
+    year1MonthlyGrossRevenue,
+    baselineMonthlyEbitda,
+    targetScenarioActive,
+    targetRevenueLiftPct,
+    targetEbitdaLiftPct,
+    maxAchievableMonthlyEbitda,
     storeRows,
     yearlySchedule,
   };

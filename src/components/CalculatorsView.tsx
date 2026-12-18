@@ -355,6 +355,7 @@ export default function CalculatorsView({
     primarySubjectStore,
     comparisonDrawerOpen,
     setComparisonDrawerOpen,
+    recordComparedStore,
     removeComparedStore,
     clearComparedStores,
     syncCleanbiResult,
@@ -435,6 +436,64 @@ export default function CalculatorsView({
     saveDealPacketSession(null);
   }
 
+  function handlePinCurrentDealToCompare() {
+    const label =
+      (syncedLocation?.address || proInput.propertyLabel || '').trim() ||
+      `Deal Scenario #${comparedStores.length + 1}`;
+    const rentToRev =
+      proInput.monthlyGrossRevenue > 0
+        ? (effectiveMonthlyRent / proInput.monthlyGrossRevenue) * 100
+        : 0;
+
+    const valuationMid = Math.max(0, Math.round(pricing.recommendedAskingPrice || proInput.askingPrice));
+    const valuationLow = Math.max(
+      0,
+      Math.round(
+        pricing.targetNegotiationPrice > 0
+          ? Math.min(pricing.targetNegotiationPrice, valuationMid)
+          : valuationMid * 0.9
+      )
+    );
+    const valuationHigh = Math.max(valuationMid, Math.round(valuationMid * 1.1));
+
+    recordComparedStore({
+      address: label,
+      storeName: proInput.propertyLabel && proInput.propertyLabel.trim() !== label
+        ? proInput.propertyLabel.trim()
+        : null,
+      isPrimarySubject: comparedStores.length === 0,
+      coordinates: syncedLocation?.coordinates ?? null,
+      cleanbiScore: syncedLocation?.score ?? 78,
+      cleanbiGrade: syncedLocation?.grade ?? 'B',
+      renterDensityPercent:
+        censusDemographics?.renterOccupiedPct ?? syncedLocation?.renterDensityPercent ?? 52,
+      medianHouseholdIncome:
+        censusDemographics?.medianHouseholdIncome ?? syncedLocation?.medianHouseholdIncome ?? 58_000,
+      competitorsWithin1_5Miles:
+        typeof syncedLocation?.competitorsWithin1_5Miles === 'number'
+          ? syncedLocation.competitorsWithin1_5Miles
+          : null,
+      electricRateCentsKwh: utilityRates?.electricCentsPerKwh ?? null,
+      gasRateDollarsMcf: utilityRates?.gasDollarsPerMcf ?? null,
+      utilityStateCode: utilityRates?.state ?? null,
+      monthlyUtilityBenchmark:
+        proInput.monthlyWaterSewerBill + proInput.monthlyGasElectricBill > 0
+          ? proInput.monthlyWaterSewerBill + proInput.monthlyGasElectricBill
+          : null,
+      valuationLow,
+      valuationMid,
+      valuationHigh,
+      askingPrice: proInput.askingPrice,
+      monthlyGrossRevenue: proInput.monthlyGrossRevenue,
+      annualSde: pricing.verifiedAnnualSde || proOutput.annualSde,
+      sbaDscr: pricing.effectiveDscr || proOutput.activeDscr,
+      cashOnCashRoi: proOutput.activeCashOnCashPercent,
+      rentToRevenuePercent: rentToRev,
+      simProSnapshot: { ...proInput },
+    });
+    setComparisonDrawerOpen(true);
+  }
+
   function handleSelectComparedStore(store: ComparedStoreRecord) {
     if (store.gradeResultSnapshot) {
       syncCleanbiResult(store.gradeResultSnapshot, store.liveLookupSnapshot ?? null, store.coordinates, {
@@ -444,7 +503,10 @@ export default function CalculatorsView({
         googleReviewCount: store.googleReviewCount,
       });
     } else {
-      updateSimProInput({ propertyLabel: store.address });
+      updateSimProInput({
+        ...(store.simProSnapshot ?? {}),
+        propertyLabel: store.address,
+      });
       void fetchLiveLocationIntel({
         address: store.address,
         coordinates: store.coordinates,
@@ -865,17 +927,25 @@ export default function CalculatorsView({
                   <ArrowUpRight className="w-3.5 h-3.5 text-[#2BB3A3]" aria-hidden="true" />
                 </button>
               )}
-              {comparedStores.length >= 2 && (
-                <button
-                  type="button"
-                  data-testid="calc-compare-stores-btn"
-                  onClick={() => setComparisonDrawerOpen(true)}
-                  className="min-h-[42px] md:min-h-[38px] px-3.5 py-2 rounded-md bg-[#2BB5B2] hover:bg-[#239c99] text-[#0A1628] text-xs font-extrabold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
-                >
-                  <Columns3 className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Compare Stores ({comparedStores.length})</span>
-                </button>
-              )}
+              <button
+                type="button"
+                data-testid="calc-compare-stores-btn"
+                onClick={() =>
+                  comparedStores.length >= 2
+                    ? setComparisonDrawerOpen(true)
+                    : handlePinCurrentDealToCompare()
+                }
+                className="min-h-[42px] md:min-h-[38px] px-3.5 py-2 rounded-md bg-[#2BB5B2] hover:bg-[#239c99] text-[#0A1628] text-xs font-extrabold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer"
+              >
+                <Columns3 className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>
+                  {comparedStores.length >= 2
+                    ? `Compare Deals (${comparedStores.length})`
+                    : comparedStores.length === 1
+                      ? 'Pin & Compare (1/4)'
+                      : 'Compare Deals'}
+                </span>
+              </button>
               <button
                 type="button"
                 onClick={() => setTab('workspace')}
@@ -2423,6 +2493,9 @@ export default function CalculatorsView({
               }
               onRemoveStore={removeComparedStore}
               onClearAll={clearComparedStores}
+              onPinCurrentDeal={handlePinCurrentDealToCompare}
+              onNavigate={navigateToPath}
+              onUnlockMemo={() => navigateToPath('/pricing#acquisition-memo')}
             />
 
             <PdfPacketUnlockModal

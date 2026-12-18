@@ -24,6 +24,7 @@ import AnimatedCounter, {
   formatFinancialMultiple,
   formatFinancialPercent,
 } from './ui/AnimatedCounter';
+import { createAnimatedChartDot } from './ui/AnimatedChartDot';
 
 export interface PortfolioRevenueRentCoverageChartProps {
   locations: LocationRecord[];
@@ -464,6 +465,7 @@ export default function PortfolioRevenueRentCoverageChart({
             <div className="h-[300px] w-full" data-testid="revenue-rent-coverage-recharts-container">
               <ResponsiveContainer width="100%" height="100%">
                 <LineChart
+                  key={`revenue-rent-coverage-${activeDateRange}-${locations.length}-${equipment.length}`}
                   data={trend.series}
                   margin={{ top: 14, right: 16, left: 4, bottom: 6 }}
                 >
@@ -525,7 +527,14 @@ export default function PortfolioRevenueRentCoverageChart({
                       name="Monthly Revenue"
                       stroke="#1B7A78"
                       strokeWidth={2.5}
-                      dot={{ r: 3, fill: '#1B7A78', stroke: '#FFFFFF', strokeWidth: 1.5 }}
+                      dot={createAnimatedChartDot({
+                        animationKey: `coverage-rev-${activeDateRange}`,
+                        r: activeDateRange === 'all' ? 2.5 : 3.25,
+                        fill: '#1B7A78',
+                        stroke: '#FFFFFF',
+                        strokeWidth: 1.5,
+                        baseDelayMs: 65,
+                      })}
                       activeDot={{ r: 5, fill: '#1B7A78', stroke: '#FFFFFF', strokeWidth: 2 }}
                       animationDuration={420}
                     />
@@ -539,7 +548,14 @@ export default function PortfolioRevenueRentCoverageChart({
                       stroke="#C8A661"
                       strokeWidth={2.5}
                       connectNulls={false}
-                      dot={{ r: 3, fill: '#C8A661', stroke: '#FFFFFF', strokeWidth: 1.5 }}
+                      dot={createAnimatedChartDot({
+                        animationKey: `coverage-ratio-${activeDateRange}`,
+                        r: activeDateRange === 'all' ? 2.5 : 3.25,
+                        fill: '#C8A661',
+                        stroke: '#FFFFFF',
+                        strokeWidth: 1.5,
+                        baseDelayMs: 115,
+                      })}
                       activeDot={{ r: 5, fill: '#C8A661', stroke: '#0A1628', strokeWidth: 1.5 }}
                       animationDuration={460}
                     />
