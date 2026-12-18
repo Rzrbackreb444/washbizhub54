@@ -26,10 +26,10 @@ export function buildContentSecurityPolicy(options?: { isProduction?: boolean })
     "base-uri 'self'",
     "object-src 'none'",
     frameAncestors,
-    // React + Vite runtime + Google Maps / Firebase Auth & Analytics / Stripe JS + SearchAtlas OTTO
-    // (dashboard.searchatlas.com redirects to static-assets.searchatlas.com; it also loads its
-    // otto-analytics bundle from there)
-    `script-src 'self' ${isProd ? '' : "'unsafe-inline' 'unsafe-eval' "}https://maps.googleapis.com https://maps.gstatic.com https://js.stripe.com https://apis.google.com https://www.gstatic.com https://www.googletagmanager.com https://*.searchatlas.com`.replace(
+    // React + Vite runtime + Google Maps / Firebase Auth & Analytics / Stripe JS + SearchAtlas OTTO.
+    // dashboard.searchatlas.com 302-redirects the script (and its analytics bundle) to
+    // static-assets.searchatlas.com, and browsers check the redirect target against script-src.
+    `script-src 'self' ${isProd ? '' : "'unsafe-inline' 'unsafe-eval' "}https://maps.googleapis.com https://maps.gstatic.com https://js.stripe.com https://apis.google.com https://www.gstatic.com https://www.googletagmanager.com https://dashboard.searchatlas.com https://static-assets.searchatlas.com`.replace(
       /\s+/g,
       ' '
     ),
@@ -37,7 +37,7 @@ export function buildContentSecurityPolicy(options?: { isProduction?: boolean })
     "font-src 'self' data: https://fonts.gstatic.com",
     "img-src 'self' data: blob: https://maps.googleapis.com https://maps.gstatic.com https://*.ggpht.com https://*.googleusercontent.com https://firebasestorage.googleapis.com https://www.googletagmanager.com https://www.google-analytics.com https://*.media-amazon.com https://*.ssl-images-amazon.com https://*.images-amazon.com",
     "media-src 'self' blob: https:",
-    `connect-src 'self' ${isProd ? '' : 'ws://localhost:* '}https://*.googleapis.com https://*.firebaseio.com https://*.firebaseapp.com https://securetoken.googleapis.com https://identitytoolkit.googleapis.com https://firestore.googleapis.com https://api.stripe.com https://maps.googleapis.com https://www.google-analytics.com https://*.google-analytics.com https://analytics.google.com https://*.analytics.google.com https://stats.g.doubleclick.net https://www.google.com https://*.searchatlas.com`.replace(
+    `connect-src 'self' ${isProd ? '' : 'ws://localhost:* '}https://*.googleapis.com https://*.firebaseio.com https://*.firebaseapp.com https://securetoken.googleapis.com https://identitytoolkit.googleapis.com https://firestore.googleapis.com https://api.stripe.com https://maps.googleapis.com https://www.google-analytics.com https://*.google-analytics.com https://analytics.google.com https://*.analytics.google.com https://stats.g.doubleclick.net https://www.google.com https://sa.searchatlas.com https://ot.searchatlas.com`.replace(
       /\s+/g,
       ' '
     ),
