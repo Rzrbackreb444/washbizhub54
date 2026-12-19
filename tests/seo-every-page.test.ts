@@ -53,7 +53,8 @@ function decode(text: string): string {
 test('the sitemap lists a meaningful set of unique pages', () => {
   assert.ok(sitemapPaths.length >= 90, `only ${sitemapPaths.length} sitemap URLs`);
   assert.ok(sitemapPaths.includes('/'));
-  assert.ok(!sitemapPaths.includes('/buy-a-laundromat'), 'non-canonical URL listed');
+  assert.ok(sitemapPaths.includes('/buy-a-laundromat'), 'canonical buyer URL missing');
+  assert.ok(!sitemapPaths.includes('/marketplace'), 'non-canonical URL listed');
 });
 
 test('every sitemap page has a full-length title and description Google shows without clipping', () => {

@@ -199,8 +199,8 @@ export const SEO_METADATA: Record<SeoRouteKey, RouteSeoMetadata> = {
   },
   buyers: {
     key: 'buyers',
-    canonicalPath: '/marketplace',
-    title: 'Laundromats for Sale & Off-Market Deals (2026) | WashBizHub',
+    canonicalPath: '/buy-a-laundromat',
+    title: 'Off-Market Laundromat Alerts & NDA Deal Flow | WashBizHub',
     description:
       'Browse laundromats for sale, coin laundries & confidential off-market NDA deals nationwide. Register your city & budget, and run 1.25x SBA DSCR live.',
     ogType: 'website',

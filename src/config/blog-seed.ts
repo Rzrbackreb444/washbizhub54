@@ -1373,7 +1373,7 @@ Acquiring an underperforming "zombie" laundromat with surviving underground drai
     reviewedBy: 'WashBizHub Underwriting Desk',
     recommendedTool: {
       label: 'WashBizHub Laundromat Marketplace',
-      href: '/marketplace',
+      href: '/buy-a-laundromat',
       summary: 'Browse vetted laundromats for sale, sign digital Mutual NDAs, underwrite listings privately, and set Smart Match alerts.',
       ctaLabel: 'Browse Laundromat Marketplace',
     },
@@ -1387,7 +1387,7 @@ Acquiring an underperforming "zombie" laundromat with surviving underground drai
 Buying your first (or fifth) laundromat is won or lost *before* you sign the Asset Purchase Agreement. Follow this exact sequence to protect your capital:
 
 ### Step 1: Lock Your Buy Box & Funding Pre-Qualification
-Define your target metro, minimum SDE ($75k+), max asking price, and cash available to close. Connect early with specialized commercial lenders on the [WashBizHub Funding Hub](/funding) and browse active deals on the [Laundromat Marketplace](/marketplace).
+Define your target metro, minimum SDE ($75k+), max asking price, and cash available to close. Connect early with specialized commercial lenders on the [WashBizHub Funding Hub](/funding) and browse active deals on [Buy a Laundromat](/buy-a-laundromat).
 
 ### Step 2: Grade the Location Before Reading the Broker’s Pro Forma
 You can replace broken Dexter valves and renegotiate vend prices—you can never move a bad strip center. Run the store’s street address through [CLEANBI™](/) to confirm 1-mile renter density, household income fit, and local competitor saturation, then check metro rent and utility benchmarks in our [25 U.S. Market Guides](/markets).

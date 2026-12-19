@@ -73,9 +73,9 @@ test('buildSitemapXml emits valid XML covering all canonical routes + published 
   assert.ok(xml.includes('<loc>https://washbizhub.com/due-diligence</loc>'));
   assert.ok(xml.includes('<loc>https://washbizhub.com/laundromat-buildout-calculator</loc>'));
   assert.ok(xml.includes('<loc>https://washbizhub.com/templates</loc>'));
-  // /buy-a-laundromat canonicalizes to /marketplace, so only the canonical URL is listed
-  assert.ok(!xml.includes('<loc>https://washbizhub.com/buy-a-laundromat</loc>'));
-  assert.ok(xml.includes('<loc>https://washbizhub.com/marketplace</loc>'));
+  // /marketplace canonicalizes to /buy-a-laundromat, so only the canonical URL is listed
+  assert.ok(xml.includes('<loc>https://washbizhub.com/buy-a-laundromat</loc>'));
+  assert.ok(!xml.includes('<loc>https://washbizhub.com/marketplace</loc>'));
   assert.ok(xml.includes('<loc>https://washbizhub.com/sell-your-laundromat</loc>'));
   assert.ok(xml.includes('<loc>https://washbizhub.com/funding</loc>'));
   assert.ok(xml.includes('<loc>https://washbizhub.com/pricing</loc>'));
@@ -152,7 +152,7 @@ test('buildLlmsTxt and buildLlmsFullTxt include CLEANBI, SBA 1.25x DSCR, 4 guard
   assert.ok(llms.includes('https://washbizhub.com/due-diligence'));
   assert.ok(llms.includes('https://washbizhub.com/laundromat-buildout-calculator'));
   assert.ok(llms.includes('https://washbizhub.com/templates'));
-  assert.ok(llms.includes('https://washbizhub.com/buy'));
+  assert.ok(llms.includes('https://washbizhub.com/buy-a-laundromat'));
   assert.ok(llms.includes('https://washbizhub.com/sell-your-laundromat'));
   assert.ok(llms.includes('CLEANBI'));
 
@@ -188,11 +188,13 @@ test('resolveLegacyRedirect maps all legacy short routes and WordPress paths wit
   assert.equal(resolveLegacyRedirect('/calculators'), '/laundromat-valuation-calculator');
   assert.equal(resolveLegacyRedirect('/calculators/'), '/laundromat-valuation-calculator');
   assert.equal(resolveLegacyRedirect('/simulator'), '/laundromat-valuation-calculator');
-  assert.equal(resolveLegacyRedirect('/buyers'), '/marketplace');
+  assert.equal(resolveLegacyRedirect('/buyers'), '/buy-a-laundromat');
+  assert.equal(resolveLegacyRedirect('/listings'), '/buy-a-laundromat');
+  assert.equal(resolveLegacyRedirect('/for-sale'), '/buy-a-laundromat');
   assert.equal(resolveLegacyRedirect('/sellers'), '/sell-your-laundromat');
   assert.equal(resolveLegacyRedirect('/terms'), '/tos');
-  assert.equal(resolveLegacyRedirect('/laundromats-for-sale'), '/marketplace');
-  assert.equal(resolveLegacyRedirect('/laundromats-for-sale/texas/dallas'), '/marketplace');
+  assert.equal(resolveLegacyRedirect('/laundromats-for-sale'), '/buy-a-laundromat');
+  assert.equal(resolveLegacyRedirect('/laundromats-for-sale/texas/dallas'), '/buy-a-laundromat');
   assert.equal(resolveLegacyRedirect('/insurance-partners'), '/pricing');
   assert.equal(resolveLegacyRedirect('/insurance-partners/eastern-funding'), '/pricing');
   assert.equal(resolveLegacyRedirect('/workbooks'), '/templates');
@@ -206,6 +208,7 @@ test('resolveLegacyRedirect maps all legacy short routes and WordPress paths wit
   assert.equal(resolveLegacyRedirect('/laundromat-buildout-calculator'), null);
   assert.equal(resolveLegacyRedirect('/templates'), null);
   assert.equal(resolveLegacyRedirect('/buy-a-laundromat'), null);
+  assert.equal(resolveLegacyRedirect('/marketplace'), null);
   assert.equal(resolveLegacyRedirect('/sell-your-laundromat'), null);
   assert.equal(resolveLegacyRedirect('/pricing'), null);
   assert.equal(resolveLegacyRedirect('/blog'), null);
@@ -471,6 +474,13 @@ test('resolveServerRouteSeo and injectRouteSeoIntoHtml emit exact crawler metada
   assert.ok(calcHtml.includes('"@type":"HowTo"'));
   assert.equal((calcHtml.match(/<title>/g) ?? []).length, 1);
 
+  // /marketplace still serves people, but canonicalizes to /buy-a-laundromat
+  for (const buyerPath of ['/marketplace', '/buy-a-laundromat']) {
+    const buyerSeo = resolveServerRouteSeo(buyerPath, SEEDED_BLOG_POSTS);
+    assert.equal(buyerSeo.canonicalUrl, 'https://washbizhub.com/buy-a-laundromat');
+    assert.equal(buyerSeo.isNotFound, false);
+  }
+
   const dealAnalyzerSeo = resolveServerRouteSeo('/deal-analyzer', SEEDED_BLOG_POSTS);
   const dealAnalyzerHtml = injectRouteSeoIntoHtml(baseHtml, dealAnalyzerSeo);
   assert.ok(
@@ -664,7 +674,8 @@ test('Unit 9: unknown frontend URLs return HTTP 404 + noindex, valid SPA routes 
     const smXml = await smResp.text();
     assert.ok(smXml.includes('<loc>https://washbizhub.com/</loc>'));
     assert.ok(smXml.includes('<loc>https://washbizhub.com/laundromat-valuation-calculator</loc>'));
-    assert.ok(smXml.includes('<loc>https://washbizhub.com/marketplace</loc>'));
+    assert.ok(smXml.includes('<loc>https://washbizhub.com/buy-a-laundromat</loc>'));
+    assert.ok(!smXml.includes('<loc>https://washbizhub.com/marketplace</loc>'));
     assert.ok(smXml.includes('<loc>https://washbizhub.com/sell-your-laundromat</loc>'));
     assert.ok(smXml.includes('<loc>https://washbizhub.com/funding</loc>'));
     assert.ok(smXml.includes('<loc>https://washbizhub.com/pricing</loc>'));
