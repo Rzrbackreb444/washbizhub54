@@ -28,6 +28,7 @@ import { buildPortfolioChartSignature } from '../engines/portfolio-dashboard-met
 import type { EquipmentRecord, LocationRecord } from '../types/washbiz';
 import PortfolioDateRangePicker from './PortfolioDateRangePicker';
 import { createAnimatedChartDot } from './ui/AnimatedChartDot';
+import AnimatedCounter from './ui/AnimatedCounter';
 
 type TrendMetricView = 'revenue' | 'rent';
 type TrendSeriesMode = 'historical' | 'projected';
@@ -388,6 +389,8 @@ export default function PortfolioRevenueTrendChart({
           ? { label: 'Watch (>20% ceiling)', tone: 'text-amber-700' }
           : { label: 'Over-leased (>25%)', tone: 'text-red-700' };
 
+  const kpiTransitionKey = `${seriesMode}:${metricView}:${activeDateRange}:${chartSignature}`;
+
   return (
     <section
       data-testid="portfolio-revenue-trend-chart"
@@ -552,15 +555,40 @@ export default function PortfolioRevenueTrendChart({
                     isRevenueView ? 'text-[#0A1628]' : 'text-[#9A742B]'
                   }`}
                 >
-                  {formatUsd(isRevenueView ? activePeriodRevenue : activePeriodRent)}
+                  <AnimatedCounter
+                    value={isRevenueView ? activePeriodRevenue : activePeriodRent}
+                    formatter={formatUsd}
+                    easing="easeOutExpo"
+                    durationMs={480}
+                    staggerDelayMs={0}
+                    transitionKey={kpiTransitionKey}
+                    highlightDelta={true}
+                  />
                 </span>
                 {isProjectedMode && isRevenueView ? (
                   <span
                     data-testid="portfolio-projected-upside"
                     className="text-xs font-mono tabular-nums font-semibold text-emerald-700"
                   >
-                    +{formatUsd(trend.projectedUpsideDollars)} (
-                    {formatSignedPercent(trend.projectedUpsidePercent)})
+                    +
+                    <AnimatedCounter
+                      value={trend.projectedUpsideDollars}
+                      formatter={formatUsd}
+                      easing="easeOutExpo"
+                      durationMs={440}
+                      staggerDelayMs={25}
+                      transitionKey={kpiTransitionKey}
+                    />{' '}
+                    (
+                    <AnimatedCounter
+                      value={trend.projectedUpsidePercent}
+                      formatter={formatSignedPercent}
+                      easing="easeOutExpo"
+                      durationMs={440}
+                      staggerDelayMs={25}
+                      transitionKey={kpiTransitionKey}
+                    />
+                    )
                   </span>
                 ) : (
                   isRevenueView &&
@@ -570,7 +598,15 @@ export default function PortfolioRevenueTrendChart({
                         trend.periodGrowthPercent >= 0 ? 'text-emerald-700' : 'text-red-700'
                       }`}
                     >
-                      {formatSignedPercent(trend.periodGrowthPercent)} span
+                      <AnimatedCounter
+                        value={trend.periodGrowthPercent}
+                        formatter={formatSignedPercent}
+                        easing="easeOutExpo"
+                        durationMs={440}
+                        staggerDelayMs={25}
+                        transitionKey={kpiTransitionKey}
+                      />{' '}
+                      span
                     </span>
                   )
                 )}
@@ -588,11 +624,28 @@ export default function PortfolioRevenueTrendChart({
               </div>
               <div className="mt-1 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
                 <span className="text-lg font-semibold font-mono tabular-nums text-[#0A1628]">
-                  {formatUsd(isRevenueView ? activeAvgRevenue : activeAvgRent)}
+                  <AnimatedCounter
+                    value={isRevenueView ? activeAvgRevenue : activeAvgRent}
+                    formatter={formatUsd}
+                    easing="easeOutExpo"
+                    durationMs={480}
+                    staggerDelayMs={55}
+                    transitionKey={kpiTransitionKey}
+                    highlightDelta={true}
+                  />
                 </span>
                 {isProjectedMode && isRevenueView && (
                   <span className="text-xs font-mono tabular-nums text-slate-500">
-                    +{trend.projectedAnnualizedGrowthPercent.toFixed(1)}%/yr target
+                    +
+                    <AnimatedCounter
+                      value={trend.projectedAnnualizedGrowthPercent}
+                      formatter={(n) => `${n.toFixed(1)}%`}
+                      easing="easeOutExpo"
+                      durationMs={440}
+                      staggerDelayMs={75}
+                      transitionKey={kpiTransitionKey}
+                    />
+                    /yr target
                   </span>
                 )}
               </div>
@@ -607,13 +660,45 @@ export default function PortfolioRevenueTrendChart({
               </div>
               <div className="mt-1 flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-sm">
                 <span className="font-mono tabular-nums font-semibold text-[#0A1628]">
-                  {isRevenueView
-                    ? isProjectedMode && trend.peakProjectedPeriod
-                      ? `${trend.peakProjectedPeriod} (${formatUsd(trend.peakProjectedRevenue)})`
-                      : trend.peakRevenuePeriod
-                        ? `${trend.peakRevenuePeriod} (${formatUsd(trend.peakMonthlyRevenue)})`
-                        : `${periodRentRatio.toFixed(1)}%`
-                    : `${periodRentRatio.toFixed(1)}%`}
+                  {isRevenueView && isProjectedMode && trend.peakProjectedPeriod ? (
+                    <>
+                      {trend.peakProjectedPeriod} (
+                      <AnimatedCounter
+                        value={trend.peakProjectedRevenue}
+                        formatter={formatUsd}
+                        easing="easeOutExpo"
+                        durationMs={480}
+                        staggerDelayMs={110}
+                        transitionKey={kpiTransitionKey}
+                        highlightDelta={true}
+                      />
+                      )
+                    </>
+                  ) : isRevenueView && trend.peakRevenuePeriod ? (
+                    <>
+                      {trend.peakRevenuePeriod} (
+                      <AnimatedCounter
+                        value={trend.peakMonthlyRevenue}
+                        formatter={formatUsd}
+                        easing="easeOutExpo"
+                        durationMs={480}
+                        staggerDelayMs={110}
+                        transitionKey={kpiTransitionKey}
+                        highlightDelta={true}
+                      />
+                      )
+                    </>
+                  ) : (
+                    <AnimatedCounter
+                      value={periodRentRatio}
+                      formatter={(n) => `${n.toFixed(1)}%`}
+                      easing="easeOutExpo"
+                      durationMs={480}
+                      staggerDelayMs={110}
+                      transitionKey={kpiTransitionKey}
+                      highlightDelta={true}
+                    />
+                  )}
                 </span>
                 <span className={`text-xs font-medium ${rentStatus.tone}`}>
                   · {rentStatus.label}

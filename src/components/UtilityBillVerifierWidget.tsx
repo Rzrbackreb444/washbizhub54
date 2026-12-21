@@ -3,9 +3,11 @@ import {
   AlertTriangle,
   ArrowRight,
   Calculator,
+  Calendar,
   CheckCircle2,
   ClipboardCheck,
   Droplets,
+  FileText,
   FileUp,
   Flame,
   Loader2,
@@ -40,6 +42,7 @@ import {
   type UsStateCode,
 } from '../../shared/schemas/underwritingIntel';
 import { buildFunnelHandoffUrl, saveFunnelHandoffSession } from '../lib/funnel-handoff';
+import { buildDealBookingUrl } from '../engines/store-comparison-engine';
 
 interface UtilityBillOcrResponse {
   providerName: string | null;
@@ -1011,6 +1014,62 @@ export default function UtilityBillVerifierWidget({
                 <span>Push to Due Diligence</span>
               </button>
             </div>
+
+            {(() => {
+              const scannerBookingHref = buildDealBookingUrl({
+                source: 'utility_bill_scanner',
+                address: syncedLocation?.address || simProInput.propertyLabel || null,
+                askingPrice: simProInput.askingPrice > 0 ? simProInput.askingPrice : null,
+                statedMonthlyRevenue: inputs.claimedMonthlyGrossUsd,
+                waterImpliedMonthlyRevenue: audit.waterImpliedMonthlyGrossUsd,
+                waterVariancePercent: audit.revenueVariancePercent,
+                waterStatus: audit.upgBadgeLabel,
+              });
+              return (
+                <div
+                  data-testid="utility-scanner-conversion-strip"
+                  className="rounded-lg bg-[#0A1628] text-white border border-slate-800 p-3.5 space-y-2.5"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <span className="font-bold text-white">
+                      Turn this utility audit into a lender-ready deal file
+                    </span>
+                    <span className="font-mono text-[11px] text-[#C8A661] tabular-nums">
+                      UPG {audit.upgPercent.toFixed(1)}% · Variance {audit.revenueVariancePercent >= 0 ? '+' : ''}
+                      {audit.revenueVariancePercent.toFixed(1)}%
+                    </span>
+                  </div>
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <a
+                      href="/pricing?tier=acquisition_memo"
+                      data-testid="utility-scanner-upgrade-memo-btn"
+                      onClick={(e) => {
+                        if (!onNavigate) return;
+                        e.preventDefault();
+                        onNavigate('/pricing?tier=acquisition_memo');
+                      }}
+                      className="flex-1 min-h-[42px] px-3.5 py-2 rounded-md bg-[#C8A661] hover:bg-[#b8954d] text-[#0A1628] text-xs font-extrabold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap"
+                    >
+                      <FileText className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                      <span>Unlock $129 Acquisition Memo</span>
+                    </a>
+                    <a
+                      href={scannerBookingHref}
+                      data-testid="utility-scanner-booking-link"
+                      onClick={(e) => {
+                        if (!onNavigate) return;
+                        e.preventDefault();
+                        onNavigate(scannerBookingHref);
+                      }}
+                      className="flex-1 min-h-[42px] px-3.5 py-2 rounded-md border border-[#2BB5B2]/55 bg-[#1B7A78]/20 hover:bg-[#1B7A78]/35 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap"
+                    >
+                      <Calendar className="w-3.5 h-3.5 text-[#2BB5B2] shrink-0" aria-hidden="true" />
+                      <span>Book Pre-Filled Utility Review</span>
+                    </a>
+                  </div>
+                </div>
+              );
+            })()}
           </div>
         </section>
       </div>

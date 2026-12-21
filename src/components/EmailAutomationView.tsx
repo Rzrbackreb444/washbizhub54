@@ -36,7 +36,9 @@ import {
 import { persistEmailLog, type EmailLogInput } from '../lib/funnel-and-email';
 import { ADMIN_ALERT_EMAIL } from '../config/brand-constants';
 import { useOtpAuth } from '../context/OtpAuthContext';
+import type { LocationRecord } from '../types/washbiz';
 import SystemHealthCard from './SystemHealthCard';
+import LeaseReminderAutomationPanel from './LeaseReminderAutomationPanel';
 import { InstitutionalEmptyState } from './InstitutionalStates';
 
 interface EmailLogRecord {
@@ -145,9 +147,13 @@ const TEMPLATE_LABELS: Record<EmailLogInput['templateKey'], string> = {
   team_otp_login: 'Grand Stage Exits 6-Digit OTP Code',
   bov_client_report: 'Client BOV Valuation Report (Any Recipient)',
   custom_broker_outreach: 'Custom Branded Outreach (Any Recipient)',
+  lease_expiration_90d_alert: 'Lease Expiration Alert (90-Day Renewal Window)',
+  lease_expiration_30d_alert: 'Lease Expiration Alert (30-Day Urgent Deadline)',
 };
 
 const SELECTABLE_TEMPLATE_KEYS: EmailLogInput['templateKey'][] = [
+  'lease_expiration_90d_alert',
+  'lease_expiration_30d_alert',
   'buyer_intake_admin_alert',
   'buyer_intake_autoresponder',
   'seller_intake_admin_alert',
@@ -162,8 +168,18 @@ const SELECTABLE_TEMPLATE_KEYS: EmailLogInput['templateKey'][] = [
   'cleanbi_activity_admin_alert',
 ];
 
-export default function EmailAutomationView() {
+export interface EmailAutomationViewProps {
+  locations?: LocationRecord[];
+  onOpenMyStores?: () => void;
+}
+
+export default function EmailAutomationView({
+  locations: propLocations,
+  onOpenMyStores,
+}: EmailAutomationViewProps = {}) {
   const { otpUser, getUnifiedAuthToken } = useOtpAuth();
+  const [fetchedLocations, setFetchedLocations] = useState<LocationRecord[]>([]);
+  const effectiveLocations = propLocations ?? fetchedLocations;
   const [logs, setLogs] = useState<EmailLogRecord[]>([]);
   const [sequences, setSequences] = useState<EmailSequenceRecord[]>([]);
   const [dripSequences, setDripSequences] = useState<DripQueueSequenceRecord[]>([]);
@@ -370,12 +386,44 @@ export default function EmailAutomationView() {
       }
     );
 
+    const unsubLocations = propLocations
+      ? () => {}
+      : onSnapshot(
+          query(collection(db, 'locations'), where('workspaceScope', '==', WORKSPACE_SCOPE)),
+          (snap) => {
+            const list: LocationRecord[] = snap.docs.map((d) => {
+              const data = d.data() as Record<string, unknown>;
+              return {
+                id: d.id,
+                name: String(data.name ?? ''),
+                address: String(data.address ?? ''),
+                status: (data.status as LocationRecord['status']) ?? 'active',
+                monthlyRent: Number(data.monthlyRent ?? 0),
+                leaseExpirationDate:
+                  typeof data.leaseExpirationDate === 'string' && data.leaseExpirationDate
+                    ? data.leaseExpirationDate
+                    : undefined,
+                leaseNotes:
+                  typeof data.leaseNotes === 'string' && data.leaseNotes
+                    ? data.leaseNotes
+                    : undefined,
+                createdAt: timestampToIso(data.createdAt),
+              };
+            });
+            setFetchedLocations(list);
+          },
+          () => {
+            // Non-fatal fallback
+          }
+        );
+
     return () => {
       unsubLogs();
       unsubSeq();
       unsubDrip();
+      unsubLocations();
     };
-  }, []);
+  }, [propLocations]);
 
   // Load branded templates, outbound history & team accounts via unified Bearer token
   useEffect(() => {
@@ -782,6 +830,13 @@ export default function EmailAutomationView() {
           </div>
         )}
       </div>
+
+      {/* Automated 90-Day & 30-Day Lease Expiration Alerts to Landlords & Brokers */}
+      <LeaseReminderAutomationPanel
+        locations={effectiveLocations}
+        onOpenMyStores={onOpenMyStores}
+        onDispatchesCompleted={() => void loadOutboundHistory()}
+      />
 
       {/* Send Branded Email to ANY Recipient(s) + Grand Stage Exits Team & OTP Manager */}
       <section className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">

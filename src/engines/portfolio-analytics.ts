@@ -2968,7 +2968,7 @@ export interface KpiMonthlySparklinePoint {
 }
 
 export interface KpiMonthlyGrowthSparklineData {
-  id: 'locations' | 'machines' | 'service' | 'lease';
+  id: 'locations' | 'machines' | 'service' | 'lease' | 'valuation' | 'cleanbi' | 'revenue';
   label: string;
   points: KpiMonthlySparklinePoint[];
   startValue: number;

@@ -329,6 +329,9 @@ export default function PortfolioRevenueRentCoverageChart({
                   <AnimatedCounter
                     value={trend.latestRentCoverageRatio}
                     formatter={(v) => formatFinancialMultiple(v, 2)}
+                    easing="easeOutExpo"
+                    durationMs={480}
+                    staggerDelayMs={0}
                     transitionKey={transitionSignature}
                     morphDigits={true}
                     highlightDelta={true}
@@ -351,8 +354,12 @@ export default function PortfolioRevenueRentCoverageChart({
                   <AnimatedCounter
                     value={trend.averageRentCoverageRatio}
                     formatter={(v) => formatFinancialMultiple(v, 2)}
+                    easing="easeOutExpo"
+                    durationMs={480}
+                    staggerDelayMs={45}
                     transitionKey={transitionSignature}
                     morphDigits={true}
+                    highlightDelta={true}
                   />
                 ) : trend.hasRevenueData ? (
                   'Owned'
@@ -371,13 +378,24 @@ export default function PortfolioRevenueRentCoverageChart({
                 <AnimatedCounter
                   value={trend.averageMonthlyRevenue}
                   formatter={(v) => formatFinancialCurrency(v)}
+                  easing="easeOutExpo"
+                  durationMs={480}
+                  staggerDelayMs={90}
                   transitionKey={transitionSignature}
                   morphDigits={true}
                   highlightDelta={true}
                 />
               </div>
               <div className="mt-0.5 text-[11px] font-mono tabular-nums text-slate-500">
-                Period Δ {formatSignedPercent(trend.revenueGrowthPercent)}
+                Period Δ{' '}
+                <AnimatedCounter
+                  value={trend.revenueGrowthPercent}
+                  formatter={formatSignedPercent}
+                  easing="easeOutExpo"
+                  durationMs={420}
+                  staggerDelayMs={105}
+                  transitionKey={transitionSignature}
+                />
               </div>
             </div>
 
@@ -387,12 +405,24 @@ export default function PortfolioRevenueRentCoverageChart({
                 <AnimatedCounter
                   value={trend.averageRentToRevenuePercent}
                   formatter={(v) => formatFinancialPercent(v, { decimals: 1 })}
+                  easing="easeOutExpo"
+                  durationMs={480}
+                  staggerDelayMs={135}
                   transitionKey={transitionSignature}
                   morphDigits={true}
+                  highlightDelta={true}
                 />
               </div>
               <div className="mt-0.5 text-[11px] font-mono tabular-nums text-slate-500">
-                SBA ceiling ≤ 20.0% · Avg rent {formatFinancialCurrency(trend.averageMonthlyRent)}
+                SBA ceiling ≤ 20.0% · Avg rent{' '}
+                <AnimatedCounter
+                  value={trend.averageMonthlyRent}
+                  formatter={(v) => formatFinancialCurrency(v)}
+                  easing="easeOutExpo"
+                  durationMs={420}
+                  staggerDelayMs={145}
+                  transitionKey={transitionSignature}
+                />
               </div>
             </div>
           </div>

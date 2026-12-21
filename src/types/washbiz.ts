@@ -4,6 +4,7 @@ export type WorkspaceSection =
   | 'buyer-mandates'
   | 'analytics'
   | 'buyers-crm'
+  | 'funding-leads'
   | 'deal-dossier'
   | 'underwriting'
   | 'email-automation'
@@ -30,6 +31,7 @@ export interface LocationRecord {
   status: LocationStatus;
   monthlyRent: number;
   leaseExpirationDate?: string;
+  leaseNotes?: string;
   createdAt: string;
   tags?: string[];
   cleanbiScore?: number;

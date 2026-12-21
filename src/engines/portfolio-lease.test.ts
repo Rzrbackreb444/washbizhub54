@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  buildKpiLeaseNotificationSummary,
   compareLocationsByLeaseExpiration,
   formatLeaseExpirationDate,
   getLeaseCountdownStatus,
@@ -150,5 +151,44 @@ describe('portfolio-lease portfolio summarization & sorting', () => {
       desc.map((s) => s.id),
       ['loc-far', 'loc-mid', 'loc-soon', 'loc-unset']
     );
+  });
+
+  it('builds 30-day and 90-day KPI notification badge metadata with tooltips and breakdowns', () => {
+    const stores = [
+      makeStore('loc-overdue', 'Oak Cliff Overdue', '2026-05-20'), // -12d (<=30d)
+      makeStore('loc-urgent', 'Midtown Urgent', '2026-06-22'), // 21d (<=30d)
+      makeStore('loc-warn-a', 'Lakewood 60d', '2026-07-31'), // 60d (31-90d)
+      makeStore('loc-warn-b', 'Plano 85d', '2026-08-25'), // 85d (31-90d)
+      makeStore('loc-150d', 'Frisco 150d', '2026-10-29'), // 150d (91-180d)
+      makeStore('loc-healthy', 'Austin Long-Term', '2030-01-01'),
+    ];
+
+    const summary = summarizePortfolioLeaseAlerts(stores, REF_DATE);
+    const badges = buildKpiLeaseNotificationSummary(summary);
+
+    assert.equal(badges.within30DaysCount, 2);
+    assert.equal(badges.within90DaysCount, 4);
+    assert.equal(badges.between31And90DaysCount, 2);
+    assert.equal(badges.expiredCount, 1);
+    assert.equal(badges.hasUrgent30d, true);
+    assert.equal(badges.hasWarning90d, true);
+    assert.deepEqual(badges.urgent30dStoreNames, ['Oak Cliff Overdue', 'Midtown Urgent']);
+    assert.deepEqual(badges.warning90dStoreNames, [
+      'Oak Cliff Overdue',
+      'Midtown Urgent',
+      'Lakewood 60d',
+    ]);
+    assert.match(badges.urgent30dTooltip, /2 stores expiring within 30 days/);
+    assert.match(badges.urgent30dTooltip, /Oak Cliff Overdue, Midtown Urgent/);
+    assert.match(badges.warning90dTooltip, /4 stores expiring within 90 days/);
+    assert.match(badges.warning90dTooltip, /2 ≤30d, 2 in 31–90d/);
+
+    const healthyOnly = buildKpiLeaseNotificationSummary(
+      summarizePortfolioLeaseAlerts([makeStore('loc-ok', 'Safe Store', '2031-05-01')], REF_DATE)
+    );
+    assert.equal(healthyOnly.hasUrgent30d, false);
+    assert.equal(healthyOnly.hasWarning90d, false);
+    assert.equal(healthyOnly.within30DaysCount, 0);
+    assert.equal(healthyOnly.within90DaysCount, 0);
   });
 });

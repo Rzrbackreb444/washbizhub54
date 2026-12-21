@@ -89,7 +89,7 @@ export function parseFundingQueryParams(search: string): SanitizedFundingPrefill
 
   const partnerTag =
     purpose === 'Equipment' || purpose === 'Retool'
-      ? 'AAdvantage Laundry Systems'
+      ? 'Equipment Financing Desk'
       : purpose === 'Working Capital'
         ? 'David Allen Capital'
         : 'SBA 7(a) Acquisition Match';

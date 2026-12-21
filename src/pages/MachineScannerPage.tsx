@@ -890,7 +890,6 @@ export default function MachineScannerPage({
           {showQrCameraScanner && (
             <div className="pt-2">
               <LiveQrScannerPanel
-                autoStart
                 compact
                 onNavigate={onNavigate}
                 onScanned={handleQrCameraScanned}

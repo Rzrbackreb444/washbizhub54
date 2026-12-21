@@ -451,6 +451,7 @@ export function formatBatchDeleteNotice(
 export const MAX_LOCATION_NAME_LENGTH = 120;
 export const MAX_LOCATION_ADDRESS_LENGTH = 200;
 export const MAX_LOCATION_MONTHLY_RENT = 1_000_000;
+export const MAX_LOCATION_LEASE_NOTES_LENGTH = 1000;
 
 export interface LocationFormInput {
   name: string;
@@ -458,6 +459,7 @@ export interface LocationFormInput {
   status: LocationStatus;
   monthlyRentInput: string;
   leaseExpirationDate?: string;
+  leaseNotes?: string;
   tags?: string[];
 }
 
@@ -467,13 +469,14 @@ export interface NormalizedLocationPayload {
   status: LocationStatus;
   monthlyRent: number;
   leaseExpirationDate: string;
+  leaseNotes: string;
   tags: string[];
 }
 
 export function buildLocationFormValues(
   location: Pick<
     LocationRecord,
-    'name' | 'address' | 'status' | 'monthlyRent' | 'leaseExpirationDate' | 'tags'
+    'name' | 'address' | 'status' | 'monthlyRent' | 'leaseExpirationDate' | 'leaseNotes' | 'tags'
   >
 ): LocationFormInput {
   const base: LocationFormInput = {
@@ -488,6 +491,9 @@ export function buildLocationFormValues(
   if (normalizedLeaseDate) {
     base.leaseExpirationDate = normalizedLeaseDate;
   }
+  if (typeof location.leaseNotes === 'string' && location.leaseNotes.trim().length > 0) {
+    base.leaseNotes = location.leaseNotes.trim().slice(0, MAX_LOCATION_LEASE_NOTES_LENGTH);
+  }
   if (Array.isArray(location.tags)) {
     base.tags = normalizeLocationTags(location.tags);
   }
@@ -500,6 +506,7 @@ export function validateLocationFormInput(
   const trimmedName = input.name.trim();
   const trimmedAddress = input.address.trim();
   const trimmedRent = input.monthlyRentInput.trim();
+  const trimmedLeaseNotes = (input.leaseNotes ?? '').trim();
   const parsedRent = trimmedRent === '' ? 0 : Number(trimmedRent);
 
   if (!trimmedName) {
@@ -520,6 +527,12 @@ export function validateLocationFormInput(
       error: `Monthly rent cannot exceed $${MAX_LOCATION_MONTHLY_RENT.toLocaleString('en-US')}.`,
     };
   }
+  if (trimmedLeaseNotes.length > MAX_LOCATION_LEASE_NOTES_LENGTH) {
+    return {
+      ok: false,
+      error: `Landlord contact and renewal notes cannot exceed ${MAX_LOCATION_LEASE_NOTES_LENGTH.toLocaleString('en-US')} characters.`,
+    };
+  }
 
   const leaseCheck = validateLeaseExpirationInput(input.leaseExpirationDate);
   if (!leaseCheck.ok) {
@@ -534,6 +547,7 @@ export function validateLocationFormInput(
       status: input.status,
       monthlyRent: Math.round(parsedRent * 100) / 100,
       leaseExpirationDate: leaseCheck.value,
+      leaseNotes: trimmedLeaseNotes,
       tags: normalizeLocationTags(input.tags),
     },
   };

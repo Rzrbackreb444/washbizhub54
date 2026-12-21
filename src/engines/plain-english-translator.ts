@@ -58,6 +58,8 @@ export interface CleanbiPlainEnglishInput {
   competitorsWithin1_5Miles: number | null;
   avgRivalRating?: number | null;
   topComplaintTheme?: string | null;
+  /** Optional verified/synced Recast SDE for this address when already modeled in Deal Analyzer */
+  syncedAnnualSde?: number | null;
 }
 
 export function translateCleanbiResult(input: CleanbiPlainEnglishInput): PlainEnglishSummaryBlock {
@@ -70,6 +72,10 @@ export function translateCleanbiResult(input: CleanbiPlainEnglishInput): PlainEn
   const avgRating =
     typeof input.avgRivalRating === 'number' && Number.isFinite(input.avgRivalRating) ? input.avgRivalRating : null;
   const complaint = input.topComplaintTheme?.trim() || null;
+  const syncedSde =
+    typeof input.syncedAnnualSde === 'number' && Number.isFinite(input.syncedAnnualSde) && input.syncedAnnualSde > 0
+      ? Math.round(input.syncedAnnualSde)
+      : null;
   // Only real, measured competitor facts make it into the sentence
   const rivalClause = !rivalsKnown
     ? 'Competitors have not been scanned for this address yet'
@@ -78,6 +84,17 @@ export function translateCleanbiResult(input: CleanbiPlainEnglishInput): PlainEn
 
   const tone: MetricSignalTone =
     input.score >= 85 ? 'strong' : input.score >= 72 ? 'caution' : 'risk';
+
+  const sdeMultipleBand =
+    tone === 'strong'
+      ? '4.0x–4.8x Recast SDE'
+      : tone === 'caution'
+        ? '3.3x–4.0x Recast SDE'
+        : '2.5x–3.3x Recast SDE';
+
+  const syncedSdeClause = syncedSde
+    ? ` Synced Deal Model Recast SDE: ${fmtUsd(syncedSde)}/yr (Seller's Discretionary Earnings).`
+    : '';
 
   const verdictLabel =
     tone === 'strong'
@@ -95,35 +112,35 @@ export function translateCleanbiResult(input: CleanbiPlainEnglishInput): PlainEn
 
   const plainEnglishVerdict =
     tone === 'strong'
-      ? `Strong renter density (${renterPct}%) and ${fmtUsd(income)} median income support ${tpdEstimate}. ${rivalClause}. Cashless card readers and a 200G high-extract retool are the fastest ways to take share.`
+      ? `Strong renter density (${renterPct}%) and ${fmtUsd(income)} median income support ${tpdEstimate}, a profile that typically commands ${sdeMultipleBand} (Seller's Discretionary Earnings — true annual owner cash flow). ${rivalClause}.${syncedSdeClause} Cashless card readers and a 200G high-extract retool are the fastest ways to lift annual SDE and take share.`
       : tone === 'caution'
-        ? `Solid neighborhood demand (${renterPct}% renters, ${fmtUsd(income)} median income) supports ${tpdEstimate}, but with ${rivalsPhrase} your lease terms and machine condition will make or break returns.`
-        : `Tighter demand (${renterPct}% renters) against ${rivalsPhrase} limits easy walk-in volume. Do not pay top multiples unless metered water bills prove steady turns and rent stays under 18% of gross.`;
+        ? `Solid neighborhood demand (${renterPct}% renters, ${fmtUsd(income)} median income) supports ${tpdEstimate} and a ${sdeMultipleBand} valuation range, but with ${rivalsPhrase} your lease terms and machine condition will make or break annual SDE.${syncedSdeClause}`
+        : `Tighter demand (${renterPct}% renters) against ${rivalsPhrase} limits easy walk-in volume and caps bankable pricing near ${sdeMultipleBand}.${syncedSdeClause} Do not pay top SDE multiples unless metered water bills prove steady turns and rent stays under 18% of gross.`;
 
   const exactNextMove =
     tone === 'strong'
-      ? `Pull 12–24 months of municipal water bills, lock a 10+ year lease under 20% of gross, and budget a cashless + large-capacity washer upgrade to capture rival spillover.`
+      ? `Pull 12–24 months of municipal water bills to verify true Recast SDE, lock a 10+ year lease under 20% of gross, and budget a cashless + large-capacity washer upgrade to capture rival spillover.`
       : tone === 'caution'
-        ? `Run the 19-point Due-Diligence Audit to price every lease trap or aging machine into your offer before submitting an LOI.`
-        : `Cross-check seller revenue against municipal water gallons first—if claimed gross is >15% above water-implied turns, cut your offer or walk away.`;
+        ? `Run the 19-point Due-Diligence Audit to verify Recast SDE and price every lease trap or aging machine into your offer before submitting an LOI.`
+        : `Cross-check seller-claimed SDE against municipal water gallons first—if claimed gross is >15% above water-implied turns, cut your SDE multiple or walk away.`;
 
   const metrics: PlainEnglishMetricCard[] = [
     {
       id: 'cleanbi_score',
-      metricLabel: 'CLEANBI™ Score',
+      metricLabel: 'CLEANBI™ Score & SDE Multiple Band',
       metricValue: `${input.grade} · ${Math.round(input.score)}/100`,
-      statusLabel: verdictLabel,
+      statusLabel: `${verdictLabel} (${sdeMultipleBand})`,
       tone,
       whyItMatters:
-        'Measures whether enough apartment renters live nearby without too many strong competitors splitting the same laundry dollars.',
+        'Measures whether enough apartment renters live nearby without too many strong competitors—directly setting what multiple of Recast SDE (Seller\'s Discretionary Earnings, or true annual owner cash flow) buyers and SBA lenders will pay.',
       riskOrUpside:
         tone === 'strong'
-          ? 'Top-tier trade areas fill oversized washers quickly and hold higher resale multiples (4.0x–4.8x SDE).'
-          : 'Average or crowded trade areas punish overpriced purchases and require cleaner operations to protect turns.',
+          ? `Top-tier trade areas fill oversized washers quickly and hold higher resale multiples (${sdeMultipleBand}).${syncedSdeClause}`
+          : `Average or crowded trade areas cap resale multiples near ${sdeMultipleBand} and punish overpriced purchases.${syncedSdeClause}`,
       exactNextMove:
         tone === 'strong'
-          ? 'Move straight into water-bill verification and lease review—this address passes location screening.'
-          : 'Inspect competitor vend prices and parking in person before committing earnest money.',
+          ? 'Verify Recast SDE via water-bill reconciliation and lease review—this address passes location screening.'
+          : 'Verify Recast SDE with water bills and inspect competitor vend prices before committing earnest money.',
     },
     {
       id: 'renter_density',
@@ -192,23 +209,23 @@ export function translateCleanbiResult(input: CleanbiPlainEnglishInput): PlainEn
   ];
 
   const prioritizedActionPlan = [
-    `1. Verify True Revenue First: Pull 12–24 months of municipal water & sewer bills for ${address} and confirm implied wash turns match seller-claimed gross within 15%.`,
-    `2. Lock SBA-Bankable Lease Terms: Require at least 10+ years of total lease + options, cap total rent + NNN at ≤20% of gross, and eliminate any demolition or relocation clause.`,
+    `1. Verify True Recast SDE First: Pull 12–24 months of municipal water & sewer bills for ${address} and confirm implied wash turns match seller-claimed gross & SDE within 15%.`,
+    `2. Lock SBA-Bankable Lease Terms: Require at least 10+ years of total lease + options, cap total rent + NNN at ≤20% of gross so rent inflation does not erode SDE, and eliminate demolition/relocation clauses.`,
     avgRating !== null
-      ? `3. Exploit Rival Review Weaknesses: Nearby stores average ${avgRating.toFixed(1)}★${complaint ? ` (${complaint})` : ''}. Install tap-to-pay card readers, 5000K LED lighting, and zero-downtime servicing from Week 1.`
-      : `3. Read Rival Reviews: Check the nearest stores' recent Google reviews for cleanliness and broken-machine complaints, then install tap-to-pay card readers, 5000K LED lighting, and zero-downtime servicing from Week 1.`,
-    `4. Upgrade High-Margin Capacity: Replace worn top-loaders with 40–80 lb 200G high-extract washers to lift vend price by $0.50–$1.00 and cut dryer gas cost by ~12%.`,
-    `5. Build Recurring Exit Equity: Launch attended Wash-Dry-Fold above 115 lbs/shift and verify all deposits through card/POS statements so the store commands a 4.2x–4.8x SDE exit multiple.`,
+      ? `3. Exploit Rival Review Weaknesses: Nearby stores average ${avgRating.toFixed(1)}★${complaint ? ` (${complaint})` : ''}. Install tap-to-pay card readers, 5000K LED lighting, and zero-downtime servicing from Week 1 to grow turns and annual SDE.`
+      : `3. Read Rival Reviews: Check the nearest stores' recent Google reviews for cleanliness and broken-machine complaints, then install tap-to-pay card readers, 5000K LED lighting, and zero-downtime servicing from Week 1 to lift annual SDE.`,
+    `4. Upgrade High-Margin Capacity (SDE Lift): Replace worn top-loaders with 40–80 lb 200G high-extract washers to lift vend price by $0.50–$1.00 and cut dryer gas cost by ~12%—flowing ~85–88% directly into Recast SDE.`,
+    `5. Build Recurring SDE & Exit Equity: Launch attended Wash-Dry-Fold above 115 lbs/shift and verify all deposits through card/POS statements so every +$10,000/yr in added Recast SDE adds +$42k–$48k in exit value (4.2x–4.8x SDE).`,
   ];
 
   const counterOfferScript =
     `Based on our CLEANBI™ (${input.grade} · ${Math.round(input.score)}/100) market audit and local competitor review for ${address}, ` +
-    `we are prepared to move forward subject to 24-month municipal water-bill reconciliation, a minimum 10-year assignable lease with rent capped at ≤20% of verified gross, ` +
+    `we are prepared to move forward subject to 24-month municipal water-bill reconciliation of Recast SDE, a minimum 10-year assignable lease with rent capped at ≤20% of verified gross, ` +
     `and a closing credit for deferred equipment modernization required to beat nearby competitors.`;
 
   const executiveBriefText = [
     `WASHBIZHUB PLAIN-ENGLISH LOCATION BRIEFING — ${address}`,
-    `CLEANBI Grade: ${input.grade} (${Math.round(input.score)}/100) · ${verdictLabel}`,
+    `CLEANBI Grade: ${input.grade} (${Math.round(input.score)}/100) · ${verdictLabel} · Target Valuation Band: ${sdeMultipleBand}${syncedSde ? ` · Synced Recast SDE: ${fmtUsd(syncedSde)}/yr` : ''}`,
     `Renter Density: ${renterPct}% · Median Income: ${fmtUsd(income)} · 1.5-Mi Rivals: ${rivalsKnown ? `${rivals}${avgRating !== null ? ` (${avgRating.toFixed(1)}★ avg)` : ''}` : 'not scanned'}`,
     '',
     `PLAIN-ENGLISH VERDICT:`,
@@ -269,6 +286,7 @@ export function translateDealMetrics(input: DealMetricsPlainEnglishInput): Plain
       ? Number(input.utilityToRevenuePercent.toFixed(1))
       : 19.5;
   const sde = Math.max(0, Math.round(input.annualSde));
+  const sdeMarginPct = gross > 0 ? Number(((sde / gross) * 100).toFixed(1)) : 0;
   const dscr = Number(input.dscr.toFixed(2));
   const paybackYears = sde > 0 ? Number((ask / sde).toFixed(2)) : 99;
   const leaseYears = input.leaseRemainingYears ?? 10;
@@ -292,20 +310,20 @@ export function translateDealMetrics(input: DealMetricsPlainEnglishInput): Plain
   const plainEnglishVerdict =
     tone === 'strong'
       ? isZeroRent
-        ? `This store clears SBA debt coverage cleanly at ${dscr.toFixed(2)}x DSCR, leaves ${fmtUsd(input.year1NetCashFlow)}/yr in Year-1 pocket cash after loan payments, and ${realEstateIncluded ? 'includes owned real estate (0.0% rent-to-revenue) with zero landlord risk' : 'operates at 0.0% rent-to-revenue'}.`
-        : `This store clears SBA 7(a) debt coverage cleanly at ${dscr.toFixed(2)}x DSCR, leaves ${fmtUsd(input.year1NetCashFlow)}/yr in Year-1 pocket cash after loan payments, and keeps rent at a healthy ${rentPctFormatted}% of gross.`
+        ? `Backed by ${fmtUsd(sde)}/yr in Recast SDE (Seller's Discretionary Earnings — ${sdeMarginPct.toFixed(1)}% of gross), this store clears SBA debt coverage cleanly at ${dscr.toFixed(2)}x DSCR, leaves ${fmtUsd(input.year1NetCashFlow)}/yr in Year-1 pocket cash after loan payments, and ${realEstateIncluded ? 'includes owned real estate (0.0% rent-to-revenue) with zero landlord risk' : 'operates at 0.0% rent-to-revenue'}.`
+        : `Backed by ${fmtUsd(sde)}/yr in Recast SDE (Seller's Discretionary Earnings — ${sdeMarginPct.toFixed(1)}% of gross), this store clears SBA 7(a) debt coverage cleanly at ${dscr.toFixed(2)}x DSCR, leaves ${fmtUsd(input.year1NetCashFlow)}/yr in Year-1 pocket cash after loan payments, and keeps rent at a healthy ${rentPctFormatted}% of gross.`
       : tone === 'caution'
-        ? `This deal barely clears the 1.25x SBA bank floor (${dscr.toFixed(2)}x DSCR). One summer dip or boiler failure could erase your cash cushion unless you negotiate ${fmtUsd(Math.max(15_000, overpayGap))} off the ask or extend financing terms.`
-        : `At ${fmtUsd(ask)}, the store's net profit cannot safely cover an SBA loan (${dscr.toFixed(2)}x DSCR vs. 1.25x minimum). To make a bank approve this deal, the price needs to come down toward ${fmtUsd(input.maxSbaBankableOffer)}.`;
+        ? `With ${fmtUsd(sde)}/yr in Recast SDE (Seller's Discretionary Earnings — ${sdeMarginPct.toFixed(1)}% margin), this deal barely clears the 1.25x SBA bank floor (${dscr.toFixed(2)}x DSCR). One summer dip or boiler failure could erase your cash cushion unless you negotiate ${fmtUsd(Math.max(15_000, overpayGap))} off the ask or extend financing terms.`
+        : `At ${fmtUsd(ask)}, ${fmtUsd(sde)}/yr in Recast SDE (Seller's Discretionary Earnings) cannot safely cover an SBA loan (${dscr.toFixed(2)}x DSCR vs. 1.25x minimum). To make a bank approve this deal, the price needs to come down toward ${fmtUsd(input.maxSbaBankableOffer)}.`;
 
   const exactNextMove =
     overpayGap > 5_000
-      ? `Anchor your counter-offer at ${fmtUsd(Math.max(0, Math.round(input.maxSbaBankableOffer) - capex))} (cutting ${fmtUsd(overpayGap + capex)} from asking) and show the seller the SBA 1.25x debt-service math.`
+      ? `Anchor your counter-offer at ${fmtUsd(Math.max(0, Math.round(input.maxSbaBankableOffer) - capex))} (cutting ${fmtUsd(overpayGap + capex)} from asking) and show the seller the SBA 1.25x debt-service math on ${fmtUsd(sde)}/yr Recast SDE.`
       : !isZeroRent && rentPct > 22
-        ? `Ask the landlord for rent relief or a 3-month free-rent ramp before signing so occupancy stays under 20% of gross.`
+        ? `Ask the landlord for rent relief or a 3-month free-rent ramp before signing so occupancy stays under 20% of gross and protects your ${fmtUsd(sde)}/yr Recast SDE.`
         : realEstateIncluded
-          ? `Verify 24 months of water bills, tax returns, and order an MAI commercial appraisal + Phase I environmental review to lock 25-year SBA 7(a)/504 financing at ${dscr.toFixed(2)}x DSCR.`
-          : `Verify 24 months of water bills and tax returns in /due-diligence, then lock SBA pre-qualification while your ${dscr.toFixed(2)}x DSCR is strong.`;
+          ? `Verify 24 months of water bills, tax returns (${fmtUsd(sde)}/yr Recast SDE), and order an MAI commercial appraisal + Phase I environmental review to lock 25-year SBA 7(a)/504 financing at ${dscr.toFixed(2)}x DSCR.`
+          : `Verify 24 months of water bills and tax returns in /due-diligence to confirm ${fmtUsd(sde)}/yr Recast SDE, then lock SBA pre-qualification while your ${dscr.toFixed(2)}x DSCR is strong.`;
 
   const metrics: PlainEnglishMetricCard[] = [
     {
@@ -376,12 +394,12 @@ export function translateDealMetrics(input: DealMetricsPlainEnglishInput): Plain
     },
     {
       id: 'recast_payback',
-      metricLabel: 'Recast Net & Payback Test',
-      metricValue: `${paybackYears.toFixed(1)} yrs (${input.adjustedMultiple.toFixed(2)}x)`,
+      metricLabel: 'Recast SDE & Payback Test',
+      metricValue: `${fmtUsd(sde)}/yr (${paybackYears.toFixed(1)}x SDE)`,
       statusLabel: realEstateIncluded
         ? paybackYears <= 7.0
-          ? 'Strong RE-Backed Payback'
-          : 'Extended All-In Payback'
+          ? 'Strong RE-Backed SDE Payback'
+          : 'Extended All-In SDE Payback'
         : paybackYears <= Math.max(4.5, leaseYears * 0.5)
           ? 'Safe Lease Payback'
           : 'Tight vs. Lease Term',
@@ -397,46 +415,47 @@ export function translateDealMetrics(input: DealMetricsPlainEnglishInput): Plain
             ? 'caution'
             : 'risk',
       whyItMatters: realEstateIncluded
-        ? 'Dividing total purchase price by real Recast Net shows all-in payback—with fee-simple real estate, there is no lease-expiration cliff cutting short your return horizon.'
-        : 'Dividing asking price by real Recast Net shows how many years it takes to earn your investment back—it must be well shorter than your guaranteed lease.',
+        ? 'Recast SDE (Seller\'s Discretionary Earnings) is the true annual profit one owner takes home before loan payments. Dividing purchase price by Recast SDE shows all-in payback—with fee-simple real estate, there is no lease-expiration cliff.'
+        : 'Recast SDE (Seller\'s Discretionary Earnings) is the true annual profit one owner takes home before loan payments (net profit + owner pay + verified add-backs). Dividing asking price by Recast SDE shows your payback years vs. your lease.',
       riskOrUpside: realEstateIncluded
-        ? `At ${fmtUsd(sde)}/yr Recast Net, all-in payback takes ~${paybackYears.toFixed(1)} yrs backed by permanent real estate ownership (0.0% rent drag).`
+        ? `${fmtUsd(sde)}/yr Recast SDE (${sdeMarginPct.toFixed(1)}% of gross) implies ${paybackYears.toFixed(1)}x payback (${input.adjustedMultiple.toFixed(2)}x benchmark) backed by permanent real estate ownership (0.0% rent drag).`
         : paybackYears < leaseYears
-          ? `At ${fmtUsd(sde)}/yr Recast Net, payback takes ~${paybackYears.toFixed(1)} yrs inside a ${leaseYears}-yr lease horizon.`
-          : 'Payback stretches dangerously close to lease expiration—you risk losing the store before recouping your cash.',
+          ? `${fmtUsd(sde)}/yr Recast SDE (${sdeMarginPct.toFixed(1)}% of gross) implies ${paybackYears.toFixed(1)}x payback (${input.adjustedMultiple.toFixed(2)}x benchmark) inside a ${leaseYears}-yr lease horizon.`
+          : `${fmtUsd(sde)}/yr Recast SDE (${sdeMarginPct.toFixed(1)}% margin) stretches payback to ${paybackYears.toFixed(1)} yrs—dangerously close to your ${leaseYears}-yr lease expiration.`,
       exactNextMove:
         capex > 0
-          ? `Factor in your ${fmtUsd(capex)} due-diligence CapEx deduction so true all-in payback stays disciplined.`
+          ? `Deduct your ${fmtUsd(capex)} due-diligence CapEx from the purchase price so true all-in SDE payback stays disciplined.`
           : realEstateIncluded
-            ? 'Pair 25-year SBA 7(a)/504 real estate amortization with an independent commercial appraisal to maximize Year-1 cash-on-cash yield.'
-            : 'Never sign a lease shorter than 2x your payback period; require 10+ years with options for SBA financing.',
+            ? 'Pair 25-year SBA 7(a)/504 real estate amortization with an independent commercial appraisal to maximize Year-1 cash-on-cash yield on Recast SDE.'
+            : 'Never sign a lease shorter than 2x your SDE payback period; require 10+ years with options for SBA financing.',
     },
   ];
 
   const counterPrice = Math.max(0, Math.round(input.maxSbaBankableOffer) - capex);
+  const counterMultiple = sde > 0 ? `${(counterPrice / sde).toFixed(2)}x` : `${input.adjustedMultiple.toFixed(2)}x`;
   const prioritizedActionPlan = [
-    `1. Set Your Offer Anchor: Cap your offer near ${fmtUsd(counterPrice)} so DSCR stays ≥1.25x and every flagged CapEx/retool dollar is priced in.`,
-    `2. Audit the Water Meter: Reconcile 12–24 months of municipal water bills against ${fmtUsd(gross)}/yr claimed gross before removing inspection contingencies.`,
+    `1. Set Your Offer Anchor on Verified SDE: Cap your offer near ${fmtUsd(counterPrice)} (${counterMultiple} on ${fmtUsd(sde)}/yr Recast SDE) so DSCR stays ≥1.25x and every flagged CapEx/retool dollar is priced in.`,
+    `2. Audit the Water Meter: Reconcile 12–24 months of municipal water bills against ${fmtUsd(gross)}/yr claimed gross to confirm ${fmtUsd(sde)}/yr Recast SDE before removing inspection contingencies.`,
     realEstateIncluded
       ? `3. Verify Real Estate Title & Appraisal: Confirm 0.0% rent-to-revenue ownership, order an MAI commercial appraisal + Phase I environmental report, and lock 25-year SBA 7(a)/504 amortization.`
-      : `3. Protect the Lease First: Verify ≥10 years remaining (with options), rent ≤20% of gross, and no demolition or personal-guarantee traps.`,
+      : `3. Protect the Lease First: Verify ≥10 years remaining (with options), rent ≤20% of gross, and no demolition or personal-guarantee traps that threaten Recast SDE.`,
     `4. Lock SBA ${realEstateIncluded ? '7(a)/504' : '7(a)'} Financing Structure: Plan for ≥10% equity injection (SBA SOP 50 10 8.1) plus 3 months of working capital reserve.`,
-    `5. Execute Day-1 Margin Lifts: Raise 40–80 lb vend prices by $0.25–$0.50 and add cashless readers to add +$25k–$45k in immediate store equity.`,
+    `5. Execute Day-1 SDE Lifts: Raise 40–80 lb vend prices by $0.25–$0.50 and add cashless readers to add ~+$6,500–$11,000/yr in pure Recast SDE (+$25k–$45k in exit equity at ~4.0x SDE).`,
   ];
 
   const counterOfferScript = realEstateIncluded
-    ? `We like the location of ${input.propertyLabel || 'this store'}, and including the real estate (0.0% rent-to-revenue) supports 25-year SBA 7(a)/504 amortization. At ${fmtUsd(ask)}, the deal models at ${dscr.toFixed(2)}x DSCR` +
+    ? `We like the location of ${input.propertyLabel || 'this store'}, and including the real estate (0.0% rent-to-revenue) supports 25-year SBA 7(a)/504 amortization. At ${fmtUsd(ask)} on ${fmtUsd(sde)}/yr Recast SDE, the deal models at ${dscr.toFixed(2)}x DSCR` +
       `${capex > 0 ? ` with ${fmtUsd(capex)} in verified CapEx adjustments` : ''}. ` +
       `To meet SBA 1.25x underwriting requirements and close cleanly, we can offer ${fmtUsd(counterPrice)} ` +
       `contingent on 24-month water-bill/tax verification, commercial appraisal, and Phase I environmental clearance.`
-    : `We like the location of ${input.propertyLabel || 'this store'}, but at ${fmtUsd(ask)} the deal models at ${dscr.toFixed(2)}x DSCR with ${rentPctFormatted}% rent-to-revenue` +
+    : `We like the location of ${input.propertyLabel || 'this store'}, but at ${fmtUsd(ask)} on ${fmtUsd(sde)}/yr Recast SDE the deal models at ${dscr.toFixed(2)}x DSCR with ${rentPctFormatted}% rent-to-revenue` +
       `${capex > 0 ? ` and ${fmtUsd(capex)} in verified CapEx/lease adjustments` : ''}. ` +
       `To meet SBA 7(a) 1.25x underwriting requirements and close cleanly, we can offer ${fmtUsd(counterPrice)} ` +
       `contingent on 24-month water-bill/tax verification and a 10+ year assignable lease.`;
 
   const executiveBriefText = [
     `WASHBIZHUB PLAIN-ENGLISH DEAL BRIEFING — ${input.propertyLabel || 'Subject Laundromat'}`,
-    `Verdict: ${verdictLabel} · DSCR ${dscr.toFixed(2)}x · Multiple ${input.adjustedMultiple.toFixed(2)}x SDE · Rent ${rentPctFormatted}%${realEstateIncluded ? ' (Owned RE)' : ''}`,
+    `Verdict: ${verdictLabel} · Recast SDE ${fmtUsd(sde)}/yr (${sdeMarginPct.toFixed(1)}% margin) · DSCR ${dscr.toFixed(2)}x · Multiple ${input.adjustedMultiple.toFixed(2)}x SDE · Rent ${rentPctFormatted}%${realEstateIncluded ? ' (Owned RE)' : ''}`,
     `Asking: ${fmtUsd(ask)} · Max 1.25x SBA Price: ${fmtUsd(input.maxSbaBankableOffer)} · Year-1 Net Cash Flow: ${fmtUsd(input.year1NetCashFlow)}`,
     '',
     `PLAIN-ENGLISH VERDICT:`,

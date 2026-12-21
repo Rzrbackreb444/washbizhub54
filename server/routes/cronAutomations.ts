@@ -20,6 +20,10 @@ import {
 } from '../services/analyticsAlertService.ts';
 import { getActiveLeadRoutingSettings } from '../webhook-dispatcher.ts';
 import type { dispatchViaResend } from '../services/emailService.ts';
+import {
+  runLeaseReminderSweep,
+  type LeaseReminderSweepSummary,
+} from '../services/leaseReminderService.ts';
 import type { VerifyAdminRequestFn } from './analytics.ts';
 
 export const cronAutomationBodySchema = z.object({
@@ -51,6 +55,10 @@ export interface AutomationCycleResult {
     skippedUnsubscribed: number;
     failedEmails: number;
   };
+  leaseReminders: Pick<
+    LeaseReminderSweepSummary,
+    'evaluatedStores' | 'due90dStores' | 'due30dStores' | 'sent' | 'failed' | 'skippedAlreadySent'
+  >;
 }
 
 export interface AutomationSchedulerState {
@@ -118,6 +126,14 @@ export async function runAutomationCycle(params: {
         skippedUnsubscribed: 0,
         failedEmails: 0,
       },
+      leaseReminders: {
+        evaluatedStores: 0,
+        due90dStores: 0,
+        due30dStores: 0,
+        sent: 0,
+        failed: 0,
+        skippedAlreadySent: 0,
+      },
     };
   }
 
@@ -174,12 +190,29 @@ export async function runAutomationCycle(params: {
       persistFirestore: persist,
     });
 
+    const leaseSweep = await runLeaseReminderSweep({
+      appBaseUrl: params.appBaseUrl,
+      dryRun: Boolean(params.dryRun),
+      nowMs: params.nowMs,
+      adminAuthToken: token || undefined,
+      sendEmailFn: params.sendEmailFn,
+      persistFirestore: persist,
+    });
+
     const result: AutomationCycleResult = {
       ranAt,
       skippedOverlap: false,
       dryRun: Boolean(params.dryRun),
       drips,
       carts,
+      leaseReminders: {
+        evaluatedStores: leaseSweep.evaluatedStores,
+        due90dStores: leaseSweep.due90dStores,
+        due30dStores: leaseSweep.due30dStores,
+        sent: leaseSweep.sent,
+        failed: leaseSweep.failed,
+        skippedAlreadySent: leaseSweep.skippedAlreadySent,
+      },
     };
 
     schedulerState.lastRunAt = ranAt;
@@ -212,11 +245,17 @@ export function startAutomationScheduler(params: {
       promoCode: 'COMEBACK15',
     })
       .then((res) => {
-        if (res.drips.sent > 0 || res.carts.recoveryEmailsSent > 0 || res.carts.newlyAbandoned > 0) {
+        if (
+          res.drips.sent > 0 ||
+          res.carts.recoveryEmailsSent > 0 ||
+          res.carts.newlyAbandoned > 0 ||
+          res.leaseReminders.sent > 0
+        ) {
           params.onLog?.('info', 'automation_scheduler_cycle', {
             dripsSent: res.drips.sent,
             cartsNewlyAbandoned: res.carts.newlyAbandoned,
             cartRecoveryEmailsSent: res.carts.recoveryEmailsSent,
+            leaseRemindersSent: res.leaseReminders.sent,
           });
         }
       })

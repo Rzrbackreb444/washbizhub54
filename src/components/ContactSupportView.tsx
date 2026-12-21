@@ -1,7 +1,8 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import {
   AlertCircle,
   ArrowRight,
+  Calendar,
   Check,
   CheckCircle2,
   Clock,
@@ -91,10 +92,106 @@ export default function ContactSupportView({
   const [deskBudget, setDeskBudget] = useState('');
   const [deskTimeline, setDeskTimeline] = useState('1–3 Months');
   const [deskCleanbiGrade, setDeskCleanbiGrade] = useState('');
+  const [deskCleanbiScore, setDeskCleanbiScore] = useState<number>(0);
   const [deskNotes, setDeskNotes] = useState('');
+  const [prefilledSourceLabel, setPrefilledSourceLabel] = useState<string | null>(null);
   const [deskSubmitting, setDeskSubmitting] = useState(false);
   const [deskError, setDeskError] = useState<string | null>(null);
   const [deskLeadId, setDeskLeadId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const hasBookingContext =
+      params.get('booking') === '1' ||
+      params.has('address') ||
+      params.has('grade') ||
+      params.has('dscr') ||
+      params.has('waterVariance') ||
+      params.has('notes');
+
+    if (!hasBookingContext) return;
+
+    const sourceRaw = params.get('source') ?? '';
+    const sourceLabels: Record<string, string> = {
+      cleanbi_grade_card: 'CLEANBI™ Grade Card',
+      water_audit_calculator: 'Water Bill Revenue Audit',
+      utility_bill_scanner: 'Utility Bill Revenue Verifier',
+      store_comparison_modal: 'Side-by-Side Store Comparison',
+    };
+    const resolvedSource = sourceLabels[sourceRaw] ?? 'WashBizHub Underwriting Tool';
+
+    const address = params.get('address')?.trim() ?? '';
+    const grade = params.get('grade')?.trim() ?? '';
+    const scoreNum = Number(params.get('score'));
+    const budgetNum = Number(params.get('budget'));
+    const dscr = params.get('dscr')?.trim() ?? '';
+    const rentRatio = params.get('rentRatio')?.trim() ?? '';
+    const statedRev = Number(params.get('statedRev'));
+    const impliedRev = Number(params.get('impliedRev'));
+    const waterVariance = params.get('waterVariance')?.trim() ?? '';
+    const waterStatus = params.get('waterStatus')?.trim() ?? '';
+    const explicitNotes = params.get('notes')?.trim() ?? '';
+
+    if (address) {
+      setDeskAddress(address);
+    }
+    if (grade) {
+      setDeskCleanbiGrade(
+        Number.isFinite(scoreNum) && scoreNum > 0
+          ? `Grade ${grade} (${Math.round(scoreNum)}/100)`
+          : `Grade ${grade}`
+      );
+    }
+    if (Number.isFinite(scoreNum) && scoreNum > 0) {
+      setDeskCleanbiScore(Math.round(scoreNum));
+    }
+    if (Number.isFinite(budgetNum) && budgetNum > 0) {
+      setDeskBudget(
+        new Intl.NumberFormat('en-US', {
+          style: 'currency',
+          currency: 'USD',
+          maximumFractionDigits: 0,
+        }).format(budgetNum)
+      );
+    }
+
+    const fmtCurrency = (val: number) =>
+      new Intl.NumberFormat('en-US', {
+        style: 'currency',
+        currency: 'USD',
+        maximumFractionDigits: 0,
+      }).format(val);
+
+    const briefingLines: string[] = [`Pre-filled from ${resolvedSource}:`];
+    if (dscr) briefingLines.push(`- Est. SBA 7(a) DSCR: ${dscr}x`);
+    if (rentRatio) briefingLines.push(`- Rent-to-Revenue Ratio: ${rentRatio}%`);
+    if (Number.isFinite(statedRev) && statedRev > 0) {
+      briefingLines.push(`- Stated Monthly Gross: ${fmtCurrency(statedRev)}/mo`);
+    }
+    if (Number.isFinite(impliedRev) && impliedRev > 0) {
+      briefingLines.push(`- Water-Implied Monthly Gross: ${fmtCurrency(impliedRev)}/mo`);
+    }
+    if (waterVariance) {
+      briefingLines.push(
+        `- Water Audit Variance: ${Number(waterVariance) > 0 ? `+${waterVariance}%` : `${waterVariance}%`}${waterStatus ? ` (${waterStatus})` : ''}`
+      );
+    }
+    if (explicitNotes) {
+      briefingLines.push(`- Context: ${explicitNotes}`);
+    }
+    if (briefingLines.length > 1) {
+      setDeskNotes(briefingLines.join('\n'));
+    }
+
+    setPrefilledSourceLabel(resolvedSource);
+
+    if (params.get('booking') === '1' || window.location.hash === '#broker-desk') {
+      window.setTimeout(() => {
+        document.getElementById('broker-desk')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 80);
+    }
+  }, []);
 
   async function handleCopyEmail() {
     setCopyError(null);
@@ -142,7 +239,7 @@ export default function ContactSupportView({
       targetState: deskTargetState.trim(),
       timeline: deskTimeline.trim(),
       cleanbiGrade: deskCleanbiGrade.trim(),
-      cleanbiScore: 0,
+      cleanbiScore: deskCleanbiScore,
       notes: deskNotes,
       source: 'broker_elite_inquiry' as const,
     };
@@ -258,7 +355,10 @@ export default function ContactSupportView({
         </section>
 
         {/* Broker / Elite Deal Desk & Grand Stage Exits Inquiry Form */}
-        <section className="bg-[#0D1B30] border border-[#1E3354] rounded-lg p-6 sm:p-8 space-y-5">
+        <section
+          id="broker-desk"
+          className="bg-[#0D1B30] border border-[#1E3354] rounded-lg p-6 sm:p-8 space-y-5 scroll-mt-24"
+        >
           <div className="space-y-1">
             <div className="text-xs font-semibold uppercase tracking-wider text-[#C8A661]">
               Broker / Elite Desk &amp; Grand Stage Exits Deal Routing
@@ -270,6 +370,23 @@ export default function ContactSupportView({
               Request co-broker underwriting support, multi-store portfolio valuation, white-label lender packs, or confidential deal routing through Grand Stage Exits.
             </p>
           </div>
+
+          {prefilledSourceLabel && !deskLeadId && (
+            <div
+              data-testid="prefilled-booking-banner"
+              className="rounded-lg bg-[#1B7A78]/15 border border-[#2BB5B2]/45 px-4 py-3 text-xs text-slate-100 flex items-start gap-2.5"
+            >
+              <Calendar className="w-4 h-4 text-[#2BB5B2] shrink-0 mt-0.5" aria-hidden="true" />
+              <div className="space-y-0.5">
+                <div className="font-bold text-white">
+                  Deal briefing pre-filled from {prefilledSourceLabel}
+                </div>
+                <p className="text-slate-300">
+                  Your property details and underwriting numbers are attached below. Add your name, email, and phone to lock in a 1-on-1 deal review call.
+                </p>
+              </div>
+            </div>
+          )}
 
           {deskLeadId ? (
             <div className="rounded-lg bg-emerald-950/45 border border-emerald-500/40 p-5 space-y-3">

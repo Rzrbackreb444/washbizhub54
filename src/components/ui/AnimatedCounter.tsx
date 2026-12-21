@@ -1,5 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
+import {
+  computeAdaptiveCounterDurationMs,
+  interpolateCounterValue,
+  type CounterEasingName,
+} from '../../engines/counter-easing';
 
+export type { CounterEasingName };
 export type FinancialCounterNotation = 'full' | 'compact';
 
 export interface FinancialCurrencyFormatOptions {
@@ -74,33 +80,19 @@ export function formatFinancialMultiple(value: number, decimals = 2): string {
   return `${safe.toFixed(decimals)}x`;
 }
 
-/**
- * Quantizes intermediate tween frames to clean accounting increments so
- * large financial figures scroll smoothly without noisy flickering single digits,
- * while always landing on the exact final target value.
- */
-function quantizeIntermediateTween(raw: number, delta: number, target: number): number {
-  const absDelta = Math.abs(delta);
-  if (absDelta >= 50_000) {
-    return Math.round(raw / 100) * 100;
-  }
-  if (absDelta >= 5_000) {
-    return Math.round(raw / 10) * 10;
-  }
-  // Preserve fractional precision for small decimals (e.g. CLEANBI scores, percentages, multiples)
-  if (absDelta < 100 && !Number.isInteger(target)) {
-    return raw;
-  }
-  return Math.round(raw);
-}
-
 export interface AnimatedCounterProps {
   /** Target numeric value to tween toward, or null to render fallback */
   value: number | null;
   /** Formatter converting the interpolated numeric value into display text */
   formatter?: (value: number) => string;
-  /** Tween duration in milliseconds (default 380ms) */
+  /** Base tween duration in milliseconds (default 460ms) */
   durationMs?: number;
+  /** Mathematical easing curve for smooth counting deceleration (default 'easeOutExpo') */
+  easing?: CounterEasingName;
+  /** Adapt tween duration modestly to relative value jump size (default true) */
+  adaptiveDuration?: boolean;
+  /** Optional coordinated stagger delay before counting starts in ms (default 0) */
+  staggerDelayMs?: number;
   /** Fallback string when value is null or non-finite */
   nullFallback?: string;
   /**
@@ -132,15 +124,18 @@ function prefersReducedMotion(): boolean {
 }
 
 /**
- * Smoothly tweens numeric KPI & financial statement values using an
- * ease-out quartic curve on requestAnimationFrame while respecting
- * prefers-reduced-motion and cancelling in-flight frames cleanly when filters,
- * date ranges, notation modes, or valuation sliders change rapidly.
+ * Smoothly tweens numeric KPI & financial statement values using configurable
+ * mathematical easing curves (easeOutExpo by default) on requestAnimationFrame
+ * with adaptive duration scaling, optional stagger delays, and full
+ * prefers-reduced-motion compliance.
  */
 export default function AnimatedCounter({
   value,
   formatter = (n) => Math.round(n).toLocaleString('en-US'),
-  durationMs = 380,
+  durationMs = 460,
+  easing = 'easeOutExpo',
+  adaptiveDuration = true,
+  staggerDelayMs = 0,
   nullFallback = '—',
   formatKey,
   transitionKey,
@@ -151,6 +146,7 @@ export default function AnimatedCounter({
 }: AnimatedCounterProps) {
   const safeTarget =
     typeof value === 'number' && Number.isFinite(value) ? value : null;
+  const safeStaggerMs = Math.max(0, Number.isFinite(staggerDelayMs) ? staggerDelayMs : 0);
 
   const [displayValue, setDisplayValue] = useState<number | null>(safeTarget);
   const [isTweening, setIsTweening] = useState(false);
@@ -197,6 +193,12 @@ export default function AnimatedCounter({
     const prevTarget = prevTargetRef.current;
     prevTargetRef.current = safeTarget;
 
+    const startValue = currentRef.current;
+    const effectiveDurationMs =
+      startValue !== null && adaptiveDuration
+        ? computeAdaptiveCounterDurationMs(startValue, safeTarget, durationMs)
+        : durationMs;
+
     let directionTimer: number | null = null;
     if (
       prevTarget !== null &&
@@ -210,15 +212,15 @@ export default function AnimatedCounter({
       }
       if (highlightDelta) {
         setDeltaDirection(nextDir);
-        directionTimer = window.setTimeout(() => setDeltaDirection(null), 420);
+        const tintDurationMs = Math.min(760, safeStaggerMs + effectiveDurationMs + 60);
+        directionTimer = window.setTimeout(() => setDeltaDirection(null), tintDurationMs);
       }
     }
 
-    const startValue = currentRef.current;
     if (
       startValue === null ||
       startValue === safeTarget ||
-      durationMs <= 0 ||
+      effectiveDurationMs <= 0 ||
       prefersReducedMotion()
     ) {
       currentRef.current = safeTarget;
@@ -229,23 +231,26 @@ export default function AnimatedCounter({
       };
     }
 
-    const startTime = performance.now();
-    const delta = safeTarget - startValue;
+    const startTime = performance.now() + safeStaggerMs;
     setIsTweening(true);
 
     const tick = (now: number) => {
-      const elapsed = now - startTime;
-      const progress = Math.min(1, Math.max(0, elapsed / durationMs));
-      // Smooth ease-out quartic settling curve for financial statement tweening
-      const eased = 1 - Math.pow(1 - progress, 4);
-      const interpolated = startValue + delta * eased;
-      const next =
-        progress >= 1
-          ? safeTarget
-          : quantizeIntermediateTween(interpolated, delta, safeTarget);
+      if (now < startTime) {
+        rafRef.current = window.requestAnimationFrame(tick);
+        return;
+      }
 
-      currentRef.current = interpolated;
-      setDisplayValue(next);
+      const elapsed = now - startTime;
+      const progress = Math.min(1, Math.max(0, elapsed / effectiveDurationMs));
+      const { raw, display } = interpolateCounterValue(
+        startValue,
+        safeTarget,
+        progress,
+        easing
+      );
+
+      currentRef.current = raw;
+      setDisplayValue(display);
 
       if (progress < 1) {
         rafRef.current = window.requestAnimationFrame(tick);
@@ -268,7 +273,7 @@ export default function AnimatedCounter({
         window.clearTimeout(directionTimer);
       }
     };
-  }, [safeTarget, durationMs, highlightDelta, morphDigits]);
+  }, [safeTarget, durationMs, easing, adaptiveDuration, safeStaggerMs, highlightDelta, morphDigits]);
 
   const text = displayValue === null ? nullFallback : formatter(displayValue);
 
@@ -300,6 +305,7 @@ export default function AnimatedCounter({
       <span
         data-tweening={isTweening ? 'true' : undefined}
         data-morphing="true"
+        data-easing={easing}
         aria-label={text}
         className={combinedClassName || undefined}
       >
@@ -319,7 +325,7 @@ export default function AnimatedCounter({
               key={`d-${placeFromRight}-${morphEpoch}`}
               aria-hidden="true"
               className={`wbh-morph-char ${morphAnimClass}`}
-              style={{ animationDelay: `${Math.min(idx * 18, 90)}ms` }}
+              style={{ animationDelay: `${safeStaggerMs + Math.min(idx * 18, 90)}ms` }}
             >
               {char}
             </span>
@@ -332,6 +338,7 @@ export default function AnimatedCounter({
   return (
     <span
       data-tweening={isTweening ? 'true' : undefined}
+      data-easing={easing}
       className={combinedClassName || undefined}
     >
       {text}
@@ -344,20 +351,35 @@ export default function AnimatedCounter({
  * range changes (after initial mount), without unmounting mounted AnimatedCounters.
  */
 export function useKpiRefreshPulse(signature: string, durationMs = 240): boolean {
+  return useKpiRefreshPulseState(signature, durationMs).isPulsing;
+}
+
+/**
+ * Tracks both the active refresh pulse window and a monotonically increasing epoch
+ * so rapid consecutive filter toggles can alternate compositor-only morph keyframes
+ * without unmounting mounted AnimatedCounters or replaying initial entrance animations.
+ */
+export function useKpiRefreshPulseState(
+  signature: string,
+  durationMs = 240
+): { isPulsing: boolean; pulseEpoch: number } {
   const prevRef = useRef<string>(signature);
-  const [pulsing, setPulsing] = useState(false);
+  const [state, setState] = useState<{ isPulsing: boolean; pulseEpoch: number }>({
+    isPulsing: false,
+    pulseEpoch: 0,
+  });
 
   useEffect(() => {
     if (prevRef.current === signature) return;
     prevRef.current = signature;
     if (prefersReducedMotion()) return;
 
-    setPulsing(true);
+    setState((prev) => ({ isPulsing: true, pulseEpoch: prev.pulseEpoch + 1 }));
     const timer = window.setTimeout(() => {
-      setPulsing(false);
+      setState((prev) => ({ ...prev, isPulsing: false }));
     }, durationMs);
     return () => window.clearTimeout(timer);
   }, [signature, durationMs]);
 
-  return pulsing;
+  return state;
 }

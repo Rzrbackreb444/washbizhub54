@@ -2,6 +2,7 @@ import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
   ArrowUpRight,
+  Calendar,
   Check,
   ChevronDown,
   Coins,
@@ -86,6 +87,7 @@ import {
   type CleanbiGateDecision,
   type LocalCleanbiQuotaState,
 } from '../engines/cleanbi-gate';
+import { buildDealBookingUrl } from '../engines/store-comparison-engine';
 import {
   evaluateProAccess,
   FREE_HOMEPAGE_ASKING_PRICE_CAP,
@@ -1929,29 +1931,78 @@ export default function PublicHomepageView({
                     </form>
                   </div>
 
-                  {/* ONE Dominant NextCTA: $49 Full CLEANBI Report */}
-                  <div className="lg:col-span-5 rounded-lg border border-[#0A1628]/15 bg-[#0A1628] text-white p-6 space-y-4">
+                  {/* Tighter Conversion Stack: $49 Full CLEANBI Report + $129 Memo + Custom Pre-Filled Booking Link */}
+                  <div
+                    data-testid="cleanbi-card-conversion-box"
+                    className="lg:col-span-5 rounded-lg border border-[#0A1628]/15 bg-[#0A1628] text-white p-6 space-y-4"
+                  >
                     <div className="space-y-1">
                       <div className="text-xs font-semibold uppercase tracking-wide text-[#C8A661]">
-                        Recommended Next Step
+                        Next Step for Grade {gradeResult.grade} ({gradeResult.score}/100)
                       </div>
                       <h3 className="text-lg font-bold">
                         {PRICING_TIERS.full_cleanbi.name} — {PRICING_TIERS.full_cleanbi.priceDisplay}
                       </h3>
                       <p className="text-xs text-slate-300 leading-relaxed">
-                        Prefilled for <span className="text-white font-medium">{gradeResult.normalizedAddress}</span>. Unlocks the full 100-point factor breakdown, 1/3/5-mile competitor saturation map, and target rent-to-revenue ceiling.
+                        Prefilled for <span className="text-white font-medium">{gradeResult.normalizedAddress}</span>. Unlocks the 100-point factor breakdown, 1/3/5-mile competitor map, and rent-to-revenue ceiling.
                       </p>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => openCheckout('full_cleanbi', gradeResult.normalizedAddress)}
-                      className="w-full min-h-[46px] px-5 py-2.5 rounded-md bg-[#C8A661] hover:bg-[#b8954d] text-[#0A1628] text-sm font-bold flex items-center justify-center gap-2 transition-colors"
-                    >
-                      <span>Unlock Full {SCORE_NAME}™ Report — $49</span>
-                      <ArrowRight className="w-4 h-4" aria-hidden="true" />
-                    </button>
+                    <div className="space-y-2">
+                      <button
+                        type="button"
+                        data-testid="cleanbi-card-upgrade-49-btn"
+                        onClick={() => openCheckout('full_cleanbi', gradeResult.normalizedAddress)}
+                        className="w-full min-h-[46px] px-5 py-2.5 rounded-md bg-[#C8A661] hover:bg-[#b8954d] text-[#0A1628] text-sm font-bold flex items-center justify-center gap-2 transition-colors whitespace-nowrap"
+                      >
+                        <span>Unlock Full {SCORE_NAME}™ Report — $49</span>
+                        <ArrowRight className="w-4 h-4 shrink-0" aria-hidden="true" />
+                      </button>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          data-testid="cleanbi-card-upgrade-memo-btn"
+                          onClick={() => openCheckout('acquisition_memo', gradeResult.normalizedAddress)}
+                          className="min-h-[40px] px-3 py-2 rounded-md border border-[#C8A661]/55 bg-[#11223D] hover:bg-[#172E52] text-[#E5C989] text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap"
+                        >
+                          <span>$129 Acquisition Memo</span>
+                        </button>
+                        <button
+                          type="button"
+                          data-testid="cleanbi-card-upgrade-pro-btn"
+                          onClick={() => onNavigate('/pricing')}
+                          className="min-h-[40px] px-3 py-2 rounded-md border border-slate-700 bg-[#0F1B30] hover:border-slate-500 text-slate-200 hover:text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap"
+                        >
+                          <span>Operator Pro ($149/mo)</span>
+                        </button>
+                      </div>
+
+                      {(() => {
+                        const cleanbiBookingHref = buildDealBookingUrl({
+                          source: 'cleanbi_grade_card',
+                          address: gradeResult.normalizedAddress,
+                          cleanbiGrade: gradeResult.grade,
+                          cleanbiScore: gradeResult.score,
+                          askingPrice: simProInput.askingPrice > 0 ? simProInput.askingPrice : null,
+                        });
+                        return (
+                          <a
+                            href={cleanbiBookingHref}
+                            data-testid="cleanbi-card-booking-link"
+                            onClick={(e) => {
+                              e.preventDefault();
+                              onNavigate(cleanbiBookingHref);
+                            }}
+                            className="w-full min-h-[42px] px-4 py-2 rounded-md border border-[#2BB5B2]/55 bg-[#1B7A78]/20 hover:bg-[#1B7A78]/35 text-white text-xs font-bold flex items-center justify-center gap-2 transition-colors whitespace-nowrap"
+                          >
+                            <Calendar className="w-3.5 h-3.5 text-[#2BB5B2] shrink-0" aria-hidden="true" />
+                            <span>Book Pre-Filled Deal Review Call</span>
+                          </a>
+                        );
+                      })()}
+                    </div>
                     <p className="text-[11px] text-slate-300">
-                      One-time report · Backed by our 30-day no-questions-asked money-back guarantee.
+                      30-day no-questions-asked refund guarantee · Booking form pre-fills your Grade {gradeResult.grade} address automatically.
                     </p>
                   </div>
                 </div>

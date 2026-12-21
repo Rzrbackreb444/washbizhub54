@@ -2,6 +2,9 @@ import type { LocationRecord } from '../types/washbiz';
 
 export const LEASE_DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
 
+/** Leases expiring within 30 days require urgent landlord outreach. */
+export const LEASE_IMMEDIATE_THRESHOLD_DAYS = 30;
+
 /** Leases expiring within 90 days are marked critical for immediate landlord negotiation. */
 export const LEASE_CRITICAL_THRESHOLD_DAYS = 90;
 
@@ -10,6 +13,8 @@ export const LEASE_WARNING_THRESHOLD_DAYS = 180;
 
 /** Leases expiring within 365 days are highlighted as upcoming renewals. */
 export const LEASE_UPCOMING_THRESHOLD_DAYS = 365;
+
+export type LeaseRenewalFilterWindow = 'all' | '30d' | '90d' | '180d';
 
 const MIN_LEASE_YEAR = 1990;
 const MAX_LEASE_YEAR = 2100;
@@ -57,6 +62,8 @@ export interface PortfolioLeaseSummary {
   trackedCount: number;
   untrackedCount: number;
   expiredCount: number;
+  within30DaysCount: number;
+  within90DaysCount: number;
   criticalCount: number;
   warningCount: number;
   upcomingCount: number;
@@ -300,6 +307,8 @@ export function summarizePortfolioLeaseAlerts(
   let trackedCount = 0;
   let untrackedCount = 0;
   let expiredCount = 0;
+  let within30DaysCount = 0;
+  let within90DaysCount = 0;
   let criticalCount = 0;
   let warningCount = 0;
   let upcomingCount = 0;
@@ -319,6 +328,19 @@ export function summarizePortfolioLeaseAlerts(
     trackedCount += 1;
     const item: PortfolioLeaseAlertItem = { location, countdown };
     trackedItems.push(item);
+
+    if (
+      countdown.daysRemaining !== null &&
+      countdown.daysRemaining <= LEASE_IMMEDIATE_THRESHOLD_DAYS
+    ) {
+      within30DaysCount += 1;
+    }
+    if (
+      countdown.daysRemaining !== null &&
+      countdown.daysRemaining <= LEASE_CRITICAL_THRESHOLD_DAYS
+    ) {
+      within90DaysCount += 1;
+    }
 
     if (countdown.urgency === 'expired') {
       expiredCount += 1;
@@ -352,6 +374,8 @@ export function summarizePortfolioLeaseAlerts(
     trackedCount,
     untrackedCount,
     expiredCount,
+    within30DaysCount,
+    within90DaysCount,
     criticalCount,
     warningCount,
     upcomingCount,
@@ -361,6 +385,28 @@ export function summarizePortfolioLeaseAlerts(
     upcoming,
     nextExpiring: trackedItems[0] ?? null,
   };
+}
+
+/**
+ * Returns true if a location matches the active lease renewal quick-filter window
+ * ('all', '30d' <= 30 days / overdue, '90d' <= 90 days / overdue, or '180d' <= 180 days / overdue).
+ */
+export function matchesLeaseRenewalFilter(
+  location: Pick<LocationRecord, 'leaseExpirationDate'>,
+  filter: LeaseRenewalFilterWindow,
+  referenceDate?: Date | string
+): boolean {
+  if (filter === 'all') return true;
+  const countdown = getLeaseCountdownStatus(location.leaseExpirationDate, referenceDate);
+  if (countdown.daysRemaining === null) return false;
+
+  if (filter === '30d') {
+    return countdown.daysRemaining <= LEASE_IMMEDIATE_THRESHOLD_DAYS;
+  }
+  if (filter === '90d') {
+    return countdown.daysRemaining <= LEASE_CRITICAL_THRESHOLD_DAYS;
+  }
+  return countdown.daysRemaining <= LEASE_WARNING_THRESHOLD_DAYS;
 }
 
 /**
@@ -384,4 +430,84 @@ export function compareLocationsByLeaseExpiration(
   }
 
   return a.name.localeCompare(b.name, undefined, { sensitivity: 'base' });
+}
+
+export interface KpiLeaseNotificationSummary {
+  /** Stores expiring within 30 days (including already expired / overdue leases). */
+  within30DaysCount: number;
+  /** Stores expiring within 90 days (cumulative: includes <=30d and 31-90d). */
+  within90DaysCount: number;
+  /** Stores strictly between 31 and 90 days from expiration. */
+  between31And90DaysCount: number;
+  /** Stores already expired or expiring today. */
+  expiredCount: number;
+  hasUrgent30d: boolean;
+  hasWarning90d: boolean;
+  urgent30dStoreNames: string[];
+  warning90dStoreNames: string[];
+  urgent30dTooltip: string;
+  warning90dTooltip: string;
+}
+
+/**
+ * Derives 30-day urgent and 90-day renewal warning notification badge metadata
+ * for the My Stores KPI summary strip from an already-computed PortfolioLeaseSummary.
+ */
+export function buildKpiLeaseNotificationSummary(
+  summary: PortfolioLeaseSummary
+): KpiLeaseNotificationSummary {
+  const urgentItems = summary.alerts.filter(
+    (item) =>
+      item.countdown.daysRemaining !== null &&
+      item.countdown.daysRemaining <= LEASE_IMMEDIATE_THRESHOLD_DAYS
+  );
+  const warning90Items = summary.alerts.filter(
+    (item) =>
+      item.countdown.daysRemaining !== null &&
+      item.countdown.daysRemaining <= LEASE_CRITICAL_THRESHOLD_DAYS
+  );
+
+  const within30DaysCount = summary.within30DaysCount;
+  const within90DaysCount = summary.within90DaysCount;
+  const between31And90DaysCount = Math.max(0, within90DaysCount - within30DaysCount);
+
+  const urgent30dStoreNames = urgentItems.slice(0, 3).map((item) => item.location.name);
+  const warning90dStoreNames = warning90Items.slice(0, 3).map((item) => item.location.name);
+
+  const formatNamePreview = (names: string[], total: number): string => {
+    if (names.length === 0) return '';
+    const extra = total - names.length;
+    return extra > 0 ? ` (${names.join(', ')} +${extra} more)` : ` (${names.join(', ')})`;
+  };
+
+  const urgent30dTooltip =
+    within30DaysCount > 0
+      ? `${within30DaysCount} store${within30DaysCount === 1 ? '' : 's'} expiring within 30 days${formatNamePreview(
+          urgent30dStoreNames,
+          within30DaysCount
+        )} — click to filter`
+      : 'No leases expiring within 30 days';
+
+  const breakdown90d =
+    within30DaysCount > 0 && between31And90DaysCount > 0
+      ? ` (${within30DaysCount} ≤30d, ${between31And90DaysCount} in 31–90d)`
+      : formatNamePreview(warning90dStoreNames, within90DaysCount);
+
+  const warning90dTooltip =
+    within90DaysCount > 0
+      ? `${within90DaysCount} store${within90DaysCount === 1 ? '' : 's'} expiring within 90 days${breakdown90d} — click to filter`
+      : 'No leases expiring within 90 days';
+
+  return {
+    within30DaysCount,
+    within90DaysCount,
+    between31And90DaysCount,
+    expiredCount: summary.expiredCount,
+    hasUrgent30d: within30DaysCount > 0,
+    hasWarning90d: within90DaysCount > 0,
+    urgent30dStoreNames,
+    warning90dStoreNames,
+    urgent30dTooltip,
+    warning90dTooltip,
+  };
 }

@@ -59,7 +59,7 @@ export function createSecurityHeadersMiddleware(options?: { isProduction?: boole
     res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
-    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(self)');
+    res.setHeader('Permissions-Policy', 'camera=(self), microphone=(), geolocation=(self)');
 
     // Always emit X-Frame-Options: SAMEORIGIN in production and for non-iframe requests;
     // in local AI Studio dev preview iframes, defer to CSP frame-ancestors so the preview renders cleanly.

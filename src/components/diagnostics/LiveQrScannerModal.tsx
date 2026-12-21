@@ -130,7 +130,6 @@ export default function LiveQrScannerModal({
 
         <div ref={scrollBodyRef} className="p-4 sm:p-5 overflow-y-auto flex-1 space-y-4">
           <LiveQrScannerPanel
-            autoStart
             compact
             simulatedScanRequest={simulatedScan}
             onNavigate={(path) => handleRequestClose(() => onNavigate(path))}

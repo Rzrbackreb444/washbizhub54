@@ -30,6 +30,7 @@ import {
 import { buildPortfolioChartSignature } from '../engines/portfolio-dashboard-metrics';
 import type { EquipmentRecord, LocationRecord } from '../types/washbiz';
 import { createAnimatedChartDot } from './ui/AnimatedChartDot';
+import AnimatedCounter from './ui/AnimatedCounter';
 
 export interface PortfolioRevenueForecastChartProps {
   locations?: LocationRecord[];
@@ -366,6 +367,7 @@ export default function PortfolioRevenueForecastChart({
   const showConservative = scenarioFocus === 'all' || scenarioFocus === 'conservative';
   const showBase = scenarioFocus === 'all' || scenarioFocus === 'base';
   const showUpside = scenarioFocus === 'all' || scenarioFocus === 'upside';
+  const forecastKpiTransitionKey = `${scenarioFocus}:${granularity}:${customGrowthRate ?? 'auto'}:${chartSignature}`;
 
   return (
     <section
@@ -493,11 +495,29 @@ export default function PortfolioRevenueForecastChart({
                 data-testid="forecast-kpi-cumulative-3y"
                 className="mt-1.5 text-xl font-semibold font-mono tabular-nums text-[#0A1628]"
               >
-                {formatPortfolioTooltipCurrency(kpiCumulative3Y)}
+                <AnimatedCounter
+                  value={kpiCumulative3Y}
+                  formatter={(v) => formatPortfolioTooltipCurrency(v)}
+                  easing="easeOutExpo"
+                  durationMs={480}
+                  staggerDelayMs={0}
+                  transitionKey={forecastKpiTransitionKey}
+                  highlightDelta={true}
+                />
               </div>
               <div className="mt-1 text-xs font-mono tabular-nums text-emerald-700 inline-flex items-center gap-1">
                 <ArrowUpRight className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                <span>{formatSignedPortfolioCurrency(kpiCumulativeVsFlat)} vs. flat run-rate</span>
+                <span>
+                  <AnimatedCounter
+                    value={kpiCumulativeVsFlat}
+                    formatter={(v) => formatSignedPortfolioCurrency(v)}
+                    easing="easeOutExpo"
+                    durationMs={440}
+                    staggerDelayMs={25}
+                    transitionKey={forecastKpiTransitionKey}
+                  />{' '}
+                  vs. flat run-rate
+                </span>
               </div>
             </div>
 
@@ -505,17 +525,41 @@ export default function PortfolioRevenueForecastChart({
               <div className="flex items-center justify-between gap-2 text-xs text-slate-500">
                 <span>Year 3 Annual Run-Rate</span>
                 <span className="font-mono tabular-nums text-[11px] text-emerald-700 font-semibold">
-                  {formatSignedPercent(kpiCagr)} CAGR
+                  <AnimatedCounter
+                    value={kpiCagr}
+                    formatter={formatSignedPercent}
+                    easing="easeOutExpo"
+                    durationMs={440}
+                    staggerDelayMs={45}
+                    transitionKey={forecastKpiTransitionKey}
+                  />{' '}
+                  CAGR
                 </span>
               </div>
               <div
                 data-testid="forecast-kpi-year3-revenue"
                 className="mt-1.5 text-xl font-semibold font-mono tabular-nums text-[#0A1628]"
               >
-                {formatPortfolioTooltipCurrency(kpiYear3Revenue)}
+                <AnimatedCounter
+                  value={kpiYear3Revenue}
+                  formatter={(v) => formatPortfolioTooltipCurrency(v)}
+                  easing="easeOutExpo"
+                  durationMs={480}
+                  staggerDelayMs={55}
+                  transitionKey={forecastKpiTransitionKey}
+                  highlightDelta={true}
+                />
               </div>
               <div className="mt-1 text-xs font-mono tabular-nums text-slate-600">
-                Current baseline {formatPortfolioTooltipCurrency(forecast.currentAnnualRunRate)}/yr
+                Current baseline{' '}
+                <AnimatedCounter
+                  value={forecast.currentAnnualRunRate}
+                  formatter={(v) => formatPortfolioTooltipCurrency(v)}
+                  easing="easeOutExpo"
+                  durationMs={420}
+                  transitionKey={forecastKpiTransitionKey}
+                />
+                /yr
               </div>
             </div>
 
@@ -523,17 +567,41 @@ export default function PortfolioRevenueForecastChart({
               <div className="flex items-center justify-between gap-2 text-xs text-slate-500">
                 <span>Projected Year 3 Portfolio Value</span>
                 <span className="font-mono tabular-nums text-[11px] text-[#9A742B] font-semibold">
-                  {formatSignedPortfolioCurrency(kpiValueGain)}
+                  <AnimatedCounter
+                    value={kpiValueGain}
+                    formatter={(v) => formatSignedPortfolioCurrency(v)}
+                    easing="easeOutExpo"
+                    durationMs={440}
+                    staggerDelayMs={95}
+                    transitionKey={forecastKpiTransitionKey}
+                  />
                 </span>
               </div>
               <div
                 data-testid="forecast-kpi-year3-value"
                 className="mt-1.5 text-xl font-semibold font-mono tabular-nums text-[#9A742B]"
               >
-                {formatPortfolioTooltipCurrency(kpiYear3ExitValue)}
+                <AnimatedCounter
+                  value={kpiYear3ExitValue}
+                  formatter={(v) => formatPortfolioTooltipCurrency(v)}
+                  easing="easeOutExpo"
+                  durationMs={480}
+                  staggerDelayMs={110}
+                  transitionKey={forecastKpiTransitionKey}
+                  highlightDelta={true}
+                />
               </div>
               <div className="mt-1 text-xs font-mono tabular-nums text-slate-600">
-                Yr 3 rent ratio {forecast.yearSummaries[2].rentToRevenueBasePercent.toFixed(1)}% of Base
+                Yr 3 rent ratio{' '}
+                <AnimatedCounter
+                  value={forecast.yearSummaries[2].rentToRevenueBasePercent}
+                  formatter={(n) => `${n.toFixed(1)}%`}
+                  easing="easeOutExpo"
+                  durationMs={420}
+                  staggerDelayMs={110}
+                  transitionKey={forecastKpiTransitionKey}
+                />{' '}
+                of Base
               </div>
             </div>
           </div>

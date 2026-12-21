@@ -1,4 +1,4 @@
-import { Calculator, Lock, Trash2, Unlock, X } from 'lucide-react';
+import { Calculator, Calendar, Lock, Trash2, Unlock, X } from 'lucide-react';
 import {
   ARCHETYPE_LABELS,
   computeImpliedMultiple,
@@ -7,6 +7,10 @@ import {
   hasDisclosedFinancials,
   type MarketplaceListing,
 } from '../../engines/marketplace-matching';
+import {
+  buildDealBookingUrl,
+  normalizeListingToComparable,
+} from '../../engines/store-comparison-engine';
 import type { StoredNdaUnlock } from '../../lib/marketplace-firestore';
 
 export interface ListingCompareDrawerProps {
@@ -17,6 +21,7 @@ export interface ListingCompareDrawerProps {
   onClose: () => void;
   onAnalyzeListing: (listing: MarketplaceListing, unlockedAddress?: string | null) => void;
   onInspectListing: (listing: MarketplaceListing) => void;
+  onNavigate?: (path: string) => void;
 }
 
 function fmtUsd(value: number): string {
@@ -35,6 +40,7 @@ export default function ListingCompareDrawer({
   onClose,
   onAnalyzeListing,
   onInspectListing,
+  onNavigate,
 }: ListingCompareDrawerProps) {
   return (
     <div
@@ -134,6 +140,43 @@ export default function ListingCompareDrawer({
             </thead>
             <tbody className="divide-y divide-slate-200 text-xs sm:text-[13px]">
               {[
+                {
+                  label: 'CLEANBI™ Grade',
+                  render: (l: MarketplaceListing) => {
+                    const normalized = normalizeListingToComparable(l);
+                    return (
+                      <span className="font-mono font-bold text-[#0A1628] tabular-nums">
+                        Grade {normalized.cleanbiGrade ?? '—'} ({normalized.cleanbiScore ?? '—'}/100)
+                      </span>
+                    );
+                  },
+                },
+                {
+                  label: 'Est. SBA 7(a) DSCR',
+                  render: (l: MarketplaceListing) => {
+                    const normalized = normalizeListingToComparable(l);
+                    if (normalized.sbaDscr === null) {
+                      return <span className="text-slate-500">Verify w/ Seller</span>;
+                    }
+                    const tone =
+                      normalized.sbaDscr >= 1.25
+                        ? 'text-emerald-800'
+                        : normalized.sbaDscr >= 1.15
+                          ? 'text-amber-800'
+                          : 'text-red-700';
+                    const statusLabel =
+                      normalized.sbaDscr >= 1.25
+                        ? 'Meets 1.25x'
+                        : normalized.sbaDscr >= 1.15
+                          ? 'Borderline'
+                          : 'Below 1.25x';
+                    return (
+                      <span className={`font-mono font-bold tabular-nums ${tone}`}>
+                        {normalized.sbaDscr.toFixed(2)}x · {statusLabel}
+                      </span>
+                    );
+                  },
+                },
                 {
                   label: 'Asking Price',
                   render: (l: MarketplaceListing) => (
@@ -246,19 +289,42 @@ export default function ListingCompareDrawer({
                   const addr = unlocked
                     ? item.publicAddress || item.confidentialVault.exactStreetAddress
                     : null;
+                  const normalized = normalizeListingToComparable(item);
+                  const bookingHref = buildDealBookingUrl({
+                    source: 'store_comparison_modal',
+                    address: addr || `${item.codeName} (${item.city}, ${item.state})`,
+                    cleanbiGrade: normalized.cleanbiGrade,
+                    cleanbiScore: normalized.cleanbiScore,
+                    askingPrice: item.askingPrice,
+                    dscr: normalized.sbaDscr,
+                    rentRatioPercent: normalized.rentToRevenuePercent,
+                  });
                   return (
-                    <td key={item.id} className="p-4 border-l border-slate-200">
+                    <td key={item.id} className="p-4 border-l border-slate-200 space-y-2">
                       <button
                         type="button"
                         onClick={() => {
                           onClose();
                           onAnalyzeListing(item, addr);
                         }}
-                        className="w-full h-10 px-3 rounded-lg bg-gradient-to-b from-[#D5B56E] to-[#B89246] hover:from-[#DEC17D] hover:to-[#C49D51] text-[#0A1628] text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shadow-[0_1px_2px_rgba(10,22,40,0.22),inset_0_1px_0_rgba(255,255,255,0.45)] transition-all"
+                        className="w-full h-10 px-3 rounded-lg bg-gradient-to-b from-[#D5B56E] to-[#B89246] hover:from-[#DEC17D] hover:to-[#C49D51] text-[#0A1628] text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shadow-[0_1px_2px_rgba(10,22,40,0.22),inset_0_1px_0_rgba(255,255,255,0.45)] transition-all whitespace-nowrap"
                       >
                         <Calculator className="w-3.5 h-3.5" aria-hidden="true" />
                         <span>Analyze Fair Value</span>
                       </button>
+                      <a
+                        href={bookingHref}
+                        onClick={(e) => {
+                          if (!onNavigate) return;
+                          e.preventDefault();
+                          onClose();
+                          onNavigate(bookingHref);
+                        }}
+                        className="w-full h-9 px-3 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-[#0A1628] text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap"
+                      >
+                        <Calendar className="w-3.5 h-3.5 text-[#1B7A78]" aria-hidden="true" />
+                        <span>Book Deal Review</span>
+                      </a>
                     </td>
                   );
                 })}

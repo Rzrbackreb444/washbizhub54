@@ -133,7 +133,7 @@ export const FUNDING_AEO_FAQS: readonly SchemaFaqPair[] = [
   {
     question: 'Can I finance commercial Dexter or Continental Girbau equipment separately from an acquisition?',
     answer:
-      'Yes. Authorized nationwide distributors such as AAdvantage Laundry Systems offer manufacturer-backed commercial equipment financing programs for store retools, new buildouts, and high-spin 200G fleet upgrades across all 50 states.',
+      'Yes. Commercial equipment lenders offer 24- to 84-month manufacturer and third-party equipment financing programs for store retools, new buildouts, and high-spin 200G fleet upgrades across all 50 states.',
   },
   {
     question: 'How does real estate ownership change SBA laundromat financing terms?',

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  buildLeaseScheduleExportCsv,
   buildPortfolioExportCsv,
   inspectCsvLocationColumns,
   LOCATION_CSV_TEMPLATE,
@@ -213,4 +214,113 @@ test('validateColumnMapping checks required fields and detects duplicate column 
     'nameColumnIndex',
     'addressColumnIndex',
   ]);
+});
+
+test('buildLeaseScheduleExportCsv sorts by expiration urgency and exports landlord notes safely', () => {
+  const referenceDate = '2026-06-01';
+  const locations: LocationRecord[] = [
+    {
+      id: 'loc-unset',
+      name: 'Cedar Park Unset',
+      address: '100 Ranch Rd, Cedar Park, TX',
+      status: 'setup',
+      monthlyRent: 3100,
+      leaseNotes: 'Pending final lease draft',
+      createdAt: '2026-01-01T00:00:00.000Z',
+    },
+    {
+      id: 'loc-healthy',
+      name: 'Plano Long Term',
+      address: '820 Legacy Dr, Plano, TX',
+      status: 'active',
+      monthlyRent: 5400,
+      leaseExpirationDate: '2029-06-01',
+      leaseNotes: 'LL: Jane Doe (214-555-0101), 3% annual escalation; 2x5yr options',
+      tags: ['Flagship', '24-Hour'],
+      createdAt: '2026-01-01T00:00:00.000Z',
+    },
+    {
+      id: 'loc-30d',
+      name: 'Midtown Urgent 30d',
+      address: '410 Oak Ave, Dallas, TX',
+      status: 'active',
+      monthlyRent: 4200,
+      leaseExpirationDate: '2026-06-21',
+      leaseNotes: '+1-214-555-0199 — Call Mike; 4% CPI cap\nNotice due 15 days prior',
+      createdAt: '2026-01-01T00:00:00.000Z',
+    },
+    {
+      id: 'loc-expired',
+      name: 'Oak Cliff Overdue',
+      address: '900 Davis St, Dallas, TX',
+      status: 'maintenance',
+      monthlyRent: 3600,
+      leaseExpirationDate: '2026-05-15',
+      leaseNotes: '=HYPERLINK("http://evil") holdover 125% rent clause',
+      createdAt: '2026-01-01T00:00:00.000Z',
+    },
+    {
+      id: 'loc-90d',
+      name: 'Lakewood Warning 90d',
+      address: '2100 Abrams Rd, Dallas, TX',
+      status: 'active',
+      monthlyRent: 4800,
+      leaseExpirationDate: '2026-08-15',
+      leaseNotes: 'Renewal option: 5yr at $5,050/mo, landlord Sarah Kim',
+      createdAt: '2026-01-01T00:00:00.000Z',
+    },
+  ];
+
+  const csv = buildLeaseScheduleExportCsv(locations, referenceDate);
+  const parsed = parseCsvRows(csv);
+
+  assert.equal(parsed.length, 6);
+  assert.deepEqual(parsed[0], [
+    'Store Name',
+    'Address',
+    'Store Status',
+    'Monthly Rent (USD)',
+    'Lease Expiration Date',
+    'Days Remaining',
+    'Renewal Urgency',
+    'Countdown Summary',
+    'Landlord Contact & Escalation Notes',
+    'Store Tags',
+    'Record ID',
+  ]);
+
+  // Verify urgency-first ordering: Expired -> <=30d -> <=90d -> Healthy -> Unset
+  assert.deepEqual(
+    parsed.slice(1).map((row) => row[10]),
+    ['loc-expired', 'loc-30d', 'loc-90d', 'loc-healthy', 'loc-unset']
+  );
+
+  // Row 1: Expired + formula injection neutralized on negative daysRemaining & leaseNotes
+  assert.equal(parsed[1][4], '2026-05-15');
+  assert.equal(parsed[1][5], "'-17");
+  assert.equal(parsed[1][6], 'Expired');
+  assert.equal(parsed[1][8], `'=HYPERLINK("http://evil") holdover 125% rent clause`);
+
+  // Row 2: Urgent <=30d + leading '+' phone number safely neutralized + newline preserved
+  assert.equal(parsed[2][4], '2026-06-21');
+  assert.equal(parsed[2][5], '20');
+  assert.equal(parsed[2][6], 'Urgent (<=30d)');
+  assert.equal(
+    parsed[2][8],
+    `'+1-214-555-0199 — Call Mike; 4% CPI cap\nNotice due 15 days prior`
+  );
+
+  // Row 3: Warning <=90d
+  assert.equal(parsed[3][6], 'Warning (<=90d)');
+  assert.equal(parsed[3][8], 'Renewal option: 5yr at $5,050/mo, landlord Sarah Kim');
+
+  // Row 4: Healthy + serialized tags
+  assert.equal(parsed[4][6], 'Healthy');
+  assert.equal(parsed[4][9], 'Flagship; 24-Hour');
+
+  // Row 5: Unset lease date still preserves escalation/draft notes
+  assert.equal(parsed[5][4], '');
+  assert.equal(parsed[5][5], '');
+  assert.equal(parsed[5][6], 'Unset');
+  assert.equal(parsed[5][8], 'Pending final lease draft');
 });

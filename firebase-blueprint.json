@@ -127,6 +127,11 @@
           "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
           "description": "Optional lease expiration date (YYYY-MM-DD, or empty string when cleared) for renewal countdown alerts."
         },
+        "leaseNotes": {
+          "type": "string",
+          "maxLength": 1000,
+          "description": "Optional landlord contact details, option deadlines, and lease renewal terms (max 1000 chars)."
+        },
         "tags": {
           "type": "array",
           "description": "Optional bounded categorization tags (max 10 tags, max 40 chars each) for Region, Franchise Group, or Management Tier."
@@ -164,18 +169,21 @@
     },
     "FunnelEvent": {
       "title": "FunnelEvent",
-      "description": "Public homepage conversion funnel analytics event.",
+      "description": "Public conversion funnel and funding partner outbound click analytics event.",
       "type": "object",
       "properties": {
         "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "workspaceScope": { "type": "string", "enum": ["broker_admin"] },
         "eventType": {
           "type": "string",
-          "enum": ["home_address_submitted", "free_grade_viewed", "price_ladder_clicked", "checkout_started", "purchase_completed"]
+          "enum": ["home_address_submitted", "free_grade_viewed", "price_ladder_clicked", "checkout_started", "purchase_completed", "funding_partner_click"]
         },
         "address": { "type": "string", "maxLength": 200 },
         "tierId": { "type": "string", "maxLength": 64 },
         "grade": { "type": "string", "maxLength": 8 },
+        "partnerId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "dealValue": { "type": "number", "minimum": 0, "maximum": 100000000 },
+        "source": { "type": "string", "minLength": 1, "maxLength": 200 },
         "sessionId": { "type": "string", "minLength": 1, "maxLength": 128 },
         "createdAt": { "type": "string", "format": "date-time" }
       },
@@ -220,7 +228,9 @@
             "grand_stage_exits_seller_receipt",
             "team_otp_login",
             "bov_client_report",
-            "custom_broker_outreach"
+            "custom_broker_outreach",
+            "lease_expiration_90d_alert",
+            "lease_expiration_30d_alert"
           ]
         },
         "to": { "type": "string", "minLength": 3, "maxLength": 160 },
@@ -230,6 +240,7 @@
         "providerMessageId": { "type": "string", "maxLength": 128 },
         "errorMessage": { "type": "string", "maxLength": 600 },
         "metadataSummary": { "type": "string", "maxLength": 300 },
+        "inquiryId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": [
@@ -450,8 +461,13 @@
         "creditTier": { "type": "string", "enum": ["720+ (Excellent)", "680-719 (Good)", "640-679 (Fair)", "Under 640"] },
         "notes": { "type": "string", "maxLength": 2000 },
         "propertyLabel": { "type": "string", "maxLength": 220 },
+        "activeAskingPrice": { "type": "number" },
+        "activeMaxSbaLoan": { "type": "number" },
+        "activeRetoolCapex": { "type": "number" },
         "source": { "type": "string", "enum": ["funding_hub"] },
-        "createdAt": { "type": "string", "format": "date-time" }
+        "status": { "type": "string", "enum": ["new", "contacted", "submitted", "funded", "closed"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": [
         "id", "workspaceScope", "partnerTag", "name", "email", "phone",

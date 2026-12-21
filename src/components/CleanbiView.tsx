@@ -45,6 +45,8 @@ import {
   downloadUnderwritingPacketPdf,
   hasUnderwritingPdfAccess,
 } from '../lib/pdfExport';
+import AnalysisExportModal from './AnalysisExportModal';
+import type { AnalysisExportDocument } from '../lib/analysisExportEngine';
 import type { ComparedStoreRecord } from '../utils/comparedStores';
 import type {
   LatLngPoint,
@@ -82,6 +84,7 @@ export default function CleanbiView() {
   const [analyzingCompetitorId, setAnalyzingCompetitorId] = useState<string | null>(null);
   const [pdfUnlockModalOpen, setPdfUnlockModalOpen] = useState<boolean>(false);
   const [methodologyModalOpen, setMethodologyModalOpen] = useState<boolean>(false);
+  const [analysisExportOpen, setAnalysisExportOpen] = useState<boolean>(false);
   const [pdfDownloadNotice, setPdfDownloadNotice] = useState<string | null>(null);
   const [lastCreditRunActive, setLastCreditRunActive] = useState<boolean>(false);
 
@@ -840,14 +843,23 @@ export default function CleanbiView() {
               </div>
               <p className="text-xs text-white/80 max-w-xl">{gradeInfo.description}</p>
             </div>
-            <div className="shrink-0 text-left sm:text-right border-t sm:border-t-0 sm:border-l border-white/15 pt-3 sm:pt-0 sm:pl-5 space-y-2">
-              <div className="flex sm:justify-end">
+            <div className="shrink-0 text-left sm:text-right border-t sm:border-t-0 sm:border-l border-white/15 pt-3 sm:pt-0 sm:pl-5 space-y-2.5">
+              <div className="flex flex-wrap items-center sm:justify-end gap-2">
                 <DataConfidencePill
                   breakdown={confidenceBreakdown}
                   onJumpToTarget={(targetTab) => {
                     window.location.href = `/laundromat-valuation-calculator?focusSection=${encodeURIComponent(targetTab)}`;
                   }}
                 />
+                <button
+                  type="button"
+                  data-testid="cleanbi-export-analysis-btn"
+                  onClick={() => setAnalysisExportOpen(true)}
+                  className="min-h-[34px] px-3 py-1.5 rounded-md bg-[#C8A661] hover:bg-[#b8954d] text-[#0A1628] text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+                >
+                  <FileDown className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span>Export Analysis</span>
+                </button>
               </div>
               <div>
                 <div className="text-xs text-white/60">Opportunity Rating</div>
@@ -914,6 +926,12 @@ export default function CleanbiView() {
               renterDensityPercent: renterPct,
               medianHouseholdIncome: medianIncome,
             });
+            const syncedSdeForAddress =
+              syncedLocation?.address &&
+              syncedLocation.address.trim().toLowerCase() === activeSiteAddress.trim().toLowerCase() &&
+              pricing.verifiedAnnualSde > 0
+                ? pricing.verifiedAnnualSde
+                : null;
             const plainCleanbi = translateCleanbiResult({
               address: activeSiteAddress,
               score: cleanbiScore,
@@ -923,6 +941,7 @@ export default function CleanbiView() {
               competitorsWithin1_5Miles: rivalCount,
               avgRivalRating: compIntel.freePreview.avgGoogleRating,
               topComplaintTheme: compIntel.freePreview.topComplaintTheme,
+              syncedAnnualSde: syncedSdeForAddress,
             });
 
             return (
@@ -1157,6 +1176,128 @@ export default function CleanbiView() {
         breakdown={scoreBreakdown}
         addressLabel={activeSiteAddress}
         onResetToComputedScore={() => setCleanbiScore(scoreBreakdown.computedScore)}
+      />
+
+      {/* Branded Analysis Export Studio Modal */}
+      <AnalysisExportModal
+        open={analysisExportOpen}
+        onClose={() => setAnalysisExportOpen(false)}
+        document={
+          {
+            theme: 'cleanbi',
+            kicker: 'CLEANBI™ Location Intelligence Report',
+            title: activeSiteAddress,
+            subtitle: `${marketTier} market tier · ${sqFt.toLocaleString('en-US')} sq ft facility · ${gradeInfo.opportunity}`,
+            filenameSlug: `cleanbi-analysis-${activeSiteAddress}`,
+            heroScore: {
+              value: `${cleanbiScore}/100`,
+              caption: `Grade ${gradeInfo.grade}`,
+              sublabel: gradeInfo.label,
+              tone:
+                cleanbiScore >= 80
+                  ? 'positive'
+                  : cleanbiScore >= 65
+                    ? 'warning'
+                    : 'danger',
+            },
+            verdict: {
+              label: `CLEANBI™ Verdict — Grade ${gradeInfo.grade} (${gradeInfo.opportunity})`,
+              summary: gradeInfo.description,
+              nextMove:
+                cleanbiScore >= 80
+                  ? 'Proceed to lease red-flag audit and municipal water-bill revenue verification to lock down SBA financing.'
+                  : cleanbiScore >= 65
+                    ? 'Negotiate rent ratio below 20% and verify competitor review gaps before issuing an LOI.'
+                    : 'Require a deep valuation discount or evaluate higher-density renter corridors first.',
+              tone:
+                cleanbiScore >= 80
+                  ? 'positive'
+                  : cleanbiScore >= 65
+                    ? 'warning'
+                    : 'danger',
+            },
+            kpis: [
+              {
+                label: 'CLEANBI Score',
+                value: `${cleanbiScore} / 100`,
+                subtext: `Grade ${gradeInfo.grade} · ${marketTier}`,
+                tone:
+                  cleanbiScore >= 80
+                    ? 'positive'
+                    : cleanbiScore >= 65
+                      ? 'warning'
+                      : 'danger',
+              },
+              {
+                label: 'Median Income',
+                value: formatCurrency(medianIncome),
+                subtext: 'Catchment household band',
+              },
+              {
+                label: 'Est. Valuation',
+                value: laundryProj
+                  ? formatCurrency(laundryProj.valuation.avg)
+                  : resProj
+                    ? formatCurrency(resProj.estimatedValue.avg)
+                    : 'N/A',
+                subtext: laundryProj
+                  ? `${formatCurrency(laundryProj.valuation.low)} – ${formatCurrency(laundryProj.valuation.high)}`
+                  : 'Modeled midpoint',
+                tone: 'positive',
+              },
+              {
+                label: 'Data Confidence',
+                value: `${confidenceBreakdown.totalPct}%`,
+                subtext: confidenceBreakdown.tier,
+              },
+            ],
+            bars: scoreBreakdown.factors.map((factor) => {
+              const span = Math.max(1, factor.maxPoints - factor.minPoints);
+              const pct = ((factor.pointsEarned - factor.minPoints) / span) * 100;
+              return {
+                label: `${factor.label} (${factor.variableWeightPct}% wt)`,
+                valueLabel: `${factor.pointsEarned >= 0 ? '+' : ''}${factor.pointsEarned} / ${factor.maxPoints} pts`,
+                percent: Math.max(0, Math.min(100, pct)),
+                note: `${factor.currentReading} · ${factor.activeTierCondition}`,
+                tone:
+                  pct >= 70 ? 'positive' : pct >= 40 ? 'warning' : 'danger',
+              };
+            }),
+            sections: [
+              ...(laundryProj
+                ? [
+                    {
+                      type: 'table' as const,
+                      title: 'Projected Store Financial Profile',
+                      subtitle: projection.disclaimer,
+                      columns: ['Financial Metric', 'Conservative', 'Base Estimate', 'Upside'],
+                      rows: [
+                        [
+                          'Annual Gross Revenue',
+                          formatCurrency(laundryProj.annualRevenue.low),
+                          formatCurrency(laundryProj.annualRevenue.avg),
+                          formatCurrency(laundryProj.annualRevenue.high),
+                        ],
+                        [
+                          'Estimated Valuation',
+                          formatCurrency(laundryProj.valuation.low),
+                          formatCurrency(laundryProj.valuation.avg),
+                          formatCurrency(laundryProj.valuation.high),
+                        ],
+                        [
+                          'Annual EBITDA (Est.)',
+                          formatCurrency(laundryProj.ebitda.low),
+                          formatCurrency(laundryProj.ebitda.avg),
+                          formatCurrency(laundryProj.ebitda.high),
+                        ],
+                      ],
+                    },
+                  ]
+                : []),
+            ],
+            footerNote: projection.disclaimer,
+          } satisfies AnalysisExportDocument
+        }
       />
     </div>
   );

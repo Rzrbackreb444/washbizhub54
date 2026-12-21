@@ -6,8 +6,50 @@ import {
   renderCustomBrokerEmail,
   type EmailLogRecord,
 } from '../services/emailService.ts';
+import {
+  getLeaseReminderAutomationState,
+  runLeaseReminderSweep,
+  updateLeaseReminderAutomationState,
+} from '../services/leaseReminderService.ts';
 
 const emailAddressSchema = z.string().trim().email('Enter a valid email address.').max(160);
+
+const leaseReminderStoreSchema = z.object({
+  id: z.string().trim().min(1).max(128),
+  name: z.string().trim().min(1).max(120),
+  address: z.string().trim().max(200).optional().default(''),
+  monthlyRent: z.coerce.number().min(0).max(1_000_000).optional().default(0),
+  leaseExpirationDate: z
+    .string()
+    .trim()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD format.')
+    .optional(),
+  leaseNotes: z.string().trim().max(1000).optional(),
+  landlordEmailOverride: z.string().trim().max(160).optional(),
+});
+
+const leaseReminderConfigSchema = z.object({
+  enabled: z.boolean().optional(),
+  enable90DayAlerts: z.boolean().optional(),
+  enable30DayAlerts: z.boolean().optional(),
+  notifyLandlords: z.boolean().optional(),
+  notifyBrokers: z.boolean().optional(),
+  brokerEmails: z.array(emailAddressSchema).max(10).optional(),
+  landlordEmailOverrides: z.record(z.string().max(128), z.string().max(160)).optional(),
+});
+
+const leaseReminderSyncBodySchema = z.object({
+  config: leaseReminderConfigSchema.optional(),
+  stores: z.array(leaseReminderStoreSchema).max(250).optional(),
+});
+
+const leaseReminderRunBodySchema = z.object({
+  stores: z.array(leaseReminderStoreSchema).max(250).optional(),
+  config: leaseReminderConfigSchema.optional(),
+  dryRun: z.boolean().optional().default(false),
+  forceResend: z.boolean().optional().default(false),
+  nowIso: z.string().datetime().optional(),
+});
 
 const sendBovReportSchema = z.object({
   to: z
@@ -276,6 +318,119 @@ export function createOutboundEmailRouter(deps: OutboundEmailRouterDeps): Router
     res.status(200).json({
       ok: true,
       history: recentHistory,
+    });
+  });
+
+  // GET /api/email/lease-reminders/status — Inspect 90d/30d lease reminder automation settings & sent ledger
+  router.get('/lease-reminders/status', async (req: Request, res: Response) => {
+    const authCheck = await deps.verifySenderAccess(req);
+    if (!authCheck.ok) {
+      res.status(authCheck.status).json({ ok: false, error: authCheck.error });
+      return;
+    }
+    res.status(200).json({
+      ok: true,
+      resendConfigured: Boolean(process.env.RESEND_API_KEY?.trim()),
+      state: getLeaseReminderAutomationState(),
+    });
+  });
+
+  // PUT /api/email/lease-reminders/config — Sync automation settings & store lease schedule to server scheduler
+  router.put('/lease-reminders/config', async (req: Request, res: Response) => {
+    const authCheck = await deps.verifySenderAccess(req);
+    if (!authCheck.ok) {
+      res.status(authCheck.status).json({ ok: false, error: authCheck.error });
+      return;
+    }
+    const parsed = leaseReminderSyncBodySchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      res.status(400).json({
+        ok: false,
+        error: parsed.error.issues[0]?.message || 'Invalid lease reminder configuration.',
+      });
+      return;
+    }
+    const nextState = updateLeaseReminderAutomationState({
+      config: parsed.data.config,
+      stores: parsed.data.stores,
+    });
+    res.status(200).json({
+      ok: true,
+      state: nextState,
+    });
+  });
+
+  // POST /api/email/lease-reminders/run — Trigger or dry-run 90-day & 30-day lease alerts to landlords & brokers
+  router.post('/lease-reminders/run', async (req: Request, res: Response) => {
+    const authCheck = await deps.verifySenderAccess(req);
+    if (!authCheck.ok) {
+      res.status(authCheck.status).json({ ok: false, error: authCheck.error });
+      return;
+    }
+
+    if (deps.checkRateLimit) {
+      const allowed = await deps.checkRateLimit(
+        `sender:${authCheck.actor.email.toLowerCase()}`,
+        20,
+        'lease_reminder_sweep'
+      );
+      if (!allowed) {
+        res.status(429).json({
+          ok: false,
+          error: 'Lease reminder sweep rate limit reached. Wait a few minutes before retrying.',
+        });
+        return;
+      }
+    }
+
+    const parsed = leaseReminderRunBodySchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      res.status(400).json({
+        ok: false,
+        error: parsed.error.issues[0]?.message || 'Invalid lease reminder run parameters.',
+      });
+      return;
+    }
+
+    if (parsed.data.config || parsed.data.stores) {
+      updateLeaseReminderAutomationState({
+        config: parsed.data.config,
+        stores: parsed.data.stores,
+      });
+    }
+
+    const authHeader = req.headers.authorization;
+    const bearerToken =
+      typeof authHeader === 'string' && authHeader.startsWith('Bearer ')
+        ? authHeader.slice(7).trim()
+        : undefined;
+
+    const nowMs = parsed.data.nowIso ? Date.parse(parsed.data.nowIso) : undefined;
+    const summary = await runLeaseReminderSweep({
+      appBaseUrl: resolveAppBaseUrl(req),
+      stores: parsed.data.stores,
+      configOverride: parsed.data.config,
+      dryRun: parsed.data.dryRun,
+      forceResend: parsed.data.forceResend,
+      nowMs,
+      brokerContactName: authCheck.actor.name,
+      brokerContactEmail: authCheck.actor.email,
+      adminAuthToken: bearerToken,
+      sendEmailFn: sendEmail,
+    });
+
+    for (const log of summary.logs) {
+      pushHistory(log, authCheck.actor);
+    }
+
+    res.status(summary.ok ? 200 : 502).json({
+      ok: summary.ok,
+      resendConfigured: Boolean(process.env.RESEND_API_KEY?.trim()),
+      summary,
+      state: getLeaseReminderAutomationState(),
+      error: summary.ok
+        ? undefined
+        : `${summary.failed} lease reminder email(s) failed via Resend — check RESEND_API_KEY and email_logs.`,
     });
   });
 

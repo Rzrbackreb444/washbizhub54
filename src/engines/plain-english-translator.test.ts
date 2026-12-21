@@ -19,6 +19,7 @@ test('translateCleanbiResult produces plain-English verdict, 4 metrics, 5-point 
     competitorsWithin1_5Miles: 4,
     avgRivalRating: 3.4,
     topComplaintTheme: 'Cleanliness & Broken Dryers — 34% of negative reviews',
+    syncedAnnualSde: 138_000,
   });
 
   assert.equal(res.tone, 'strong');
@@ -26,6 +27,10 @@ test('translateCleanbiResult produces plain-English verdict, 4 metrics, 5-point 
   assert.equal(res.prioritizedActionPlan.length, 5);
   assert.ok(res.plainEnglishVerdict.includes('67%'));
   assert.ok(res.plainEnglishVerdict.includes('3.4★'));
+  assert.ok(res.plainEnglishVerdict.includes('4.0x–4.8x Recast SDE'));
+  assert.ok(res.plainEnglishVerdict.includes('$138,000/yr'));
+  assert.ok(res.metrics[0].metricLabel.includes('SDE'));
+  assert.ok(res.prioritizedActionPlan.some((step) => step.includes('Recast SDE')));
   assert.ok(res.executiveBriefText.includes(GRAND_STAGE_COMPLIANCE_NOTICE));
 });
 
@@ -48,10 +53,17 @@ test('translateDealMetrics flags sub-1.25x DSCR and recommends exact SBA counter
   assert.equal(res.tone, 'risk');
   assert.equal(res.metrics.length, 4);
   assert.ok(res.plainEnglishVerdict.includes('1.08x DSCR'));
+  assert.ok(res.plainEnglishVerdict.includes('$82,000/yr in Recast SDE'));
   assert.ok(res.exactNextMove.includes('$350,000'));
+  assert.ok(res.executiveBriefText.includes('Recast SDE $82,000/yr'));
   assert.ok(res.executiveBriefText.includes(GRAND_STAGE_COMPLIANCE_NOTICE));
   assert.equal(res.metrics.find((m) => m.id === 'upg')?.tone, 'risk');
   assert.equal(res.metrics.find((m) => m.id === 'rent_to_rev')?.tone, 'risk');
+  const sdeCard = res.metrics.find((m) => m.id === 'recast_payback');
+  assert.ok(sdeCard?.metricLabel.includes('Recast SDE'));
+  assert.ok(sdeCard?.metricValue.includes('$82,000/yr'));
+  assert.ok(sdeCard?.whyItMatters.includes("Seller's Discretionary Earnings"));
+  assert.ok(res.prioritizedActionPlan[4].includes('Recast SDE'));
 });
 
 test('translateDealMetrics enforces 0.0% Rent-to-Revenue and zero Rent Trap copy when realEstateIncluded is true', () => {

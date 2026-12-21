@@ -639,6 +639,8 @@ const sendTestEmailSchema = z.object({
     'payment_failed_dunning',
     'abandoned_cart_recovery',
     'cleanbi_activity_admin_alert',
+    'lease_expiration_90d_alert',
+    'lease_expiration_30d_alert',
   ]),
   to: z.string().email().max(160),
 });

@@ -102,21 +102,29 @@ async function commitFirestoreWrites(
 
 function buildEmailLogWrite(dbPath: string, emailLog: EmailDispatchRecord) {
   const emailDocId = sanitizeDocId('eml', emailLog.id.replace(/^eml-/, ''));
+  const cleanInquiryId =
+    typeof emailLog.inquiryId === 'string'
+      ? emailLog.inquiryId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128)
+      : '';
+  const fields: Record<string, unknown> = {
+    id: { stringValue: emailDocId },
+    workspaceScope: { stringValue: 'broker_admin' },
+    templateKey: { stringValue: emailLog.templateKey },
+    to: { stringValue: emailLog.to.slice(0, 160) },
+    subject: { stringValue: emailLog.subject.slice(0, 220) },
+    status: { stringValue: emailLog.status },
+    provider: { stringValue: emailLog.provider || 'resend' },
+    providerMessageId: { stringValue: (emailLog.providerMessageId ?? '').slice(0, 128) },
+    errorMessage: { stringValue: (emailLog.errorMessage ?? '').slice(0, 600) },
+    metadataSummary: { stringValue: emailLog.metadataSummary.slice(0, 300) },
+  };
+  if (cleanInquiryId) {
+    fields.inquiryId = { stringValue: cleanInquiryId };
+  }
   return {
     update: {
       name: `${dbPath}/documents/email_logs/${emailDocId}`,
-      fields: {
-        id: { stringValue: emailDocId },
-        workspaceScope: { stringValue: 'broker_admin' },
-        templateKey: { stringValue: emailLog.templateKey },
-        to: { stringValue: emailLog.to.slice(0, 160) },
-        subject: { stringValue: emailLog.subject.slice(0, 220) },
-        status: { stringValue: emailLog.status },
-        provider: { stringValue: emailLog.provider || 'resend' },
-        providerMessageId: { stringValue: (emailLog.providerMessageId ?? '').slice(0, 128) },
-        errorMessage: { stringValue: (emailLog.errorMessage ?? '').slice(0, 600) },
-        metadataSummary: { stringValue: emailLog.metadataSummary.slice(0, 300) },
-      },
+      fields,
     },
     updateTransforms: [
       { fieldPath: 'createdAt', setToServerValue: 'REQUEST_TIME' },
@@ -520,33 +528,70 @@ export async function recordFundingInquiryInFirestore(params: {
     return { ok: false, docId, error: 'Firebase applet config missing.' };
   }
 
+  const inquiryFields: Record<string, unknown> = {
+    id: { stringValue: docId },
+    workspaceScope: { stringValue: 'broker_admin' },
+    partnerTag: { stringValue: params.inquiry.partnerTag.slice(0, 120) },
+    name: { stringValue: params.inquiry.name.slice(0, 120) },
+    email: { stringValue: params.inquiry.email.trim().toLowerCase().slice(0, 160) },
+    phone: { stringValue: params.inquiry.phone.slice(0, 40) },
+    targetAmount: { doubleValue: Math.round(params.inquiry.targetAmount) },
+    purpose: { stringValue: params.inquiry.purpose },
+    creditTier: { stringValue: params.inquiry.creditTier },
+    notes: { stringValue: (params.inquiry.notes ?? '').slice(0, 2000) },
+    propertyLabel: { stringValue: (params.inquiry.propertyLabel ?? '').slice(0, 220) },
+    source: { stringValue: 'funding_hub' },
+    status: { stringValue: 'new' },
+  };
+
+  if (
+    typeof params.inquiry.activeAskingPrice === 'number' &&
+    Number.isFinite(params.inquiry.activeAskingPrice) &&
+    params.inquiry.activeAskingPrice >= 0
+  ) {
+    inquiryFields.activeAskingPrice = {
+      doubleValue: Math.min(100_000_000, Math.round(params.inquiry.activeAskingPrice)),
+    };
+  }
+  if (
+    typeof params.inquiry.activeMaxSbaLoan === 'number' &&
+    Number.isFinite(params.inquiry.activeMaxSbaLoan) &&
+    params.inquiry.activeMaxSbaLoan >= 0
+  ) {
+    inquiryFields.activeMaxSbaLoan = {
+      doubleValue: Math.min(100_000_000, Math.round(params.inquiry.activeMaxSbaLoan)),
+    };
+  }
+  if (
+    typeof params.inquiry.activeRetoolCapex === 'number' &&
+    Number.isFinite(params.inquiry.activeRetoolCapex) &&
+    params.inquiry.activeRetoolCapex >= 0
+  ) {
+    inquiryFields.activeRetoolCapex = {
+      doubleValue: Math.min(50_000_000, Math.round(params.inquiry.activeRetoolCapex)),
+    };
+  }
+
   const writes: unknown[] = [
     {
       update: {
         name: `${db.dbPath}/documents/fundingInquiries/${docId}`,
-        fields: {
-          id: { stringValue: docId },
-          workspaceScope: { stringValue: 'broker_admin' },
-          partnerTag: { stringValue: params.inquiry.partnerTag.slice(0, 120) },
-          name: { stringValue: params.inquiry.name.slice(0, 120) },
-          email: { stringValue: params.inquiry.email.trim().toLowerCase().slice(0, 160) },
-          phone: { stringValue: params.inquiry.phone.slice(0, 40) },
-          targetAmount: { doubleValue: Math.round(params.inquiry.targetAmount) },
-          purpose: { stringValue: params.inquiry.purpose },
-          creditTier: { stringValue: params.inquiry.creditTier },
-          notes: { stringValue: (params.inquiry.notes ?? '').slice(0, 2000) },
-          propertyLabel: { stringValue: (params.inquiry.propertyLabel ?? '').slice(0, 220) },
-          source: { stringValue: 'funding_hub' },
-        },
+        fields: inquiryFields,
       },
       updateTransforms: [
         { fieldPath: 'createdAt', setToServerValue: 'REQUEST_TIME' },
+        { fieldPath: 'updatedAt', setToServerValue: 'REQUEST_TIME' },
       ],
     },
   ];
 
   if (params.emailLog) {
-    writes.push(buildEmailLogWrite(db.dbPath, params.emailLog));
+    writes.push(
+      buildEmailLogWrite(db.dbPath, {
+        ...params.emailLog,
+        inquiryId: docId,
+      })
+    );
   }
 
   const result = await commitFirestoreWrites(writes);
@@ -815,6 +860,56 @@ export async function recordSiteVisitInFirestore(
           utmMedium: { stringValue: (visit.utmMedium || '').slice(0, 100) },
           utmCampaign: { stringValue: (visit.utmCampaign || '').slice(0, 120) },
           deviceType: { stringValue: safeDevice },
+        },
+      },
+      updateTransforms: [{ fieldPath: 'createdAt', setToServerValue: 'REQUEST_TIME' }],
+    },
+  ];
+
+  const result = await commitFirestoreWrites(writes);
+  return { ...result, docId };
+}
+
+export interface FundingPartnerClickRecordInput {
+  id: string;
+  partnerId: string;
+  dealValue: number;
+  source: string;
+  sessionId: string;
+}
+
+export async function recordFundingPartnerClickInFirestore(
+  click: FundingPartnerClickRecordInput
+): Promise<{ ok: boolean; docId: string; error?: string }> {
+  const db = getDbBase();
+  const docId = sanitizeDocId('fpc', click.id.replace(/^fpc-/, ''));
+  if (!db) {
+    return { ok: false, docId, error: 'Firebase applet config missing.' };
+  }
+
+  const safePartnerId = click.partnerId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64) || 'unknown';
+  const safeDealValue =
+    Number.isFinite(click.dealValue) && click.dealValue >= 0
+      ? Math.min(100_000_000, Math.round(click.dealValue))
+      : 0;
+  const safeSource = (click.source || '/funding').slice(0, 200);
+  const safeSessionId = (click.sessionId || 'anon').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128) || 'anon';
+
+  const writes: unknown[] = [
+    {
+      update: {
+        name: `${db.dbPath}/documents/funnel_events/${docId}`,
+        fields: {
+          id: { stringValue: docId },
+          workspaceScope: { stringValue: 'broker_admin' },
+          eventType: { stringValue: 'funding_partner_click' },
+          partnerId: { stringValue: safePartnerId },
+          dealValue: { doubleValue: safeDealValue },
+          source: { stringValue: safeSource },
+          address: { stringValue: safeSource },
+          tierId: { stringValue: safePartnerId },
+          grade: { stringValue: '' },
+          sessionId: { stringValue: safeSessionId },
         },
       },
       updateTransforms: [{ fieldPath: 'createdAt', setToServerValue: 'REQUEST_TIME' }],

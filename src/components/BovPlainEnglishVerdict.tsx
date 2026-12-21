@@ -110,9 +110,17 @@ export default function BovPlainEnglishVerdict({
           gainUsd: m.estimatedGainUsd,
         }));
 
+  const recastSde = Math.max(0, Math.round(result.sdeBreakdown.normalizedSde));
+  const activeSdeMultiple =
+    result.exitOptimizedMultiple > 0
+      ? result.exitOptimizedMultiple
+      : result.impliedMultiple > 0
+        ? result.impliedMultiple
+        : 4.0;
+
   const worthRightNowCopy =
     packet?.plainEnglishVerdict.worthRightNowSummary ||
-    `If you put this store on the market as-is today, a realistic buyer or SBA bank will value it around ${fmtUsd(result.asIsTarget)} (range ${fmtUsd(result.asIsLow)}–${fmtUsd(result.asIsHigh)}) based on ${fmtUsd(result.sdeBreakdown.normalizedSde)}/yr in true bankable cash flow after maintenance reserves.`;
+    `If you put this store on the market as-is today, a realistic buyer or SBA bank will value it around ${fmtUsd(result.asIsTarget)} (range ${fmtUsd(result.asIsLow)}–${fmtUsd(result.asIsHigh)}) based on ${fmtUsd(recastSde)}/yr in Recast SDE (Seller's Discretionary Earnings — true annual owner cash flow after maintenance reserves) at ${result.impliedMultiple.toFixed(2)}x SDE.`;
 
   const afterFixesCopy =
     packet?.plainEnglishVerdict.afterFixesSummary ||
@@ -174,6 +182,22 @@ export default function BovPlainEnglishVerdict({
             <p className={`text-xs leading-relaxed ${isDark ? 'text-slate-200' : 'text-slate-700'}`}>
               {worthRightNowCopy}
             </p>
+            <div
+              data-testid="bov-plain-english-sde-strip"
+              className={`pt-2 border-t flex flex-wrap items-center justify-between gap-2 text-[11px] ${
+                isDark ? 'border-slate-800 text-slate-300' : 'border-slate-200 text-slate-600'
+              }`}
+            >
+              <span>
+                Recast SDE (Seller&apos;s Discretionary Earnings):{' '}
+                <strong className={`font-mono tabular-nums ${isDark ? 'text-white' : 'text-[#0A1628]'}`}>
+                  {fmtUsd(recastSde)}/yr
+                </strong>
+              </span>
+              <span className="font-mono font-bold tabular-nums text-[#C8A661]">
+                {result.impliedMultiple.toFixed(2)}x SDE
+              </span>
+            </div>
             {cimAsk && cimGap !== null && Math.abs(cimGap) >= 15_000 && (
               <div
                 className={`text-[11px] font-semibold px-2.5 py-1.5 rounded border ${
@@ -300,36 +324,54 @@ export default function BovPlainEnglishVerdict({
               <span>Top {topMoves.length} Plain-English Moves to Maximize Your Sale Price</span>
             </h4>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-              {topMoves.map((move, idx) => (
-                <div
-                  key={`${move.title}-${idx}`}
-                  className={`rounded-lg border p-3.5 flex flex-col justify-between gap-2 ${
-                    isDark
-                      ? 'bg-[#081121] border-slate-700/80'
-                      : 'bg-[#F8FAFC] border-slate-200'
-                  }`}
-                >
-                  <div className="space-y-1">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-[10px] font-mono font-bold uppercase text-[#C8A661]">
-                        Move #{idx + 1}
-                        {move.timeframe ? ` · ${move.timeframe}` : ''}
-                      </span>
-                      {move.gainUsd > 0 && (
-                        <span className="font-mono text-xs font-extrabold text-emerald-600 tabular-nums">
-                          +{fmtUsd(move.gainUsd)}
+              {topMoves.map((move, idx) => {
+                const estAnnualSdeLift =
+                  move.gainUsd > 0 && activeSdeMultiple > 0
+                    ? Math.round(move.gainUsd / activeSdeMultiple)
+                    : 0;
+                return (
+                  <div
+                    key={`${move.title}-${idx}`}
+                    className={`rounded-lg border p-3.5 flex flex-col justify-between gap-2.5 ${
+                      isDark
+                        ? 'bg-[#081121] border-slate-700/80'
+                        : 'bg-[#F8FAFC] border-slate-200'
+                    }`}
+                  >
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[10px] font-mono font-bold uppercase text-[#C8A661]">
+                          Move #{idx + 1}
+                          {move.timeframe ? ` · ${move.timeframe}` : ''}
                         </span>
-                      )}
+                        {move.gainUsd > 0 && (
+                          <span className="font-mono text-xs font-extrabold text-emerald-600 tabular-nums">
+                            +{fmtUsd(move.gainUsd)}
+                          </span>
+                        )}
+                      </div>
+                      <div className={`text-xs font-extrabold leading-snug ${isDark ? 'text-white' : 'text-[#0A1628]'}`}>
+                        {move.title}
+                      </div>
+                      <p className={`text-[11px] leading-relaxed ${isDark ? 'text-slate-300' : 'text-slate-600'}`}>
+                        {move.action}
+                      </p>
                     </div>
-                    <div className={`text-xs font-extrabold leading-snug ${isDark ? 'text-white' : 'text-[#0A1628]'}`}>
-                      {move.title}
-                    </div>
-                    <p className={`text-[11px] leading-relaxed ${isDark ? 'text-slate-300' : 'text-slate-600'}`}>
-                      {move.action}
-                    </p>
+                    {estAnnualSdeLift > 0 && (
+                      <div
+                        className={`pt-2 border-t flex items-center justify-between gap-2 text-[10px] font-mono tabular-nums ${
+                          isDark
+                            ? 'border-slate-800 text-emerald-300/90'
+                            : 'border-slate-200 text-emerald-800'
+                        }`}
+                      >
+                        <span>Implied Annual SDE Lift</span>
+                        <span className="font-bold">~+{fmtUsd(estAnnualSdeLift)}/yr SDE</span>
+                      </div>
+                    )}
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         )}

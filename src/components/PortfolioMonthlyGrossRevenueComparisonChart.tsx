@@ -838,6 +838,9 @@ export default function PortfolioMonthlyGrossRevenueComparisonChart({
                 <AnimatedCounter
                   value={comparison.totalCurrentRevenue}
                   formatter={(v) => formatFinancialCurrency(v)}
+                  easing="easeOutExpo"
+                  durationMs={480}
+                  staggerDelayMs={0}
                   transitionKey={transitionSignature}
                   morphDigits={true}
                   highlightDelta={true}
@@ -848,8 +851,24 @@ export default function PortfolioMonthlyGrossRevenueComparisonChart({
                   comparison.yoyDeltaDollars >= 0 ? 'text-emerald-700' : 'text-red-700'
                 }`}
               >
-                {formatSignedPercent(comparison.yoyDeltaPercent)} YoY (
-                {formatSignedUsd(comparison.yoyDeltaDollars)})
+                <AnimatedCounter
+                  value={comparison.yoyDeltaPercent}
+                  formatter={formatSignedPercent}
+                  easing="easeOutExpo"
+                  durationMs={420}
+                  staggerDelayMs={20}
+                  transitionKey={transitionSignature}
+                />{' '}
+                YoY (
+                <AnimatedCounter
+                  value={comparison.yoyDeltaDollars}
+                  formatter={formatSignedUsd}
+                  easing="easeOutExpo"
+                  durationMs={420}
+                  staggerDelayMs={20}
+                  transitionKey={transitionSignature}
+                />
+                )
               </div>
             </div>
 
@@ -864,8 +883,12 @@ export default function PortfolioMonthlyGrossRevenueComparisonChart({
                 <AnimatedCounter
                   value={activeTargetMonthlyUsd}
                   formatter={(v) => `${formatFinancialCurrency(v)}/mo`}
+                  easing="easeOutExpo"
+                  durationMs={480}
+                  staggerDelayMs={45}
                   transitionKey={transitionSignature}
                   morphDigits={true}
+                  highlightDelta={true}
                 />
               </div>
               <div className="mt-0.5 text-[11px] font-mono tabular-nums text-slate-600">
@@ -878,7 +901,15 @@ export default function PortfolioMonthlyGrossRevenueComparisonChart({
                           : 'text-amber-700'
                       }`}
                     >
-                      {summaryModel.targetAttainmentPercent.toFixed(1)}% attained
+                      <AnimatedCounter
+                        value={summaryModel.targetAttainmentPercent}
+                        formatter={(n) => `${n.toFixed(1)}%`}
+                        easing="easeOutExpo"
+                        durationMs={420}
+                        staggerDelayMs={60}
+                        transitionKey={transitionSignature}
+                      />{' '}
+                      attained
                     </span>
                     <span className="mx-1 text-slate-300" aria-hidden="true">
                       ·
@@ -899,8 +930,12 @@ export default function PortfolioMonthlyGrossRevenueComparisonChart({
                 <AnimatedCounter
                   value={comparison.averageMonthlyPortfolioRevenue}
                   formatter={(v) => `${formatFinancialCurrency(v)}/mo`}
+                  easing="easeOutExpo"
+                  durationMs={480}
+                  staggerDelayMs={90}
                   transitionKey={transitionSignature}
                   morphDigits={true}
+                  highlightDelta={true}
                 />
               </div>
               <div className="mt-0.5 text-[11px] font-mono tabular-nums text-slate-500 truncate">
@@ -917,8 +952,12 @@ export default function PortfolioMonthlyGrossRevenueComparisonChart({
                   <AnimatedCounter
                     value={comparison.topStore.averageMonthlyRevenue}
                     formatter={(v) => `${formatFinancialCurrency(v)}/mo`}
+                    easing="easeOutExpo"
+                    durationMs={480}
+                    staggerDelayMs={135}
                     transitionKey={transitionSignature}
                     morphDigits={true}
+                    highlightDelta={true}
                   />
                 ) : (
                   '—'

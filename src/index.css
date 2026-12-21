@@ -403,6 +403,17 @@
   }
 }
 
+@keyframes wbh-kpi-refresh-alt {
+  0% {
+    opacity: 0.78;
+    transform: translateY(5px) scale(0.992);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
 @keyframes wbh-statement-morph {
   0% {
     opacity: 0.52;
@@ -454,8 +465,9 @@
 }
 
 .wbh-kpi-card {
-  animation: wbh-kpi-enter 280ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
-  will-change: transform;
+  animation: wbh-kpi-enter 320ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+  animation-delay: var(--wbh-stagger-delay, 0ms);
+  will-change: transform, opacity;
   transition:
     transform 190ms cubic-bezier(0.16, 1, 0.3, 1),
     box-shadow 190ms cubic-bezier(0.16, 1, 0.3, 1),
@@ -465,10 +477,28 @@
 
 .wbh-kpi-card.wbh-kpi-slide-up {
   animation: wbh-kpi-slide-up 420ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+  animation-delay: var(--wbh-stagger-delay, 0ms);
 }
 
 .wbh-kpi-card.wbh-kpi-pulse {
-  animation: wbh-kpi-refresh 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: wbh-kpi-refresh 260ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation-delay: var(--wbh-stagger-delay, 0ms);
+}
+
+.wbh-kpi-card-morphing {
+  border-color: rgba(200, 166, 97, 0.58);
+}
+
+.wbh-kpi-filter-morph-a {
+  animation: wbh-kpi-refresh 280ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation-delay: var(--wbh-stagger-delay, 0ms);
+  will-change: transform, opacity;
+}
+
+.wbh-kpi-filter-morph-b {
+  animation: wbh-kpi-refresh-alt 280ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation-delay: var(--wbh-stagger-delay, 0ms);
+  will-change: transform, opacity;
 }
 
 .wbh-kpi-card:hover {
@@ -581,19 +611,78 @@
 }
 
 .wbh-stagger-0 {
+  --wbh-stagger-delay: 0ms;
   animation-delay: 0ms;
 }
 
 .wbh-stagger-1 {
-  animation-delay: 60ms;
+  --wbh-stagger-delay: 70ms;
+  animation-delay: 70ms;
 }
 
 .wbh-stagger-2 {
-  animation-delay: 120ms;
+  --wbh-stagger-delay: 140ms;
+  animation-delay: 140ms;
 }
 
 .wbh-stagger-3 {
-  animation-delay: 180ms;
+  --wbh-stagger-delay: 210ms;
+  animation-delay: 210ms;
+}
+
+@keyframes wbh-sparkline-draw {
+  0% {
+    stroke-dashoffset: 1;
+    opacity: 0.35;
+  }
+  100% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+}
+
+@keyframes wbh-sparkline-area-enter {
+  0% {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes wbh-sparkline-dot-enter {
+  0% {
+    opacity: 0;
+    transform: scale(0.25);
+  }
+  70% {
+    opacity: 1;
+    transform: scale(1.18);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.wbh-sparkline-line-enter {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 0;
+  animation: wbh-sparkline-draw 460ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.wbh-sparkline-area-enter {
+  animation: wbh-sparkline-area-enter 380ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  will-change: transform, opacity;
+}
+
+.wbh-sparkline-dot-enter {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: wbh-sparkline-dot-enter 280ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  will-change: transform, opacity;
 }
 
 @keyframes wbh-chart-dot-enter {
@@ -695,6 +784,8 @@
   .wbh-kpi-card,
   .wbh-kpi-card.wbh-kpi-slide-up,
   .wbh-kpi-card.wbh-kpi-pulse,
+  .wbh-kpi-filter-morph-a,
+  .wbh-kpi-filter-morph-b,
   .wbh-statement-counter-morph,
   .wbh-digit-morph-up,
   .wbh-digit-morph-down,
@@ -703,15 +794,22 @@
   .wbh-chart-dot-enter,
   .wbh-series-slide-right,
   .wbh-series-slide-left,
-  .wbh-badge-enter {
+  .wbh-badge-enter,
+  .wbh-sparkline-line-enter,
+  .wbh-sparkline-area-enter,
+  .wbh-sparkline-dot-enter {
     animation: none !important;
   }
   .wbh-chart-dot-enter,
   .wbh-series-slide-right,
   .wbh-series-slide-left,
-  .wbh-badge-enter {
+  .wbh-badge-enter,
+  .wbh-sparkline-line-enter,
+  .wbh-sparkline-area-enter,
+  .wbh-sparkline-dot-enter {
     opacity: 1 !important;
     transform: none !important;
+    stroke-dashoffset: 0 !important;
   }
   .wbh-kpi-card,
   .wbh-statement-counter,
@@ -750,6 +848,8 @@
 
   .dossier-print-overlay,
   .dossier-print-overlay *,
+  .analysis-export-print-overlay,
+  .analysis-export-print-overlay *,
   .due-diligence-print-root,
   .due-diligence-print-root * {
     visibility: visible;
@@ -762,6 +862,12 @@
     visibility: hidden !important;
   }
 
+  .analysis-export-print-sheet header,
+  .analysis-export-print-sheet footer {
+    display: flex !important;
+    visibility: visible !important;
+  }
+
   .due-diligence-print-root {
     position: relative !important;
     background: #ffffff !important;
@@ -771,7 +877,8 @@
   }
 
   .due-diligence-print-root section,
-  .due-diligence-print-root article {
+  .due-diligence-print-root article,
+  .analysis-export-print-sheet section {
     break-inside: avoid;
     page-break-inside: avoid;
   }
@@ -786,7 +893,8 @@
     visibility: hidden !important;
   }
 
-  .dossier-print-overlay {
+  .dossier-print-overlay,
+  .analysis-export-print-overlay {
     position: absolute !important;
     inset: 0 !important;
     padding: 0 !important;
@@ -795,7 +903,8 @@
     display: block !important;
   }
 
-  .dossier-print-sheet {
+  .dossier-print-sheet,
+  .analysis-export-print-sheet {
     border: none !important;
     box-shadow: none !important;
     max-width: 100% !important;

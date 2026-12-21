@@ -159,6 +159,73 @@ test('POST /api/analytics/visit strips query strings, skips /broker routes, and 
   }
 });
 
+test('POST /api/analytics/partner-click validates partnerId, dealValue, and sanitizes source route', async () => {
+  resetAnalyticsRuntimeStateForTests();
+  const capturedEmails: CapturedEmailCall[] = [];
+  const srv = await startAnalyticsTestServer({ verifyAdmin: allowAdmin, capturedEmails });
+  try {
+    // 1. Valid direct-apply partner click logs partnerId, dealValue, and sanitized source route
+    const okRes = await fetch(`${srv.baseUrl}/api/analytics/partner-click`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        partnerId: 'south-end-capital',
+        dealValue: 485000,
+        source: '/funding?address=123+Main&token=secret#sba',
+        sessionId: 'vs-test-partner-click-1',
+      }),
+    });
+    assert.equal(okRes.status, 200);
+    const okBody = (await okRes.json()) as {
+      ok: boolean;
+      clickId: string;
+      partnerId: string;
+      dealValue: number;
+      source: string;
+    };
+    assert.equal(okBody.ok, true);
+    assert.ok(okBody.clickId.startsWith('fpc-'));
+    assert.equal(okBody.partnerId, 'south-end-capital');
+    assert.equal(okBody.dealValue, 485000);
+    assert.equal(okBody.source, '/funding');
+
+    // 2. Defaults dealValue to 0 and source to /funding when omitted
+    const minimalRes = await fetch(`${srv.baseUrl}/api/analytics/partner-click`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ partnerId: 'david-allen-capital' }),
+    });
+    assert.equal(minimalRes.status, 200);
+    const minimalBody = (await minimalRes.json()) as {
+      ok: boolean;
+      partnerId: string;
+      dealValue: number;
+      source: string;
+    };
+    assert.equal(minimalBody.ok, true);
+    assert.equal(minimalBody.partnerId, 'david-allen-capital');
+    assert.equal(minimalBody.dealValue, 0);
+    assert.equal(minimalBody.source, '/funding');
+
+    // 3. Rejects invalid partnerId or negative dealValue with HTTP 400
+    const badPartnerRes = await fetch(`${srv.baseUrl}/api/analytics/partner-click`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ partnerId: 'bad partner/id!', dealValue: 100000, source: '/funding' }),
+    });
+    assert.equal(badPartnerRes.status, 400);
+
+    const negativeValueRes = await fetch(`${srv.baseUrl}/api/analytics/partner-click`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ partnerId: 'rok-financial', dealValue: -500, source: '/funding' }),
+    });
+    assert.equal(negativeValueRes.status, 400);
+  } finally {
+    await srv.close();
+  }
+});
+
 test('Checkout cart lifecycle transitions open -> abandoned (auto win-back) -> recovered, and direct open -> completed', async () => {
   resetAnalyticsRuntimeStateForTests();
   setActiveLeadRoutingSettings({

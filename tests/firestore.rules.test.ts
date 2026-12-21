@@ -298,12 +298,14 @@ test('public demand signals, shared BOV links, closed comps and scout leads are 
   assert.match(scout, /allow list:\s*if\s*isAdmin\(\)/);
 });
 
-test('locations schema and update allowlist support strictly validated optional leaseExpirationDate', () => {
+test('locations schema and update allowlist support strictly validated optional leaseExpirationDate and bounded leaseNotes', () => {
   const locationFnMatch = RULES_TEXT.match(/function\s+isValidLocation\(data\)\s*\{[\s\S]*?\n\s{4}\}/);
   assert.ok(locationFnMatch, 'Expected function isValidLocation(data) definition');
   const locationFn = locationFnMatch[0];
   assert.match(locationFn, /'leaseExpirationDate'/);
   assert.match(locationFn, /data\.leaseExpirationDate\.matches\('\^\[0-9\]\{4\}-\[0-9\]\{2\}-\[0-9\]\{2\}\$'\)/);
+  assert.match(locationFn, /'leaseNotes'/);
+  assert.match(locationFn, /data\.leaseNotes is string &&\s+data\.leaseNotes\.size\(\) <= 1000/);
 
   const locationsBlock = extractMatchBlock(RULES_TEXT, 'match /locations/{locationId}');
   const updateClause = locationsBlock.slice(
@@ -311,5 +313,45 @@ test('locations schema and update allowlist support strictly validated optional 
     locationsBlock.indexOf('allow delete:')
   );
   assert.match(updateClause, /'leaseExpirationDate'/);
+  assert.match(updateClause, /'leaseNotes'/);
 });
+
+test('fundingInquiries restricts CRM status updates to verified admins on whitelisted keys and email_logs validates optional inquiryId', () => {
+  const emailLogFnMatch = RULES_TEXT.match(/function\s+isValidEmailLog\(data\)\s*\{[\s\S]*?\n\s{4}\}/);
+  assert.ok(emailLogFnMatch, 'Expected function isValidEmailLog(data) definition');
+  assert.match(emailLogFnMatch[0], /'inquiryId'/);
+  assert.match(emailLogFnMatch[0], /isValidId\(data\.inquiryId\)/);
+
+  const fundingFnMatch = RULES_TEXT.match(/function\s+isValidFundingInquiry\(data\)\s*\{[\s\S]*?\n\s{4}\}/);
+  assert.ok(fundingFnMatch, 'Expected function isValidFundingInquiry(data) definition');
+  assert.match(
+    fundingFnMatch[0],
+    /data\.status in \['new', 'contacted', 'submitted', 'funded', 'closed'\]/
+  );
+
+  const fundingBlock = extractMatchBlock(RULES_TEXT, 'match /fundingInquiries/{inquiryId}');
+  const updateClause = fundingBlock.slice(
+    fundingBlock.indexOf('allow update:'),
+    fundingBlock.indexOf('allow delete:')
+  );
+  assert.match(updateClause, /isValidFundingInquiry\(incoming\(\)\)/);
+  assert.match(updateClause, /incoming\(\)\.createdAt\s*==\s*existing\(\)\.createdAt/);
+  assert.match(updateClause, /incoming\(\)\.updatedAt\s*==\s*request\.time/);
+  assert.match(updateClause, /affectedKeys\(\)\.hasOnly\(\['status', 'updatedAt'\]\)/);
+  assert.match(updateClause, /isAdmin\(\)/);
+});
+
+test('isValidFunnelEvent allows funding_partner_click and validates optional partnerId, dealValue, and source', () => {
+  const fnMatch = RULES_TEXT.match(/function isValidFunnelEvent\(data\)\s*\{[\s\S]*?\n    \}/);
+  assert.ok(fnMatch, 'Expected function isValidFunnelEvent(data) definition');
+  const fnBody = fnMatch[0];
+  assert.match(fnBody, /'funding_partner_click'/);
+  assert.match(fnBody, /'partnerId',\s*'dealValue',\s*'source'/);
+  assert.match(fnBody, /data\.partnerId is string/);
+  assert.match(fnBody, /data\.dealValue is number && data\.dealValue >= 0 && data\.dealValue <= 100000000/);
+  assert.match(fnBody, /data\.source is string && data\.source\.size\(\) >= 1 && data\.source\.size\(\) <= 200/);
+});
+
+
+
 

@@ -3,8 +3,10 @@ import express, { type Request, type Response, type Router } from 'express';
 import { z } from 'zod';
 import {
   readPublicMetricCountFromFirestore,
+  recordFundingPartnerClickInFirestore,
   recordSiteVisitInFirestore,
 } from '../firestore-rest.ts';
+import { fundingPartnerClickSchema } from '../../shared/schemas/fundingInquiry.ts';
 import { getDatasetTelemetry } from '../../src/lib/dataset-telemetry.ts';
 import {
   getActiveLeadRoutingSettings,
@@ -220,6 +222,46 @@ export function createAnalyticsRouter(deps: AnalyticsRouterDeps): Router {
       ok: true,
       visitId,
       path: cleanPath,
+    });
+  });
+
+  // 1b. Public Funding Partner Outbound Click Beacon (POST /api/analytics/partner-click)
+  router.post('/partner-click', async (req: Request, res: Response) => {
+    if (!(await allowRate(req, 120, 'analytics_partner_click'))) {
+      res.status(429).json({ ok: false, error: 'Too many analytics events.' });
+      return;
+    }
+
+    const parsed = fundingPartnerClickSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      res.status(400).json({
+        ok: false,
+        error: parsed.error.issues[0]?.message || 'Invalid partner click payload.',
+      });
+      return;
+    }
+
+    const cleanSource = sanitizeTrackedPath(parsed.data.source);
+    const dealValue = Math.round(parsed.data.dealValue);
+    const clickId = `fpc-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`;
+    const sessionId = parsed.data.sessionId || `fpc-sess-${Date.now()}`;
+
+    if (deps.persistFirestore !== false) {
+      void recordFundingPartnerClickInFirestore({
+        id: clickId,
+        partnerId: parsed.data.partnerId,
+        dealValue,
+        source: cleanSource,
+        sessionId,
+      }).catch(() => undefined);
+    }
+
+    res.json({
+      ok: true,
+      clickId,
+      partnerId: parsed.data.partnerId,
+      dealValue,
+      source: cleanSource,
     });
   });
 

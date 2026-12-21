@@ -1,4 +1,9 @@
 import type { EquipmentRecord, LocationRecord, LocationStatus } from '../types/washbiz';
+import {
+  getLeaseCountdownStatus,
+  LEASE_IMMEDIATE_THRESHOLD_DAYS,
+  type LeaseCountdownStatus,
+} from './portfolio-lease';
 
 export interface ParsedLocationImportRow {
   rowNumber: number;
@@ -567,6 +572,82 @@ export function buildPortfolioExportCsv(
         eq.createdAt,
         eq.id,
         '',
+      ]
+        .map(sanitizeCsvCell)
+        .join(',')
+    );
+  }
+
+  return lines.join('\r\n');
+}
+
+function formatLeaseUrgencyExportLabel(countdown: LeaseCountdownStatus): string {
+  if (countdown.urgency === 'unset') return 'Unset';
+  if (countdown.urgency === 'expired') return 'Expired';
+  if (
+    countdown.daysRemaining !== null &&
+    countdown.daysRemaining <= LEASE_IMMEDIATE_THRESHOLD_DAYS
+  ) {
+    return 'Urgent (<=30d)';
+  }
+  if (countdown.urgency === 'critical') return 'Warning (<=90d)';
+  if (countdown.urgency === 'warning') return 'Upcoming (<=180d)';
+  if (countdown.urgency === 'upcoming') return 'Within 12 mo';
+  return 'Healthy';
+}
+
+/**
+ * Exports all store lease expiration dates, countdown urgency tiers, landlord contact
+ * details, and escalation notes into an urgency-sorted, Excel-safe UTF-8 CSV report.
+ * Expired and soonest-expiring leases appear first; locations without a lease date appear last.
+ */
+export function buildLeaseScheduleExportCsv(
+  locations: readonly LocationRecord[],
+  referenceDate?: Date | string
+): string {
+  const header = [
+    'Store Name',
+    'Address',
+    'Store Status',
+    'Monthly Rent (USD)',
+    'Lease Expiration Date',
+    'Days Remaining',
+    'Renewal Urgency',
+    'Countdown Summary',
+    'Landlord Contact & Escalation Notes',
+    'Store Tags',
+    'Record ID',
+  ];
+
+  const rowsWithCountdown = locations.map((loc) => ({
+    loc,
+    countdown: getLeaseCountdownStatus(loc.leaseExpirationDate, referenceDate),
+  }));
+
+  rowsWithCountdown.sort((a, b) => {
+    const aDays = a.countdown.daysRemaining ?? Number.POSITIVE_INFINITY;
+    const bDays = b.countdown.daysRemaining ?? Number.POSITIVE_INFINITY;
+    if (aDays !== bDays) return aDays - bDays;
+    return a.loc.name.localeCompare(b.loc.name, undefined, { sensitivity: 'base' });
+  });
+
+  const lines: string[] = [header.map(sanitizeCsvCell).join(',')];
+
+  for (const { loc, countdown } of rowsWithCountdown) {
+    const safeRent = Number.isFinite(loc.monthlyRent) ? loc.monthlyRent : 0;
+    lines.push(
+      [
+        loc.name,
+        loc.address,
+        LOCATION_STATUS_EXPORT_LABELS[loc.status] ?? loc.status,
+        safeRent.toFixed(2),
+        countdown.leaseExpirationDate ?? '',
+        countdown.daysRemaining !== null ? String(countdown.daysRemaining) : '',
+        formatLeaseUrgencyExportLabel(countdown),
+        countdown.shortLabel,
+        loc.leaseNotes ?? '',
+        (loc.tags ?? []).join('; '),
+        loc.id,
       ]
         .map(sanitizeCsvCell)
         .join(',')

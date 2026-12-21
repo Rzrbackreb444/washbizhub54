@@ -14,7 +14,8 @@ export type FunnelEventType =
   | 'free_grade_viewed'
   | 'price_ladder_clicked'
   | 'checkout_started'
-  | 'purchase_completed';
+  | 'purchase_completed'
+  | 'funding_partner_click';
 
 export interface EmailLogInput {
   id: string;
@@ -38,7 +39,9 @@ export interface EmailLogInput {
     | 'grand_stage_exits_seller_receipt'
     | 'team_otp_login'
     | 'bov_client_report'
-    | 'custom_broker_outreach';
+    | 'custom_broker_outreach'
+    | 'lease_expiration_90d_alert'
+    | 'lease_expiration_30d_alert';
   to: string;
   subject: string;
   status: 'sent' | 'failed' | 'queued';

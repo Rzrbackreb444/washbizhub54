@@ -1811,8 +1811,8 @@ export default function CalculatorsView({
                           />
 
                           <PlainEnglishMetricGrid
-                            title="Plain-English Metric Decoder (DSCR, Rent %, UPG %, Recast Net & Payback)"
-                            subtitle="Every underwriting ratio explained in plain operator terms with the exact dollar or negotiation move to make next."
+                            title="Plain-English Metric Decoder (DSCR, Rent %, UPG %, Recast SDE & Payback)"
+                            subtitle="Every underwriting ratio—including Recast SDE (Seller's Discretionary Earnings)—explained in plain operator terms with the exact next move."
                             metrics={dealPlain.metrics}
                             testId="deal-analyzer-plain-english-grid"
                           />
@@ -2378,6 +2378,9 @@ export default function CalculatorsView({
               leaseAndTaxConfirmed={leaseAndTaxConfirmed}
               onAuditComplete={setWaterAudit}
               onToggleLeaseAndTaxConfirmed={setLeaseAndTaxConfirmed}
+              propertyAddress={syncedLocation?.address || proInput.propertyLabel || undefined}
+              askingPrice={proInput.askingPrice}
+              onNavigate={navigateToPath}
             />
 
             {/* Unit 10: Contextual 3-Card Next Move Action Bar */}

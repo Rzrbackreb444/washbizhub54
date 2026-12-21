@@ -1,6 +1,8 @@
 import { useMemo, useState } from 'react';
-import { Search } from 'lucide-react';
+import { FileDown, Search } from 'lucide-react';
 import { DETAILED_ERROR_CODES, type DetailedErrorCode } from '../data/error-codes';
+import AnalysisExportModal from './AnalysisExportModal';
+import type { AnalysisExportDocument } from '../lib/analysisExportEngine';
 
 export default function DiagnosticsView() {
   const [query, setQuery] = useState('');
@@ -9,6 +11,7 @@ export default function DiagnosticsView() {
   const [selected, setSelected] = useState<DetailedErrorCode | null>(
     DETAILED_ERROR_CODES[0] ?? null
   );
+  const [exportModalOpen, setExportModalOpen] = useState(false);
 
   const manufacturers = useMemo(() => {
     const set = new Set(DETAILED_ERROR_CODES.map((c) => c.manufacturer));
@@ -149,37 +152,48 @@ export default function DiagnosticsView() {
         <section className="lg:col-span-7 border border-slate-200 rounded-lg bg-white p-6 space-y-6">
           {activeCode ? (
             <>
-              <div className="border-b border-slate-200 pb-4 space-y-1.5">
-                <div className="text-xs text-slate-500 flex flex-wrap gap-x-2 gap-y-1">
-                  <span className="font-semibold text-[#0A1628]">{activeCode.manufacturer}</span>
-                  <span aria-hidden="true">·</span>
-                  <span className="capitalize">{activeCode.machineType}</span>
-                  {activeCode.modelSeries && (
-                    <>
-                      <span aria-hidden="true">·</span>
-                      <span>{activeCode.modelSeries}</span>
-                    </>
-                  )}
-                  <span aria-hidden="true">·</span>
-                  <span className="font-mono tabular-nums">{activeCode.estimatedRepairTime} min est.</span>
-                  <span aria-hidden="true">·</span>
-                  <span
-                    className={`capitalize font-medium ${
-                      activeCode.severity === 'critical' || activeCode.severity === 'high'
-                        ? 'text-red-700'
-                        : activeCode.severity === 'medium'
-                          ? 'text-amber-700'
-                          : 'text-emerald-700'
-                    }`}
-                  >
-                    {activeCode.severity} severity
-                  </span>
+              <div className="border-b border-slate-200 pb-4 flex flex-wrap items-start justify-between gap-3">
+                <div className="space-y-1.5 min-w-0 flex-1">
+                  <div className="text-xs text-slate-500 flex flex-wrap gap-x-2 gap-y-1">
+                    <span className="font-semibold text-[#0A1628]">{activeCode.manufacturer}</span>
+                    <span aria-hidden="true">·</span>
+                    <span className="capitalize">{activeCode.machineType}</span>
+                    {activeCode.modelSeries && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span>{activeCode.modelSeries}</span>
+                      </>
+                    )}
+                    <span aria-hidden="true">·</span>
+                    <span className="font-mono tabular-nums">{activeCode.estimatedRepairTime} min est.</span>
+                    <span aria-hidden="true">·</span>
+                    <span
+                      className={`capitalize font-medium ${
+                        activeCode.severity === 'critical' || activeCode.severity === 'high'
+                          ? 'text-red-700'
+                          : activeCode.severity === 'medium'
+                            ? 'text-amber-700'
+                            : 'text-emerald-700'
+                      }`}
+                    >
+                      {activeCode.severity} severity
+                    </span>
+                  </div>
+                  <h2 className="text-xl font-bold text-[#0A1628]">
+                    <span className="font-mono text-[#C8A661] mr-2">{activeCode.code}</span>
+                    {activeCode.title}
+                  </h2>
+                  <p className="text-sm text-slate-600">{activeCode.description}</p>
                 </div>
-                <h2 className="text-xl font-bold text-[#0A1628]">
-                  <span className="font-mono text-[#C8A661] mr-2">{activeCode.code}</span>
-                  {activeCode.title}
-                </h2>
-                <p className="text-sm text-slate-600">{activeCode.description}</p>
+                <button
+                  type="button"
+                  data-testid="diagnostics-export-analysis-btn"
+                  onClick={() => setExportModalOpen(true)}
+                  className="min-h-[38px] px-3 py-1.5 rounded-md bg-[#0A1628] hover:bg-[#132542] text-white text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+                >
+                  <FileDown className="w-3.5 h-3.5 text-[#C8A661]" aria-hidden="true" />
+                  <span>Export Repair Brief</span>
+                </button>
               </div>
 
               {/* Quick Fix & Test Mode */}
@@ -255,6 +269,100 @@ export default function DiagnosticsView() {
           )}
         </section>
       </div>
+
+      <AnalysisExportModal
+        open={exportModalOpen}
+        onClose={() => setExportModalOpen(false)}
+        document={
+          activeCode
+            ? ({
+                theme: 'diagnostics',
+                kicker: 'Service Guy Technical Diagnostic Brief',
+                title: `${activeCode.manufacturer} ${activeCode.code} — ${activeCode.title}`,
+                subtitle: activeCode.description,
+                filenameSlug: `diagnostic-${activeCode.manufacturer}-${activeCode.code}`,
+                heroScore: {
+                  value: activeCode.code,
+                  caption: activeCode.manufacturer,
+                  sublabel: `${activeCode.severity.toUpperCase()} SEVERITY`,
+                  tone:
+                    activeCode.severity === 'critical' || activeCode.severity === 'high'
+                      ? 'danger'
+                      : activeCode.severity === 'medium'
+                        ? 'warning'
+                        : 'positive',
+                },
+                kpis: [
+                  {
+                    label: 'Manufacturer',
+                    value: activeCode.manufacturer,
+                    subtext: activeCode.modelSeries || activeCode.machineType,
+                  },
+                  {
+                    label: 'Machine Type',
+                    value: activeCode.machineType.charAt(0).toUpperCase() + activeCode.machineType.slice(1),
+                    subtext: 'Commercial unit',
+                  },
+                  {
+                    label: 'Est. Repair Time',
+                    value: `${activeCode.estimatedRepairTime} min`,
+                    subtext: 'Field bench estimate',
+                  },
+                  {
+                    label: 'Severity',
+                    value: activeCode.severity.toUpperCase(),
+                    tone:
+                      activeCode.severity === 'critical' || activeCode.severity === 'high'
+                        ? 'danger'
+                        : activeCode.severity === 'medium'
+                          ? 'warning'
+                          : 'positive',
+                  },
+                ],
+                sections: [
+                  {
+                    type: 'callout_grid',
+                    title: 'Immediate Technician Action',
+                    items: [
+                      {
+                        label: 'Fastest Field Fix',
+                        body: activeCode.quickFix,
+                        tone: 'positive',
+                      },
+                      {
+                        label: 'Service Test Mode Entry',
+                        body: activeCode.testModeEntry,
+                        tone: 'neutral',
+                      },
+                    ],
+                  },
+                  {
+                    type: 'checklist',
+                    title: 'Step-by-Step Troubleshooting Sequence',
+                    items: activeCode.troubleshootingSteps,
+                  },
+                  ...(activeCode.partsWithPricing.length > 0
+                    ? [
+                        {
+                          type: 'table' as const,
+                          title: 'OEM Replacement Parts & Estimated Pricing',
+                          columns: ['Part #', 'Component', 'Supplier', 'Est. Price'],
+                          rows: activeCode.partsWithPricing.map((part) => [
+                            part.partNumber,
+                            part.name,
+                            part.supplier,
+                            `$${part.price.toFixed(2)}`,
+                          ]),
+                        },
+                      ]
+                    : []),
+                ],
+                footerNote:
+                  'WashBizHub Service Guy Diagnostics — Disconnect power and shut off water/gas supply lines before servicing internal components.',
+              } satisfies AnalysisExportDocument)
+            : null
+        }
+      />
     </div>
   );
 }

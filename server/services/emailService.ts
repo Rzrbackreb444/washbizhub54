@@ -22,10 +22,13 @@ export type EmailTemplateKey =
   | 'team_otp_login'
   | 'bov_client_report'
   | 'custom_broker_outreach'
-  | 'revenue_threshold_alert';
+  | 'revenue_threshold_alert'
+  | 'lease_expiration_90d_alert'
+  | 'lease_expiration_30d_alert';
 
 export interface EmailLogRecord {
   id: string;
+  inquiryId?: string;
   templateKey: EmailTemplateKey;
   to: string;
   cc?: string[];
@@ -1257,6 +1260,7 @@ export function renderPaymentFailedDunningEmail(params: {
 
 export async function dispatchViaResend(params: {
   templateKey: EmailTemplateKey;
+  inquiryId?: string;
   to: string | string[];
   cc?: string[];
   subject: string;
@@ -1304,6 +1308,7 @@ export async function dispatchViaResend(params: {
     console.error(`[EmailService] FATAL CONFIG ERROR (${params.templateKey} -> ${normalizedTo}): ${errorMessage}`);
     return {
       id,
+      ...(params.inquiryId ? { inquiryId: params.inquiryId } : {}),
       templateKey: params.templateKey,
       to: normalizedTo,
       cc: normalizedCc.length ? normalizedCc : undefined,
@@ -1433,6 +1438,7 @@ export async function dispatchViaResend(params: {
       );
       return {
         id,
+        ...(params.inquiryId ? { inquiryId: params.inquiryId } : {}),
         templateKey: params.templateKey,
         to: deliveredTo,
         cc: deliveredCc.length ? deliveredCc : undefined,
@@ -1449,6 +1455,7 @@ export async function dispatchViaResend(params: {
 
     return {
       id,
+      ...(params.inquiryId ? { inquiryId: params.inquiryId } : {}),
       templateKey: params.templateKey,
       to: deliveredTo,
       cc: deliveredCc.length ? deliveredCc : undefined,
@@ -1471,6 +1478,7 @@ export async function dispatchViaResend(params: {
     );
     return {
       id,
+      ...(params.inquiryId ? { inquiryId: params.inquiryId } : {}),
       templateKey: params.templateKey,
       to: normalizedTo,
       cc: normalizedCc.length ? normalizedCc : undefined,
@@ -1712,6 +1720,41 @@ export function getAllSampleTemplates(appBaseUrl: string): SampleTemplatePreview
         metadataRows: [
           { label: 'Access Tier', value: 'Email-Unlocked Free Grade (2 of 3)' },
         ],
+        appBaseUrl: base,
+      }),
+    },
+    {
+      templateKey: 'lease_expiration_90d_alert',
+      label: 'Lease Expiration Alert (90-Day Renewal Window)',
+      trigger: 'Automated reminder to landlord & broker 90 days before store lease expiration',
+      ...renderLeaseExpirationReminderEmail({
+        milestone: '90d',
+        recipientRole: 'broker',
+        storeName: 'Oakwood Coin & Card Laundry',
+        storeAddress: '2100 Ross Ave, Dallas, TX 75201',
+        leaseExpirationDate: '2027-03-19',
+        daysRemaining: 88,
+        monthlyRent: 4600,
+        leaseNotes: 'Landlord: Oakwood Plaza LLC (leasing@oakwoodplaza.com) · 5-yr option notice due 60 days prior, 3% annual cap.',
+        brokerContactName: 'Nick Kremers',
+        brokerContactEmail: 'nick@washbizhub.com',
+        appBaseUrl: base,
+      }),
+    },
+    {
+      templateKey: 'lease_expiration_30d_alert',
+      label: 'Lease Expiration Alert (30-Day Urgent Deadline)',
+      trigger: 'Automated urgent escalation to landlord & broker 30 days before lease expiration',
+      ...renderLeaseExpirationReminderEmail({
+        milestone: '30d',
+        recipientRole: 'landlord',
+        storeName: 'Oakwood Coin & Card Laundry',
+        storeAddress: '2100 Ross Ave, Dallas, TX 75201',
+        leaseExpirationDate: '2027-01-18',
+        daysRemaining: 28,
+        monthlyRent: 4600,
+        brokerContactName: 'Nick Kremers',
+        brokerContactEmail: 'nick@washbizhub.com',
         appBaseUrl: base,
       }),
     },
@@ -2407,6 +2450,178 @@ export function renderCustomBrokerEmail(params: {
 
   return { subject: params.subject.trim(), html, text };
 }
+
+export function renderLeaseExpirationReminderEmail(params: {
+  milestone: '90d' | '30d';
+  recipientRole: 'landlord' | 'broker';
+  storeName: string;
+  storeAddress: string;
+  leaseExpirationDate: string;
+  daysRemaining: number;
+  monthlyRent: number;
+  leaseNotes?: string;
+  brokerContactName?: string;
+  brokerContactEmail?: string;
+  appBaseUrl: string;
+}): RenderedEmail {
+  const base = normalizeBaseUrl(params.appBaseUrl);
+  const isUrgent30 = params.milestone === '30d';
+  const isOverdue = params.daysRemaining < 0;
+  const senderName = params.brokerContactName?.trim() || 'WashBizHub Portfolio Advisory';
+  const senderEmail = params.brokerContactEmail?.trim() || DEFAULT_ADMIN_ALERT_CC;
+
+  const countdownLabel =
+    params.daysRemaining < 0
+      ? `${Math.abs(params.daysRemaining)} day${Math.abs(params.daysRemaining) === 1 ? '' : 's'} past expiration`
+      : params.daysRemaining === 0
+        ? 'Expires today'
+        : `${params.daysRemaining} day${params.daysRemaining === 1 ? '' : 's'} remaining`;
+
+  const bannerAccentBg = isUrgent30 ? '#2D0F16' : '#261D0B';
+  const bannerAccentBorder = isUrgent30 ? '#991B1B' : '#92400E';
+  const bannerAccentText = isUrgent30 ? '#FCA5A5' : '#FCD34D';
+
+  if (params.recipientRole === 'landlord') {
+    // External landlord notice: strictly exclude private broker leaseNotes!
+    const subject = isUrgent30
+      ? `[URGENT 30-Day Lease Renewal Notice] ${params.storeName} — Expires ${params.leaseExpirationDate}`
+      : `[90-Day Lease Renewal Notice] ${params.storeName} — Expires ${params.leaseExpirationDate}`;
+
+    const rows: Array<{ label: string; value: string; mono?: boolean }> = [
+      { label: 'Premises / Store', value: params.storeName },
+      { label: 'Property Address', value: params.storeAddress },
+      { label: 'Scheduled Expiration', value: params.leaseExpirationDate, mono: true },
+      { label: 'Time Remaining', value: countdownLabel, mono: true },
+      { label: 'Representative Contact', value: `${senderName} (${senderEmail})` },
+    ];
+
+    const bodyHtml = `
+      <p style="margin:0 0 14px 0;">Hello Property Management / Landlord Team,</p>
+      <div style="margin:0 0 16px 0;padding:14px 16px;background-color:${bannerAccentBg};border:1px solid ${bannerAccentBorder};border-radius:8px;">
+        <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:${bannerAccentText};margin-bottom:4px;">
+          ${isUrgent30 ? 'Urgent 30-Day Lease Expiration Reminder' : '90-Day Advance Lease Renewal Notice'}
+        </div>
+        <div style="font-size:13px;color:#F8FAFC;line-height:1.55;">
+          ${
+            isUrgent30
+              ? `The commercial lease for <strong>${escapeHtml(params.storeName)}</strong> is scheduled to expire on <strong>${escapeHtml(params.leaseExpirationDate)}</strong> (${escapeHtml(countdownLabel)}). Please confirm renewal option execution or extension terms as soon as possible.`
+              : `This is an advance 90-day courtesy notice that the commercial lease for <strong>${escapeHtml(params.storeName)}</strong> is scheduled to expire on <strong>${escapeHtml(params.leaseExpirationDate)}</strong> (${escapeHtml(countdownLabel)}). We would like to coordinate lease extension and renewal option documentation ahead of the deadline.`
+          }
+        </div>
+      </div>
+      ${renderKeyValueRows(rows)}
+      <p style="margin:16px 0 0 0;color:#CBD5E1;">
+        Please reply directly to this email with your preferred renewal schedule, updated rent/CAM terms, or option exercise paperwork so we can finalize seamlessly.
+      </p>
+      <p style="margin:18px 0 0 0;color:#F8FAFC;">
+        Best regards,<br />
+        <strong>${escapeHtml(senderName)}</strong><br />
+        <span style="font-size:12px;color:#94A3B8;">${escapeHtml(senderEmail)} &middot; WashBizHub Commercial Portfolio Desk</span>
+      </p>
+    `;
+
+    const html = wrapDarkIndustrialHtml({
+      eyebrow: isUrgent30
+        ? '30-DAY URGENT LEASE RENEWAL NOTICE'
+        : '90-DAY LEASE RENEWAL REMINDER',
+      headline: `${params.storeName} — Lease ${isOverdue ? 'Past Due' : `Expires ${params.leaseExpirationDate}`}`,
+      bodyHtml,
+      footerNote:
+        'Automated commercial lease renewal correspondence sent via WashBizHub Portfolio Operations. Reply directly to reach the tenant representative.',
+    });
+
+    const text = [
+      'Hello Property Management / Landlord Team,',
+      '',
+      isUrgent30
+        ? `URGENT 30-DAY LEASE RENEWAL NOTICE: ${params.storeName}`
+        : `90-DAY LEASE RENEWAL REMINDER: ${params.storeName}`,
+      `Property Address: ${params.storeAddress}`,
+      `Scheduled Expiration: ${params.leaseExpirationDate} (${countdownLabel})`,
+      '',
+      'Please reply directly to this email to confirm renewal option execution, extension terms, or next steps.',
+      '',
+      `— ${senderName} (${senderEmail})`,
+    ].join('\n');
+
+    return { subject, html, text };
+  }
+
+  // Broker / Operator Internal Alert (includes monthly rent, landlord contact notes, and SBA bankability checklist)
+  const subject = isUrgent30
+    ? `[ACTION REQUIRED · 30d Lease Alert] ${params.storeName} (${countdownLabel})`
+    : `[90-Day Lease Alert] ${params.storeName} — Expiration ${params.leaseExpirationDate}`;
+
+  const rows: Array<{ label: string; value: string; mono?: boolean }> = [
+    { label: 'Store Location', value: params.storeName },
+    { label: 'Address', value: params.storeAddress },
+    { label: 'Lease Expiration Date', value: params.leaseExpirationDate, mono: true },
+    { label: 'Countdown', value: countdownLabel, mono: true },
+    { label: 'Current Monthly Rent', value: `${fmtUsd(params.monthlyRent)} / mo`, mono: true },
+    { label: 'Trigger Milestone', value: isUrgent30 ? '30-Day Urgent Escalation' : '90-Day Renewal Window' },
+  ];
+
+  const notesBlockHtml = params.leaseNotes?.trim()
+    ? `<div style="margin:16px 0;padding:14px 16px;background-color:#111D32;border:1px solid #1E3A5F;border-radius:8px;">
+         <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:#C8A661;margin-bottom:6px;">
+           Recorded Landlord Contact &amp; Escalation Notes
+         </div>
+         <p style="margin:0;font-size:13px;color:#E2E8F0;line-height:1.55;white-space:pre-wrap;">${escapeHtml(
+           params.leaseNotes.trim()
+         )}</p>
+       </div>`
+    : `<div style="margin:16px 0;padding:12px 14px;background-color:#1E293B;border:1px solid #334155;border-radius:8px;font-size:12px;color:#CBD5E1;">
+         No landlord contact or renewal terms recorded yet. Add landlord email &amp; option deadlines inside My Stores &rarr; Edit Location.
+       </div>`;
+
+  const bodyHtml = `
+    <div style="margin:0 0 16px 0;padding:14px 16px;background-color:${bannerAccentBg};border:1px solid ${bannerAccentBorder};border-radius:8px;">
+      <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:${bannerAccentText};margin-bottom:4px;">
+        ${isUrgent30 ? 'Critical 30-Day Broker & Operator Lease Alert' : '90-Day Portfolio Lease Renewal Alert'}
+      </div>
+      <div style="font-size:13px;color:#F8FAFC;line-height:1.55;">
+        <strong>${escapeHtml(params.storeName)}</strong> has <strong>${escapeHtml(countdownLabel)}</strong> before lease expiration (${escapeHtml(
+          params.leaseExpirationDate
+        )}). Protect store exit valuation and SBA 7(a) bankability by securing written renewal options (target 10+ total remaining years, &le;3% annual escalators, and assignment rights).
+      </div>
+    </div>
+    ${renderKeyValueRows(rows)}
+    ${notesBlockHtml}
+    <p style="margin:16px 0 0 0;font-size:13px;color:#CBD5E1;">
+      Open your My Stores Calendar View or Email Automation desk to review landlord outreach status and export the Lease Schedule CSV.
+    </p>
+  `;
+
+  const html = wrapDarkIndustrialHtml({
+    eyebrow: isUrgent30 ? 'BROKER DESK · 30-DAY URGENT LEASE ALERT' : 'BROKER DESK · 90-DAY LEASE ALERT',
+    headline: `${params.storeName}: ${countdownLabel}`,
+    bodyHtml,
+    ctaLabel: 'Open My Stores Portfolio',
+    ctaHref: `${base}/broker/crm?tab=overview`,
+    secondaryCtaLabel: 'Manage Lease Email Alerts →',
+    secondaryCtaHref: `${base}/broker/crm?tab=email-automation`,
+    footerNote:
+      'Automated portfolio lease monitoring alert generated by WashBizHub Email Automation (90-day & 30-day cadence).',
+  });
+
+  const text = [
+    isUrgent30
+      ? `ACTION REQUIRED (30-DAY LEASE ALERT): ${params.storeName}`
+      : `90-DAY LEASE RENEWAL ALERT: ${params.storeName}`,
+    `Address: ${params.storeAddress}`,
+    `Lease Expiration Date: ${params.leaseExpirationDate} (${countdownLabel})`,
+    `Current Monthly Rent: ${fmtUsd(params.monthlyRent)}/mo`,
+    params.leaseNotes?.trim() ? `\nLandlord & Escalation Notes:\n${params.leaseNotes.trim()}` : '',
+    '',
+    `Open My Stores: ${base}/broker/crm?tab=overview`,
+    `Email Automation Desk: ${base}/broker/crm?tab=email-automation`,
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  return { subject, html, text };
+}
+
 
 
 

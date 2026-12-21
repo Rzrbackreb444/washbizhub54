@@ -1,7 +1,9 @@
+import { useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
   Download,
+  FileDown,
   FileWarning,
   Scale,
 } from 'lucide-react';
@@ -14,6 +16,8 @@ import {
   type LeaseRedFlagResult,
   type PersonalGuaranteeRisk,
 } from '../engines/lease-scorer';
+import AnalysisExportModal from './AnalysisExportModal';
+import type { AnalysisExportDocument } from '../lib/analysisExportEngine';
 
 interface LeaseRedFlagScorerCardProps {
   realEstateIncluded: boolean;
@@ -50,6 +54,8 @@ export default function LeaseRedFlagScorerCard({
   propertyAddress = 'Subject Commercial Laundromat',
   result,
 }: LeaseRedFlagScorerCardProps) {
+  const [exportModalOpen, setExportModalOpen] = useState(false);
+
   const verdictTone =
     result.verdict === 'SBA Bankable'
       ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
@@ -245,14 +251,23 @@ export default function LeaseRedFlagScorerCard({
               }}
             />
           </div>
-          <div className="flex justify-end pt-1">
+          <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+            <button
+              type="button"
+              data-testid="lease-scorer-export-analysis-btn"
+              onClick={() => setExportModalOpen(true)}
+              className="min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-[#1B365D] hover:bg-[#132542] text-white text-[11px] font-bold whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+            >
+              <FileDown className="w-3.5 h-3.5 text-[#2BB3A3]" aria-hidden="true" />
+              <span>Export Lease Analysis</span>
+            </button>
             <button
               type="button"
               onClick={handleDownloadRedlinePack}
-              className="min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-slate-300 bg-slate-50 hover:bg-slate-100 text-[#0A1628] text-[11px] font-bold cursor-pointer"
+              className="min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-slate-300 bg-slate-50 hover:bg-slate-100 text-[#0A1628] text-[11px] font-bold whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Download className="w-3.5 h-3.5 text-[#1B7A78]" aria-hidden="true" />
-              <span>Download Lease Redline Negotiation Pack (.txt)</span>
+              <span>Redline Pack (.txt)</span>
             </button>
           </div>
         </div>
@@ -310,6 +325,107 @@ export default function LeaseRedFlagScorerCard({
           ))}
         </div>
       </div>
+
+      <AnalysisExportModal
+        open={exportModalOpen}
+        onClose={() => setExportModalOpen(false)}
+        document={
+          {
+            theme: 'lease_audit',
+            kicker: 'Institutional Lease Red-Flag & Bankability Analysis',
+            title: propertyAddress,
+            subtitle: realEstateIncluded
+              ? 'Fee-simple real estate included — zero third-party landlord lease termination risk.'
+              : `Leased facility audit with ${annualEscalatorPercent}% annual escalator across ${result.checks.length} SBA bankability clauses.`,
+            filenameSlug: `lease-red-flag-analysis-${propertyAddress}`,
+            heroScore: {
+              value: `${result.score}/100`,
+              caption: 'SBA Lease Score',
+              sublabel: result.verdict,
+              tone:
+                result.verdict === 'SBA Bankable'
+                  ? 'positive'
+                  : result.verdict === 'Negotiate Before LOI'
+                    ? 'warning'
+                    : 'danger',
+            },
+            verdict: {
+              label: `Lease Verdict: ${result.verdict}`,
+              summary:
+                result.totalLeaseHaircutUsd > 0
+                  ? `Identified ${result.redFlagCount} material lease risk${
+                      result.redFlagCount === 1 ? '' : 's'
+                    } representing an estimated -$${result.totalLeaseHaircutUsd.toLocaleString(
+                      'en-US'
+                    )} valuation haircut unless corrected via landlord redlines.`
+                  : 'Lease terms satisfy SBA 7(a) bankability thresholds with zero valuation haircut applied.',
+              nextMove:
+                result.redFlagCount > 0
+                  ? 'Present the redline riders below to the seller and landlord as an explicit LOI contingency.'
+                  : 'Proceed to landlord estoppel and assignment execution alongside SBA underwriting.',
+              tone:
+                result.verdict === 'SBA Bankable'
+                  ? 'positive'
+                  : result.verdict === 'Negotiate Before LOI'
+                    ? 'warning'
+                    : 'danger',
+            },
+            kpis: [
+              {
+                label: 'Bankability Score',
+                value: `${result.score} / 100`,
+                tone:
+                  result.score >= 80 ? 'positive' : result.score >= 55 ? 'warning' : 'danger',
+              },
+              {
+                label: 'Red Flags Detected',
+                value: String(result.redFlagCount),
+                tone: result.redFlagCount === 0 ? 'positive' : 'danger',
+              },
+              {
+                label: 'Valuation Haircut',
+                value:
+                  result.totalLeaseHaircutUsd > 0
+                    ? `-$${result.totalLeaseHaircutUsd.toLocaleString('en-US')}`
+                    : '$0',
+                tone: result.totalLeaseHaircutUsd > 0 ? 'danger' : 'positive',
+              },
+              {
+                label: 'Annual Escalator',
+                value: realEstateIncluded ? 'Owned RE' : `${annualEscalatorPercent.toFixed(1)}%`,
+                subtext: realEstateIncluded ? 'No landlord rent' : 'Target <=3.0%/yr',
+              },
+            ],
+            bars: result.checks.map((chk) => ({
+              label: chk.label,
+              valueLabel: `${chk.points}/${chk.maxPoints} pts`,
+              percent: chk.maxPoints > 0 ? (chk.points / chk.maxPoints) * 100 : 100,
+              note: chk.reading,
+              tone:
+                chk.status === 'pass'
+                  ? 'positive'
+                  : chk.status === 'caution'
+                    ? 'warning'
+                    : 'danger',
+            })),
+            sections: [
+              {
+                type: 'table',
+                title: 'Clause Audit & Recommended Redline Language',
+                columns: ['Clause', 'Status', 'Haircut', 'Recommended Action / Rider'],
+                rows: result.checks.map((chk) => [
+                  chk.label,
+                  chk.status.replace('_', ' ').toUpperCase(),
+                  chk.dollarHaircutUsd > 0
+                    ? `-$${chk.dollarHaircutUsd.toLocaleString('en-US')}`
+                    : '$0',
+                  chk.status !== 'pass' ? chk.redlineClause : chk.negotiationPrompt,
+                ]),
+              },
+            ],
+          } satisfies AnalysisExportDocument
+        }
+      />
     </section>
   );
 }

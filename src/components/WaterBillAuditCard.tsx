@@ -1,9 +1,13 @@
 import { useEffect, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowRight,
+  Calendar,
   CheckCircle2,
   Droplets,
   FileCheck2,
+  FileDown,
+  FileText,
   Loader2,
   ShieldAlert,
 } from 'lucide-react';
@@ -11,6 +15,9 @@ import {
   CCF_TO_GALLONS,
   type WaterBillAuditResult,
 } from '../../shared/schemas/underwritingIntel';
+import { buildDealBookingUrl } from '../engines/store-comparison-engine';
+import AnalysisExportModal from './AnalysisExportModal';
+import type { AnalysisExportDocument } from '../lib/analysisExportEngine';
 
 export interface WaterBillAuditCardProps {
   statedMonthlyRevenue: number;
@@ -20,6 +27,9 @@ export interface WaterBillAuditCardProps {
   leaseAndTaxConfirmed: boolean;
   onAuditComplete: (audit: WaterBillAuditResult) => void;
   onToggleLeaseAndTaxConfirmed: (confirmed: boolean) => void;
+  propertyAddress?: string;
+  askingPrice?: number;
+  onNavigate?: (path: string) => void;
 }
 
 function fmtUsd(value: number): string {
@@ -34,6 +44,9 @@ export default function WaterBillAuditCard({
   leaseAndTaxConfirmed,
   onAuditComplete,
   onToggleLeaseAndTaxConfirmed,
+  propertyAddress,
+  askingPrice,
+  onNavigate,
 }: WaterBillAuditCardProps) {
   const [monthlyWaterSpend, setMonthlyWaterSpend] = useState<string>(
     String(savedAudit?.monthlyWaterSpend ?? (defaultMonthlyWaterSpend || 1550))
@@ -50,6 +63,7 @@ export default function WaterBillAuditCard({
   );
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [exportModalOpen, setExportModalOpen] = useState(false);
 
   useEffect(() => {
     if (savedAudit) return;
@@ -341,14 +355,25 @@ export default function WaterBillAuditCard({
                   <span>Water-Audit Verdict</span>
                 </div>
 
-                <span
-                  data-testid="water-audit-status-badge"
-                  className={`px-2.5 py-1 rounded border text-[11px] font-bold uppercase tracking-wider ${badgeTone}`}
-                >
-                  {savedAudit.status}
-                  {savedAudit.variancePct !== null &&
-                    ` (${savedAudit.variancePct >= 0 ? '+' : ''}${savedAudit.variancePct.toFixed(1)}%)`}
-                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span
+                    data-testid="water-audit-status-badge"
+                    className={`px-2.5 py-1 rounded border text-[11px] font-bold uppercase tracking-wider ${badgeTone}`}
+                  >
+                    {savedAudit.status}
+                    {savedAudit.variancePct !== null &&
+                      ` (${savedAudit.variancePct >= 0 ? '+' : ''}${savedAudit.variancePct.toFixed(1)}%)`}
+                  </span>
+                  <button
+                    type="button"
+                    data-testid="water-audit-export-analysis-btn"
+                    onClick={() => setExportModalOpen(true)}
+                    className="min-h-[30px] px-2.5 py-1 rounded-md border border-[#2BB5B2]/50 bg-[#0A1628] hover:bg-[#132542] text-white text-[11px] font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+                  >
+                    <FileDown className="w-3.5 h-3.5 text-[#2BB5B2]" aria-hidden="true" />
+                    <span>Export Audit</span>
+                  </button>
+                </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -403,6 +428,64 @@ export default function WaterBillAuditCard({
               </div>
 
               <p className="text-xs text-slate-300 leading-relaxed">{savedAudit.summary}</p>
+
+              {/* Tighter Upgrade CTA + Pre-Filled Water Audit Booking Link */}
+              {(() => {
+                const waterBookingHref = buildDealBookingUrl({
+                  source: 'water_audit_calculator',
+                  address: propertyAddress || null,
+                  askingPrice: askingPrice && askingPrice > 0 ? askingPrice : null,
+                  statedMonthlyRevenue,
+                  waterImpliedMonthlyRevenue: savedAudit.impliedMonthlyRevenue,
+                  waterVariancePercent: savedAudit.variancePct,
+                  waterStatus: savedAudit.status,
+                });
+                const actionPrompt =
+                  savedAudit.status === 'Over-Stated Red Flag'
+                    ? 'Revenue gap flagged — get a lender-grade Acquisition Memo or broker review before issuing an LOI.'
+                    : savedAudit.status === 'Under-Reported'
+                      ? 'Water meter indicates potential unrecorded cash upside — verify before structuring your offer.'
+                      : 'Water-verified revenue passes the physics check — package this deal for SBA 7(a) underwriting.';
+                return (
+                  <div
+                    data-testid="water-audit-conversion-strip"
+                    className="pt-3.5 border-t border-slate-800 space-y-2.5"
+                  >
+                    <p className="text-[11px] font-medium text-slate-200 leading-relaxed">
+                      {actionPrompt}
+                    </p>
+                    <div className="flex flex-col sm:flex-row gap-2">
+                      <a
+                        href="/pricing?tier=acquisition_memo"
+                        data-testid="water-audit-upgrade-memo-btn"
+                        onClick={(e) => {
+                          if (!onNavigate) return;
+                          e.preventDefault();
+                          onNavigate('/pricing?tier=acquisition_memo');
+                        }}
+                        className="flex-1 min-h-[42px] px-3.5 py-2 rounded-md bg-[#C8A661] hover:bg-[#b8954d] text-[#0A1628] text-xs font-extrabold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap"
+                      >
+                        <FileText className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                        <span>Unlock $129 Acquisition Memo</span>
+                        <ArrowRight className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                      </a>
+                      <a
+                        href={waterBookingHref}
+                        data-testid="water-audit-booking-link"
+                        onClick={(e) => {
+                          if (!onNavigate) return;
+                          e.preventDefault();
+                          onNavigate(waterBookingHref);
+                        }}
+                        className="flex-1 min-h-[42px] px-3.5 py-2 rounded-md border border-[#2BB5B2]/55 bg-[#1B7A78]/20 hover:bg-[#1B7A78]/35 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap"
+                      >
+                        <Calendar className="w-3.5 h-3.5 text-[#2BB5B2] shrink-0" aria-hidden="true" />
+                        <span>Book Pre-Filled Audit Call</span>
+                      </a>
+                    </div>
+                  </div>
+                );
+              })()}
             </div>
           ) : (
             <div className="rounded-lg bg-[#0F172A] border border-dashed border-slate-700 p-5 text-center space-y-2">
@@ -442,6 +525,115 @@ export default function WaterBillAuditCard({
           </div>
         </div>
       </div>
+
+      <AnalysisExportModal
+        open={exportModalOpen}
+        onClose={() => setExportModalOpen(false)}
+        document={
+          savedAudit
+            ? ({
+                theme: 'water_audit',
+                kicker: 'Water-Bill Forensic Revenue Audit',
+                title: propertyAddress
+                  ? `Water-Bill Audit — ${propertyAddress}`
+                  : 'Water-Bill Revenue Reverse-Engineer Audit',
+                subtitle: `Municipal water consumption cross-check (1 CCF = ${CCF_TO_GALLONS} gal) against seller stated gross revenue.`,
+                filenameSlug: `water-bill-audit-${propertyAddress || 'laundromat'}`,
+                heroScore: {
+                  value: fmtUsd(savedAudit.impliedMonthlyRevenue),
+                  caption: 'Water-Verified / Mo',
+                  sublabel: savedAudit.status,
+                  tone:
+                    savedAudit.status === 'Over-Stated Red Flag'
+                      ? 'danger'
+                      : savedAudit.status === 'Under-Reported'
+                        ? 'warning'
+                        : 'positive',
+                },
+                verdict: {
+                  label: `Audit Verdict: ${savedAudit.status}`,
+                  summary: savedAudit.summary,
+                  nextMove:
+                    savedAudit.status === 'Over-Stated Red Flag'
+                      ? 'Request 12 consecutive municipal water/sewer statements and verify dryer & WDF revenue splits before submitting an LOI.'
+                      : savedAudit.status === 'Under-Reported'
+                        ? 'Verify whether commercial drop-off or cash coin volume explains the unrecorded meter turns.'
+                        : 'Attach this water-verified revenue reconciliation to your SBA 7(a) underwriting packet.',
+                  tone:
+                    savedAudit.status === 'Over-Stated Red Flag'
+                      ? 'danger'
+                      : savedAudit.status === 'Under-Reported'
+                        ? 'warning'
+                        : 'positive',
+                },
+                kpis: [
+                  {
+                    label: 'Implied Turns / Mo',
+                    value: Math.round(savedAudit.impliedMonthlyTurns).toLocaleString('en-US'),
+                    subtext: `${Math.round(savedAudit.monthlyGallons).toLocaleString('en-US')} gal/mo`,
+                  },
+                  {
+                    label: 'Water-Verified Rev',
+                    value: `${fmtUsd(savedAudit.impliedMonthlyRevenue)}/mo`,
+                    subtext: `${fmtUsd(savedAudit.impliedAnnualRevenue)}/yr`,
+                    tone: 'positive',
+                  },
+                  {
+                    label: 'Seller Stated Gross',
+                    value: `${fmtUsd(statedMonthlyRevenue)}/mo`,
+                    subtext: `${fmtUsd(statedMonthlyRevenue * 12)}/yr`,
+                  },
+                  {
+                    label: 'Stated Variance',
+                    value:
+                      savedAudit.variancePct !== null
+                        ? `${savedAudit.variancePct >= 0 ? '+' : ''}${savedAudit.variancePct.toFixed(1)}%`
+                        : 'N/A',
+                    subtext:
+                      savedAudit.varianceDollars !== null
+                        ? `${savedAudit.varianceDollars >= 0 ? '+' : '-'}${fmtUsd(Math.abs(savedAudit.varianceDollars))}/mo`
+                        : `$${savedAudit.effectiveCostPerKGal.toFixed(2)}/kGal`,
+                    tone:
+                      savedAudit.status === 'Over-Stated Red Flag'
+                        ? 'danger'
+                        : savedAudit.status === 'Under-Reported'
+                          ? 'warning'
+                          : 'positive',
+                  },
+                ],
+                sections: [
+                  {
+                    type: 'table',
+                    title: 'Municipal Water Meter & Pricing Inputs',
+                    columns: ['Audit Parameter', 'Recorded Value', 'Benchmark / Formula Note'],
+                    rows: [
+                      [
+                        'Monthly Water & Sewer Bill',
+                        fmtUsd(savedAudit.monthlyWaterSpend),
+                        `Effective cost $${savedAudit.effectiveCostPerKGal.toFixed(2)} per 1,000 gal`,
+                      ],
+                      [
+                        'Billed Monthly Consumption',
+                        `${savedAudit.monthlyUsage.toLocaleString('en-US')} ${savedAudit.unit.toUpperCase()}`,
+                        `${Math.round(savedAudit.monthlyGallons).toLocaleString('en-US')} total gallons/month`,
+                      ],
+                      [
+                        'Average Gallons per Wash Turn',
+                        `${savedAudit.avgGallonsPerTurn} gal/turn`,
+                        'Fleet-weighted washer efficiency assumption',
+                      ],
+                      [
+                        'Blended Average Vend Price',
+                        `$${savedAudit.avgVendPrice.toFixed(2)}/turn`,
+                        'Includes blended wash + dry revenue per turn',
+                      ],
+                    ],
+                  },
+                ],
+              } satisfies AnalysisExportDocument)
+            : null
+        }
+      />
     </section>
   );
 }

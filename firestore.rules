@@ -185,7 +185,7 @@ service cloud.firestore {
       return data.keys().hasAll([
         'id', 'workspaceScope', 'name', 'address', 'status', 'monthlyRent', 'createdAt', 'updatedAt'
       ]) && data.keys().hasOnly([
-        'id', 'workspaceScope', 'name', 'address', 'status', 'monthlyRent', 'leaseExpirationDate', 'tags', 'createdAt', 'updatedAt'
+        'id', 'workspaceScope', 'name', 'address', 'status', 'monthlyRent', 'leaseExpirationDate', 'leaseNotes', 'tags', 'createdAt', 'updatedAt'
       ]) &&
       isValidId(data.id) &&
       data.workspaceScope == 'broker_admin' &&
@@ -199,6 +199,10 @@ service cloud.firestore {
           data.leaseExpirationDate.size() == 10 &&
           data.leaseExpirationDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
         ))
+      )) &&
+      (!('leaseNotes' in data) || (
+        data.leaseNotes is string &&
+        data.leaseNotes.size() <= 1000
       )) &&
       (!('tags' in data) || (
         data.tags is list &&
@@ -244,7 +248,8 @@ service cloud.firestore {
       return data.keys().hasAll([
         'id', 'workspaceScope', 'eventType', 'address', 'tierId', 'grade', 'sessionId', 'createdAt'
       ]) && data.keys().hasOnly([
-        'id', 'workspaceScope', 'eventType', 'address', 'tierId', 'grade', 'sessionId', 'createdAt'
+        'id', 'workspaceScope', 'eventType', 'address', 'tierId', 'grade', 'sessionId', 'createdAt',
+        'partnerId', 'dealValue', 'source'
       ]) &&
       isValidId(data.id) &&
       data.workspaceScope == 'broker_admin' &&
@@ -253,11 +258,15 @@ service cloud.firestore {
         'free_grade_viewed',
         'price_ladder_clicked',
         'checkout_started',
-        'purchase_completed'
+        'purchase_completed',
+        'funding_partner_click'
       ] &&
       data.address is string && data.address.size() <= 200 &&
       data.tierId is string && data.tierId.size() <= 64 &&
       data.grade is string && data.grade.size() <= 8 &&
+      (!('partnerId' in data) || (data.partnerId is string && data.partnerId.size() >= 1 && data.partnerId.size() <= 64 && data.partnerId.matches('^[a-zA-Z0-9_-]+$'))) &&
+      (!('dealValue' in data) || (data.dealValue is number && data.dealValue >= 0 && data.dealValue <= 100000000)) &&
+      (!('source' in data) || (data.source is string && data.source.size() >= 1 && data.source.size() <= 200)) &&
       data.sessionId is string && data.sessionId.size() >= 1 && data.sessionId.size() <= 128 &&
       data.createdAt is timestamp;
     }
@@ -275,9 +284,10 @@ service cloud.firestore {
         'provider', 'providerMessageId', 'errorMessage', 'metadataSummary', 'createdAt'
       ]) && data.keys().hasOnly([
         'id', 'workspaceScope', 'templateKey', 'to', 'subject', 'status',
-        'provider', 'providerMessageId', 'errorMessage', 'metadataSummary', 'createdAt'
+        'provider', 'providerMessageId', 'errorMessage', 'metadataSummary', 'inquiryId', 'createdAt'
       ]) &&
       isValidId(data.id) &&
+      (!('inquiryId' in data) || isValidId(data.inquiryId)) &&
       data.workspaceScope == 'broker_admin' &&
       data.templateKey in [
         'buyer_intake_autoresponder',
@@ -299,7 +309,9 @@ service cloud.firestore {
         'grand_stage_exits_seller_receipt',
         'team_otp_login',
         'bov_client_report',
-        'custom_broker_outreach'
+        'custom_broker_outreach',
+        'lease_expiration_90d_alert',
+        'lease_expiration_30d_alert'
       ] &&
       data.to is string && data.to.size() >= 3 && data.to.size() <= 160 &&
       data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 220 &&
@@ -542,7 +554,9 @@ service cloud.firestore {
         'targetAmount', 'purpose', 'creditTier', 'notes', 'propertyLabel', 'source', 'createdAt'
       ]) && data.keys().hasOnly([
         'id', 'workspaceScope', 'partnerTag', 'name', 'email', 'phone',
-        'targetAmount', 'purpose', 'creditTier', 'notes', 'propertyLabel', 'source', 'createdAt'
+        'targetAmount', 'purpose', 'creditTier', 'notes', 'propertyLabel',
+        'activeAskingPrice', 'activeMaxSbaLoan', 'activeRetoolCapex',
+        'source', 'status', 'createdAt', 'updatedAt'
       ]) &&
       isValidId(data.id) &&
       data.workspaceScope == 'broker_admin' &&
@@ -555,8 +569,13 @@ service cloud.firestore {
       data.creditTier in ['720+ (Excellent)', '680-719 (Good)', '640-679 (Fair)', 'Under 640'] &&
       data.notes is string && data.notes.size() <= 2000 &&
       data.propertyLabel is string && data.propertyLabel.size() <= 220 &&
+      (!('activeAskingPrice' in data) || (data.activeAskingPrice is number && data.activeAskingPrice >= 0 && data.activeAskingPrice <= 100000000)) &&
+      (!('activeMaxSbaLoan' in data) || (data.activeMaxSbaLoan is number && data.activeMaxSbaLoan >= 0 && data.activeMaxSbaLoan <= 100000000)) &&
+      (!('activeRetoolCapex' in data) || (data.activeRetoolCapex is number && data.activeRetoolCapex >= 0 && data.activeRetoolCapex <= 50000000)) &&
       data.source == 'funding_hub' &&
-      data.createdAt is timestamp;
+      (!('status' in data) || data.status in ['new', 'contacted', 'submitted', 'funded', 'closed']) &&
+      data.createdAt is timestamp &&
+      (!('updatedAt' in data) || data.updatedAt is timestamp);
     }
 
     function isValidBrokerLead(data) {
@@ -882,7 +901,7 @@ service cloud.firestore {
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
         incoming().diff(existing()).affectedKeys().hasOnly([
-          'name', 'address', 'status', 'monthlyRent', 'leaseExpirationDate', 'tags', 'updatedAt'
+          'name', 'address', 'status', 'monthlyRent', 'leaseExpirationDate', 'leaseNotes', 'tags', 'updatedAt'
         ]) &&
         isAdmin();
       allow delete: if isVerifiedUser() && isValidId(locationId) && isAdmin();
@@ -1180,15 +1199,26 @@ service cloud.firestore {
       allow delete: if isVerifiedUser() && isValidId(postId) && isAdmin();
     }
 
-    // 17. Commercial Funding & Equipment Inquiries (Public Write-Only Intake + Admin Full Read/Delete)
+    // 17. Commercial Funding & Equipment Inquiries (Public Write-Only Intake + Admin CRM Status Management)
     match /fundingInquiries/{inquiryId} {
       allow get: if isVerifiedUser() && isValidId(inquiryId) && isAdmin();
       allow list: if isAdmin() && existing().workspaceScope == 'broker_admin';
       allow create: if isValidId(inquiryId) &&
         isValidFundingInquiry(incoming()) &&
         incoming().id == inquiryId &&
-        incoming().createdAt == request.time;
-      allow update: if false;
+        incoming().createdAt == request.time &&
+        (!('status' in incoming()) || incoming().status == 'new') &&
+        (!('updatedAt' in incoming()) || incoming().updatedAt == request.time);
+      allow update: if isVerifiedUser() &&
+        isValidId(inquiryId) &&
+        isValidFundingInquiry(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().workspaceScope == existing().workspaceScope &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        'status' in incoming() &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) &&
+        isAdmin();
       allow delete: if isVerifiedUser() && isValidId(inquiryId) && isAdmin();
     }
 

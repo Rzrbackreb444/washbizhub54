@@ -6,6 +6,7 @@ import {
   Banknote,
   Building2,
   CheckCircle2,
+  Clock,
   DollarSign,
   FileText,
   Landmark,
@@ -19,8 +20,11 @@ import Header from '../components/Header';
 import GlobalPublicFooter from '../components/GlobalPublicFooter';
 import DirectAnswerBox from '../components/DirectAnswerBox';
 import FacilityEngineeringSuite from '../components/FacilityEngineeringSuite';
-import EquipmentRetoolBuilder from '../components/EquipmentRetoolBuilder';
-import { AADVANTAGE_DISTRIBUTOR_URL } from '../config/oem-parts-links';
+import {
+  DAVID_ALLEN_CAPITAL_LINK,
+  MYPARTNER_AFFILIATE_LINK,
+} from '../data/funding-types';
+import { PARTNER_LINKS } from '../data/equipment-database-2025';
 import { SEO_METADATA } from '../config/seoMetadata';
 import { FUNDING_AEO_FAQS } from '../lib/seo-schemas';
 import { useActiveDeal } from '../context/ActiveDealContext';
@@ -28,9 +32,11 @@ import {
   FUNDING_CREDIT_TIERS,
   FUNDING_PURPOSES,
   fundingInquirySchema,
+  resolveFundingPartnerDealValue,
   type FundingCreditTier,
   type FundingPurpose,
 } from '../../shared/schemas/fundingInquiry';
+import { recordFundingPartnerClickBeacon } from '../lib/site-analytics';
 import { parseFundingQueryParams } from '../utils/fundingPrefill';
 
 export interface FundingPageProps {
@@ -49,6 +55,8 @@ interface PartnerCardSpec {
   highlights: string[];
   ctaLabel: string;
   outboundUrl?: string;
+  introMode?: 'direct_apply' | 'warm_desk_sla';
+  slaNote?: string;
   defaultPurpose: FundingPurpose;
 }
 
@@ -70,94 +78,82 @@ const SBA_ACQUISITION_PARTNERS: readonly PartnerCardSpec[] = [
   },
   {
     id: 'rok-financial',
-    name: 'ROK Financial',
-    badge: 'Lender Matching',
+    name: 'MyPartner / ROK Financial',
+    badge: 'Direct Partner Portal',
     summary:
-      'Commercial acquisition financing, revolving business lines of credit, and multi-lender SBA placement tailored to laundromat operators.',
+      'Commercial acquisition financing, SBA 7(a) & 504 placement, equipment loans, and revolving business lines of credit across a multi-lender marketplace.',
     highlights: [
-      'Multi-lender marketplace comparing SBA & conventional offers',
-      'Business lines of credit for coin/card upgrades & working reserves',
-      'Warm broker-desk introduction through WashBizHub',
+      'Compare SBA, term loans & equipment financing in one soft-pull flow',
+      'Business lines of credit for card upgrades & working reserves',
+      'Direct WashBizHub MyPartner.io referral portal',
     ],
-    ctaLabel: 'Request ROK Financial Intro',
+    ctaLabel: 'Apply via MyPartner Portal',
+    outboundUrl: MYPARTNER_AFFILIATE_LINK,
     defaultPurpose: 'Acquisition',
   },
   {
     id: 'preferred-funding-group',
     name: 'Preferred Funding Group',
-    badge: 'Flexible Capital',
+    badge: 'Direct Application',
     summary:
-      'Alternative and flexible laundromat acquisition financing designed for buyers bridging down payments, seller-carry structures, or credit builds.',
+      'Flexible laundromat acquisition financing and credit-line capital designed for buyers bridging down payments, seller-carry structures, or credit builds.',
     highlights: [
       'Alternative acquisition capital when bank timelines are tight',
       'Flexible structures for first-time buyers and turnaround mats',
-      'Direct intake routed to WashBizHub funding desk',
+      'Direct laundromat financing application form',
     ],
-    ctaLabel: 'Request Preferred Funding Intro',
+    ctaLabel: 'Apply with Preferred Funding',
+    outboundUrl: PARTNER_LINKS.preferredFunding,
     defaultPurpose: 'Acquisition',
   },
 ];
 
-const WORKING_CAPITAL_PARTNERS: readonly PartnerCardSpec[] = [
+const WORKING_CAPITAL_EQUIPMENT_PARTNERS: readonly PartnerCardSpec[] = [
   {
     id: 'david-allen-capital',
-    name: 'David Allen Capital',
-    badge: 'Fast Working Capital',
+    name: 'David Allen Capital (DAC)',
+    badge: 'Direct Partner Portal',
     summary:
       'Rapid business funding and working capital lines for existing operators covering lease deposits, store refreshes, or urgent boiler & HVAC repairs.',
     highlights: [
-      'Fast approval based on store monthly gross deposits',
+      'Fast 24–72 hour approval based on store monthly gross deposits',
       'Bridge capital for WDF expansion or utility deposit reserves',
-      'Zero long bank underwriting bottlenecks',
+      'Direct WashBizHub partner portal — zero bank bottlenecks',
     ],
-    ctaLabel: 'Request David Allen Capital Intro',
+    ctaLabel: 'Apply with David Allen Capital',
+    outboundUrl: DAVID_ALLEN_CAPITAL_LINK,
     defaultPurpose: 'Working Capital',
+  },
+  {
+    id: 'equipment-financing-mypartner',
+    name: 'Commercial Equipment Financing',
+    badge: 'Up to 100% Financing',
+    summary:
+      'Dedicated washer-extractor, stack dryer, and card-system equipment loans with 24–84 month terms and Section 179 bonus depreciation eligibility.',
+    highlights: [
+      'Finance commercial washers, dryers, changers & payment systems',
+      'Machines serve as collateral with fast 24–48 hour approvals',
+      'Preserve cash reserves while modernizing store efficiency',
+    ],
+    ctaLabel: 'Check Equipment Financing Offers',
+    outboundUrl: MYPARTNER_AFFILIATE_LINK,
+    defaultPurpose: 'Equipment',
   },
   {
     id: 'advance-funds-network',
     name: 'Advance Funds Network',
-    badge: 'Expansion & Bridge',
+    badge: 'Warm-Desk Priority Intro (24h SLA)',
     summary:
       'Short-term expansion, bridge capital, and rapid liquidity programs built for multi-store operators seizing time-sensitive opportunities.',
     highlights: [
       'Short-term bridge liquidity for multi-store acquisitions',
       'Rapid underwriting for remodel & cosmetic storefront upgrades',
-      'Direct routing via WashBizHub commercial funding desk',
+      'Warm-Desk Priority Intro (24h SLA) — personally routed to underwriting',
     ],
-    ctaLabel: 'Request Advance Funds Intro',
+    ctaLabel: 'Request Warm-Desk Priority Intro',
+    introMode: 'warm_desk_sla',
+    slaNote: 'Warm-Desk Priority Intro (24h SLA) · Direct handoff via Nick Kremers',
     defaultPurpose: 'Working Capital',
-  },
-];
-
-const EQUIPMENT_ANCILLARY_PARTNERS: readonly PartnerCardSpec[] = [
-  {
-    id: 'aadvantage-laundry-systems',
-    name: 'AAdvantage Laundry Systems',
-    badge: 'Official Partner · All 50 States',
-    summary:
-      'Official commercial distributor for Dexter Laundry, Continental Girbau, LG Commercial, B&C Technologies, and ancillary store equipment—providing nationwide retools, parts, and financing.',
-    highlights: [
-      'Factory-authorized quotes across Dexter, Continental Girbau, LG & B&C lines',
-      'Turnkey store retools, CAD layout planning & 200G+ slab verification',
-      'Exact distributor pricing, freight, installation & Section 179 financing options',
-    ],
-    ctaLabel: 'Get Official Retool Quote (AAdvantage)',
-    outboundUrl: AADVANTAGE_DISTRIBUTOR_URL,
-    defaultPurpose: 'Retool',
-  },
-  {
-    id: 'atm-depot',
-    name: 'ATM Depot',
-    badge: 'Ancillary Cash Flow',
-    summary:
-      'Turnkey commercial laundromat ATM placement and processing programs that convert customer foot traffic into passive surcharge revenue.',
-    highlights: [
-      'Turnkey ATM hardware, installation & surcharge settlement',
-      'Boosts self-serve cash availability right next to bill changers',
-      'Zero machine-floor footprint disruption for passive income',
-    ],
-    ctaLabel: 'Request ATM Depot Placement',
-    defaultPurpose: 'Equipment',
   },
 ];
 
@@ -380,7 +376,26 @@ export default function FundingPage({
     }
   }
 
+  function handleDirectApplyClick(partner: PartnerCardSpec) {
+    const dealValue = resolveFundingPartnerDealValue({
+      hasActiveDeal,
+      defaultPurpose: partner.defaultPurpose,
+      activeAskingPrice,
+      activeMaxSbaLoan,
+      activeRetoolCapex,
+    });
+    const source =
+      typeof window !== 'undefined' ? window.location.pathname || '/funding' : '/funding';
+    recordFundingPartnerClickBeacon({
+      partnerId: partner.id,
+      dealValue,
+      source,
+    });
+  }
+
   function renderPartnerCard(partner: PartnerCardSpec) {
+    const isWarmDeskSla = partner.introMode === 'warm_desk_sla' || !partner.outboundUrl;
+
     return (
       <article
         key={partner.id}
@@ -388,11 +403,18 @@ export default function FundingPage({
         className="rounded-xl bg-[#0F172A] border border-slate-800 hover:border-[#C8A661]/55 p-5 flex flex-col justify-between gap-5 transition-colors shadow-lg"
       >
         <div className="space-y-3">
-          <div className="flex items-start justify-between gap-2">
+          <div className="flex flex-wrap items-start justify-between gap-2">
             <h3 className="text-lg font-extrabold text-white tracking-tight leading-snug">
               {partner.name}
             </h3>
-            <span className="px-2 py-0.5 rounded border border-[#C8A661]/40 bg-[#C8A661]/10 text-[#E5C989] text-[10px] font-mono font-bold uppercase whitespace-nowrap shrink-0">
+            <span
+              data-testid={`partner-badge-${partner.id}`}
+              className={
+                isWarmDeskSla
+                  ? 'px-2 py-0.5 rounded border border-emerald-400/45 bg-emerald-500/15 text-emerald-200 text-[10px] font-mono font-bold uppercase whitespace-nowrap shrink-0'
+                  : 'px-2 py-0.5 rounded border border-[#C8A661]/40 bg-[#C8A661]/10 text-[#E5C989] text-[10px] font-mono font-bold uppercase whitespace-nowrap shrink-0'
+              }
+            >
               {partner.badge}
             </span>
           </div>
@@ -414,28 +436,49 @@ export default function FundingPage({
           </ul>
         </div>
 
-        <div className="pt-2 border-t border-slate-800/90">
+        <div className="pt-2 border-t border-slate-800/90 space-y-2">
           {partner.outboundUrl ? (
-            <a
-              href={partner.outboundUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              data-testid={`partner-cta-${partner.id}`}
-              className="w-full min-h-[42px] px-4 py-2.5 rounded-lg bg-[#C8A661] hover:bg-[#d8b873] text-[#0A1628] text-xs sm:text-[13px] font-extrabold inline-flex items-center justify-center gap-1.5 transition-colors"
-            >
-              <span>{partner.ctaLabel}</span>
-              <ArrowUpRight className="w-4 h-4 shrink-0" aria-hidden="true" />
-            </a>
+            <>
+              <a
+                href={partner.outboundUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                data-testid={`partner-cta-${partner.id}`}
+                onClick={() => handleDirectApplyClick(partner)}
+                onAuxClick={(e) => {
+                  if (e.button === 1) handleDirectApplyClick(partner);
+                }}
+                className="w-full min-h-[42px] px-4 py-2.5 rounded-lg bg-[#C8A661] hover:bg-[#d8b873] text-[#0A1628] text-xs sm:text-[13px] font-extrabold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors"
+              >
+                <span>{partner.ctaLabel}</span>
+                <ArrowUpRight className="w-4 h-4 shrink-0" aria-hidden="true" />
+              </a>
+              <button
+                type="button"
+                onClick={() => openInquiryModal(partner.name, partner.defaultPurpose)}
+                className="w-full py-1 text-[11px] font-medium text-slate-400 hover:text-[#E5C989] transition-colors cursor-pointer"
+              >
+                Prefer a warm intro from Nick? Request desk match →
+              </button>
+            </>
           ) : (
-            <button
-              type="button"
-              data-testid={`partner-cta-${partner.id}`}
-              onClick={() => openInquiryModal(partner.name, partner.defaultPurpose)}
-              className="w-full min-h-[42px] px-4 py-2.5 rounded-lg bg-[#0A1628] hover:bg-[#162542] border border-[#C8A661]/60 hover:border-[#C8A661] text-white text-xs sm:text-[13px] font-bold inline-flex items-center justify-center gap-1.5 transition-colors"
-            >
-              <span>{partner.ctaLabel}</span>
-              <ArrowUpRight className="w-4 h-4 text-[#C8A661] shrink-0" aria-hidden="true" />
-            </button>
+            <>
+              <button
+                type="button"
+                data-testid={`partner-cta-${partner.id}`}
+                onClick={() => openInquiryModal(partner.name, partner.defaultPurpose)}
+                className="w-full min-h-[42px] px-4 py-2.5 rounded-lg bg-[#162542] hover:bg-[#1e3257] border border-[#C8A661] text-white text-xs sm:text-[13px] font-extrabold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer"
+              >
+                <Clock className="w-4 h-4 text-[#E5C989] shrink-0" aria-hidden="true" />
+                <span>{partner.ctaLabel}</span>
+              </button>
+              <div
+                data-testid={`partner-sla-note-${partner.id}`}
+                className="w-full py-1 text-center text-[11px] font-medium text-emerald-300/90"
+              >
+                {partner.slaNote || 'Warm-Desk Priority Intro (24h SLA) · Direct lender handoff'}
+              </div>
+            </>
           )}
         </div>
       </article>
@@ -516,13 +559,13 @@ export default function FundingPage({
             <div className="space-y-3 max-w-3xl">
               <div className="inline-flex items-center gap-2 text-xs font-mono uppercase tracking-wider text-[#C8A661] font-bold">
                 <Landmark className="w-4 h-4 shrink-0" aria-hidden="true" />
-                <span>Commercial Funding &amp; Equipment Hub</span>
+                <span>Commercial Laundromat Funding Hub</span>
               </div>
               <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-white [text-wrap:balance]">
-                SBA 7(a) Capital, Working Liquidity &amp; Nationwide Commercial Laundry Equipment
+                SBA 7(a) Acquisitions, Working Capital &amp; Commercial Equipment Financing
               </h1>
               <p className="text-sm sm:text-base text-slate-300 leading-relaxed">
-                Direct relationships vetted for commercial laundromat acquisitions, store retools, and passive ancillary cash flow. Apply straight through partner portals or submit one underwriting brief to get matched with the right lender.
+                Direct relationships vetted for commercial laundromat acquisitions, store retools, and operator working capital. Apply straight through partner portals or submit one underwriting brief to get matched with the right lender.
               </p>
             </div>
 
@@ -537,15 +580,15 @@ export default function FundingPage({
                 <span>Match Me With a Lender</span>
               </button>
               <a
-                href="#equipment-retool-builder"
+                href="#mechanical-sizing"
                 className="min-h-[42px] px-4 py-2 rounded-lg bg-[#0F172A] hover:bg-[#16233B] border border-slate-700 hover:border-[#C8A661] text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 whitespace-nowrap transition-colors"
               >
                 <Wrench className="w-4 h-4 text-[#C8A661] shrink-0" aria-hidden="true" />
-                <span>Build Equipment Retool Schedule</span>
+                <span>Mechanical &amp; Utility Sizing Suite</span>
               </a>
               <div className="inline-flex items-center justify-center gap-1.5 text-[11px] text-slate-400 font-mono">
                 <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" aria-hidden="true" />
-                <span>Official Dexter × AAdvantage Partner · SBA Direct</span>
+                <span>Direct Partner Portals · SBA 7(a) &amp; Working Capital</span>
               </div>
             </div>
           </div>
@@ -581,74 +624,28 @@ export default function FundingPage({
           </div>
         </section>
 
-        {/* Section 2: Working Capital & Fast Funding */}
+        {/* Section 2: Working Capital, Bridge & Equipment Financing */}
         <section aria-labelledby="section-working-capital" className="space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 pb-2 border-b border-slate-800">
             <div className="space-y-1">
               <div className="inline-flex items-center gap-1.5 text-[11px] font-mono uppercase tracking-wider text-[#C8A661] font-bold">
                 <Banknote className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                <span>02 · Liquidity &amp; Expansion</span>
+                <span>02 · Liquidity, Bridge &amp; Equipment Financing</span>
               </div>
               <h2 id="section-working-capital" className="text-xl sm:text-2xl font-extrabold text-white">
-                Working Capital &amp; Fast Funding
+                Working Capital &amp; Commercial Equipment Financing
               </h2>
             </div>
             <p className="text-xs text-slate-400 max-w-md">
-              Short-term bridge lines, remodel reserves, and fast operator capital without 60-day bank delays.
+              Fast working liquidity, 24–84 month washer/dryer equipment loans, and bridge capital without 60-day bank delays.
             </p>
           </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {WORKING_CAPITAL_PARTNERS.map(renderPartnerCard)}
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            {WORKING_CAPITAL_EQUIPMENT_PARTNERS.map(renderPartnerCard)}
           </div>
         </section>
 
-        {/* Section 3: Commercial Equipment, Retooling & Ancillary Revenue */}
-        <section aria-labelledby="section-equipment-ancillary" className="space-y-6">
-          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 pb-2 border-b border-slate-800">
-            <div className="space-y-1">
-              <div className="inline-flex items-center gap-1.5 text-[11px] font-mono uppercase tracking-wider text-[#C8A661] font-bold">
-                <Wrench className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                <span>03 · Fleet Retools &amp; Official AAdvantage Partner</span>
-              </div>
-              <h2 id="section-equipment-ancillary" className="text-xl sm:text-2xl font-extrabold text-white">
-                Commercial Equipment Retools, Configurator &amp; Ancillary Revenue
-              </h2>
-            </div>
-            <p className="text-xs text-slate-400 max-w-md">
-              Build your Dexter, Continental Girbau, LG &amp; ancillary fleet mix with estimated planning prices, then export straight to AAdvantage for official quotes.
-            </p>
-          </div>
-
-          <EquipmentRetoolBuilder
-            id="equipment-retool-builder"
-            activePropertyLabel={hasActiveDeal ? activePropertyLabel : undefined}
-            onSubmitToAAdvantageDesk={(totalCapex, specSheetSummary) =>
-              openInquiryModal(
-                'AAdvantage Laundry Systems',
-                'Retool',
-                totalCapex,
-                specSheetSummary
-              )
-            }
-            onSubmitOtherBrandsToNick={(estimatedCapex, specSheetSummary, brandsLabel) => {
-              const rawTag = brandsLabel
-                ? `Other Brands Quote (${brandsLabel})`
-                : 'Other Brands Equipment Quote';
-              openInquiryModal(
-                rawTag.slice(0, 120),
-                'Equipment',
-                estimatedCapex,
-                specSheetSummary
-              );
-            }}
-          />
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {EQUIPMENT_ANCILLARY_PARTNERS.map(renderPartnerCard)}
-          </div>
-        </section>
-
-        {/* Section 4: Pre-Buildout & Retool Mechanical Engineering Suite */}
+        {/* Section 3: Pre-Buildout & Retool Mechanical Engineering Suite */}
         <section
           id="mechanical-sizing"
           aria-labelledby="section-mechanical-sizing"
@@ -658,7 +655,7 @@ export default function FundingPage({
             <div className="space-y-1">
               <div className="inline-flex items-center gap-1.5 text-[11px] font-mono uppercase tracking-wider text-[#C8A661] font-bold">
                 <Wrench className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                <span>04 · Pre-Buildout &amp; Retool Engineering</span>
+                <span>03 · Pre-Buildout &amp; Retool Engineering</span>
               </div>
               <h2 id="section-mechanical-sizing" className="text-xl sm:text-2xl font-extrabold text-white">
                 Mechanical Sizing: Water Heaters, Exhaust, Gas &amp; Concrete Specs
@@ -676,7 +673,7 @@ export default function FundingPage({
             emailVerified={emailVerified}
             userRole={userRole}
             onRequestEquipmentQuote={() =>
-              openInquiryModal('AAdvantage Laundry Systems', 'Retool')
+              openInquiryModal('Equipment Financing Desk', 'Retool')
             }
           />
         </section>
@@ -766,12 +763,20 @@ export default function FundingPage({
                   <span>Partner Tag: {partnerTag}</span>
                 </div>
                 <h2 id="funding-modal-title" className="text-lg font-extrabold text-white">
-                  {partnerTag.startsWith('Other Brands')
-                    ? 'Email Equipment Quote Schedule to Nick'
-                    : partnerTag === 'AAdvantage Laundry Systems'
-                      ? 'Submit Equipment Spec Sheet (AAdvantage Desk)'
+                  {partnerTag === 'Equipment Financing Desk'
+                    ? 'Request Commercial Equipment Financing'
+                    : partnerTag === 'Advance Funds Network'
+                      ? 'Warm-Desk Priority Intro (24h SLA)'
                       : 'Match Me With a Commercial Lender'}
                 </h2>
+                {partnerTag === 'Advance Funds Network' && (
+                  <p className="text-[11px] text-emerald-300 flex items-center gap-1.5 pt-0.5">
+                    <Clock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    <span>
+                      Warm-Desk Priority Intro (24h SLA) — routed directly to underwriting within 24 hours.
+                    </span>
+                  </p>
+                )}
               </div>
               <button
                 type="button"
@@ -952,11 +957,11 @@ export default function FundingPage({
                       {submitting && <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />}
                       <span>
                         {submitting
-                          ? 'Sending Schedule...'
-                          : partnerTag.startsWith('Other Brands')
-                            ? 'Email Equipment Schedule to Nick'
-                            : partnerTag === 'AAdvantage Laundry Systems'
-                              ? 'Submit AAdvantage Spec Sheet'
+                          ? 'Sending Request...'
+                          : partnerTag === 'Equipment Financing Desk'
+                            ? 'Submit Equipment Financing Request'
+                            : partnerTag === 'Advance Funds Network'
+                              ? 'Request Warm-Desk Priority Intro'
                               : 'Submit Lender Request'}
                       </span>
                     </button>

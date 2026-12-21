@@ -83,6 +83,7 @@ async function defaultSendAdminEmail(params: {
   const { to, cc } = getAdminAlertRecipients();
   return dispatchViaResend({
     templateKey: 'funding_inquiry_admin_alert',
+    inquiryId: params.inquiryId,
     to,
     cc,
     replyTo: params.inquiry.email,
@@ -91,7 +92,7 @@ async function defaultSendAdminEmail(params: {
     text: rendered.text,
     metadataSummary: `Funding Hub (${params.inquiry.partnerTag}) | $${Math.round(
       params.inquiry.targetAmount
-    ).toLocaleString('en-US')} ${params.inquiry.purpose}`,
+    ).toLocaleString('en-US')} ${params.inquiry.purpose} | ${params.inquiryId}`,
   });
 }
 

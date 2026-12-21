@@ -27,6 +27,7 @@ import ListingCompareDrawer from './ListingCompareDrawer';
 import PublishListingModal from './PublishListingModal';
 import ListingBillboardShowcase from './ListingBillboardShowcase';
 import DealScoutPanel from './DealScoutPanel';
+import SideBySideStoreComparisonModal from '../SideBySideStoreComparisonModal';
 import {
   BILLBOARD_EXAMPLE_TEMPLATES,
   EXAMPLE_BILLBOARD_LISTING,
@@ -116,6 +117,7 @@ export default function MarketplaceView({
   const [ndaTargetListing, setNdaTargetListing] = useState<MarketplaceListing | null>(null);
   const [smartMatchModalOpen, setSmartMatchModalOpen] = useState(false);
   const [compareOpen, setCompareOpen] = useState(false);
+  const [twoStoreCompareOpen, setTwoStoreCompareOpen] = useState(false);
   const [publishModalOpen, setPublishModalOpen] = useState(false);
 
   // Load real verified published listings from Firestore and merge with verified community listings
@@ -270,6 +272,16 @@ export default function MarketplaceView({
 
                 <button
                   type="button"
+                  data-testid="marketplace-two-store-compare-btn"
+                  onClick={() => setTwoStoreCompareOpen(true)}
+                  className="h-11 px-4 rounded-lg bg-[#13223A] hover:bg-[#1B2F4F] border border-[#1B7A78]/70 hover:border-[#2BB5B2] text-white text-sm font-bold inline-flex items-center gap-2 shadow-[0_1px_2px_rgba(0,0,0,0.3)] active:translate-y-[0.5px] transition-all cursor-pointer whitespace-nowrap"
+                >
+                  <Columns3 className="w-4 h-4 text-[#2BB5B2]" aria-hidden="true" />
+                  <span>Compare 2 Deals Side-by-Side</span>
+                </button>
+
+                <button
+                  type="button"
                   onClick={() => onNavigate('/sell-your-laundromat')}
                   className="h-11 px-5 rounded-lg bg-[#13223A] hover:bg-[#1B2F4F] border border-slate-700 hover:border-[#C8A661]/70 text-white text-sm font-bold inline-flex items-center gap-2 shadow-[0_1px_2px_rgba(0,0,0,0.3),inset_0_1px_0_rgba(255,255,255,0.08)] active:translate-y-[0.5px] transition-all cursor-pointer"
                 >
@@ -413,6 +425,15 @@ export default function MarketplaceView({
               >
                 <Bookmark className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>Saved ({shortlistIds.length})</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setTwoStoreCompareOpen(true)}
+                className="h-10 px-3 rounded-lg border border-[#1B7A78]/50 bg-[#1B7A78]/10 hover:bg-[#1B7A78]/20 text-[#0A1628] text-xs font-bold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
+              >
+                <Columns3 className="w-3.5 h-3.5 text-[#1B7A78]" aria-hidden="true" />
+                <span>Compare 2</span>
               </button>
 
               <select
@@ -1049,7 +1070,7 @@ export default function MarketplaceView({
         />
       )}
 
-      {/* Side-by-Side Comparison Modal */}
+      {/* Side-by-Side Comparison Modal (Multi-Listing Tray) */}
       {compareOpen && comparedListings.length > 0 && (
         <ListingCompareDrawer
           listings={comparedListings}
@@ -1062,8 +1083,19 @@ export default function MarketplaceView({
           onClose={() => setCompareOpen(false)}
           onAnalyzeListing={onAnalyzeListing}
           onInspectListing={(l) => setSelectedListingId(l.id)}
+          onNavigate={onNavigate}
         />
       )}
+
+      {/* Interactive Two-Store Comparison Modal (CLEANBI Grade, SBA DSCR & Rent Ratio) */}
+      <SideBySideStoreComparisonModal
+        open={twoStoreCompareOpen}
+        onClose={() => setTwoStoreCompareOpen(false)}
+        marketplaceListings={allListings}
+        initialLeftId={compareIds[0] ? `mkt:${compareIds[0]}` : null}
+        initialRightId={compareIds[1] ? `mkt:${compareIds[1]}` : null}
+        onNavigate={onNavigate}
+      />
 
       {/* Broker Admin Publish New Listing Modal */}
       {publishModalOpen && isAdmin && (

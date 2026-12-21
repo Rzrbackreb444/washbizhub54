@@ -211,12 +211,12 @@ export const SEO_METADATA: Record<SeoRouteKey, RouteSeoMetadata> = {
     canonicalPath: '/funding',
     title: 'Laundromat Financing: SBA 7(a) & Equipment | WashBizHub',
     description:
-      'Connect with vetted SBA 7(a) acquisition lenders, working capital partners, nationwide Dexter & Continental equipment distributors, and turnkey ATM placement.',
+      'Compare vetted SBA 7(a) laundromat acquisition lenders, fast working capital lines, bridge loans, and 24–84 month commercial equipment financing.',
     ogType: 'website',
     ogImage: DEFAULT_OG_IMAGE_URL,
     directAnswerHeading: 'Direct Answer: Financing a Laundromat Acquisition or Retool',
     directAnswer:
-      'Finance a laundromat acquisition or store retool with SBA 7(a) 10-year business loans, 25-year real-estate-included financing, working capital lines, or manufacturer-backed Dexter and Continental equipment programs. Confirm 1.25x DSCR debt coverage, verify 10-year transferable lease control, and size your mechanical buildout before submitting lender underwriting packages.',
+      'Finance a laundromat acquisition or store retool with SBA 7(a) 10-year business loans, 25-year real-estate-included financing, working capital lines, or dedicated 24–84 month commercial equipment loans. Confirm 1.25x DSCR debt coverage, verify 10-year transferable lease control, and size your mechanical buildout before submitting lender underwriting packages.',
   },
   advertise: {
     key: 'advertise',

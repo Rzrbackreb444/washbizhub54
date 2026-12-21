@@ -1,5 +1,9 @@
 import type { EquipmentRecord, EquipmentStatus, LocationRecord } from '../types/washbiz';
 import { filterLocations, type LocationStatusFilter } from './portfolio-batch';
+import {
+  matchesLeaseRenewalFilter,
+  type LeaseRenewalFilterWindow,
+} from './portfolio-lease';
 
 export interface FilteredDashboardInput {
   locations: readonly LocationRecord[];
@@ -7,6 +11,8 @@ export interface FilteredDashboardInput {
   searchQuery: string;
   locationStatusFilter: LocationStatusFilter;
   locationTagFilter?: string;
+  leaseRenewalFilter?: LeaseRenewalFilterWindow;
+  referenceDate?: Date | string;
   equipmentFilter: 'all' | EquipmentStatus;
 }
 
@@ -49,21 +55,31 @@ export function buildFilteredDashboardState(
     searchQuery,
     locationStatusFilter,
     locationTagFilter = 'all',
+    leaseRenewalFilter = 'all',
+    referenceDate,
     equipmentFilter,
   } = input;
   const q = searchQuery.trim().toLowerCase();
 
-  const filteredLocations = filterLocations(
+  const baseFilteredLocations = filterLocations(
     locations,
     searchQuery,
     locationStatusFilter,
     locationTagFilter
   );
+  const filteredLocations =
+    leaseRenewalFilter !== 'all'
+      ? baseFilteredLocations.filter((loc) =>
+          matchesLeaseRenewalFilter(loc, leaseRenewalFilter, referenceDate)
+        )
+      : baseFilteredLocations;
   const filteredLocationIds = new Set(filteredLocations.map((loc) => loc.id));
   const locationById = new Map(locations.map((loc) => [loc.id, loc]));
 
   const isTagFiltered = locationTagFilter !== 'all' && locationTagFilter.trim().length > 0;
-  const isLocationFiltered = locationStatusFilter !== 'all' || isTagFiltered || q.length > 0;
+  const isLeaseFiltered = leaseRenewalFilter !== 'all';
+  const isLocationFiltered =
+    locationStatusFilter !== 'all' || isTagFiltered || isLeaseFiltered || q.length > 0;
   const isEquipmentFiltered = equipmentFilter !== 'all' || q.length > 0;
   const isFiltered = isLocationFiltered || isEquipmentFiltered;
 
@@ -78,12 +94,12 @@ export function buildFilteredDashboardState(
     return true;
   });
 
-  // Equipment table + KPI count: respects location status/tag filter, equipment status filter, and search query
+  // Equipment table + KPI count: respects location status/tag/lease filter, equipment status filter, and search query
   const filteredEquipment = equipment.filter((item) => {
     if (equipmentFilter !== 'all' && item.status !== equipmentFilter) {
       return false;
     }
-    if (locationStatusFilter !== 'all' || isTagFiltered) {
+    if (locationStatusFilter !== 'all' || isTagFiltered || isLeaseFiltered) {
       if (!item.locationId || !filteredLocationIds.has(item.locationId)) {
         return false;
       }
@@ -160,6 +176,7 @@ export function buildPortfolioChartSignature(
           ? Math.round(loc.estimatedValue)
           : 'n',
         (loc.tags ?? []).join(','),
+        loc.leaseExpirationDate ?? '',
       ].join(':')
     )
     .join('|');

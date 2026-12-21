@@ -118,3 +118,54 @@ export function recordSiteVisitBeacon(pathname: string): void {
     keepalive: true,
   }).catch(() => undefined);
 }
+
+export interface FundingPartnerClickEvent {
+  partnerId: string;
+  dealValue?: number;
+  source?: string;
+}
+
+/**
+ * Lightweight, non-blocking click beacon for outbound direct-apply funding partner links.
+ * Logs `partnerId`, numeric `dealValue`, and sanitized `source` route to `POST /api/analytics/partner-click`.
+ */
+export function recordFundingPartnerClickBeacon(event: FundingPartnerClickEvent): void {
+  if (typeof window === 'undefined') return;
+  const partnerId = (event.partnerId || '').trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64);
+  if (!partnerId) return;
+
+  const rawValue = typeof event.dealValue === 'number' && Number.isFinite(event.dealValue) ? event.dealValue : 0;
+  const dealValue = Math.max(0, Math.min(100_000_000, Math.round(rawValue)));
+
+  const rawSource = event.source || window.location.pathname || '/funding';
+  const withoutHash = rawSource.split('#')[0] || '/funding';
+  const withoutQuery = withoutHash.split('?')[0] || '/funding';
+  const source = (withoutQuery.startsWith('/') ? withoutQuery : `/${withoutQuery}`).slice(0, 200);
+
+  const sessionId = getOrCreateVisitSessionId();
+
+  const body = JSON.stringify({
+    partnerId,
+    dealValue,
+    source,
+    sessionId,
+  });
+
+  try {
+    if (typeof navigator.sendBeacon === 'function') {
+      const blob = new Blob([body], { type: 'application/json' });
+      const queued = navigator.sendBeacon('/api/analytics/partner-click', blob);
+      if (queued) return;
+    }
+  } catch {
+    // Fall back to keepalive fetch
+  }
+
+  void fetch('/api/analytics/partner-click', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body,
+    keepalive: true,
+  }).catch(() => undefined);
+}
+

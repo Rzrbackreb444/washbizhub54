@@ -25,7 +25,7 @@ test('parseFundingQueryParams cleanly hydrates valid acquisition and equipment d
   assert.equal(equip.address, '1400 Oak Blvd, Houston, TX');
   assert.equal(equip.price, 175_000);
   assert.equal(equip.purpose, 'Equipment');
-  assert.equal(equip.partnerTag, 'AAdvantage Laundry Systems');
+  assert.equal(equip.partnerTag, 'Equipment Financing Desk');
 });
 
 test('sanitizeQueryText strips HTML angle brackets, control chars, dangerous URI schemes, and oversized strings', () => {

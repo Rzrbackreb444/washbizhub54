@@ -201,3 +201,52 @@ test('buildPortfolioChartSignature changes whenever locations are added, edited,
     baseSig
   );
 });
+
+test('buildFilteredDashboardState recalculates KPI strip totals when leaseRenewalFilter is toggled', () => {
+  const datedLocations: LocationRecord[] = [
+    { ...SAMPLE_LOCATIONS[0], leaseExpirationDate: '2026-06-20' }, // 19d from 2026-06-01 (<=30d)
+    { ...SAMPLE_LOCATIONS[1], leaseExpirationDate: '2026-08-10' }, // 70d from 2026-06-01 (<=90d)
+    { ...SAMPLE_LOCATIONS[2], leaseExpirationDate: '2028-06-01' }, // Healthy (>1yr)
+  ];
+
+  const state30d = buildFilteredDashboardState({
+    locations: datedLocations,
+    equipment: SAMPLE_EQUIPMENT,
+    searchQuery: '',
+    locationStatusFilter: 'all',
+    leaseRenewalFilter: '30d',
+    referenceDate: '2026-06-01',
+    equipmentFilter: 'all',
+  });
+
+  assert.equal(state30d.isLocationFiltered, true);
+  assert.equal(state30d.isFiltered, true);
+  assert.deepEqual(
+    state30d.filteredLocations.map((l) => l.id),
+    ['loc-1']
+  );
+  assert.equal(state30d.kpis.locationCount, 1);
+  assert.equal(state30d.kpis.equipmentCount, 2);
+  assert.equal(state30d.kpis.serviceNeeded, 1);
+  assert.equal(state30d.kpis.totalRent, 4_800);
+
+  const state90d = buildFilteredDashboardState({
+    locations: datedLocations,
+    equipment: SAMPLE_EQUIPMENT,
+    searchQuery: '',
+    locationStatusFilter: 'all',
+    leaseRenewalFilter: '90d',
+    referenceDate: '2026-06-01',
+    equipmentFilter: 'all',
+  });
+
+  assert.equal(state90d.isLocationFiltered, true);
+  assert.deepEqual(
+    state90d.filteredLocations.map((l) => l.id),
+    ['loc-1', 'loc-2']
+  );
+  assert.equal(state90d.kpis.locationCount, 2);
+  assert.equal(state90d.kpis.equipmentCount, 3);
+  assert.equal(state90d.kpis.serviceNeeded, 2);
+  assert.equal(state90d.kpis.totalRent, 11_000);
+});

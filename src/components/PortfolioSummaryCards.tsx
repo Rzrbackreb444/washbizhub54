@@ -19,6 +19,7 @@ import { useActiveDeal } from '../context/ActiveDealContext';
 import {
   buildPortfolioHistoricalTrend,
   formatPortfolioTooltipCurrency,
+  type KpiMonthlyGrowthSparklineData,
   type PortfolioCleanbiGrade,
   type PortfolioDateRange,
   type PortfolioMonthlyTrendPoint,
@@ -33,7 +34,10 @@ import AnimatedCounter, {
   type FinancialCounterNotation,
 } from './ui/AnimatedCounter';
 import { createAnimatedChartDot } from './ui/AnimatedChartDot';
+import KpiMonthlyGrowthSparkline from './ui/KpiMonthlyGrowthSparkline';
 import type { EquipmentRecord, LocationRecord } from '../types/washbiz';
+
+export type PortfolioMetricsView = 'totals' | 'per_store' | 'net_cashflow';
 
 export interface PortfolioSummaryCardsProps {
   locations?: LocationRecord[];
@@ -172,6 +176,7 @@ export default function PortfolioSummaryCards({
   const { portfolioLocations, portfolioEquipment, syncedLocation } = useActiveDeal();
   const gradientId = useId().replace(/:/g, '');
   const [statementNotation, setStatementNotation] = useState<FinancialCounterNotation>('full');
+  const [metricsView, setMetricsView] = useState<PortfolioMetricsView>('totals');
 
   const formatStatementUsd = useCallback(
     (value: number) =>
@@ -202,8 +207,8 @@ export default function PortfolioSummaryCards({
     [activeLocations, activeEquipment]
   );
 
-  const kpiFilterSignature = `${dateRange}:${chartSignature}`;
-  const kpiRefreshPulse = useKpiRefreshPulse(kpiFilterSignature);
+  const kpiFilterSignature = `${metricsView}:${dateRange}:${chartSignature}`;
+  const kpiRefreshPulse = useKpiRefreshPulse(kpiFilterSignature, 420);
 
   const trend = useMemo(
     () =>
@@ -218,22 +223,193 @@ export default function PortfolioSummaryCards({
   const { summary } = trend;
   const gradeMeta = cleanbiGradeDescriptor(summary.averageCleanbiGrade);
 
+  const summarySparklines = useMemo(() => {
+    const windowSeries = trend.series.slice(-Math.min(trend.series.length, 12));
+    const buildMetric = (
+      id: 'valuation' | 'cleanbi' | 'revenue',
+      label: string,
+      points: Array<{ period: string; fullPeriodLabel: string; value: number }>
+    ): KpiMonthlyGrowthSparklineData => {
+      const startPt = points[0];
+      const endPt = points[points.length - 1];
+      const startValue = startPt?.value ?? 0;
+      const currentValue = endPt?.value ?? 0;
+      const deltaAbsolute = currentValue - startValue;
+      const deltaPercent =
+        startValue > 0
+          ? Math.round((deltaAbsolute / startValue) * 1000) / 10
+          : currentValue > 0
+            ? 100
+            : 0;
+      const direction: KpiMonthlyGrowthSparklineData['direction'] =
+        deltaAbsolute > 0.05 ? 'up' : deltaAbsolute < -0.05 ? 'down' : 'flat';
+
+      return {
+        id,
+        label,
+        points,
+        startValue,
+        currentValue,
+        deltaAbsolute,
+        deltaPercent,
+        direction,
+        invertPolarity: false,
+        startPeriodLabel: startPt?.period ?? '',
+        endPeriodLabel: endPt?.period ?? '',
+      };
+    };
+
+    const valuationPoints = windowSeries.map((pt) => {
+      const storeDiv = Math.max(1, pt.activeStoreCount);
+      const val =
+        metricsView === 'per_store'
+          ? Math.round(pt.estimatedPortfolioValue / storeDiv)
+          : metricsView === 'net_cashflow'
+            ? Math.round(pt.netAfterRent * 12)
+            : Math.round(pt.estimatedPortfolioValue);
+      return {
+        period: pt.period,
+        fullPeriodLabel: pt.fullPeriodLabel,
+        value: val,
+      };
+    });
+
+    const revenuePoints = windowSeries.map((pt) => {
+      const storeDiv = Math.max(1, pt.activeStoreCount);
+      const val =
+        metricsView === 'per_store'
+          ? Math.round(pt.monthlyRevenue / storeDiv)
+          : metricsView === 'net_cashflow'
+            ? Math.round(pt.netAfterRent)
+            : Math.round(pt.monthlyRevenue);
+      return {
+        period: pt.period,
+        fullPeriodLabel: pt.fullPeriodLabel,
+        value: val,
+      };
+    });
+
+    const baseScore = summary.averageCleanbiScore ?? 0;
+    const totalCount = Math.max(1, windowSeries.length);
+    const cleanbiPoints = windowSeries.map((pt, idx) => {
+      if (metricsView === 'net_cashflow') {
+        const marginPct =
+          pt.monthlyRevenue > 0 ? (pt.netAfterRent / pt.monthlyRevenue) * 100 : 0;
+        return {
+          period: pt.period,
+          fullPeriodLabel: pt.fullPeriodLabel,
+          value: Math.round(marginPct * 10) / 10,
+        };
+      }
+      if (summary.averageCleanbiScore === null || summary.locationCount === 0) {
+        return { period: pt.period, fullPeriodLabel: pt.fullPeriodLabel, value: 0 };
+      }
+      const isLast = idx === totalCount - 1;
+      if (isLast) {
+        return {
+          period: pt.period,
+          fullPeriodLabel: pt.fullPeriodLabel,
+          value: Math.round(baseScore * 10) / 10,
+        };
+      }
+      const activeRatio =
+        summary.locationCount > 0 ? pt.activeStoreCount / summary.locationCount : 1;
+      const progress = totalCount <= 1 ? 1 : idx / (totalCount - 1);
+      const trajectoryFactor = 0.94 + 0.04 * progress + 0.02 * Math.min(1, activeRatio);
+      return {
+        period: pt.period,
+        fullPeriodLabel: pt.fullPeriodLabel,
+        value: Math.round(Math.max(0, Math.min(100, baseScore * trajectoryFactor)) * 10) / 10,
+      };
+    });
+
+    return {
+      valuation: buildMetric(
+        'valuation',
+        metricsView === 'per_store'
+          ? 'Avg Store Value'
+          : metricsView === 'net_cashflow'
+            ? 'Annualized Net After Rent'
+            : 'Estimated Portfolio Value',
+        valuationPoints
+      ),
+      cleanbi: buildMetric(
+        'cleanbi',
+        metricsView === 'net_cashflow' ? 'Net Margin After Rent' : 'Average CLEANBI™ Score',
+        cleanbiPoints
+      ),
+      revenue: buildMetric(
+        'revenue',
+        metricsView === 'per_store'
+          ? 'Avg Monthly Revenue / Store'
+          : metricsView === 'net_cashflow'
+            ? 'Monthly Net After Rent'
+            : 'Monthly Portfolio Revenue',
+        revenuePoints
+      ),
+    };
+  }, [trend.series, summary.averageCleanbiScore, summary.locationCount, metricsView]);
+
   const periodRentRatio =
     trend.periodRevenue > 0
       ? Math.round((trend.periodRentalCost / trend.periodRevenue) * 1000) / 10
       : 0;
 
-  const revenueCardLabel =
-    dateRange === '6m'
-      ? '6-Month Portfolio Revenue'
-      : dateRange === 'ytd'
-        ? 'YTD Portfolio Revenue'
-        : 'Total Annual Revenue';
+  const periodNetAfterRent = trend.periodRevenue - trend.periodRentalCost;
+  const annualizedNetAfterRent =
+    trend.monthCount > 0 ? Math.round((periodNetAfterRent / trend.monthCount) * 12) : 0;
+  const netMarginAfterRentPercent =
+    trend.periodRevenue > 0
+      ? Math.round((periodNetAfterRent / trend.periodRevenue) * 1000) / 10
+      : null;
 
-  const revenuePrimaryAmount =
+  const revenueCardLabel =
+    metricsView === 'per_store'
+      ? dateRange === 'all' || dateRange === '12m'
+        ? 'Avg Annual Revenue / Store'
+        : `Avg ${trend.rangeLabel} Revenue / Store`
+      : metricsView === 'net_cashflow'
+        ? dateRange === 'all' || dateRange === '12m'
+          ? 'Period Net After Rent'
+          : `${trend.rangeLabel} Net After Rent`
+        : dateRange === '6m'
+          ? '6-Month Portfolio Revenue'
+          : dateRange === 'ytd'
+            ? 'YTD Portfolio Revenue'
+            : 'Total Annual Revenue';
+
+  const baseRevenueAmount =
     dateRange === 'all' || dateRange === '12m'
       ? summary.totalAnnualRevenue
       : trend.periodRevenue;
+
+  const storeDivisor = Math.max(1, summary.locationCount);
+  const card1Label =
+    metricsView === 'per_store'
+      ? 'Avg Store Value'
+      : metricsView === 'net_cashflow'
+        ? 'Annualized Net After Rent'
+        : 'Total Portfolio Value';
+  const card1PrimaryValue =
+    metricsView === 'per_store'
+      ? summary.averageStoreValue
+      : metricsView === 'net_cashflow'
+        ? annualizedNetAfterRent
+        : summary.totalPortfolioValue;
+
+  const card2Label =
+    metricsView === 'net_cashflow' ? 'Net Margin After Rent' : 'Average CLEANBI™ Score';
+  const card2PrimaryValue =
+    metricsView === 'net_cashflow' ? netMarginAfterRentPercent : summary.averageCleanbiScore;
+
+  const revenuePrimaryAmount =
+    metricsView === 'per_store'
+      ? summary.locationCount > 0
+        ? Math.round(baseRevenueAmount / storeDivisor)
+        : 0
+      : metricsView === 'net_cashflow'
+        ? periodNetAfterRent
+        : baseRevenueAmount;
 
   const valueYAxisDomain = useMemo<[number, number]>(() => {
     const values = trend.series
@@ -263,32 +439,64 @@ export default function PortfolioSummaryCards({
           </span>
           <span className="font-mono tabular-nums text-slate-600">{trend.rangeLabel}</span>
         </div>
-        <div
-          role="group"
-          aria-label="Financial statement number format"
-          data-testid="statement-notation-toggle"
-          className="inline-flex items-center p-0.5 bg-slate-100 border border-slate-200 rounded-md"
-        >
-          {(
-            [
-              ['full', 'Exact $'],
-              ['compact', 'Compact'],
-            ] as const
-          ).map(([mode, label]) => (
-            <button
-              key={mode}
-              type="button"
-              onClick={() => setStatementNotation(mode)}
-              aria-pressed={statementNotation === mode}
-              className={`px-2.5 py-1 text-[11px] font-medium rounded transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                statementNotation === mode
-                  ? 'bg-[#0A1628] text-white shadow-xs'
-                  : 'text-slate-600 hover:text-[#0A1628]'
-              }`}
-            >
-              {label}
-            </button>
-          ))}
+        <div className="flex flex-wrap items-center gap-2">
+          <div
+            role="tablist"
+            aria-label="Portfolio KPI metrics view"
+            data-testid="portfolio-metrics-view-toggle"
+            className="inline-flex items-center p-0.5 bg-slate-100 border border-slate-200 rounded-md"
+          >
+            {(
+              [
+                ['totals', 'Portfolio Totals'],
+                ['per_store', 'Per-Store Avg'],
+                ['net_cashflow', 'Net Cash Flow'],
+              ] as const
+            ).map(([view, label]) => (
+              <button
+                key={view}
+                type="button"
+                role="tab"
+                aria-selected={metricsView === view}
+                onClick={() => setMetricsView(view)}
+                className={`px-2.5 py-1 text-[11px] font-medium rounded transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  metricsView === view
+                    ? 'bg-[#0A1628] text-white shadow-xs'
+                    : 'text-slate-600 hover:text-[#0A1628]'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
+          <div
+            role="group"
+            aria-label="Financial statement number format"
+            data-testid="statement-notation-toggle"
+            className="inline-flex items-center p-0.5 bg-slate-100 border border-slate-200 rounded-md"
+          >
+            {(
+              [
+                ['full', 'Exact $'],
+                ['compact', 'Compact'],
+              ] as const
+            ).map(([mode, label]) => (
+              <button
+                key={mode}
+                type="button"
+                onClick={() => setStatementNotation(mode)}
+                aria-pressed={statementNotation === mode}
+                className={`px-2.5 py-1 text-[11px] font-medium rounded transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  statementNotation === mode
+                    ? 'bg-[#0A1628] text-white shadow-xs'
+                    : 'text-slate-600 hover:text-[#0A1628]'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
         </div>
       </div>
 
@@ -297,45 +505,87 @@ export default function PortfolioSummaryCards({
         aria-label="Portfolio Valuation, CLEANBI Score, and Revenue Summary"
         className="grid grid-cols-1 md:grid-cols-3 gap-4"
       >
-        {/* Card 1: Total Portfolio Value */}
+        {/* Card 1: Total Portfolio Value / Avg Store Value / Annualized Net After Rent */}
         <div
           data-testid="summary-card-portfolio-value"
-          className={`wbh-kpi-card wbh-stagger-0 ${kpiRefreshPulse ? 'wbh-kpi-pulse' : ''} border border-slate-200 rounded-lg bg-white p-5 flex flex-col justify-between`}
+          className={`wbh-kpi-card wbh-kpi-slide-up wbh-stagger-0 ${kpiRefreshPulse ? 'wbh-kpi-pulse' : ''} border border-slate-200 rounded-lg bg-white p-5 flex flex-col justify-between`}
         >
-          <div className="text-xs font-medium text-slate-500">Total Portfolio Value</div>
-          <div className="mt-2 text-2xl font-semibold font-mono tabular-nums text-[#0A1628]">
-            <AnimatedCounter
-              value={summary.totalPortfolioValue}
-              formatter={formatStatementUsd}
-              formatKey={statementNotation}
-              transitionKey={kpiFilterSignature}
-              highlightDelta={true}
-            />
+          <div className="text-xs font-medium text-slate-500">{card1Label}</div>
+          <div className="mt-2 flex items-end justify-between gap-3">
+            <div className="text-2xl font-semibold font-mono tabular-nums text-[#0A1628] leading-none min-w-0 truncate">
+              <AnimatedCounter
+                value={card1PrimaryValue}
+                formatter={formatStatementUsd}
+                formatKey={statementNotation}
+                transitionKey={kpiFilterSignature}
+                easing="easeOutExpo"
+                durationMs={500}
+                staggerDelayMs={0}
+                highlightDelta={true}
+              />
+            </div>
+            {summary.locationCount > 0 && (
+              <KpiMonthlyGrowthSparkline
+                data={summarySparklines.valuation}
+                formatValue={formatStatementUsd}
+                transitionKey={kpiFilterSignature}
+                entranceDelayMs={110}
+              />
+            )}
           </div>
           <div className="mt-2 text-xs text-slate-600 font-mono tabular-nums">
             {summary.locationCount > 0 ? (
-              <>
-                <AnimatedCounter
-                  value={summary.locationCount}
-                  durationMs={260}
-                  transitionKey={kpiFilterSignature}
-                />
-                {isSubsetFiltered && typeof totalLocationsCount === 'number'
-                  ? ` of ${totalLocationsCount}`
-                  : ''}{' '}
-                location{summary.locationCount === 1 ? '' : 's'}
-                <span className="mx-1.5 text-slate-300" aria-hidden="true">
-                  ·
-                </span>
-                Avg{' '}
-                <AnimatedCounter
-                  value={summary.averageStoreValue}
-                  formatter={formatStatementUsd}
-                  formatKey={statementNotation}
-                  transitionKey={kpiFilterSignature}
-                />{' '}
-                / store
-              </>
+              metricsView === 'net_cashflow' ? (
+                <>
+                  Rent burden{' '}
+                  <AnimatedCounter
+                    value={trend.periodRentalCost}
+                    formatter={formatStatementUsd}
+                    formatKey={statementNotation}
+                    transitionKey={kpiFilterSignature}
+                    easing="easeOutExpo"
+                    durationMs={440}
+                  />
+                  <span className="mx-1.5 text-slate-300" aria-hidden="true">
+                    ·
+                  </span>
+                  <AnimatedCounter
+                    value={summary.locationCount}
+                    durationMs={260}
+                    transitionKey={kpiFilterSignature}
+                  />{' '}
+                  store{summary.locationCount === 1 ? '' : 's'}
+                </>
+              ) : (
+                <>
+                  <AnimatedCounter
+                    value={summary.locationCount}
+                    durationMs={260}
+                    transitionKey={kpiFilterSignature}
+                  />
+                  {isSubsetFiltered && typeof totalLocationsCount === 'number'
+                    ? ` of ${totalLocationsCount}`
+                    : ''}{' '}
+                  location{summary.locationCount === 1 ? '' : 's'}
+                  <span className="mx-1.5 text-slate-300" aria-hidden="true">
+                    ·
+                  </span>
+                  {metricsView === 'per_store' ? 'Total ' : 'Avg '}
+                  <AnimatedCounter
+                    value={
+                      metricsView === 'per_store'
+                        ? summary.totalPortfolioValue
+                        : summary.averageStoreValue
+                    }
+                    formatter={formatStatementUsd}
+                    formatKey={statementNotation}
+                    transitionKey={kpiFilterSignature}
+                    easing="easeOutExpo"
+                    durationMs={440}
+                  />
+                  {metricsView === 'per_store' ? '' : ' / store'}
+                </>
+              )
             ) : isSubsetFiltered && typeof totalLocationsCount === 'number' && totalLocationsCount > 0 ? (
               `0 of ${totalLocationsCount} locations match active filter`
             ) : (
@@ -344,91 +594,205 @@ export default function PortfolioSummaryCards({
           </div>
         </div>
 
-        {/* Card 2: Average CLEANBI™ Score */}
+        {/* Card 2: Average CLEANBI™ Score / Net Margin After Rent */}
         <div
           data-testid="summary-card-average-cleanbi"
-          className={`wbh-kpi-card wbh-stagger-1 ${kpiRefreshPulse ? 'wbh-kpi-pulse' : ''} border border-slate-200 rounded-lg bg-white p-5 flex flex-col justify-between`}
+          className={`wbh-kpi-card wbh-kpi-slide-up wbh-stagger-1 ${kpiRefreshPulse ? 'wbh-kpi-pulse' : ''} border border-slate-200 rounded-lg bg-white p-5 flex flex-col justify-between`}
         >
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-medium text-slate-500">Average CLEANBI™ Score</span>
-            <CleanbiScoreInfoTooltip
-              variant="portfolio_average"
-              score={summary.averageCleanbiScore}
-              portfolioContext={{
-                locationCount: summary.locationCount,
-                activeLocationCount: summary.activeLocationCount,
-                syncedAddress: syncedLocation?.address ?? null,
-              }}
-              onOpenCleanbiProspector={onOpenCleanbiProspector}
-              testId="average-cleanbi-info-trigger"
-            />
-          </div>
-          <div className="mt-2 flex items-baseline gap-2">
-            <span className="text-2xl font-semibold font-mono tabular-nums text-[#0A1628]">
-              <AnimatedCounter
-                value={summary.averageCleanbiScore}
-                formatter={(n) => n.toFixed(1)}
-                nullFallback="—"
-                transitionKey={kpiFilterSignature}
-                highlightDelta={true}
+            <span className="text-xs font-medium text-slate-500">{card2Label}</span>
+            {metricsView !== 'net_cashflow' ? (
+              <CleanbiScoreInfoTooltip
+                variant="portfolio_average"
+                score={summary.averageCleanbiScore}
+                portfolioContext={{
+                  locationCount: summary.locationCount,
+                  activeLocationCount: summary.activeLocationCount,
+                  syncedAddress: syncedLocation?.address ?? null,
+                }}
+                onOpenCleanbiProspector={onOpenCleanbiProspector}
+                testId="average-cleanbi-info-trigger"
               />
-            </span>
-            {summary.averageCleanbiScore !== null && (
-              <span className="text-xs font-mono tabular-nums text-slate-400">/ 100</span>
+            ) : (
+              <span className="text-xs text-slate-400 font-mono tabular-nums">
+                {trend.rangeLabel}
+              </span>
+            )}
+          </div>
+          <div className="mt-2 flex items-end justify-between gap-3">
+            <div className="flex items-baseline gap-2 leading-none">
+              <span className="text-2xl font-semibold font-mono tabular-nums text-[#0A1628]">
+                <AnimatedCounter
+                  value={card2PrimaryValue}
+                  formatter={(n) =>
+                    metricsView === 'net_cashflow' ? `${n.toFixed(1)}%` : n.toFixed(1)
+                  }
+                  nullFallback="—"
+                  transitionKey={kpiFilterSignature}
+                  easing="easeOutExpo"
+                  durationMs={500}
+                  staggerDelayMs={55}
+                  highlightDelta={true}
+                />
+              </span>
+              {metricsView !== 'net_cashflow' && summary.averageCleanbiScore !== null && (
+                <span className="text-xs font-mono tabular-nums text-slate-400">/ 100</span>
+              )}
+            </div>
+            {card2PrimaryValue !== null && summary.locationCount > 0 && (
+              <KpiMonthlyGrowthSparkline
+                data={summarySparklines.cleanbi}
+                formatValue={(v) =>
+                  metricsView === 'net_cashflow' ? `${v.toFixed(1)}%` : `${v.toFixed(1)}/100`
+                }
+                transitionKey={kpiFilterSignature}
+                entranceDelayMs={180}
+              />
             )}
           </div>
           <div className="mt-2 flex items-center gap-1.5 text-xs">
-            <span className={`font-semibold ${gradeMeta.toneClass}`}>{gradeMeta.label}</span>
-            {summary.locationCount > 0 && (
-              <>
-                <span className="text-slate-300" aria-hidden="true">
+            {metricsView === 'net_cashflow' ? (
+              <span className="text-slate-600 font-mono tabular-nums">
+                Rent ratio{' '}
+                <AnimatedCounter
+                  value={periodRentRatio}
+                  formatter={(n) => `${n.toFixed(1)}%`}
+                  transitionKey={kpiFilterSignature}
+                  easing="easeOutExpo"
+                  durationMs={440}
+                />
+                <span className="mx-1.5 text-slate-300" aria-hidden="true">
                   ·
                 </span>
-                <span className="text-slate-600 font-mono tabular-nums">
-                  <AnimatedCounter
-                    value={summary.activeLocationCount}
-                    durationMs={260}
-                    transitionKey={kpiFilterSignature}
-                  />
-                  /
-                  <AnimatedCounter
-                    value={summary.locationCount}
-                    durationMs={260}
-                    transitionKey={kpiFilterSignature}
-                  />{' '}
-                  active
-                </span>
+                CLEANBI{' '}
+                <AnimatedCounter
+                  value={summary.averageCleanbiScore}
+                  formatter={(n) => n.toFixed(1)}
+                  nullFallback="—"
+                  transitionKey={kpiFilterSignature}
+                  easing="easeOutExpo"
+                  durationMs={440}
+                />
+              </span>
+            ) : (
+              <>
+                <span className={`font-semibold ${gradeMeta.toneClass}`}>{gradeMeta.label}</span>
+                {summary.locationCount > 0 && (
+                  <>
+                    <span className="text-slate-300" aria-hidden="true">
+                      ·
+                    </span>
+                    <span className="text-slate-600 font-mono tabular-nums">
+                      <AnimatedCounter
+                        value={summary.activeLocationCount}
+                        durationMs={260}
+                        transitionKey={kpiFilterSignature}
+                      />
+                      /
+                      <AnimatedCounter
+                        value={summary.locationCount}
+                        durationMs={260}
+                        transitionKey={kpiFilterSignature}
+                      />{' '}
+                      active
+                    </span>
+                  </>
+                )}
               </>
             )}
           </div>
         </div>
 
-        {/* Card 3: Revenue (Synced with Portfolio Analytics Date Range Filter) */}
+        {/* Card 3: Revenue / Per-Store Revenue / Period Net After Rent */}
         <div
           data-testid="summary-card-annual-revenue"
-          className={`wbh-kpi-card wbh-stagger-2 ${kpiRefreshPulse ? 'wbh-kpi-pulse' : ''} border border-slate-200 rounded-lg bg-white p-5 flex flex-col justify-between`}
+          className={`wbh-kpi-card wbh-kpi-slide-up wbh-stagger-2 ${kpiRefreshPulse ? 'wbh-kpi-pulse' : ''} border border-slate-200 rounded-lg bg-white p-5 flex flex-col justify-between`}
         >
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-medium text-slate-500">{revenueCardLabel}</span>
             <span
-              key={`rev-range-${dateRange}`}
+              key={`rev-range-${dateRange}-${metricsView}`}
               className="wbh-enter text-xs text-slate-400 font-mono tabular-nums"
             >
               {trend.rangeLabel}
             </span>
           </div>
-          <div className="mt-2 text-2xl font-semibold font-mono tabular-nums text-[#0A1628]">
-            <AnimatedCounter
-              value={revenuePrimaryAmount}
-              formatter={formatStatementUsd}
-              formatKey={statementNotation}
-              transitionKey={kpiFilterSignature}
-              highlightDelta={true}
-            />
+          <div className="mt-2 flex items-end justify-between gap-3">
+            <div className="text-2xl font-semibold font-mono tabular-nums text-[#0A1628] leading-none min-w-0 truncate">
+              <AnimatedCounter
+                value={revenuePrimaryAmount}
+                formatter={formatStatementUsd}
+                formatKey={statementNotation}
+                transitionKey={kpiFilterSignature}
+                easing="easeOutExpo"
+                durationMs={500}
+                staggerDelayMs={110}
+                highlightDelta={true}
+              />
+            </div>
+            {trend.averageMonthlyRevenue > 0 && (
+              <KpiMonthlyGrowthSparkline
+                data={summarySparklines.revenue}
+                formatValue={formatStatementUsd}
+                transitionKey={kpiFilterSignature}
+                entranceDelayMs={250}
+              />
+            )}
           </div>
           <div className="mt-2 text-xs text-slate-600 font-mono tabular-nums">
             {trend.averageMonthlyRevenue > 0 ? (
-              dateRange === 'all' ? (
+              metricsView === 'net_cashflow' ? (
+                <>
+                  <AnimatedCounter
+                    value={
+                      trend.monthCount > 0
+                        ? Math.round(periodNetAfterRent / trend.monthCount)
+                        : 0
+                    }
+                    formatter={formatStatementUsd}
+                    formatKey={statementNotation}
+                    transitionKey={kpiFilterSignature}
+                    easing="easeOutExpo"
+                    durationMs={440}
+                  />
+                  /mo net
+                  <span className="mx-1.5 text-slate-300" aria-hidden="true">
+                    ·
+                  </span>
+                  <AnimatedCounter
+                    value={trend.periodRevenue}
+                    formatter={formatStatementUsd}
+                    formatKey={statementNotation}
+                    transitionKey={kpiFilterSignature}
+                    easing="easeOutExpo"
+                    durationMs={440}
+                  />{' '}
+                  gross
+                </>
+              ) : metricsView === 'per_store' ? (
+                <>
+                  <AnimatedCounter
+                    value={Math.round(trend.averageMonthlyRevenue / storeDivisor)}
+                    formatter={formatStatementUsd}
+                    formatKey={statementNotation}
+                    transitionKey={kpiFilterSignature}
+                    easing="easeOutExpo"
+                    durationMs={440}
+                  />
+                  /mo per store
+                  <span className="mx-1.5 text-slate-300" aria-hidden="true">
+                    ·
+                  </span>
+                  <AnimatedCounter
+                    value={periodRentRatio}
+                    formatter={(n) => `${n.toFixed(1)}%`}
+                    transitionKey={kpiFilterSignature}
+                    easing="easeOutExpo"
+                    durationMs={440}
+                  />{' '}
+                  rent
+                </>
+              ) : dateRange === 'all' ? (
                 <>
                   All Time ({trend.monthCount} mo):{' '}
                   <AnimatedCounter
@@ -436,6 +800,8 @@ export default function PortfolioSummaryCards({
                     formatter={formatStatementUsd}
                     formatKey={statementNotation}
                     transitionKey={kpiFilterSignature}
+                    easing="easeOutExpo"
+                    durationMs={440}
                   />
                   <span className="mx-1.5 text-slate-300" aria-hidden="true">
                     ·
@@ -444,6 +810,8 @@ export default function PortfolioSummaryCards({
                     value={periodRentRatio}
                     formatter={(n) => `${n.toFixed(1)}%`}
                     transitionKey={kpiFilterSignature}
+                    easing="easeOutExpo"
+                    durationMs={440}
                   />{' '}
                   rent
                 </>
@@ -454,6 +822,8 @@ export default function PortfolioSummaryCards({
                     formatter={formatStatementUsd}
                     formatKey={statementNotation}
                     transitionKey={kpiFilterSignature}
+                    easing="easeOutExpo"
+                    durationMs={440}
                   />
                   /mo avg
                   <span className="mx-1.5 text-slate-300" aria-hidden="true">
@@ -463,6 +833,8 @@ export default function PortfolioSummaryCards({
                     value={periodRentRatio}
                     formatter={(n) => `${n.toFixed(1)}%`}
                     transitionKey={kpiFilterSignature}
+                    easing="easeOutExpo"
+                    durationMs={440}
                   />{' '}
                   rent ratio
                 </>
