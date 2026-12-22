@@ -150,6 +150,22 @@ export function resolveEquipmentServiceIntervalHours(
   return DEFAULT_SERVICE_INTERVAL_HOURS[item.category] ?? 1500;
 }
 
+export function isEquipmentPmServiceOverdue(
+  item: Pick<EquipmentRecord, 'category' | 'operatingHours' | 'serviceIntervalHours'>
+): boolean {
+  if (typeof item.operatingHours !== 'number' || !Number.isFinite(item.operatingHours)) {
+    return false;
+  }
+  return Math.round(item.operatingHours) >= resolveEquipmentServiceIntervalHours(item);
+}
+
+export function filterEquipmentByOverduePmHours<
+  T extends Pick<EquipmentRecord, 'category' | 'operatingHours' | 'serviceIntervalHours'>,
+>(equipment: readonly T[], overdueOnly: boolean): T[] {
+  if (!overdueOnly) return [...equipment];
+  return equipment.filter((item) => isEquipmentPmServiceOverdue(item));
+}
+
 export function evaluateServiceIntervalAlerts(
   locations: LocationRecord[],
   equipment: EquipmentRecord[],

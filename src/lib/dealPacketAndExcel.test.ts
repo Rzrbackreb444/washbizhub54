@@ -201,3 +201,166 @@ test('normalizeParsedDealPacket patches IRS tax return, card-processor deposits,
   assert.equal(packet.bovInputPatch.revenueVerification, 'utility_card_verified');
 });
 
+test('Riverdale Business-Only export purity: Excel, CSV, 4-Page BOV PDF, Consultant Dossier & GSE CRM invent ZERO numbers', async () => {
+  const { createBlankBovInputForAddress } = await import('../engines/bov-valuation-engine');
+  const { evaluateConsultantDossier, buildDealPopulatedLoiText, buildSbaBankPackageBriefText } =
+    await import('../engines/consultant-dossier-engine');
+  const { generateBovDossierPdfBytes } = await import('./bovPdfExport');
+  const { buildGseCrmParamsFromBov, buildGseCrmSummaryText } = await import('./gseCrmHandoff');
+  const { buildStoreThreeYearForecast, buildNinetyOneEightyThreeSixtyFivePlaybook } = await import(
+    './sharedBovSnapshot'
+  );
+
+  const riverdaleBizOnly = {
+    ...createBlankBovInputForAddress('160 W 144th St, Riverdale, IL 60827'),
+    underwritingMode: 'business_only' as const,
+    dealStructure: 'business_only' as const,
+    annualGrossRevenue: 232_000,
+    sellerReportedSde: 76_600,
+    sdeRentBasis: 'after_rent' as const,
+    annualRent: 60_000,
+    financialsConfirmed: true,
+    repairsAlreadyInPnl: true,
+  };
+
+  const result = evaluateBovValuation(riverdaleBizOnly, null);
+  assert.equal(result.valuationReady, true);
+  assert.equal(result.isExample, false);
+  assert.equal(result.waterPhysicsAudit, null);
+  assert.equal(result.waterAuditStatusLabel, 'Not provided — verification owed');
+  assert.equal(result.sideBySideComparison.businessAndBuilding.realEstateComponentValue, 0);
+  assert.equal(result.upsideSimulator.totalAnnualSdeLiftUsd, 0);
+  assert.equal(result.upsideSimulator.totalExitPriceLiftUsd, 0);
+
+  // Consultant Dossier must NOT invent TPD when water bills and machine count are blank
+  const dossier = evaluateConsultantDossier(riverdaleBizOnly, result, null);
+  assert.equal(dossier.stressTest.currentImpliedTpd, null);
+  assert.equal(dossier.stressTest.breakEvenTpd, null);
+  assert.equal(dossier.stressTest.tpdSafetyMarginPct, null);
+
+  // Excel Workbook: ZERO synthetic 12-month rows, ZERO invented equipment replacement costs
+  const wb = buildBovExcelWorkbook(riverdaleBizOnly, result, null, null);
+  const xlsxBuf = await wb.xlsx.writeBuffer();
+  const reloaded = new ExcelJS.Workbook();
+  await reloaded.xlsx.load(xlsxBuf);
+
+  const tab2Rows: string[] = [];
+  reloaded.getWorksheet('Monthly P&L & Recast SDE')?.eachRow((r) => {
+    tab2Rows.push(JSON.stringify(r.values));
+  });
+  const tab2Text = tab2Rows.join('\n');
+  assert.ok(tab2Text.includes('Not provided'), 'Tab 2 must state monthly P&L not provided');
+  assert.ok(!tab2Text.includes('"January"'), 'Tab 2 must NOT fabricate synthetic January row');
+  assert.ok(!tab2Text.includes('"December"'), 'Tab 2 must NOT fabricate synthetic December row');
+  assert.ok(!tab2Text.includes('429996') && !tab2Text.includes('123552'), 'Zero invented Riverdale figures');
+
+  const tab3Rows: string[] = [];
+  reloaded.getWorksheet('Equipment & Replacement Cost')?.eachRow((r) => {
+    tab3Rows.push(JSON.stringify(r.values));
+  });
+  const tab3Text = tab3Rows.join('\n');
+  assert.ok(tab3Text.includes('Not provided'), 'Tab 3 must state equipment quote not provided');
+  assert.ok(!tab3Text.includes('USR-W') && !tab3Text.includes('11500'), 'Tab 3 must NOT invent $11,500/machine replacement rows');
+
+  const tab4Rows: string[] = [];
+  reloaded.getWorksheet('10-API Market & Utility Audit')?.eachRow((r) => {
+    tab4Rows.push(JSON.stringify(r.values));
+  });
+  const tab4Text = tab4Rows.join('\n');
+  assert.ok(tab4Text.includes('Not provided'), 'Tab 4 must show Not provided for blank utility/water audit');
+
+  // Verify Consultant Tab 5 (when dossier is passed) shows Break-Even TPD Not provided
+  const wbWithDossier = buildBovExcelWorkbook(riverdaleBizOnly, result, null, null, dossier);
+  const xlsxDossierBuf = await wbWithDossier.xlsx.writeBuffer();
+  const reloadedDossier = new ExcelJS.Workbook();
+  await reloadedDossier.xlsx.load(xlsxDossierBuf);
+  const tab5Sheet = reloadedDossier.worksheets[4];
+  assert.ok(tab5Sheet, 'Tab 5 should exist when dossier is provided');
+  const tab5Rows: string[] = [];
+  tab5Sheet.eachRow((r) => {
+    tab5Rows.push(JSON.stringify(r.values));
+  });
+  const tab5Text = tab5Rows.join('\n');
+  assert.ok(tab5Text.includes('Not provided'), 'Tab 5 must show Break-Even TPD Not provided');
+
+  // CSV: synced exact valuation, mode, confidence, no invented building value
+  const csv = buildBovCsvContent(riverdaleBizOnly, result, null, null);
+  assert.ok(csv.includes('160 W 144th St'));
+  assert.ok(csv.includes('232000'));
+  assert.ok(csv.includes('76600'));
+  assert.ok(csv.includes('Not provided'));
+  assert.ok(!csv.includes('429996') && !csv.includes('750000') && !csv.includes('800000'));
+
+  // 4-Page BOV PDF: valid binary, synced numbers, zero invented figures
+  const pdfBytes = generateBovDossierPdfBytes(riverdaleBizOnly, result, null);
+  const pdfText = Buffer.from(pdfBytes).toString('latin1');
+  assert.ok(pdfText.startsWith('%PDF-1.4'));
+  assert.ok(pdfText.includes('Riverdale'));
+  assert.ok(pdfText.includes('Not provided'));
+  assert.ok(!pdfText.includes('429,996') && !pdfText.includes('123,552') && !pdfText.includes('750,000'));
+
+  // Shared Snapshot & GSE CRM Summary & LOI & SBA Brief: synced & zero invented lifts
+  const forecast = buildStoreThreeYearForecast(riverdaleBizOnly, result);
+  assert.equal(forecast.length, 3);
+  assert.ok(forecast[0].baseRevenue >= 232_000, '3-yr forecast anchored to entered $232k gross');
+  const playbook = buildNinetyOneEightyThreeSixtyFivePlaybook(riverdaleBizOnly, result);
+  assert.ok(
+    playbook.every((p) => p.estimatedEquityLift === 0),
+    'Zero invented playbook equity lifts when optional inputs are blank'
+  );
+
+  const crmParams = buildGseCrmParamsFromBov(riverdaleBizOnly, result);
+  assert.equal(crmParams.leaseYears, undefined, 'Unconfirmed lease must not be exported as 10-15 yrs');
+  const crmSummary = buildGseCrmSummaryText(crmParams);
+  assert.ok(crmSummary.includes('Lease Term: Not provided'));
+  assert.ok(crmSummary.includes('Water Audit: Not provided'));
+
+  const loi = buildDealPopulatedLoiText(riverdaleBizOnly, result, dossier);
+  assert.ok(loi.includes('Riverdale'));
+  const sbaBrief = buildSbaBankPackageBriefText(riverdaleBizOnly, result, dossier);
+  assert.ok(sbaBrief.includes('Riverdale'));
+});
+
+test('Riverdale Clean Exit ($1M min, no seller financing) excludes seller financing & separates Business + Building buckets across all exports', async () => {
+  const { createBlankBovInputForAddress } = await import('../engines/bov-valuation-engine');
+  const { evaluateConsultantDossier, buildSellerFinanceProposalText } = await import(
+    '../engines/consultant-dossier-engine'
+  );
+
+  const riverdaleCleanExit = {
+    ...createBlankBovInputForAddress('160 W 144th St, Riverdale, IL 60827'),
+    underwritingMode: 'business_and_building_clean_exit' as const,
+    dealStructure: 'business_and_real_estate' as const,
+    annualGrossRevenue: 232_000,
+    sellerReportedSde: 76_600,
+    sdeRentBasis: 'after_rent' as const,
+    annualRent: 60_000,
+    sellerMinimumPrice: 1_000_000,
+    noSellerFinancing: true,
+    financialsConfirmed: true,
+    repairsAlreadyInPnl: true,
+  };
+
+  const result = evaluateBovValuation(riverdaleCleanExit, null);
+  assert.equal(result.valuationReady, true);
+  assert.equal(result.underwritingMode, 'business_and_building_clean_exit');
+  assert.equal(result.realEstateValue, 0, 'Building value must stay 0 / Not provided until appraisal or NNN NOI entered');
+  assert.equal(result.waterPhysicsAudit, null);
+
+  const dossier = evaluateConsultantDossier(riverdaleCleanExit, result, null);
+  const sfStructure = dossier.structures.find((s) => s.id === 'seller_finance');
+  assert.ok(sfStructure && sfStructure.eligible === false, 'Seller financing must be marked ineligible when noSellerFinancing=true');
+  assert.notEqual(dossier.recommendedStructureId, 'seller_finance', 'Must never recommend seller financing on Clean Exit no-carryback deal');
+
+  const sfDoc = buildSellerFinanceProposalText(riverdaleCleanExit, result, dossier);
+  assert.ok(
+    sfDoc.includes('SELLER EXCLUDED SELLER FINANCING') && sfDoc.includes('No Seller Financing'),
+    'Seller finance doc must explicitly respect noSellerFinancing=true'
+  );
+
+  const csv = buildBovCsvContent(riverdaleCleanExit, result, null, null);
+  assert.ok(csv.includes('Business + Building'));
+  assert.ok(csv.includes('Building Not provided') || csv.includes('Not provided'));
+});
+
+

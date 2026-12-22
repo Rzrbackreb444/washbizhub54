@@ -230,19 +230,19 @@ function buildStandaloneHtmlDossier(
           <tr><th>Underwriting Line Item</th><th>Status / Notes</th><th class="num">Amount / Ratio</th></tr>
         </thead>
         <tbody>
-          <tr><td>Asking Price</td><td>${inputs.realEstateIncluded || pricing?.realEstateAmortizationActive ? 'Real Estate Included (25-yr SBA 7(a)/504 amort.)' : `Leased (${underwriting.totalLeaseHorizonYears} yrs incl. options)`}</td><td class="num">${fmtUsd(inputs.askingPrice)} (${underwriting.askingMultiple.toFixed(2)}x SDE${pricing ? ` · ${pricing.askingEbitdaMultiple.toFixed(2)}x EBITDA` : ''})</td></tr>
-          <tr><td>Seller Claimed Annual Gross</td><td>Includes ${fmtUsd(inputs.wdfMonthlyRevenue)}/mo WDF</td><td class="num">${fmtUsd(underwriting.claimedAnnualGross)}</td></tr>
-          <tr><td>Water-Bill Implied Annual Gross</td><td>${escapeHtml(underwriting.waterAuditVerdict.replace('_', ' '))} (${underwriting.revenueDiscrepancyPercent >= 0 ? '+' : ''}${underwriting.revenueDiscrepancyPercent}%)</td><td class="num">${fmtUsd(underwriting.waterImpliedAnnualGross)}</td></tr>
-          <tr><td>Rent-to-Revenue Ratio</td><td>${inputs.realEstateIncluded ? 'Owner-Occupied' : `${fmtUsd(inputs.monthlyBaseAndNnnRent)}/mo Base + NNN`}</td><td class="num">${underwriting.rentToRevenuePercent}%</td></tr>
-          <tr><td>Annual Utilities</td><td>${underwriting.utilityToRevenuePercent}% of gross</td><td class="num">${fmtUsd(underwriting.annualUtilities)}</td></tr>
-          <tr><td>Verified Annual SDE</td><td>${underwriting.sdeMarginPercent}% SDE margin</td><td class="num"><strong>${fmtUsd(underwriting.verifiedAnnualSde)}</strong></td></tr>
+          <tr><td>Asking Price</td><td>${inputs.realEstateIncluded || pricing?.realEstateAmortizationActive ? 'Real Estate Included (25-yr SBA 7(a)/504 amort.)' : `Leased (${underwriting.totalLeaseHorizonYears > 0 ? `${underwriting.totalLeaseHorizonYears} yrs incl. options` : 'Lease term Not provided'})`}</td><td class="num">${inputs.askingPrice > 0 ? `${fmtUsd(inputs.askingPrice)} (${underwriting.askingMultiple.toFixed(2)}x SDE${pricing ? ` · ${pricing.askingEbitdaMultiple.toFixed(2)}x EBITDA` : ''})` : 'Not provided'}</td></tr>
+          <tr><td>Seller Claimed Annual Gross</td><td>${inputs.wdfMonthlyRevenue > 0 ? `Includes ${fmtUsd(inputs.wdfMonthlyRevenue)}/mo WDF` : 'WDF revenue Not provided'}</td><td class="num">${underwriting.claimedAnnualGross > 0 ? fmtUsd(underwriting.claimedAnnualGross) : 'Not provided'}</td></tr>
+          <tr><td>Water-Bill Implied Annual Gross</td><td>${inputs.monthlyWaterBill + inputs.monthlySewerBill > 0 ? `${escapeHtml(underwriting.waterAuditVerdict.replace('_', ' '))} (${underwriting.revenueDiscrepancyPercent >= 0 ? '+' : ''}${underwriting.revenueDiscrepancyPercent}%)` : 'Not provided — verification owed'}</td><td class="num">${inputs.monthlyWaterBill + inputs.monthlySewerBill > 0 ? fmtUsd(underwriting.waterImpliedAnnualGross) : 'Not provided'}</td></tr>
+          <tr><td>Rent-to-Revenue Ratio</td><td>${inputs.realEstateIncluded ? 'Owner-Occupied' : inputs.monthlyBaseAndNnnRent > 0 ? `${fmtUsd(inputs.monthlyBaseAndNnnRent)}/mo Base + NNN` : 'Not provided'}</td><td class="num">${inputs.realEstateIncluded ? '0% (Owned RE)' : inputs.monthlyBaseAndNnnRent > 0 ? `${underwriting.rentToRevenuePercent}%` : 'Not provided'}</td></tr>
+          <tr><td>Annual Utilities</td><td>${underwriting.annualUtilities > 0 ? `${underwriting.utilityToRevenuePercent}% of gross` : 'Not provided'}</td><td class="num">${underwriting.annualUtilities > 0 ? fmtUsd(underwriting.annualUtilities) : 'Not provided'}</td></tr>
+          <tr><td>Verified Annual SDE</td><td>${underwriting.verifiedAnnualSde > 0 ? `${underwriting.sdeMarginPercent}% SDE margin` : 'Not provided'}</td><td class="num"><strong>${underwriting.verifiedAnnualSde > 0 ? fmtUsd(underwriting.verifiedAnnualSde) : 'Not provided'}</strong></td></tr>
           ${
-            pricing
+            pricing && underwriting.verifiedAnnualSde > 0
               ? `<tr><td>Est. Annual EBITDA</td><td>After ${fmtUsd(pricing.managerSalaryAnnual)}/yr manager salary · Active Mode: ${pricing.activeValuationMode.toUpperCase()}${pricing.autoEbitdaTriggered ? ' (Auto ≥$1M)' : ''}</td><td class="num"><strong>${fmtUsd(pricing.verifiedAnnualEbitda)}</strong> (${pricing.adjustedEbitdaMultiple.toFixed(2)}x)</td></tr>`
               : ''
           }
-          <tr><td>${inputs.realEstateIncluded || pricing?.realEstateAmortizationActive ? 'SBA 7(a) / 504 Blended DSCR (25-Yr)' : 'SBA 7(a) DSCR (10-Yr)'}</td><td>${escapeHtml(underwriting.dscrVerdict.toUpperCase())} · Year-1 Net ${fmtUsd(underwriting.year1NetCashFlow)}</td><td class="num"><strong>${underwriting.sba7aDscr.toFixed(2)}x</strong></td></tr>
-          <tr><td>CapEx Retool Risk</td><td>${inputs.washerCount}W / ${inputs.dryerCount}D · Avg ${inputs.avgEquipmentAgeYears} yrs</td><td class="num">${escapeHtml(underwriting.capexRetoolRisk.toUpperCase())} (${fmtUsd(underwriting.estimatedRetoolCost)})</td></tr>
+          <tr><td>${inputs.realEstateIncluded || pricing?.realEstateAmortizationActive ? 'SBA 7(a) / 504 Blended DSCR (25-Yr)' : 'SBA 7(a) DSCR (10-Yr)'}</td><td>${inputs.askingPrice > 0 && underwriting.verifiedAnnualSde > 0 ? `${escapeHtml(underwriting.dscrVerdict.toUpperCase())} · Year-1 Net ${fmtUsd(underwriting.year1NetCashFlow)}` : 'Requires asking price & verified SDE'}</td><td class="num"><strong>${inputs.askingPrice > 0 && underwriting.verifiedAnnualSde > 0 ? `${underwriting.sba7aDscr.toFixed(2)}x` : 'Not provided'}</strong></td></tr>
+          <tr><td>CapEx Retool Risk</td><td>${inputs.washerCount > 0 ? `${inputs.washerCount}W / ${inputs.dryerCount}D · Avg ${inputs.avgEquipmentAgeYears} yrs` : 'Machine count & age Not provided'}</td><td class="num">${inputs.washerCount > 0 ? `${escapeHtml(underwriting.capexRetoolRisk.toUpperCase())} (${fmtUsd(underwriting.estimatedRetoolCost)})` : 'Not provided'}</td></tr>
         </tbody>
       </table>
     </section>
@@ -328,13 +328,13 @@ function buildStandaloneHtmlDossier(
             </tr>
             <tr>
               <td><strong>Utility Reality Check (21% Norm)</strong></td>
-              <td>${escapeHtml(pricing.guardrails.utilityReality.badgeLabel)} — Implied ${fmtUsd(pricing.guardrails.utilityReality.impliedMonthlyGross)}/mo</td>
-              <td class="num"><strong>${pricing.guardrails.utilityReality.utilityToRevenuePercent.toFixed(1)}%</strong> (${fmtUsd(pricing.guardrails.utilityReality.monthlyUtilitiesTotal)}/mo)</td>
+              <td>${pricing.guardrails.utilityReality.monthlyUtilitiesTotal > 0 ? `${escapeHtml(pricing.guardrails.utilityReality.badgeLabel)} — Implied ${fmtUsd(pricing.guardrails.utilityReality.impliedMonthlyGross)}/mo` : 'Not provided — utility bills not entered'}</td>
+              <td class="num"><strong>${pricing.guardrails.utilityReality.monthlyUtilitiesTotal > 0 ? `${pricing.guardrails.utilityReality.utilityToRevenuePercent.toFixed(1)}% (${fmtUsd(pricing.guardrails.utilityReality.monthlyUtilitiesTotal)}/mo)` : 'Not provided'}</strong></td>
             </tr>
             <tr>
               <td><strong>SBA 10-Yr Lease-Horizon Hard Stop</strong></td>
               <td>${escapeHtml(pricing.guardrails.leaseHardStop.badgeLabel)}</td>
-              <td class="num"><strong>${pricing.guardrails.leaseHardStop.realEstateIncluded ? 'Owner-Occupied (25-Yr)' : `${pricing.guardrails.leaseHardStop.remainingLeaseYears} yrs`}</strong></td>
+              <td class="num"><strong>${pricing.guardrails.leaseHardStop.realEstateIncluded ? 'Owner-Occupied (25-Yr)' : pricing.guardrails.leaseHardStop.remainingLeaseYears > 0 ? `${pricing.guardrails.leaseHardStop.remainingLeaseYears} yrs` : 'Not provided'}</strong></td>
             </tr>
             <tr>
               <td><strong>True Cash to Close</strong></td>
@@ -343,13 +343,13 @@ function buildStandaloneHtmlDossier(
             </tr>
             <tr>
               <td><strong>Equipment FMV (${escapeHtml(pricing.equipmentValuation.brand.label)})</strong></td>
-              <td>${pricing.equipmentValuation.totalWashers}W / ${pricing.equipmentValuation.totalDryers}D · Avg ${pricing.equipmentValuation.averageAgeYears} yrs · ${escapeHtml(pricing.equipmentValuation.condition)} (${pricing.equipmentValuation.conditionMultiplier.toFixed(2)}x) · 5-Yr Retool ${fmtUsd(pricing.equipmentValuation.fiveYearRetoolCapexLiability)}</td>
-              <td class="num"><strong>${fmtUsd(pricing.equipmentValuation.depreciatedEquipmentFmv)}</strong></td>
+              <td>${inputs.washerCount > 0 ? `${pricing.equipmentValuation.totalWashers}W / ${pricing.equipmentValuation.totalDryers}D · Avg ${pricing.equipmentValuation.averageAgeYears} yrs · ${escapeHtml(pricing.equipmentValuation.condition)} (${pricing.equipmentValuation.conditionMultiplier.toFixed(2)}x) · 5-Yr Retool ${fmtUsd(pricing.equipmentValuation.fiveYearRetoolCapexLiability)}` : 'Machine count & age Not provided'}</td>
+              <td class="num"><strong>${inputs.washerCount > 0 ? fmtUsd(pricing.equipmentValuation.depreciatedEquipmentFmv) : 'Not provided'}</strong></td>
             </tr>
             <tr>
               <td><strong>Asset / Infrastructure Floor</strong></td>
-              <td>${pricing.assetFloorTriggered ? 'Active Turnaround Floor (Cash-Flow Val below Asset Floor)' : `FMV + ${fmtUsd(pricing.equipmentValuation.infrastructureBuildoutValue)} buildout (Strict No Double-Counting)`}</td>
-              <td class="num"><strong>${fmtUsd(pricing.equipmentValuation.assetFloorValue)}</strong></td>
+              <td>${inputs.washerCount > 0 ? (pricing.assetFloorTriggered ? 'Active Turnaround Floor (Cash-Flow Val below Asset Floor)' : `FMV + ${fmtUsd(pricing.equipmentValuation.infrastructureBuildoutValue)} buildout (Strict No Double-Counting)`) : 'Not provided — enter equipment schedule'}</td>
+              <td class="num"><strong>${inputs.washerCount > 0 ? fmtUsd(pricing.equipmentValuation.assetFloorValue) : 'Not provided'}</strong></td>
             </tr>
           </tbody>
         </table>

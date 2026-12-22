@@ -29,24 +29,6 @@ function fmtUsd(val: number): string {
   }).format(Math.round(val));
 }
 
-const SYNTHETIC_MONTH_NAMES = [
-  'January',
-  'February',
-  'March',
-  'April',
-  'May',
-  'June',
-  'July',
-  'August',
-  'September',
-  'October',
-  'November',
-  'December',
-] as const;
-
-const SEASONAL_WEIGHTS = [
-  0.085, 0.079, 0.084, 0.087, 0.082, 0.085, 0.084, 0.083, 0.085, 0.081, 0.081, 0.084,
-];
 
 function styleInstitutionalSheet(
   sheet: ExcelJS.Worksheet,
@@ -97,15 +79,29 @@ export function buildBovExcelWorkbook(
   wb.created = new Date();
 
   const generatedDate = new Date().toISOString().slice(0, 10);
-  const storeName = packet?.storeProfile.storeName || result.locationLabel;
+  const cm = result.canonicalMarket;
+  const exampleTag = result.isExample ? '[EXAMPLE — SAMPLE DATA] ' : '';
+  const storeName = `${exampleTag}${packet?.storeProfile.storeName || result.locationLabel}`;
   const address =
     enrichment?.formattedAddress || packet?.storeProfile.address || result.locationLabel;
+  const rivalsText =
+    cm.competitorsWithin1_5Miles !== null
+      ? `${cm.competitorsWithin1_5Miles} rivals (1.5 mi)`
+      : 'Rivals pending scan';
+  const sourcesText =
+    cm.totalProvidersChecked > 0
+      ? `${cm.liveProvidersCount} of ${cm.totalProvidersChecked} sources live (${cm.dataTimestampIso.slice(0, 10)})`
+      : `Baseline benchmark (${cm.dataTimestampIso.slice(0, 10)})`;
 
   // =========================================================================
   // TAB 1: Executive BOV Summary
   // =========================================================================
   const tab1Rows: Array<Array<string | number>> = [
-    ['WASHBIZHUB × GRAND STAGE EXITS — INSTITUTIONAL BOV & EXIT WORKBOOK'],
+    [
+      result.isExample
+        ? 'EXAMPLE STORE (SAMPLE DATA) — WASHBIZHUB × GRAND STAGE EXITS BOV WORKBOOK'
+        : 'WASHBIZHUB × GRAND STAGE EXITS — INSTITUTIONAL BOV & EXIT WORKBOOK',
+    ],
     [
       'Confidential Broker Opinion of Value & SBA 7(a) Underwriting Model',
       '',
@@ -120,17 +116,35 @@ export function buildBovExcelWorkbook(
     [
       'Store Name',
       storeName,
-      packet
-        ? `${packet.filesProcessed.length} Deal Packet file(s) audited`
-        : 'Direct Seller / Buyer Input',
+      result.isExample
+        ? 'EXAMPLE STORE — illustrative sample data only'
+        : packet
+          ? `${packet.filesProcessed.length} Deal Packet file(s) audited`
+          : 'Direct Seller / Buyer Input',
     ],
-    ['Address', address, `CLEANBI™ Grade ${result.cleanbiGrade} (${result.cleanbiScore}/100)`],
     [
-      'Deal Structure',
-      input.dealStructure === 'business_and_real_estate'
-        ? 'Business + Real Estate'
-        : 'Business Only (Leased)',
-      `Lease Term Band: ${input.leaseTermBand.replace('_', '–').replace('plus', '+')} yrs`,
+      'Address',
+      address,
+      `CLEANBI™ ${cm.cleanbiGrade} (${cm.cleanbiScore}/100) · ${rivalsText} · Band ${cm.multipleBandLabel} · ${sourcesText}`,
+    ],
+    [
+      'Underwriting Mode',
+      result.underwritingModeLabel,
+      `SDE Basis: ${result.sdeBreakdown.sdeRentBasis === 'before_rent' ? 'Before Rent (market rent recasted)' : 'After Rent'}${result.noSellerFinancing ? ' | No Seller Financing' : ''}${result.sellerMinimumPrice ? ` | Seller Min ${fmtUsd(result.sellerMinimumPrice)}` : ''}`,
+    ],
+    [
+      'Explainable Confidence',
+      `${result.explainableConfidence.scorePct}% (${result.explainableConfidence.tierLabel})`,
+      result.explainableConfidence.plainEnglishSummary,
+    ],
+    [
+      'Water-Bill Audit Status',
+      result.waterPhysicsAudit
+        ? `${result.waterPhysicsAudit.verifiedTurnsPerDay} TPD (${result.waterPhysicsAudit.variancePct >= 0 ? '+' : ''}${result.waterPhysicsAudit.variancePct}%)`
+        : result.waterAuditStatusLabel,
+      result.waterPhysicsAudit
+        ? `Implied ${fmtUsd(result.waterPhysicsAudit.impliedAnnualGrossUsd)}/yr from actual metered water bills`
+        : 'Zero implied turns or revenue calculated without actual metered bills',
     ],
     [
       'Annual Gross Revenue',
@@ -147,15 +161,25 @@ export function buildBovExcelWorkbook(
     [
       'Recast SDE (Bankable Cash Flow)',
       Math.round(result.sdeBreakdown.normalizedSde),
-      'After owner labor recast & 6% mandatory CapEx reserve',
+      'After market rent recast (if applicable), owner labor & maintenance reserve',
     ],
     [],
     ['HEADLINE VALUATION & SBA 7(a) METRICS', 'AMOUNT ($)', 'MULTIPLE / METRIC'],
+    ['Business Bucket (Operating SDE Value)', result.businessValueTarget, `${result.impliedMultiple.toFixed(2)}x Recast SDE (Band ${cm.multipleBandLabel})`],
+    [
+      'Building Bucket (Real Estate Value)',
+      result.realEstateValue > 0 ? result.realEstateValue : 'Not provided',
+      result.realEstateValue > 0
+        ? 'Separate from Business SDE — independent MAI appraisal & Phase I ESA required'
+        : result.underwritingMode === 'business_and_building_clean_exit'
+          ? 'Enter building NOI/cap rate or MAI appraised value'
+          : 'Leased Store ($0 Real Estate)',
+    ],
     ['Defensible As-Is Value (Target)', result.asIsTarget, `${result.impliedMultiple.toFixed(2)}x Recast SDE`],
     [
       'Defensible As-Is Range (Low – High)',
       `${fmtUsd(result.asIsLow)} – ${fmtUsd(result.asIsHigh)}`,
-      `±${result.confidenceSpreadPct}% confidence spread`,
+      `Band ${cm.multipleBandLabel} (±${result.confidenceSpreadPct}% spread)`,
     ],
     [
       'Exit-Optimized Target Value',
@@ -178,6 +202,26 @@ export function buildBovExcelWorkbook(
       result.buyerPoolReach.primaryUnlockNote,
     ],
   ];
+
+  if (result.sideBySideComparison) {
+    const sbs = result.sideBySideComparison;
+    tab1Rows.push(
+      [
+        'Structure Comparison: Business Only (After Market Rent)',
+        sbs.businessOnly.businessValueTarget,
+        `${sbs.businessOnly.impliedMultiple.toFixed(2)}x SDE · DSCR ${sbs.businessOnly.dscrAtTarget.toFixed(2)}x · ${sbs.businessOnly.leaseAssumptionLabel}`,
+      ],
+      [
+        'Structure Comparison: Business + Building (No Double-Count)',
+        sbs.businessAndBuilding.realEstateComponentValue > 0
+          ? sbs.businessAndBuilding.combinedTargetValue
+          : 'Building Not provided',
+        sbs.businessAndBuilding.realEstateComponentValue > 0
+          ? `Business ${fmtUsd(sbs.businessAndBuilding.businessComponentValue)} + RE ${fmtUsd(sbs.businessAndBuilding.realEstateComponentValue)} (${fmtUsd(sbs.businessAndBuilding.marketRentNoiAnnual)} NOI @ ${sbs.businessAndBuilding.capRatePct}% cap) · ${sbs.businessAndBuilding.appraisalCaveat}`
+          : `Business ${fmtUsd(sbs.businessAndBuilding.businessComponentValue)} + Building Not provided (enter NNN NOI or MAI appraisal)`,
+      ]
+    );
+  }
 
   if (packet?.equipmentSchedule.totalReplacementCost && packet.equipmentSchedule.totalReplacementCost > 0) {
     const replCost = Math.round(packet.equipmentSchedule.totalReplacementCost);
@@ -222,14 +266,18 @@ export function buildBovExcelWorkbook(
     [
       '24-Month Equipment CapEx Haircut',
       -result.equationAudit.capExHaircut,
-      `${result.fleetRemainingLifePct}% estimated remaining fleet life`,
+      result.estimatedMachineCount > 0
+        ? `${result.fleetRemainingLifePct}% estimated remaining fleet life (${result.estimatedMachineCount} machines)`
+        : 'Machine audit Not provided ($0 neutral)',
     ],
     [
       'Real Estate Valuation (V_RealEstate)',
-      result.equationAudit.realEstateValue,
+      result.equationAudit.realEstateValue > 0 ? result.equationAudit.realEstateValue : 'Not provided',
       result.realEstateValue > 0
         ? `NOI ${fmtUsd(result.equationAudit.realEstateNoiUsed)} @ ${result.equationAudit.realEstateCapRateUsed}% cap`
-        : 'Leased Store ($0 Real Estate)',
+        : result.underwritingMode === 'business_and_building_clean_exit'
+          ? 'Enter building NNN NOI or MAI appraisal'
+          : 'Leased Store ($0 Real Estate)',
     ]
   );
 
@@ -246,7 +294,19 @@ export function buildBovExcelWorkbook(
     }
   }
 
-  const tab1HeaderRows = [5, 13, eqHeaderRowIdx, recHeaderRowIdx];
+  const usedHeaderIdx = tab1Rows.length + 2;
+  tab1Rows.push([], ['1. WHAT WE USED (ENTERED INPUTS & SOURCES)', 'VALUE', 'SOURCE & DATE']);
+  for (const item of result.explainableConfidence.whatWeUsed) {
+    tab1Rows.push([item.label, item.value, `${item.source} (${item.date})`]);
+  }
+
+  const strongerHeaderIdx = tab1Rows.length + 2;
+  tab1Rows.push([], ['2. WHAT WOULD MAKE THIS STRONGER (RANKED BY CONFIDENCE IMPACT)', 'CONFIDENCE BOOST', 'PLAIN-ENGLISH REASON']);
+  for (const item of result.explainableConfidence.whatWouldMakeThisStronger) {
+    tab1Rows.push([item.label, `+${item.impactPct}%`, item.plainEnglishWhy]);
+  }
+
+  const tab1HeaderRows = [5, 16, eqHeaderRowIdx, recHeaderRowIdx, usedHeaderIdx, strongerHeaderIdx];
   if (packet?.discrepancies.length) {
     tab1HeaderRows.push(tab1Rows.length + 2);
     tab1Rows.push([], ['CROSS-DOCUMENT AUDIT FLAGS & DISCREPANCIES', 'SEVERITY / IMPACT', 'PLAIN-ENGLISH EXPLANATION']);
@@ -271,24 +331,26 @@ export function buildBovExcelWorkbook(
     [
       hasParsedRows
         ? `Source: Extracted from Deal Packet (${packet!.monthlyPnl.monthsReported} months reported${packet!.monthlyPnl.isPartialYear ? `; annualized ×${packet!.monthlyPnl.annualizationFactor.toFixed(3)}` : ''})`
-        : 'Source: Seasonalized 12-Month Projection from BOV Inputs',
+        : 'Source: Exact Entered Annual Inputs ONLY — Monthly P&L breakdown Not provided (zero months or line-item expenses invented)',
     ],
     [],
-    [
-      'Month',
-      'Gross Revenue',
-      'Payroll',
-      'Rent',
-      'Water',
-      'Electricity',
-      'Gas',
-      'Repairs',
-      'Insurance',
-      'Security & Internet',
-      'Other Exp.',
-      'Total Operating Exp.',
-      'Net Operating Cash Flow',
-    ],
+    hasParsedRows
+      ? [
+          'Month',
+          'Gross Revenue',
+          'Payroll',
+          'Rent',
+          'Water',
+          'Electricity',
+          'Gas',
+          'Repairs',
+          'Insurance',
+          'Security & Internet',
+          'Other Exp.',
+          'Total Operating Exp.',
+          'Net Operating Cash Flow',
+        ]
+      : ['ENTERED ANNUAL LINE ITEM', 'AMOUNT ($/YR)', 'VERIFICATION STATUS / NOTES'],
   ];
 
   if (hasParsedRows && packet) {
@@ -361,41 +423,35 @@ export function buildBovExcelWorkbook(
       ]);
     }
   } else {
-    const gross = input.annualGrossRevenue;
-    const rent = input.dealStructure === 'business_and_real_estate' ? 0 : input.annualRent;
-    const util = input.annualUtilities;
-    const payroll = input.attendantPayrollAnnual;
-    const otherTotal = Math.max(0, gross - input.sellerReportedSde - rent - util - payroll);
-
-    SYNTHETIC_MONTH_NAMES.forEach((month, idx) => {
-      const w = SEASONAL_WEIGHTS[idx];
-      const mRev = Math.round(gross * w);
-      const mPay = Math.round(payroll / 12);
-      const mRent = Math.round(rent / 12);
-      const mWater = Math.round(util * w * 0.3);
-      const mElec = Math.round(util * w * 0.35);
-      const mGas = Math.round(util * w * 0.35);
-      const mRepairs = Math.round(otherTotal * w * 0.35);
-      const mIns = Math.round(otherTotal * w * 0.25);
-      const mSecInt = Math.round(otherTotal * w * 0.2);
-      const mOther = Math.round(otherTotal * w * 0.2);
-      const mExp = mPay + mRent + mWater + mElec + mGas + mRepairs + mIns + mSecInt + mOther;
-      tab2Rows.push([
-        month,
-        mRev,
-        mPay,
-        mRent,
-        mWater,
-        mElec,
-        mGas,
-        mRepairs,
-        mIns,
-        mSecInt,
-        mOther,
-        mExp,
-        mRev - mExp,
-      ]);
-    });
+    const isOwnedRe = input.dealStructure === 'business_and_real_estate';
+    tab2Rows.push(
+      ['Annual Gross Revenue', Math.round(input.annualGrossRevenue), result.isExample ? 'EXAMPLE sample figure' : 'Entered by user / seller'],
+      [
+        'Annual Rent / Occupancy',
+        isOwnedRe ? 'Owner-Occupied (Separate Building Bucket)' : Math.round(input.annualRent),
+        isOwnedRe ? 'No double-counting with real estate' : `${result.rentToRevenuePct.toFixed(1)}% of gross`,
+      ],
+      [
+        'Annual Utilities (Water / Sewer / Gas / Electric)',
+        input.annualUtilities > 0 ? Math.round(input.annualUtilities) : 'Not provided',
+        input.annualUtilities > 0 ? `${result.utilityToRevenuePct.toFixed(1)}% of gross` : 'Optional — enter utility bills (+5% confidence)',
+      ],
+      [
+        'Attendant Payroll',
+        input.attendantPayrollAnnual > 0 ? Math.round(input.attendantPayrollAnnual) : 'Not provided',
+        input.attendantPayrollAnnual > 0 ? `${result.payrollToRevenuePct.toFixed(1)}% of gross` : 'Optional — enter payroll if attended',
+      ],
+      [
+        'Reported Seller Net / SDE',
+        Math.round(input.sellerReportedSde),
+        `Basis: ${result.sdeBreakdown.sdeRentBasis === 'before_rent' ? 'Before Rent (market rent recasted)' : 'After Rent'}`,
+      ],
+      [
+        'Monthly P&L Line-Item Breakdown',
+        'Not provided',
+        'Upload 12-month P&L / IRS tax returns (+10% confidence) — WashBizHub never invents synthetic monthly expenses',
+      ]
+    );
   }
 
   const recastHeaderIdx = tab2Rows.length + 2;
@@ -429,54 +485,63 @@ export function buildBovExcelWorkbook(
   // TAB 3: Equipment & Replacement Cost
   // =========================================================================
   const eq = packet?.equipmentSchedule;
+  const hasKnownMachines = Boolean(eq && eq.items.length > 0) || result.estimatedMachineCount > 0;
   const tab3Rows: Array<Array<string | number>> = [
-    ['EQUIPMENT FLEET SCHEDULE & NEW-BUILD REPLACEMENT COST AUDIT'],
+    ['EQUIPMENT FLEET SCHEDULE & REPLACEMENT COST AUDIT'],
     [
       'Vendor / Source',
-      eq?.vendor || 'Estimated from BOV Fleet Parameters',
+      eq?.vendor || (hasKnownMachines ? 'User-entered fleet parameters' : 'Not provided'),
       'Quote Date',
       eq?.estimateDate || generatedDate,
     ],
     [
       'Equipment Brand',
-      packet?.storeProfile.equipmentBrand || 'Commercial Laundry Fleet',
+      packet?.storeProfile.equipmentBrand || (hasKnownMachines ? 'Commercial Laundry Fleet' : 'Not provided'),
       'Fleet Age Band',
-      `${input.equipmentAgeBand.replace('_', '–').replace('plus', '+')} yrs (~${result.fleetRemainingLifePct}% remaining life)`,
+      hasKnownMachines
+        ? `${input.equipmentAgeBand.replace('_', '–').replace('plus', '+')} yrs (~${result.fleetRemainingLifePct}% remaining life)`
+        : 'Not provided',
     ],
     [
       'Total Machines',
-      packet?.storeProfile.totalMachines ?? result.estimatedMachineCount,
+      packet?.storeProfile.totalMachines ?? (result.estimatedMachineCount > 0 ? result.estimatedMachineCount : 'Not provided'),
       '200G+ High-Speed Mix',
-      `${Math.round(input.highSpeed200GMixPct)}%`,
+      hasKnownMachines ? `${Math.round(input.highSpeed200GMixPct)}%` : 'Not provided',
     ],
     [],
     ['REPLACEMENT COST ROLL-UP', 'AMOUNT ($)', 'NOTES'],
     [
       'Equipment & Fixtures Subtotal',
-      eq?.equipmentSubtotal ?? Math.round(result.estimatedMachineCount * 11_500),
-      eq?.equipmentSubtotal ? 'Extracted from equipment quote' : 'Estimated @ $11,500/machine',
+      eq?.equipmentSubtotal ?? 'Not provided',
+      eq?.equipmentSubtotal
+        ? 'Extracted from uploaded distributor equipment quote'
+        : 'Upload vendor equipment quote to populate replacement cost — never invented',
     ],
     [
       'Infrastructure / Construction Buildout',
-      eq?.constructionCost ?? Math.round(result.estimatedMachineCount * 4_500),
+      eq?.constructionCost ?? 'Not provided',
       eq?.constructionCost
-        ? 'Extracted from construction quote'
-        : 'Estimated plumbing, electrical, gas, bulkheads',
+        ? 'Extracted from uploaded construction quote'
+        : 'Not provided',
     ],
     [
       'Sales Tax',
-      eq?.salesTax ?? 0,
-      eq?.salesTax ? 'Per vendor quote' : 'Estimated separately',
+      eq?.salesTax ?? 'Not provided',
+      eq?.salesTax ? 'Per vendor quote' : 'Not provided',
     ],
     [
       'Total Turnkey Replacement Cost',
-      eq?.totalReplacementCost || Math.round(result.estimatedMachineCount * 16_000),
-      'Cost to build an equivalent new store from bare concrete today',
+      eq?.totalReplacementCost ?? 'Not provided',
+      eq?.totalReplacementCost
+        ? 'Extracted from uploaded vendor quote'
+        : 'Not provided — upload equipment quote to calculate new-build replacement cost',
     ],
     [
       '24-Month Buyer CapEx Haircut (Applied in BOV)',
       -result.retoolCapexDeduction,
-      `Based on ${result.fleetRemainingLifePct}% remaining fleet life`,
+      hasKnownMachines
+        ? `Based on ${result.fleetRemainingLifePct}% remaining fleet life`
+        : 'Neutral ($0) until machine age & serial plates are provided',
     ],
     [],
     ['ITEM CODE', 'EQUIPMENT / LINE ITEM DESCRIPTION', 'CATEGORY', 'QTY', 'UNIT COST ($)', 'TOTAL COST ($)'],
@@ -493,13 +558,24 @@ export function buildBovExcelWorkbook(
         item.totalCost,
       ]);
     }
+  } else if (result.estimatedMachineCount > 0) {
+    tab3Rows.push([
+      'ENTERED',
+      `User entered ${result.estimatedMachineCount} total machines (${input.equipmentAgeBand.replace('_', '–').replace('plus', '+')} yrs) — itemized distributor quote Not provided`,
+      'fleet_summary',
+      result.estimatedMachineCount,
+      'Not provided',
+      'Not provided',
+    ]);
   } else {
-    const estWashers = Math.round(result.estimatedMachineCount * 0.5);
-    const estDryers = Math.max(1, result.estimatedMachineCount - estWashers);
-    tab3Rows.push(
-      ['EST-W', 'Commercial Front-Load Washers (Estimated Fleet)', 'washer', estWashers, 12_500, estWashers * 12_500],
-      ['EST-D', 'Commercial Stack Gas Dryer Pockets (Estimated Fleet)', 'dryer', estDryers, 6_500, estDryers * 6_500]
-    );
+    tab3Rows.push([
+      'PENDING',
+      'Machine count, age & serial plates Not provided — enter in Optional Audit Boxes (+6% confidence)',
+      'pending',
+      'Not provided',
+      'Not provided',
+      'Not provided',
+    ]);
   }
 
   const ws3 = wb.addWorksheet(BOV_WORKBOOK_SHEET_NAMES[2]);
@@ -509,8 +585,17 @@ export function buildBovExcelWorkbook(
   // TAB 4: 10-API Market & Utility Audit
   // =========================================================================
   const tab4Rows: Array<Array<string | number>> = [
-    ['10-API SILENT MARKET, DEMOGRAPHIC & UTILITY AUDIT'],
-    ['Subject Address', address, 'CLEANBI™ Score', `${result.cleanbiGrade} (${result.cleanbiScore}/100)`],
+    [
+      result.isExample
+        ? 'EXAMPLE STORE — 10-API SILENT MARKET, DEMOGRAPHIC & UTILITY AUDIT'
+        : '10-API SILENT MARKET, DEMOGRAPHIC & UTILITY AUDIT',
+    ],
+    [
+      'Subject Address',
+      address,
+      'Canonical CLEANBI™',
+      `${cm.cleanbiGrade} (${cm.cleanbiScore}/100) · ${rivalsText} · Band ${cm.multipleBandLabel} · ${sourcesText}`,
+    ],
     [],
     ['INSTITUTIONAL INDEX', 'SCORE / VALUE', 'KEY TELEMETRY'],
     [
@@ -531,15 +616,17 @@ export function buildBovExcelWorkbook(
       'Utility & Solar Margin Factor (NREL/EIA + Google Solar)',
       enrichment ? `${enrichment.signals.utilitySolar.indexScore}/100` : result.utilityBenchmarkTier,
       enrichment
-        ? `${enrichment.signals.utilitySolar.electricCentsPerKwh.toFixed(1)}¢/kWh · Est. Solar Offset ${fmtUsd(enrichment.signals.utilitySolar.solarOffsetAnnualUsd ?? 0)}/yr · Store Utility Ratio ${result.utilityToRevenuePct.toFixed(1)}%`
-        : `Store Utility Ratio ${result.utilityToRevenuePct.toFixed(1)}% of gross (${result.utilityBenchmarkTier})`,
+        ? `${enrichment.signals.utilitySolar.electricCentsPerKwh.toFixed(1)}¢/kWh · Est. Solar Offset ${fmtUsd(enrichment.signals.utilitySolar.solarOffsetAnnualUsd ?? 0)}/yr · Store Utility Ratio ${input.annualUtilities > 0 ? `${result.utilityToRevenuePct.toFixed(1)}%` : 'Not provided'}`
+        : `Store Utility Ratio ${input.annualUtilities > 0 ? `${result.utilityToRevenuePct.toFixed(1)}% of gross` : 'Not provided'} (${result.utilityBenchmarkTier})`,
     ],
     [
       'Building & Lease Benchmark (Google Solar Footprint + Perplexity NNN Comps)',
       enrichment ? `${enrichment.signals.buildingLease.indexScore}/100` : 'Benchmarked',
       enrichment
-        ? `Benchmark NNN $${enrichment.signals.buildingLease.benchmarkRentPerSqFtAnnual}/sf · Store Rent Ratio ${result.rentToRevenuePct.toFixed(1)}%`
-        : `Store Rent Ratio ${result.rentToRevenuePct.toFixed(1)}% of gross`,
+        ? `Benchmark NNN $${enrichment.signals.buildingLease.benchmarkRentPerSqFtAnnual}/sf · ${result.underwritingMode === 'business_and_building_clean_exit' ? 'Owner-Occupied (Building Separate)' : `Store Rent Ratio ${result.rentToRevenuePct.toFixed(1)}%`}`
+        : result.underwritingMode === 'business_and_building_clean_exit'
+          ? 'Owner-Occupied (Building Separate)'
+          : `Store Rent Ratio ${result.rentToRevenuePct.toFixed(1)}% of gross`,
     ],
     [],
     ['PROVIDER', 'SIGNAL AUDITED', 'LIVE VALUE', 'STATUS'],
@@ -639,7 +726,7 @@ export function buildBovExcelWorkbook(
         sc.label,
         ...cells,
         sc.id === 'base'
-          ? `Max Drop to 1.00x: -${dossier.stressTest.maxRevenueDropBeforeCashCallPct}% | Break-Even TPD: ${dossier.stressTest.breakEvenTpd}`
+          ? `Max Drop to 1.00x: -${dossier.stressTest.maxRevenueDropBeforeCashCallPct}% | Break-Even TPD: ${dossier.stressTest.breakEvenTpd !== null ? dossier.stressTest.breakEvenTpd : 'Not provided'}`
           : '',
       ]);
     }
@@ -706,6 +793,11 @@ export function downloadBovExcelWorkbook(
   packet?: ParsedDealPacket | null,
   dossier?: ConsultantDossierResult | null
 ): string {
+  if (!result.valuationReady) {
+    throw new Error(
+      `Enter this store's required numbers before exporting Excel (${result.readiness.missingFields.join(', ')}).`
+    );
+  }
   const wb = buildBovExcelWorkbook(input, result, enrichment, packet, dossier);
   const slug = slugifyFilename(packet?.storeProfile.storeName || result.locationLabel);
   const filename = `washbizhub-bov-underwriting-${slug}.xlsx`;
@@ -744,21 +836,92 @@ export function buildBovCsvContent(
   enrichment?: BovEnrichmentResponse | null,
   packet?: ParsedDealPacket | null
 ): string {
+  const cm = result.canonicalMarket;
+  const rivalsText =
+    cm.competitorsWithin1_5Miles !== null
+      ? `${cm.competitorsWithin1_5Miles} rivals (1.5 mi)`
+      : 'Rivals pending scan';
+  const sourcesText =
+    cm.totalProvidersChecked > 0
+      ? `${cm.liveProvidersCount}/${cm.totalProvidersChecked} sources live (${cm.dataTimestampIso.slice(0, 10)})`
+      : `Baseline (${cm.dataTimestampIso.slice(0, 10)})`;
   const rows: Array<Array<string | number>> = [
     ['Section', 'Metric', 'Value', 'Notes'],
-    ['Summary', 'Store / Address', enrichment?.formattedAddress || result.locationLabel, `CLEANBI ${result.cleanbiGrade} (${result.cleanbiScore}/100)`],
+    ...(result.isExample
+      ? [['Status', 'Example Store Flag', 'EXAMPLE — SAMPLE DATA', result.exampleLabel ?? 'Illustrative sample store only']]
+      : []),
+    [
+      'Summary',
+      'Store / Address',
+      enrichment?.formattedAddress || result.locationLabel,
+      `CLEANBI ${cm.cleanbiGrade} (${cm.cleanbiScore}/100) | ${rivalsText} | Band ${cm.multipleBandLabel} | ${sourcesText}`,
+    ],
+    [
+      'Summary',
+      'Underwriting Mode',
+      result.underwritingModeLabel,
+      `${result.noSellerFinancing ? 'No Seller Financing | ' : ''}${result.sellerMinimumPrice ? `Seller Minimum ${fmtUsd(result.sellerMinimumPrice)}` : 'Standard Terms'}`,
+    ],
+    [
+      'Confidence',
+      'Explainable Confidence Score',
+      `${result.explainableConfidence.scorePct}% (${result.explainableConfidence.tierLabel})`,
+      result.explainableConfidence.plainEnglishSummary,
+    ],
+    [
+      'Water Audit',
+      'Metered Water-Bill Audit',
+      result.waterPhysicsAudit ? `${result.waterPhysicsAudit.verifiedTurnsPerDay} TPD` : result.waterAuditStatusLabel,
+      result.waterPhysicsAudit
+        ? `Implied ${fmtUsd(result.waterPhysicsAudit.impliedAnnualGrossUsd)}/yr (${result.waterPhysicsAudit.variancePct}% variance)`
+        : 'No metered water bills entered — zero implied turns or revenue calculated',
+    ],
     ['Summary', 'Annual Gross Revenue', Math.round(input.annualGrossRevenue), packet?.monthlyPnl.isPartialYear ? `Annualized from ${packet.monthlyPnl.monthsReported} mos` : '12-month run-rate'],
-    ['Summary', 'Reported Seller Net / SDE', Math.round(input.sellerReportedSde), 'Pre-recast'],
-    ['Summary', 'Recast SDE', Math.round(result.sdeBreakdown.normalizedSde), 'After owner labor & 6% CapEx reserve'],
-    ['Valuation', 'Defensible As-Is Target', result.asIsTarget, `${result.impliedMultiple.toFixed(2)}x Recast SDE`],
-    ['Valuation', 'As-Is Range Low', result.asIsLow, `±${result.confidenceSpreadPct}% spread`],
-    ['Valuation', 'As-Is Range High', result.asIsHigh, `±${result.confidenceSpreadPct}% spread`],
-    ['Valuation', 'Exit-Optimized Target', result.exitOptimizedTarget, `+${fmtUsd(result.totalEquityUplift)} uplift`],
+    ['Summary', 'Reported Seller Net / SDE', Math.round(input.sellerReportedSde), `SDE basis: ${result.sdeBreakdown.sdeRentBasis}`],
+    ['Summary', 'Recast SDE', Math.round(result.sdeBreakdown.normalizedSde), 'After market rent recast (if applicable), owner labor & maintenance reserve'],
+    ['Valuation', 'Business Bucket (Operating)', result.businessValueTarget, `${result.impliedMultiple.toFixed(2)}x Recast SDE (Band ${cm.multipleBandLabel})`],
+    ['Valuation', 'Building Bucket (Real Estate)', result.realEstateValue > 0 ? result.realEstateValue : 'Not provided', result.realEstateValue > 0 ? 'Separate RE bucket — MAI appraisal & Phase I required' : 'Not included / leased'],
+    ['Valuation', 'Defensible As-Is Target', result.asIsTarget, `${result.impliedMultiple.toFixed(2)}x Recast SDE (Band ${cm.multipleBandLabel})`],
+    ['Valuation', 'As-Is Range Low', result.asIsLow, `Band ${cm.multipleBandLabel}`],
+    ['Valuation', 'As-Is Range High', result.asIsHigh, `Band ${cm.multipleBandLabel}`],
+    ['Valuation', 'Exit-Optimized Target', result.exitOptimizedTarget, `+${fmtUsd(result.totalEquityUplift)} capped uplift`],
+    ...(result.sideBySideComparison
+      ? [
+          [
+            'Structure Comparison',
+            'Business Only (Leased)',
+            result.sideBySideComparison.businessOnly.businessValueTarget,
+            `${result.sideBySideComparison.businessOnly.impliedMultiple.toFixed(2)}x SDE | DSCR ${result.sideBySideComparison.businessOnly.dscrAtTarget.toFixed(2)}x`,
+          ],
+          [
+            'Structure Comparison',
+            'Business + Building (No Double-Count)',
+            result.sideBySideComparison.businessAndBuilding.realEstateComponentValue > 0
+              ? result.sideBySideComparison.businessAndBuilding.combinedTargetValue
+              : 'Building Not provided',
+            result.sideBySideComparison.businessAndBuilding.realEstateComponentValue > 0
+              ? `Business ${fmtUsd(result.sideBySideComparison.businessAndBuilding.businessComponentValue)} + RE ${fmtUsd(result.sideBySideComparison.businessAndBuilding.realEstateComponentValue)} | ${result.sideBySideComparison.businessAndBuilding.appraisalCaveat}`
+              : `Business ${fmtUsd(result.sideBySideComparison.businessAndBuilding.businessComponentValue)} + Building Not provided (enter NNN NOI or MAI appraisal)`,
+          ],
+        ]
+      : []),
     ['SBA 7(a)', 'Max Supportable Loan (1.25x DSCR)', result.maxSbaSupportableLoan, `${result.sbaTermYears} yrs @ ${result.sbaRatePct}%`],
     ['SBA 7(a)', 'Max Purchase Price (90% LTV)', result.maxSbaSupportablePurchasePrice, result.sbaBankabilityStatus],
     ['Ratios', 'Rent / Gross %', `${result.rentToRevenuePct.toFixed(1)}%`, 'Doctrine target <= 20%'],
-    ['Ratios', 'Utilities / Gross %', `${result.utilityToRevenuePct.toFixed(1)}%`, 'Doctrine band 14%-25%'],
-    ['Ratios', 'Payroll / Gross %', `${result.payrollToRevenuePct.toFixed(1)}%`, 'Attendant coverage'],
+    ['Ratios', 'Utilities / Gross %', input.annualUtilities > 0 ? `${result.utilityToRevenuePct.toFixed(1)}%` : 'Not provided', 'Doctrine band 14%-25%'],
+    ['Ratios', 'Payroll / Gross %', input.attendantPayrollAnnual > 0 ? `${result.payrollToRevenuePct.toFixed(1)}%` : 'Not provided', 'Attendant coverage'],
+    ...result.explainableConfidence.whatWeUsed.map((u) => [
+      '1. What We Used',
+      u.label,
+      u.value,
+      `${u.source} (${u.date})`,
+    ]),
+    ...result.explainableConfidence.whatWouldMakeThisStronger.map((m) => [
+      '2. What Would Make This Stronger',
+      m.label,
+      `+${m.impactPct}% confidence`,
+      m.plainEnglishWhy,
+    ]),
   ];
 
   if (packet?.equipmentSchedule.totalReplacementCost) {
@@ -801,6 +964,11 @@ export function downloadBovCsv(
   enrichment?: BovEnrichmentResponse | null,
   packet?: ParsedDealPacket | null
 ): string {
+  if (!result.valuationReady) {
+    throw new Error(
+      `Enter this store's required numbers before exporting CSV (${result.readiness.missingFields.join(', ')}).`
+    );
+  }
   const csv = buildBovCsvContent(input, result, enrichment, packet);
   const slug = slugifyFilename(packet?.storeProfile.storeName || result.locationLabel);
   const filename = `washbizhub-bov-summary-${slug}.csv`;

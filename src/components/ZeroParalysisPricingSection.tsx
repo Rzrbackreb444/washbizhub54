@@ -4,7 +4,6 @@ import {
   Check,
   Sparkles,
   Wrench,
-  ShieldCheck,
 } from 'lucide-react';
 import { PRICING_TIERS, type PricingTierId } from '../config/pricing';
 
@@ -267,58 +266,49 @@ export default function ZeroParalysisPricingSection({
         })}
       </div>
 
-      {/* Dedicated Standalone Tech Pass Callout Strip */}
+      {/* Visually Subordinated Standalone Tech Pass Strip (below 3-tier pricing grid) */}
       <div
         data-testid="standalone-tech-pass-strip"
-        className="rounded-lg bg-gradient-to-r from-[#0A1628] via-[#122642] to-[#0A1628] border border-[#C8A661]/45 p-5 sm:p-6 text-white shadow-md"
+        className="rounded-lg bg-slate-50 border border-slate-200 px-4 py-3.5 sm:px-5 sm:py-4 text-slate-700"
       >
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div className="space-y-1.5 max-w-3xl">
-            <div className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#C8A661]">
-              <Wrench className="w-4 h-4" aria-hidden="true" />
-              <span>Standalone Tech Pass · Service Guy AI Pro</span>
-              <span className="px-2 py-0.5 rounded bg-[#2BB3A3]/20 text-[#5EEAD4] text-[10px]">
-                100% Upgrade Credit Toward Operator Pro
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+          <div className="space-y-1 max-w-3xl">
+            <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-[#0A1628]">
+              <Wrench className="w-3.5 h-3.5 text-slate-500 shrink-0" aria-hidden="true" />
+              <span>
+                Need machine diagnostics only?{' '}
+                <strong className="font-bold">Service Guy AI Pro</strong> is{' '}
+                <strong className="font-mono tabular-nums">
+                  {isAnnual ? '$39/mo' : '$49/mo'}
+                </strong>{' '}
+                standalone
+              </span>
+              <span className="text-[11px] font-medium text-[#0F766E]">
+                · 100% upgrade credit toward Operator Pro
               </span>
             </div>
-            <p className="text-sm sm:text-base text-slate-100 leading-relaxed">
-              <strong className="text-white">
-                Just need machine diagnostics &amp; repair workflows?
-              </strong>{' '}
-              Get <strong className="text-[#C8A661]">Service Guy AI Pro</strong> standalone for{' '}
-              <strong className="font-mono text-white">
-                {isAnnual ? '$39/mo' : '$49/mo'}
-              </strong>{' '}
-              ({isAnnual ? '$468 billed annually · save 20%' : '$39/mo billed annually'}) — includes
-              unlimited error-code lookups, Gemini Vision photo diagnosis, voice symptom triage,
-              predictive fleet health, and branded repair quotes/invoices (with 100% upgrade credit
-              toward Operator Pro).
-            </p>
-            <div className="flex flex-wrap items-center gap-3 pt-1 text-[11px] text-slate-300">
-              <span className="inline-flex items-center gap-1">
-                <ShieldCheck className="w-3.5 h-3.5 text-[#2BB3A3]" aria-hidden="true" />
-                All OEM &amp; distributor parts links stay 100% free on every plan
-              </span>
+            <p className="text-xs text-slate-500 leading-relaxed">
+              Includes unlimited fault-code triage, photo OCR, predictive fleet health, and repair
+              quotes ({isAnnual ? '$468/yr billed annually' : '$39/mo billed annually'}). All OEM
+              parts links stay free.{' '}
               <button
                 type="button"
                 onClick={() => setCadence(isAnnual ? 'monthly' : 'annual')}
-                className="underline text-[#C8A661] hover:text-white font-semibold"
+                className="underline text-slate-600 hover:text-[#0A1628] font-medium cursor-pointer"
               >
-                Switch to {isAnnual ? 'monthly ($49/mo)' : 'annual ($39/mo · save 20%)'}
+                Switch to {isAnnual ? 'monthly ($49/mo)' : 'annual ($39/mo)'}
               </button>
-            </div>
+            </p>
           </div>
 
-          <div className="shrink-0 flex flex-col sm:flex-row lg:flex-col items-stretch gap-2">
-            <button
-              type="button"
-              onClick={() => onSelectTier(serviceGuyTier.id)}
-              className="min-h-[46px] px-5 py-2.5 rounded-md bg-[#C8A661] hover:bg-[#b8954d] text-[#0A1628] text-sm font-bold inline-flex items-center justify-center gap-2 whitespace-nowrap transition-colors"
-            >
-              <span>{serviceGuyTier.ctaLabel}</span>
-              <ArrowRight className="w-4 h-4" aria-hidden="true" />
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={() => onSelectTier(serviceGuyTier.id)}
+            className="shrink-0 min-h-[38px] px-4 py-2 rounded-md border border-slate-300 bg-white hover:border-[#0A1628] text-[#0A1628] text-xs font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer"
+          >
+            <span>{serviceGuyTier.ctaLabel}</span>
+            <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+          </button>
         </div>
       </div>
     </div>

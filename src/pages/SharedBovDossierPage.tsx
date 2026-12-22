@@ -41,6 +41,7 @@ import {
   type SharedBovForecastYear,
   type SharedBovSnapshot,
 } from '../lib/sharedBovSnapshot';
+import { isKnownExampleAddress } from '../engines/bov-valuation-engine';
 
 export interface SharedBovDossierPageProps {
   token: string;
@@ -324,6 +325,10 @@ export default function SharedBovDossierPage({
   const isOwnedRe = snapshot.dealStructure === 'business_and_real_estate' || snapshot.annualRent <= 0;
   const effectiveRentPct = isOwnedRe ? 0 : snapshot.rentToRevenuePct;
 
+  const isExampleSnapshot =
+    snapshot.locationLabel.toUpperCase().includes('[EXAMPLE]') ||
+    isKnownExampleAddress(snapshot.locationLabel.replace(/^\[EXAMPLE\]\s*/i, ''));
+
   return (
     <div
       data-testid="shared-bov-dossier-page"
@@ -380,6 +385,28 @@ export default function SharedBovDossierPage({
       </header>
 
       <main className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-8 space-y-6">
+        {isExampleSnapshot && (
+          <div
+            data-testid="shared-bov-example-banner"
+            className="rounded-xl border-2 border-amber-400 bg-amber-50 px-4 py-3 text-xs text-amber-950 flex flex-wrap items-center justify-between gap-2"
+          >
+            <div className="flex items-center gap-2">
+              <span className="px-2 py-0.5 rounded bg-amber-400 text-[#0A1628] font-mono text-[10px] font-extrabold uppercase tracking-wider">
+                EXAMPLE STORE
+              </span>
+              <span className="font-semibold">
+                Illustrative sample valuation data only — not a verified valuation for a real operating store.
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => onNavigate('/laundromat-valuation-calculator')}
+              className="text-xs font-extrabold underline text-[#0A1628] cursor-pointer"
+            >
+              Value a real store →
+            </button>
+          </div>
+        )}
         {/* 1. HERO VALUATION & RED-TO-GREEN PRICE GAUGE */}
         <section
           aria-label="Broker Opinion of Value Executive Summary"
@@ -388,7 +415,9 @@ export default function SharedBovDossierPage({
           <div className="px-6 py-5 border-b border-slate-800 flex flex-wrap items-start justify-between gap-4">
             <div className="space-y-1 min-w-0">
               <div className="text-[11px] font-bold uppercase tracking-wider text-[#C8A661]">
-                Confidential Broker Opinion of Value · Prepared for Partners, CPAs &amp; SBA Lenders
+                {isExampleSnapshot
+                  ? 'EXAMPLE STORE · ILLUSTRATIVE BROKER OPINION OF VALUE'
+                  : 'Confidential Broker Opinion of Value · Prepared for Partners, CPAs & SBA Lenders'}
               </div>
               <h1
                 data-testid="shared-bov-location"

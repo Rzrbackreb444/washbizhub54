@@ -12,8 +12,10 @@ import {
   calculateStorePerformanceTrend,
   classifyLocationPerformanceTier,
   evaluateServiceIntervalAlerts,
+  filterEquipmentByOverduePmHours,
   formatPortfolioTooltipCurrency,
   formatSignedPortfolioCurrency,
+  isEquipmentPmServiceOverdue,
   resolveEquipmentServiceIntervalHours,
   scoreToPortfolioCleanbiGrade,
 } from './portfolio-analytics';
@@ -787,6 +789,69 @@ test('evaluateServiceIntervalAlerts flags approaching, overdue, and critical ope
   assert.ok(decoded.includes('Washer 07'));
 });
 
+test('isEquipmentPmServiceOverdue and filterEquipmentByOverduePmHours isolate machines meeting or exceeding PM hour intervals', () => {
+  const fleet: EquipmentRecord[] = [
+    {
+      id: 'eq-under',
+      locationId: 'loc-1',
+      label: 'Washer 01',
+      category: 'Washer',
+      capacity: '40 lb',
+      status: 'operational',
+      vendPrice: 5.5,
+      operatingHours: 1499,
+      serviceIntervalHours: 1500,
+      createdAt: '2026-11-01T00:00:00.000Z',
+    },
+    {
+      id: 'eq-boundary',
+      locationId: 'loc-1',
+      label: 'Dryer 02',
+      category: 'Dryer',
+      capacity: '45 lb',
+      status: 'operational',
+      vendPrice: 2.5,
+      operatingHours: 1000, // exact default Dryer interval (1000h)
+      createdAt: '2026-11-01T00:00:00.000Z',
+    },
+    {
+      id: 'eq-over',
+      locationId: 'loc-2',
+      label: 'Washer 03',
+      category: 'Washer',
+      capacity: '60 lb',
+      status: 'service_due',
+      vendPrice: 7.5,
+      operatingHours: 1850,
+      serviceIntervalHours: 1500,
+      createdAt: '2026-11-01T00:00:00.000Z',
+    },
+    {
+      id: 'eq-unmetered',
+      locationId: 'loc-2',
+      label: 'Changer 01',
+      category: 'Changer',
+      capacity: 'Dual Hopper',
+      status: 'service_due',
+      vendPrice: 0,
+      createdAt: '2026-11-01T00:00:00.000Z',
+    },
+  ];
 
+  assert.equal(isEquipmentPmServiceOverdue(fleet[0]), false);
+  assert.equal(isEquipmentPmServiceOverdue(fleet[1]), true);
+  assert.equal(isEquipmentPmServiceOverdue(fleet[2]), true);
+  assert.equal(isEquipmentPmServiceOverdue(fleet[3]), false);
 
+  // When toggle is off, return full list unchanged
+  assert.deepEqual(
+    filterEquipmentByOverduePmHours(fleet, false).map((item) => item.id),
+    ['eq-under', 'eq-boundary', 'eq-over', 'eq-unmetered']
+  );
 
+  // When toggle is on, return only machines at or above PM service hour interval
+  assert.deepEqual(
+    filterEquipmentByOverduePmHours(fleet, true).map((item) => item.id),
+    ['eq-boundary', 'eq-over']
+  );
+});

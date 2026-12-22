@@ -23,6 +23,10 @@ import {
 } from '../src/config/blog-seed.ts';
 import type { FundingInquiryInput } from '../shared/schemas/fundingInquiry.ts';
 import type { BrokerDealReviewInput } from '../shared/schemas/brokerDealReview.ts';
+import {
+  NATIVE_BUYER_FINANCING_LABELS,
+  type NativeBuyerIntakeInput,
+} from '../shared/schemas/nativeBuyerIntake.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -593,6 +597,114 @@ export async function recordFundingInquiryInFirestore(params: {
       })
     );
   }
+
+  const result = await commitFirestoreWrites(writes);
+  return { ...result, docId };
+}
+
+const US_STATE_ABBREVS = new Set([
+  'AL', 'AK', 'AZ', 'AR', 'CA', 'CO', 'CT', 'DE', 'FL', 'GA',
+  'HI', 'ID', 'IL', 'IN', 'IA', 'KS', 'KY', 'LA', 'ME', 'MD',
+  'MA', 'MI', 'MN', 'MS', 'MO', 'MT', 'NE', 'NV', 'NH', 'NJ',
+  'NM', 'NY', 'NC', 'ND', 'OH', 'OK', 'OR', 'PA', 'RI', 'SC',
+  'SD', 'TN', 'TX', 'UT', 'VT', 'VA', 'WA', 'WV', 'WI', 'WY', 'DC',
+]);
+
+function extractTargetStateCodes(market: string): string[] {
+  const matches = market.toUpperCase().match(/\b[A-Z]{2}\b/g) ?? [];
+  const valid = Array.from(new Set(matches.filter((code) => US_STATE_ABBREVS.has(code)))).slice(
+    0,
+    15
+  );
+  return valid.length > 0 ? valid : ['US'];
+}
+
+/**
+ * Persists a validated POST /api/intake/buyer mandate into existing Firestore `buyer_mandates/{id}`
+ * with status "new" and server REQUEST_TIME timestamps, strictly matching isValidBuyerMandate.
+ */
+export async function recordNativeBuyerIntakeInFirestore(params: {
+  inquiryId: string;
+  inquiry: NativeBuyerIntakeInput;
+}): Promise<{ ok: boolean; docId: string; error?: string }> {
+  const db = getDbBase();
+  const docId = sanitizeDocId('byr', params.inquiryId.replace(/^byr-/, ''));
+  if (!db) {
+    return { ok: false, docId, error: 'Firebase applet config missing.' };
+  }
+
+  const budget = Math.min(100_000_000, Math.max(1, Math.round(params.inquiry.targetBudget)));
+  const minPrice = Math.max(0, Math.round(budget * 0.6));
+  const targetStates = extractTargetStateCodes(params.inquiry.targetMarket);
+  const financingMap: Record<
+    NativeBuyerIntakeInput['financingType'],
+    { types: string[]; plan: string }
+  > = {
+    sba_7a: { types: ['sba_7a'], plan: 'SBA loan' },
+    cash: { types: ['all_cash'], plan: 'Cash purchase' },
+    seller_finance: { types: ['seller_financing'], plan: 'Seller financing preferred' },
+    equipment_combo: { types: ['sba_7a', 'equipment_financing'], plan: 'Conventional / bank loan' },
+  };
+  const fin = financingMap[params.inquiry.financingType];
+  const financingLabel = NATIVE_BUYER_FINANCING_LABELS[params.inquiry.financingType];
+  const sourceTag = params.inquiry.sourceRoute || '/buyer-intake';
+  const combinedNotes = [
+    `[Source: ${sourceTag} | Financing: ${financingLabel} | NDA Ack: Confirmed]`,
+    params.inquiry.notes?.trim() || '',
+  ]
+    .filter(Boolean)
+    .join('\n')
+    .slice(0, 2000);
+
+  const mandateFields: Record<string, unknown> = {
+    id: { stringValue: docId },
+    workspaceScope: { stringValue: 'broker_admin' },
+    ownerUid: { stringValue: '' },
+    buyerName: { stringValue: params.inquiry.fullName.trim().slice(0, 120) },
+    buyerEmail: { stringValue: params.inquiry.email.trim().toLowerCase().slice(0, 160) },
+    buyerPhone: { stringValue: params.inquiry.phone.trim().slice(0, 40) },
+    archetypes: { arrayValue: { values: [{ stringValue: 'modernized_high_spin' }] } },
+    minPrice: { doubleValue: minPrice },
+    maxPrice: { doubleValue: budget },
+    minMachines: { integerValue: '0' },
+    minAnnualSde: { doubleValue: 0 },
+    realEstatePref: { stringValue: 'either' },
+    targetStates: {
+      arrayValue: {
+        values: targetStates.map((st) => ({ stringValue: st })),
+      },
+    },
+    targetMetros: { stringValue: params.inquiry.targetMarket.trim().slice(0, 200) },
+    corridorType: { stringValue: 'any' },
+    primaryGoal: { stringValue: 'semi_absentee_cashflow' },
+    financingTypes: {
+      arrayValue: {
+        values: fin.types.map((ft) => ({ stringValue: ft })),
+      },
+    },
+    liquidCapital: { doubleValue: Math.round(budget * 0.25) },
+    timeline: { stringValue: '1_3_months' },
+    preApproved: { booleanValue: false },
+    customNotes: { stringValue: combinedNotes },
+    source: { stringValue: 'grand_stage_exits_buy_portal' },
+    targetCityArea: { stringValue: params.inquiry.targetMarket.trim().slice(0, 180) },
+    financingPlan: { stringValue: fin.plan },
+    status: { stringValue: 'new' },
+    teaserCount: { integerValue: '0' },
+  };
+
+  const writes: unknown[] = [
+    {
+      update: {
+        name: `${db.dbPath}/documents/buyer_mandates/${docId}`,
+        fields: mandateFields,
+      },
+      updateTransforms: [
+        { fieldPath: 'createdAt', setToServerValue: 'REQUEST_TIME' },
+        { fieldPath: 'updatedAt', setToServerValue: 'REQUEST_TIME' },
+      ],
+    },
+  ];
 
   const result = await commitFirestoreWrites(writes);
   return { ...result, docId };

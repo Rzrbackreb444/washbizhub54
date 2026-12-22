@@ -153,8 +153,8 @@ export function TopHeroKpiStrip({
       className="rounded-xl bg-[#0A1628] border border-slate-800 p-4 sm:p-5 text-white space-y-4"
     >
       {/* Top Bar: Active Property + Admin Perspective Switcher + Actions */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-3 border-b border-slate-800/90">
-        <div className="min-w-0">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-3 border-b border-slate-800/90">
+        <div className="flex-1 min-w-0">
           <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono uppercase tracking-wider text-[#C8A661]">
             <span className="font-bold">Underwriting Command Deck</span>
             <span aria-hidden="true" className="text-slate-600">
@@ -336,7 +336,7 @@ export function TopHeroKpiStrip({
               />
             ) : (
               <span className="font-mono font-bold tabular-nums text-slate-200">
-                {fmtUsd(snapshot.askingPrice)}
+                {snapshot.askingPrice > 0 ? fmtUsd(snapshot.askingPrice) : 'Not provided'}
               </span>
             )}
           </div>

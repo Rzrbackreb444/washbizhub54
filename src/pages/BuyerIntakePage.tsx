@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import Header from '../components/Header';
 import GlobalPublicFooter from '../components/GlobalPublicFooter';
+import BuyerIntakeForm from '../components/BuyerIntakeForm';
 import {
   BEST_CONTACT_OPTIONS,
   BUYER_EXPERIENCE_OPTIONS,
@@ -276,7 +277,12 @@ export default function BuyerIntakePage({
       </section>
 
       <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-8 sm:py-10">
-        {confirmation ? (
+        {typeof window !== 'undefined' &&
+        window.location.pathname.toLowerCase().startsWith('/buyer-intake') ? (
+          <div className="max-w-3xl mx-auto">
+            <BuyerIntakeForm sourceRoute="/buyer-intake" />
+          </div>
+        ) : confirmation ? (
           <div className="max-w-3xl mx-auto rounded-xl bg-white border border-slate-200 shadow-sm overflow-hidden">
             <div className="bg-[#0A1628] px-6 py-5 border-b-2 border-[#C8A661] flex items-center gap-3">
               <CheckCircle2 className="w-6 h-6 text-emerald-400 shrink-0" aria-hidden="true" />

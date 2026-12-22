@@ -158,8 +158,8 @@ export function buildStoreThreeYearForecast(
       : 0.32;
   const maxRevenueLiftRatio =
     baselineGross > 0 && result.upsideSimulator.totalAnnualSdeLiftUsd > 0
-      ? clampNum((result.upsideSimulator.totalAnnualSdeLiftUsd / 0.72) / baselineGross, 0.06, 0.35)
-      : 0.1;
+      ? clampNum((result.upsideSimulator.totalAnnualSdeLiftUsd / 0.72) / baselineGross, 0.02, 0.35)
+      : 0;
 
   const currentYear = new Date().getFullYear();
   const ramps = [0.45, 0.85, 1.0] as const;
@@ -226,33 +226,33 @@ export function buildNinetyOneEightyThreeSixtyFivePlaybook(
       weakSpotDetected: 'Underwriters discount unverified cash and incomplete P&L add-backs.',
       actionPlan:
         'Assemble 24 months of water/gas/electric bills, card processor statements, and CPA-reviewed add-back ledger to lock in full SBA 7(a) credit.',
-      estimatedCost: 2_500,
-      estimatedEquityLift: Math.max(15_000, Math.round(result.asIsTarget * 0.04)),
+      estimatedCost: 0,
+      estimatedEquityLift: 0,
     },
     {
       horizon: horizons[1],
       priority: 2,
       title:
         input.dealStructure === 'business_and_real_estate'
-          ? 'Vend-Price Calibration & WDF Margin Expansion'
-          : 'Lease Assignment Runway & Vend-Price Calibration',
-      weakSpotDetected: 'SBA 7(a) buyers require a 10+ year lease term and market-calibrated vend pricing.',
+          ? 'Building Appraisal & Environmental Verification'
+          : 'Lease Assignment Runway & Occupancy Review',
+      weakSpotDetected: 'SBA 7(a) buyers require verified lease runway (or MAI building appraisal) before underwriting.',
       actionPlan:
         input.dealStructure === 'business_and_real_estate'
-          ? 'Implement tiered vend pricing aligned to local HUD Fair Market Rent and standardize Wash-Dry-Fold pricing above 115 lbs/shift break-even.'
-          : 'Confirm landlord assignment language and secure 10+ years of total lease runway while calibrating vend pricing to local HUD rent benchmarks.',
-      estimatedCost: 4_500,
-      estimatedEquityLift: Math.max(25_000, Math.round(result.totalEquityUplift * 0.5)),
+          ? 'Obtain independent MAI commercial appraisal, Phase I ESA, and roof/HVAC documentation to substantiate the separate Building Bucket.'
+          : 'Confirm landlord assignment language, NNN caps, and 10+ years of total lease runway.',
+      estimatedCost: 0,
+      estimatedEquityLift: 0,
     },
     {
       horizon: horizons[2],
       priority: 3,
-      title: 'Confidential NDA Market Launch & SBA Buyer Competition',
+      title: 'Confidential NDA Market Launch & Pre-Qualified Buyer Outreach',
       weakSpotDetected: 'Public listings trigger staff churn, landlord pushback, and lowball all-cash bids.',
       actionPlan:
-        'Go to market strictly confidentially under NDA with Grand Stage Exits to pre-qualified SBA 7(a) and proof-of-funds buyers to defend top-of-range multiples.',
+        'Go to market strictly confidentially under NDA with Grand Stage Exits to pre-qualified SBA 7(a) and proof-of-funds buyers.',
       estimatedCost: 0,
-      estimatedEquityLift: Math.max(20_000, Math.round((result.asIsHigh - result.asIsTarget))),
+      estimatedEquityLift: 0,
     },
   ];
 
@@ -289,17 +289,35 @@ export function buildSharedBovFirestorePayload(
   const isOwnedRe = input.dealStructure === 'business_and_real_estate' || input.annualRent <= 0;
   const effectiveRent = isOwnedRe ? 0 : Math.max(0, input.annualRent);
   const effectiveRentRatio = isOwnedRe ? 0 : result.rentToRevenuePct;
+  const cm = result.canonicalMarket;
+  const rivalsText =
+    cm.competitorsWithin1_5Miles !== null
+      ? `${cm.competitorsWithin1_5Miles} rivals (1.5 mi)`
+      : 'rivals pending scan';
+  const sourcesText =
+    cm.totalProvidersChecked > 0
+      ? `${cm.liveProvidersCount}/${cm.totalProvidersChecked} sources live`
+      : 'baseline model';
+  const rawLocation = input.locationQuery || result.locationLabel || 'Confidential Laundromat Asset';
+  const stampedLocation =
+    result.isExample && !rawLocation.toUpperCase().startsWith('[EXAMPLE]')
+      ? `[EXAMPLE] ${rawLocation}`
+      : rawLocation;
 
   const worthRightNowSummary = clampStr(
     packet?.plainEnglishVerdict.worthRightNowSummary ||
-      `On the market as-is today, a realistic buyer or SBA 7(a) lender values this store around ${fmtUsd(result.asIsTarget)} (range ${fmtUsd(result.asIsLow)}–${fmtUsd(result.asIsHigh)}) based on ${fmtUsd(result.sdeBreakdown.normalizedSde)}/yr in bankable recast cash flow at a ${result.impliedMultiple.toFixed(2)}x CLEANBI™ multiple.`,
+      `${result.isExample ? 'EXAMPLE STORE (SAMPLE DATA): ' : ''}[Mode: ${result.underwritingModeLabel}] Confidence ${result.explainableConfidence.scorePct}% (${result.explainableConfidence.tierLabel}). As-is target ${fmtUsd(result.asIsTarget)} (range ${fmtUsd(result.asIsLow)}–${fmtUsd(result.asIsHigh)}) on ${fmtUsd(result.sdeBreakdown.normalizedSde)}/yr recast SDE at ${result.impliedMultiple.toFixed(2)}x (CLEANBI™ ${cm.cleanbiGrade} ${cm.cleanbiScore}/100 · ${rivalsText} · band ${cm.multipleBandLabel} · ${sourcesText}). Water audit: ${result.waterPhysicsAudit ? `${result.waterPhysicsAudit.verifiedTurnsPerDay} TPD` : result.waterAuditStatusLabel}.${
+        result.underwritingMode === 'business_and_building_clean_exit'
+          ? ` Business Bucket ${fmtUsd(result.businessValueTarget)} + Building Bucket ${result.realEstateValue > 0 ? fmtUsd(result.realEstateValue) : 'Not provided (MAI appraisal owed)'}.`
+          : ''
+      }`,
     700
   );
 
   const afterFixesSummary = clampStr(
     packet?.plainEnglishVerdict.afterFixesSummary ||
       (result.totalEquityUplift > 0
-        ? `Executing the pre-listing playbook raises the exit-optimized valuation to approximately ${fmtUsd(result.exitOptimizedTarget)} (+${fmtUsd(result.totalEquityUplift)} equity lift) and expands SBA-financed buyer demand to ~${result.buyerPoolReach.exitOptimizedBuyerPoolPct}% of active acquirers.`
+        ? `Executing the pre-listing playbook raises the exit-optimized valuation to approximately ${fmtUsd(result.exitOptimizedTarget)} (+${fmtUsd(result.totalEquityUplift)} capped equity lift) and expands SBA-financed buyer demand to ~${result.buyerPoolReach.exitOptimizedBuyerPoolPct}% of active acquirers.`
         : `Core store fundamentals are already clean and SBA-bankable. Packaging verified 24-month utility bills and lease documentation under NDA supports top-of-range offers near ${fmtUsd(result.asIsHigh)}.`),
     700
   );
@@ -316,10 +334,18 @@ export function buildSharedBovFirestorePayload(
   return {
     token,
     schemaVersion: 1,
-    locationLabel: clampStr(input.locationQuery || result.locationLabel, 200, 'Confidential Laundromat Asset'),
+    locationLabel: clampStr(stampedLocation, 200, 'Confidential Laundromat Asset'),
     dealStructure: input.dealStructure,
     leaseTermBand: input.leaseTermBand,
-    leaseTermLabel: clampStr(leaseBandToHumanLabel(input.leaseTermBand, input.dealStructure), 40, '10–15 yrs'),
+    leaseTermLabel: clampStr(
+      input.dealStructure === 'business_and_real_estate'
+        ? 'Owned Real Estate'
+        : input.leaseTermConfirmed || result.isExample
+          ? leaseBandToHumanLabel(input.leaseTermBand, input.dealStructure)
+          : 'Not provided',
+      40,
+      'Not provided'
+    ),
     equipmentAgeBand: input.equipmentAgeBand,
     revenueVerification: input.revenueVerification,
     annualGrossRevenue: clampInt(input.annualGrossRevenue, 0, 100_000_000),
@@ -330,8 +356,8 @@ export function buildSharedBovFirestorePayload(
     rentToRevenuePct: clampFloat(effectiveRentRatio, 0, 200, 1),
     utilityToRevenuePct: clampFloat(result.utilityToRevenuePct, 0, 200, 1),
     totalMachines: clampInt(result.estimatedMachineCount || input.totalMachines || 0, 0, 1000),
-    cleanbiGrade: clampStr(String(result.cleanbiGrade), 16, 'B'),
-    cleanbiScore: clampInt(result.cleanbiScore, 0, 100),
+    cleanbiGrade: clampStr(String(cm.cleanbiGrade), 16, 'B'),
+    cleanbiScore: clampInt(cm.cleanbiScore, 0, 100),
     baseMultiple: clampFloat(result.baseMultiple, 0, 20, 2),
     impliedMultiple: clampFloat(result.impliedMultiple, 0, 20, 2),
     exitOptimizedMultiple: clampFloat(result.exitOptimizedMultiple, 0, 20, 2),
@@ -370,6 +396,9 @@ export async function createSharedBovSnapshot(
   result: BovValuationResult,
   packet?: ParsedDealPacket | null
 ): Promise<{ token: string; relativePath: string; absoluteUrl: string }> {
+  if (!result.valuationReady) {
+    throw new Error('Enter this store’s numbers before creating a shareable BOV link.');
+  }
   const token = generateSharedBovToken();
   const payload = buildSharedBovFirestorePayload(token, input, result, packet);
   const docPath = `${SHARED_BOV_COLLECTION}/${token}`;

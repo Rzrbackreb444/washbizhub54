@@ -124,6 +124,7 @@ import {
   RECOMMENDED_STRIPE_WEBHOOK_EVENTS,
 } from './server/services/stripeCatalogSync.ts';
 import { createFundingInquiryRouter } from './server/routes/fundingInquiry.ts';
+import { createNativeBuyerIntakeRouter } from './server/routes/nativeBuyerIntake.ts';
 import { createSponsorshipInquiryRouter } from './server/routes/sponsorshipInquiry.ts';
 import { createBrokerDealReviewRouter } from './server/routes/brokerDealReview.ts';
 import { createBrokerInquiryRouter } from './server/routes/brokerInquiry.ts';
@@ -3571,6 +3572,14 @@ async function startServer() {
   app.use(
     '/api/funding/inquiry',
     createFundingInquiryRouter({
+      resolveAppBaseUrl,
+    })
+  );
+
+  // Native Confidential Buyer Intake (POST /api/intake/buyer)
+  app.use(
+    '/api/intake/buyer',
+    createNativeBuyerIntakeRouter({
       resolveAppBaseUrl,
     })
   );

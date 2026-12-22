@@ -87,14 +87,15 @@ export default function SendBovEmailModal({
 
   useEffect(() => {
     if (!open) return;
+    const prefix = bovResult.isExample ? '[EXAMPLE] ' : '';
     setSubject(
-      `Broker Opinion of Value (BOV): ${propertyLabel} (${fmtUsd(bovResult.asIsLow)}–${fmtUsd(
+      `${prefix}Broker Opinion of Value (BOV): ${propertyLabel} (${fmtUsd(bovResult.asIsLow)}–${fmtUsd(
         bovResult.asIsHigh
       )})`
     );
     setError(null);
     setSentInfo(null);
-  }, [open, propertyLabel, bovResult.asIsLow, bovResult.asIsHigh]);
+  }, [open, propertyLabel, bovResult.asIsLow, bovResult.asIsHigh, bovResult.isExample]);
 
   useEffect(() => {
     if (!open) return;
@@ -141,8 +142,22 @@ export default function SendBovEmailModal({
       return;
     }
 
+    if (!bovResult.valuationReady) {
+      setError(`Enter and confirm this store's required numbers (${bovResult.readiness.missingFields.join(', ')}) before emailing a BOV report.`);
+      return;
+    }
+
     setSending(true);
     try {
+      const cm = bovResult.canonicalMarket;
+      const rivalsNote =
+        cm.competitorsWithin1_5Miles !== null
+          ? `${cm.competitorsWithin1_5Miles} rivals (1.5 mi)`
+          : 'Rivals pending scan';
+      const sourceNote =
+        cm.totalProvidersChecked > 0
+          ? `${cm.liveProvidersCount}/${cm.totalProvidersChecked} sources live`
+          : 'Baseline model';
       const resp = await fetch('/api/email/send-bov', {
         method: 'POST',
         headers: {
@@ -158,7 +173,7 @@ export default function SendBovEmailModal({
           senderBrand,
           ccSelf,
           bovSummary: {
-            propertyAddress: propertyLabel,
+            propertyAddress: bovResult.isExample ? `[EXAMPLE] ${propertyLabel}` : propertyLabel,
             asIsLow: bovResult.asIsLow,
             asIsTarget: bovResult.asIsTarget,
             asIsHigh: bovResult.asIsHigh,
@@ -168,15 +183,17 @@ export default function SendBovEmailModal({
             annualGross: bovInput.annualGrossRevenue,
             sbaStatus: bovResult.sbaBankabilityStatus,
             sbaScore: bovResult.sbaBankabilityScore,
-            cleanbiGrade: bovResult.cleanbiGrade,
-            cleanbiScore: bovResult.cleanbiScore,
+            cleanbiGrade: cm.cleanbiGrade,
+            cleanbiScore: cm.cleanbiScore,
             redFlags: bovResult.alerts.slice(0, 5).map((a) => `${a.title}: ${a.detail}`),
             topMoves: bovResult.exitRoadmap
               .slice(0, 3)
               .map((m) => `${m.title} (+${fmtUsd(m.estimatedEquityLift)}): ${m.actionPlan}`),
-            verifiedSignalsSummary: enrichment
-              ? `${enrichment.liveProvidersCount}/${enrichment.totalProvidersChecked} live feeds · Demand ${enrichment.signals.catchment.indexScore}/100 · Moat ${enrichment.signals.rivalPressure.indexScore}/100`
-              : '',
+            verifiedSignalsSummary: `Mode: ${bovResult.underwritingModeLabel} · Confidence: ${bovResult.explainableConfidence.scorePct}% (${bovResult.explainableConfidence.tierLabel}) · Water Audit: ${bovResult.waterPhysicsAudit ? `${bovResult.waterPhysicsAudit.verifiedTurnsPerDay} TPD` : bovResult.waterAuditStatusLabel} · ${sourceNote} · ${rivalsNote} · Multiple Band ${cm.multipleBandLabel}${
+              enrichment
+                ? ` · Demand ${enrichment.signals.catchment.indexScore}/100 · Moat ${enrichment.signals.rivalPressure.indexScore}/100`
+                : ''
+            }${cm.sourceCoverageNote ? ` · ${cm.sourceCoverageNote}` : ''}${cm.sourceDisagreementNote ? ` · SPREAD FLAG: ${cm.sourceDisagreementNote}` : ''}`,
           },
         }),
       });
@@ -236,6 +253,11 @@ export default function SendBovEmailModal({
 
         <div className="p-6 space-y-5 max-h-[82vh] overflow-y-auto">
           {/* Live BOV Preview Strip */}
+          {bovResult.isExample && (
+            <div className="rounded-lg bg-amber-50 border border-amber-300 px-3.5 py-2 text-xs text-amber-950 font-semibold">
+              EXAMPLE STORE: This email contains illustrative sample figures ({bovResult.exampleLabel ?? 'Sample Store'}) — not a real owner&apos;s verified financials.
+            </div>
+          )}
           <div className="rounded-lg bg-[#0F172A] text-white p-3.5 grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs border border-slate-800">
             <div>
               <div className="text-[10px] font-mono uppercase text-slate-400">Property</div>

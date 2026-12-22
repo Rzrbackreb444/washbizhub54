@@ -107,10 +107,18 @@ export function DownsideStressMatrixSection({
             Break-Even vs. Current Turns/Day
           </div>
           <div className="text-base font-extrabold text-[#1B7A78]">
-            {stressTest.breakEvenTpd} TPD{' '}
-            <span className="text-[11px] text-slate-500 font-normal">
-              (vs {stressTest.currentImpliedTpd})
-            </span>
+            {stressTest.breakEvenTpd !== null && stressTest.currentImpliedTpd !== null ? (
+              <>
+                {stressTest.breakEvenTpd} TPD{' '}
+                <span className="text-[11px] text-slate-500 font-normal">
+                  (vs {stressTest.currentImpliedTpd})
+                </span>
+              </>
+            ) : (
+              <span className="text-xs font-semibold text-amber-800">
+                Not provided (enter water bills or fleet/vend)
+              </span>
+            )}
           </div>
         </div>
       </div>

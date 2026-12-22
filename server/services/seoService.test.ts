@@ -278,22 +278,11 @@ test('HTTP 301 middleware redirects every legacy indexed URL (exact and trailing
       assert.equal(liveResp.status, 200, `Expected HTTP 200 for ${liveRoute}, got ${liveResp.status}`);
     }
 
-    // Confirm HTTP 302 temporary redirect for /buyer-intake (exact, trailing slash, and query passthrough)
-    const buyerIntakeTarget =
-      'https://muse.ai/s/laundromat-buyer-tool-nick-kremers-bxd6sufxixvxugh/uAS7GPZuJ8qp-NuZHy0nGNuDs7mnPK3vhzXjgrStxAg';
-    for (const variant of ['/buyer-intake', '/buyer-intake/']) {
+    // Confirm /buyer-intake renders natively (HTTP 200) with zero third-party redirect
+    for (const variant of ['/buyer-intake', '/buyer-intake/', '/buyer-intake?ref=facebook']) {
       const resp = await fetch(`${baseUrl}${variant}`, { redirect: 'manual' });
-      assert.equal(resp.status, 302, `Expected HTTP 302 for ${variant}, got ${resp.status}`);
-      assert.equal(resp.headers.get('location'), buyerIntakeTarget);
+      assert.equal(resp.status, 200, `Expected HTTP 200 for ${variant}, got ${resp.status}`);
     }
-    const buyerIntakeWithQuery = await fetch(`${baseUrl}/buyer-intake?ref=facebook`, {
-      redirect: 'manual',
-    });
-    assert.equal(buyerIntakeWithQuery.status, 302);
-    assert.equal(
-      buyerIntakeWithQuery.headers.get('location'),
-      `${buyerIntakeTarget}?ref=facebook`
-    );
 
     const canonical = await fetch(`${baseUrl}/pricing`, { redirect: 'manual' });
     assert.equal(canonical.status, 200);

@@ -572,6 +572,65 @@
   animation-play-state: paused;
 }
 
+@keyframes wbh-status-badge-service-due-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(217, 119, 6, 0.42);
+  }
+  55% {
+    box-shadow: 0 0 0 5px rgba(217, 119, 6, 0);
+  }
+}
+
+@keyframes wbh-status-dot-ring-pulse {
+  0% {
+    transform: scale(0.95);
+    opacity: 0.72;
+  }
+  70%,
+  100% {
+    transform: scale(2.25);
+    opacity: 0;
+  }
+}
+
+@keyframes wbh-status-dot-breathe {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.55;
+    transform: scale(0.86);
+  }
+}
+
+.wbh-status-service-due-pulse {
+  animation: wbh-status-badge-service-due-pulse 2.2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+  will-change: box-shadow;
+}
+
+.wbh-status-service-due-pulse:hover,
+.wbh-status-service-due-pulse:focus-visible {
+  animation-play-state: paused;
+}
+
+.wbh-status-service-due-pulse:hover .wbh-status-dot-ring,
+.wbh-status-service-due-pulse:focus-visible .wbh-status-dot-ring,
+.wbh-status-service-due-pulse:hover .wbh-status-dot-pulse,
+.wbh-status-service-due-pulse:focus-visible .wbh-status-dot-pulse {
+  animation-play-state: paused;
+}
+
+.wbh-status-dot-ring {
+  animation: wbh-status-dot-ring-pulse 2.2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.wbh-status-dot-pulse {
+  animation: wbh-status-dot-breathe 2.2s ease-in-out infinite;
+}
+
 /* Smooth hover elevation & shadow transitions for portfolio table rows and store cards */
 .wbh-hover-elevate-row {
   position: relative;
@@ -755,6 +814,26 @@
   will-change: transform, opacity;
 }
 
+@keyframes wbh-lease-urgent-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.34);
+  }
+  55% {
+    box-shadow: 0 0 0 5px rgba(220, 38, 38, 0);
+  }
+}
+
+.wbh-lease-urgent-pulse {
+  animation: wbh-lease-urgent-pulse 2.4s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+}
+
+.wbh-badge-enter.wbh-lease-urgent-pulse {
+  animation:
+    wbh-badge-enter 260ms cubic-bezier(0.16, 1, 0.3, 1) both,
+    wbh-lease-urgent-pulse 2.4s cubic-bezier(0.4, 0, 0.6, 1) 280ms infinite;
+}
+
 .wbh-tooltip-surface {
   opacity: 0;
   transform: translateY(4px) scale(0.98);
@@ -791,10 +870,15 @@
   .wbh-digit-morph-down,
   .wbh-digit-morph-settle,
   .wbh-qr-service-due-pulse,
+  .wbh-status-service-due-pulse,
+  .wbh-status-dot-ring,
+  .wbh-status-dot-pulse,
   .wbh-chart-dot-enter,
   .wbh-series-slide-right,
   .wbh-series-slide-left,
   .wbh-badge-enter,
+  .wbh-lease-urgent-pulse,
+  .wbh-badge-enter.wbh-lease-urgent-pulse,
   .wbh-sparkline-line-enter,
   .wbh-sparkline-area-enter,
   .wbh-sparkline-dot-enter {

@@ -73,6 +73,8 @@ import {
 } from './PlainEnglishCallout';
 import { useJourneyEntitlements } from '../hooks/useJourneyEntitlements';
 import { translateDealMetrics } from '../engines/plain-english-translator';
+import GrandStageIntakeLink from './GrandStageIntakeLink';
+import { shouldShowDealAnalyzerIntake } from '../lib/buildGrandStageIntakeUrl';
 import FacilityEngineeringSuite from './FacilityEngineeringSuite';
 import GoogleWorkspaceSuite from './GoogleWorkspaceSuite';
 import StoreComparisonDrawer from './StoreComparisonDrawer';
@@ -90,6 +92,8 @@ import {
   readFunnelHandoffSession,
 } from '../lib/funnel-handoff';
 import BovValuationCalculatorView from './BovValuationCalculatorView';
+import BovExplainableConfidenceCard from './BovExplainableConfidenceCard';
+import { formatBovUnderwritingModeLabel } from '../engines/bov-valuation-engine';
 import DealPacketDropzone from './DealPacketDropzone';
 import { readDealPacketSession, saveDealPacketSession } from '../lib/dealPacketSession';
 import type { ParsedDealPacket } from '../../shared/schemas/dealPacket';
@@ -317,9 +321,26 @@ export default function CalculatorsView({
       utilityRates,
       censusDemographics,
       waterAudit,
+      waterAuditAddressKey,
       confidenceBreakdown,
       workingCapitalReserve,
+      canonicalMarket,
+      canonicalBovInput,
+      canonicalBovResult,
+      underwritingMode,
+      isExample,
+      exampleLabel,
+      financialsConfirmed,
+      sellerMinimumPrice,
+      noSellerFinancing,
     });
+    if (!payload.packetReady) {
+      setPdfDownloadNotice(
+        `Enter this store's required numbers before generating the packet (Missing: ${payload.missingRequiredInputs.join(', ')}).`
+      );
+      window.setTimeout(() => setPdfDownloadNotice(null), 7000);
+      return;
+    }
     const filename = downloadUnderwritingPacketPdf(payload);
     setPdfDownloadNotice(`Downloaded 3-page lender packet: ${filename}`);
     window.setTimeout(() => setPdfDownloadNotice(null), 5000);
@@ -348,6 +369,7 @@ export default function CalculatorsView({
     utilityRates,
     censusDemographics,
     waterAudit,
+    waterAuditAddressKey,
     leaseAndTaxConfirmed,
     intelStatus,
     confidenceBreakdown,
@@ -368,6 +390,15 @@ export default function CalculatorsView({
     applyRecommendedPrice,
     hydrateFromUrlSearch,
     resetActiveDeal,
+    canonicalMarket,
+    canonicalBovInput,
+    canonicalBovResult,
+    underwritingMode,
+    isExample,
+    exampleLabel,
+    financialsConfirmed,
+    sellerMinimumPrice,
+    noSellerFinancing,
   } = useActiveDeal();
 
   const [dealPacket, setDealPacket] = useState<ParsedDealPacket | null>(() =>
@@ -837,141 +868,68 @@ export default function CalculatorsView({
   ];
 
   const waterTone =
-    proOutput.waterReality.verdict === 'verified_conservative'
+    proOutput.waterReality.verdict === 'not_provided'
       ? {
-          card: 'border-emerald-200 bg-emerald-50/60',
-          badge: 'bg-emerald-100 text-emerald-800 border-emerald-200',
-          iconColor: 'text-emerald-600',
+          card: 'border-amber-200 bg-amber-50/70',
+          badge: 'bg-amber-100 text-amber-900 border-amber-300',
+          iconColor: 'text-amber-600',
         }
-      : proOutput.waterReality.verdict === 'matches_water_usage'
+      : proOutput.waterReality.verdict === 'verified_conservative'
         ? {
-            card: 'border-teal-200 bg-[#F4F7FA]',
-            badge: 'bg-teal-50 text-[#1B365D] border-teal-200',
-            iconColor: 'text-[#2BB3A3]',
+            card: 'border-emerald-200 bg-emerald-50/60',
+            badge: 'bg-emerald-100 text-emerald-800 border-emerald-200',
+            iconColor: 'text-emerald-600',
           }
-        : {
-            card: 'border-red-200 bg-red-50/70',
-            badge: 'bg-red-100 text-red-800 border-red-200',
-            iconColor: 'text-red-600',
-          };
+        : proOutput.waterReality.verdict === 'matches_water_usage'
+          ? {
+              card: 'border-teal-200 bg-[#F4F7FA]',
+              badge: 'bg-teal-50 text-[#1B365D] border-teal-200',
+              iconColor: 'text-[#2BB3A3]',
+            }
+          : {
+              card: 'border-red-200 bg-red-50/70',
+              badge: 'bg-red-100 text-red-800 border-red-200',
+              iconColor: 'text-red-600',
+            };
 
   const activeCalcLabel = CALC_TABS.find((t) => t.id === tab)?.label ?? 'Valuation & BOV';
 
   return (
-    <div className="space-y-5">
-      {/* Streamlined Page Header + Compact "More Calculators ▾" Selector */}
-      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-slate-200 pb-4">
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2 text-sm font-medium text-[#9E7C38]">
-            <span>
-              {tab === 'valuation' ? 'Free, no signup' : 'Deal underwriting'}
-            </span>
-            {proAccess.unlocked && (
-              <>
-                <span aria-hidden="true" className="text-slate-300">·</span>
-                <span className="inline-flex items-center gap-1 text-[#1B365D] normal-case tracking-normal font-semibold">
-                  <ShieldCheck className="w-3.5 h-3.5 text-[#2BB3A3]" aria-hidden="true" />
-                  <span>{proAccess.badgeLabel}</span>
-                </span>
-              </>
-            )}
-          </div>
-          <h1 className="mt-1 text-3xl sm:text-4xl font-extrabold tracking-tight text-[#0A1628] text-balance">
-            {tab === 'valuation'
-              ? "What's Your Laundromat Worth?"
-              : tab === 'deal_pro'
-                ? 'Deal Simulator Pro & Financial Calculators'
-                : activeCalcLabel}
-          </h1>
-          <p className="mt-2 text-sm sm:text-base text-slate-600 max-w-2xl leading-relaxed">
-            {tab === 'valuation'
-              ? 'Enter four numbers, or drop in your P&L and listing. You get the value a bank will back today, what it could be worth after a few fixes, and exactly which fixes pay the most.'
-              : 'Model real SBA 7(a)/504 + seller standby capital stacks up to $3.5M, SDE & EBITDA multiples, 25-year Real Estate amortization, water-bill verification, and 5-year wealth projections.'}
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          {tab === 'deal_pro' && (
-            <>
-              <button
-                type="button"
-                data-testid="analyzer-credits-pill"
-                onClick={() => openCreditPackModal()}
-                className="min-h-[42px] md:min-h-[38px] px-3 py-1.5 rounded-md bg-[#0A1628] hover:bg-[#132542] border border-[#C8A661]/55 text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
-              >
-                <Coins className="w-3.5 h-3.5 text-[#C8A661] shrink-0" aria-hidden="true" />
-                <span className="font-mono tabular-nums">
-                  Credits: <strong className="text-[#E5C989]">{hasUnlimitedCredits || proAccess.unlocked ? '∞' : cleanbiCredits}</strong>
-                </span>
-                {!hasUnlimitedCredits && !proAccess.unlocked && (
-                  <span className="ml-0.5 px-1.5 py-0.5 rounded bg-[#C8A661] text-[#0A1628] text-[10px] font-extrabold leading-none">
-                    + Buy Pack
+    <div className="w-full min-w-0 space-y-5">
+      {/* Responsive Page Header — Title Row + Dedicated Toolbar Row (prevents horizontal squeeze on all viewports) */}
+      <div className="space-y-4 border-b border-slate-200 pb-4">
+        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 sm:gap-4">
+          <div className="flex-1 min-w-0">
+            <div className="flex flex-wrap items-center gap-2 text-sm font-medium text-[#9E7C38]">
+              <span>
+                {tab === 'valuation' ? 'Free, no signup' : 'Deal underwriting'}
+              </span>
+              {proAccess.unlocked && (
+                <>
+                  <span aria-hidden="true" className="text-slate-300">·</span>
+                  <span className="inline-flex items-center gap-1 text-[#1B365D] normal-case tracking-normal font-semibold">
+                    <ShieldCheck className="w-3.5 h-3.5 text-[#2BB3A3]" aria-hidden="true" />
+                    <span>{proAccess.badgeLabel}</span>
                   </span>
-                )}
-              </button>
-              <button
-                type="button"
-                onClick={() => resetActiveDeal(true)}
-                className="min-h-[42px] md:min-h-[38px] px-3.5 py-2 rounded-md border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-600 inline-flex items-center gap-1.5 whitespace-nowrap"
-              >
-                <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Reset</span>
-              </button>
-              {onOpenBrokerDossier && (
-                <button
-                  type="button"
-                  onClick={onOpenBrokerDossier}
-                  className="min-h-[42px] md:min-h-[38px] px-3.5 py-2 rounded-md border border-[#1B365D]/25 bg-[#F4F7FA] hover:bg-slate-100 text-[#1B365D] text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
-                >
-                  <span>Open in /broker Dossier</span>
-                  <ArrowUpRight className="w-3.5 h-3.5 text-[#2BB3A3]" aria-hidden="true" />
-                </button>
+                </>
               )}
-              <button
-                type="button"
-                data-testid="calc-compare-stores-btn"
-                onClick={() =>
-                  comparedStores.length >= 2
-                    ? setComparisonDrawerOpen(true)
-                    : handlePinCurrentDealToCompare()
-                }
-                className="min-h-[42px] md:min-h-[38px] px-3.5 py-2 rounded-md bg-[#2BB5B2] hover:bg-[#239c99] text-[#0A1628] text-xs font-extrabold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer"
-              >
-                <Columns3 className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>
-                  {comparedStores.length >= 2
-                    ? `Compare Deals (${comparedStores.length})`
-                    : comparedStores.length === 1
-                      ? 'Pin & Compare (1/4)'
-                      : 'Compare Deals'}
-                </span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setTab('workspace')}
-                className="min-h-[42px] md:min-h-[38px] px-3.5 py-2 rounded-md border border-[#C8A661]/55 bg-[#0A1628] hover:bg-[#132542] text-[#E5C989] text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
-              >
-                <Share2 className="w-3.5 h-3.5 text-[#2BB3A3]" aria-hidden="true" />
-                <span>Export to Workspace</span>
-              </button>
-              <button
-                type="button"
-                data-testid="calc-underwriting-pdf-btn"
-                onClick={handleOpenPdf}
-                className="min-h-[42px] md:min-h-[38px] px-4 py-2 rounded-md bg-[#1B365D] hover:bg-[#132948] text-white text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap"
-              >
-                {!canDownloadPacketPdf ? (
-                  <Lock className="w-3.5 h-3.5 text-[#C8A661]" aria-hidden="true" />
-                ) : (
-                  <FileDown className="w-3.5 h-3.5 text-[#2BB3A3]" aria-hidden="true" />
-                )}
-                <span>1-Click Underwriting PDF</span>
-              </button>
-            </>
-          )}
+            </div>
+            <h1 className="mt-1 text-2xl sm:text-3xl lg:text-4xl font-extrabold tracking-tight text-[#0A1628] leading-tight break-normal">
+              {tab === 'valuation'
+                ? "What's Your Laundromat Worth?"
+                : tab === 'deal_pro'
+                  ? 'Deal Simulator Pro & Financial Calculators'
+                  : activeCalcLabel}
+            </h1>
+            <p className="mt-2 text-sm sm:text-base text-slate-600 max-w-3xl leading-relaxed">
+              {tab === 'valuation'
+                ? 'Enter four numbers, or drop in your P&L and listing. You get the value a bank will back today, what it could be worth after a few fixes, and exactly which fixes pay the most.'
+                : 'Model real SBA 7(a)/504 + seller standby capital stacks up to $3.5M, SDE & EBITDA multiples, 25-year Real Estate amortization, water-bill verification, and 5-year wealth projections.'}
+            </p>
+          </div>
 
           {/* Compact "More Calculators ▾" Selector */}
-          <div ref={calcMenuRef} className="relative">
+          <div ref={calcMenuRef} className="relative shrink-0 self-start">
             <button
               type="button"
               data-testid="more-calculators-dropdown-btn"
@@ -993,7 +951,7 @@ export default function CalculatorsView({
                 role="menu"
                 aria-label="Switch financial calculator"
                 data-testid="more-calculators-menu"
-                className="absolute right-0 mt-1.5 w-60 rounded-xl border border-slate-200 bg-white shadow-xl py-1.5 z-40"
+                className="absolute left-0 sm:left-auto sm:right-0 mt-1.5 w-60 max-w-[calc(100vw-2rem)] rounded-xl border border-slate-200 bg-white shadow-xl py-1.5 z-40"
               >
                 <div className="px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">
                   Underwriting &amp; Calculators
@@ -1027,6 +985,86 @@ export default function CalculatorsView({
             )}
           </div>
         </div>
+
+        {/* Dedicated Full-Width Action Toolbar for Deal Simulator Pro */}
+        {tab === 'deal_pro' && (
+          <div className="flex flex-wrap items-center gap-2 pt-1">
+            <button
+              type="button"
+              data-testid="analyzer-credits-pill"
+              onClick={() => openCreditPackModal()}
+              className="min-h-[40px] md:min-h-[38px] px-3 py-1.5 rounded-md bg-[#0A1628] hover:bg-[#132542] border border-[#C8A661]/55 text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+            >
+              <Coins className="w-3.5 h-3.5 text-[#C8A661] shrink-0" aria-hidden="true" />
+              <span className="font-mono tabular-nums">
+                Credits: <strong className="text-[#E5C989]">{hasUnlimitedCredits || proAccess.unlocked ? '∞' : cleanbiCredits}</strong>
+              </span>
+              {!hasUnlimitedCredits && !proAccess.unlocked && (
+                <span className="ml-0.5 px-1.5 py-0.5 rounded bg-[#C8A661] text-[#0A1628] text-[10px] font-extrabold leading-none">
+                  + Buy Pack
+                </span>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => resetActiveDeal(true)}
+              className="min-h-[40px] md:min-h-[38px] px-3.5 py-2 rounded-md border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-600 inline-flex items-center gap-1.5 whitespace-nowrap"
+            >
+              <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Reset</span>
+            </button>
+            {onOpenBrokerDossier && (
+              <button
+                type="button"
+                onClick={onOpenBrokerDossier}
+                className="min-h-[40px] md:min-h-[38px] px-3.5 py-2 rounded-md border border-[#1B365D]/25 bg-[#F4F7FA] hover:bg-slate-100 text-[#1B365D] text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
+              >
+                <span>Open in /broker Dossier</span>
+                <ArrowUpRight className="w-3.5 h-3.5 text-[#2BB3A3]" aria-hidden="true" />
+              </button>
+            )}
+            <button
+              type="button"
+              data-testid="calc-compare-stores-btn"
+              onClick={() =>
+                comparedStores.length >= 2
+                  ? setComparisonDrawerOpen(true)
+                  : handlePinCurrentDealToCompare()
+              }
+              className="min-h-[40px] md:min-h-[38px] px-3.5 py-2 rounded-md bg-[#2BB5B2] hover:bg-[#239c99] text-[#0A1628] text-xs font-extrabold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer"
+            >
+              <Columns3 className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>
+                {comparedStores.length >= 2
+                  ? `Compare Deals (${comparedStores.length})`
+                  : comparedStores.length === 1
+                    ? 'Pin & Compare (1/4)'
+                    : 'Compare Deals'}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab('workspace')}
+              className="min-h-[40px] md:min-h-[38px] px-3.5 py-2 rounded-md border border-[#C8A661]/55 bg-[#0A1628] hover:bg-[#132542] text-[#E5C989] text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+            >
+              <Share2 className="w-3.5 h-3.5 text-[#2BB3A3]" aria-hidden="true" />
+              <span>Export to Workspace</span>
+            </button>
+            <button
+              type="button"
+              data-testid="calc-underwriting-pdf-btn"
+              onClick={handleOpenPdf}
+              className="min-h-[40px] md:min-h-[38px] px-4 py-2 rounded-md bg-[#1B365D] hover:bg-[#132948] text-white text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap"
+            >
+              {!canDownloadPacketPdf ? (
+                <Lock className="w-3.5 h-3.5 text-[#C8A661]" aria-hidden="true" />
+              ) : (
+                <FileDown className="w-3.5 h-3.5 text-[#2BB3A3]" aria-hidden="true" />
+              )}
+              <span>1-Click Underwriting PDF</span>
+            </button>
+          </div>
+        )}
       </div>
 
       {pdfDownloadNotice && (
@@ -1111,9 +1149,9 @@ export default function CalculatorsView({
               <div
                 role="region"
                 aria-label="Deal Simulator Pro Upgrade Banner"
-                className="rounded-lg bg-[#0A1628] text-white border border-[#C8A661]/40 px-4 sm:px-5 py-3.5 flex flex-col md:flex-row md:items-center justify-between gap-3"
+                className="rounded-lg bg-[#0A1628] text-white border border-[#C8A661]/40 px-4 sm:px-5 py-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-3"
               >
-                <div className="space-y-0.5 min-w-0">
+                <div className="flex-1 space-y-0.5 min-w-0">
                   <div className="inline-flex items-center gap-1.5 text-xs font-bold text-[#C8A661]">
                     <Lock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                     <span>Deal Simulator Pro — Public Preview Mode</span>
@@ -1139,6 +1177,46 @@ export default function CalculatorsView({
                     Verify Sub / Broker Sign-In
                   </button>
                 </div>
+              </div>
+            )}
+
+            {/* Active Mode + Example Store Banner */}
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-xs">
+              <div className="flex flex-wrap items-center gap-2">
+                <span
+                  data-testid="simpro-active-mode-badge"
+                  className="rounded bg-[#0A1628] text-[#E5C989] px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider"
+                >
+                  MODE: {formatBovUnderwritingModeLabel(underwritingMode)}
+                </span>
+                {isExample && (
+                  <span
+                    data-testid="simpro-example-badge"
+                    className="rounded bg-amber-100 border border-amber-300 text-amber-900 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider"
+                  >
+                    EXAMPLE STORE · {exampleLabel || 'Sample Laundromat'}
+                  </span>
+                )}
+              </div>
+              {canonicalBovResult && (
+                <span className="font-mono text-[11px] font-bold text-slate-600 tabular-nums">
+                  CLEANBI™ {canonicalBovResult.canonicalMarket.cleanbiGrade} ({canonicalBovResult.canonicalMarket.cleanbiScore}) ·{' '}
+                  Confidence {canonicalBovResult.explainableConfidence.scorePct}% ({canonicalBovResult.explainableConfidence.tierLabel})
+                </span>
+              )}
+            </div>
+
+            {!isExample && !financialsConfirmed && (
+              <div
+                data-testid="simpro-financials-gated"
+                className="rounded-xl border border-amber-300 bg-amber-50 px-5 py-4 text-center space-y-1.5"
+              >
+                <div className="text-sm font-extrabold text-[#0A1628]">
+                  Enter this store&apos;s numbers to value it
+                </div>
+                <p className="text-xs text-slate-700 max-w-2xl mx-auto">
+                  Example numbers were cleared when you switched addresses. Enter this store&apos;s actual gross revenue, SDE/expenses, and rent/building inputs before relying on DSCR, valuation, or PDF packet outputs.
+                </p>
               </div>
             )}
 
@@ -1799,6 +1877,13 @@ export default function CalculatorsView({
                         capexDeduction: pricing.equipmentValuation.fiveYearRetoolCapexLiability,
                       });
 
+                      const activeCleanbiToken =
+                        syncedLocation?.score ?? syncedLocation?.grade ?? levers.cleanbiBand;
+                      const showOffMarketInventoryLink = shouldShowDealAnalyzerIntake({
+                        dscr: pricing.effectiveDscr,
+                        cleanbi: activeCleanbiToken,
+                      });
+
                       return (
                         <div className="space-y-4">
                           <PlainEnglishVerdictBox
@@ -1809,6 +1894,24 @@ export default function CalculatorsView({
                             exactNextMove={dealPlain.exactNextMove}
                             testId="deal-analyzer-plain-english-verdict"
                           />
+
+                          {showOffMarketInventoryLink && (
+                            <GrandStageIntakeLink
+                              source="deal_analyzer"
+                              tone="light"
+                              address={
+                                syncedLocation?.address || proInput.propertyLabel || undefined
+                              }
+                              rev={proInput.monthlyGrossRevenue * 12}
+                              sde={pricing.verifiedAnnualSde}
+                              cleanbi={activeCleanbiToken}
+                              lease={isRealEstateIncluded ? 'owned_re' : leaseYrs}
+                              dscr={pricing.effectiveDscr}
+                              showCaption
+                              className="px-1"
+                              testId="deal-analyzer-grand-stage-intake"
+                            />
+                          )}
 
                           <PlainEnglishMetricGrid
                             title="Plain-English Metric Decoder (DSCR, Rent %, UPG %, Recast SDE & Payback)"
@@ -2313,7 +2416,8 @@ export default function CalculatorsView({
                         <div className="space-y-2">
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <div className="flex items-center gap-1.5 text-xs font-bold text-[#1B365D]">
-                              {proOutput.waterReality.verdict === 'inflated_verify' ? (
+                              {proOutput.waterReality.verdict === 'inflated_verify' ||
+                              proOutput.waterReality.verdict === 'not_provided' ? (
                                 <AlertTriangle className={`w-4 h-4 ${waterTone.iconColor}`} aria-hidden="true" />
                               ) : (
                                 <CheckCircle2 className={`w-4 h-4 ${waterTone.iconColor}`} aria-hidden="true" />
@@ -2321,42 +2425,49 @@ export default function CalculatorsView({
                               <span>Water-Bill Reality Check</span>
                             </div>
                             <span
+                              data-testid="simpro-water-verdict-badge"
                               className={`text-[11px] font-bold px-2 py-0.5 rounded border ${waterTone.badge}`}
                             >
                               {proOutput.waterReality.verdictLabel}
                             </span>
                           </div>
 
-                          <div className="grid grid-cols-2 gap-3 pt-1">
-                            <div className="bg-white border border-slate-200/80 rounded-md p-3">
-                              <div className="text-[11px] text-slate-500">Implied Monthly Gross</div>
-                              <div className="mt-0.5">
-                                <ClickableMetric
-                                  metricKey="utility_variance"
-                                  surface="light"
-                                  className="text-lg font-extrabold font-mono tabular-nums text-[#1B365D]"
-                                  value={fmtUSD(proOutput.waterReality.impliedMonthlyGrossRevenue)}
-                                />
+                          {proOutput.waterReality.verdict === 'not_provided' ? (
+                            <div className="rounded-md bg-white border border-amber-200 p-3 text-xs text-amber-950">
+                              <strong>Not provided — verification owed.</strong> No municipal water/sewer bill or metered gallon reading has been entered for this store. Implied turns, implied revenue, and variance are intentionally withheld until actual bills are entered.
+                            </div>
+                          ) : (
+                            <div className="grid grid-cols-2 gap-3 pt-1">
+                              <div className="bg-white border border-slate-200/80 rounded-md p-3">
+                                <div className="text-[11px] text-slate-500">Implied Monthly Gross</div>
+                                <div className="mt-0.5">
+                                  <ClickableMetric
+                                    metricKey="utility_variance"
+                                    surface="light"
+                                    className="text-lg font-extrabold font-mono tabular-nums text-[#1B365D]"
+                                    value={fmtUSD(proOutput.waterReality.impliedMonthlyGrossRevenue)}
+                                  />
+                                </div>
+                                <div className="text-[10px] font-mono text-slate-500 tabular-nums">
+                                  {proOutput.waterReality.impliedMonthlyWashCycles.toLocaleString()} washes/mo
+                                </div>
                               </div>
-                              <div className="text-[10px] font-mono text-slate-500 tabular-nums">
-                                {proOutput.waterReality.impliedMonthlyWashCycles.toLocaleString()} washes/mo
+                              <div className="bg-white border border-slate-200/80 rounded-md p-3">
+                                <div className="text-[11px] text-slate-500">Seller Claimed vs. Water</div>
+                                <div className="mt-0.5">
+                                  <ClickableMetric
+                                    metricKey="utility_variance"
+                                    surface="light"
+                                    className="text-lg font-extrabold font-mono tabular-nums text-[#1B365D]"
+                                    value={`${proOutput.waterReality.variancePercent >= 0 ? '+' : ''}${proOutput.waterReality.variancePercent}%`}
+                                  />
+                                </div>
+                                <div className="text-[10px] font-mono text-slate-500 tabular-nums">
+                                  Claimed {fmtUSD(proOutput.waterReality.sellerClaimedMonthlyGross)}/mo
+                                </div>
                               </div>
                             </div>
-                            <div className="bg-white border border-slate-200/80 rounded-md p-3">
-                              <div className="text-[11px] text-slate-500">Seller Claimed vs. Water</div>
-                              <div className="mt-0.5">
-                                <ClickableMetric
-                                  metricKey="utility_variance"
-                                  surface="light"
-                                  className="text-lg font-extrabold font-mono tabular-nums text-[#1B365D]"
-                                  value={`${proOutput.waterReality.variancePercent >= 0 ? '+' : ''}${proOutput.waterReality.variancePercent}%`}
-                                />
-                              </div>
-                              <div className="text-[10px] font-mono text-slate-500 tabular-nums">
-                                Claimed {fmtUSD(proOutput.waterReality.sellerClaimedMonthlyGross)}/mo
-                              </div>
-                            </div>
-                          </div>
+                          )}
                         </div>
 
                         <p className="text-xs text-slate-700 leading-relaxed">
@@ -2367,6 +2478,17 @@ export default function CalculatorsView({
                   </div>
                 </div>
               </div>
+            )}
+
+            {/* Canonical Explainable Confidence + Two Mandatory Lists (Synced from BOV Engine) */}
+            {canonicalBovResult && (
+              <BovExplainableConfidenceCard
+                confidence={canonicalBovResult.explainableConfidence}
+                underwritingModeLabel={canonicalBovResult.underwritingModeLabel}
+                waterAuditStatusLabel={canonicalBovResult.waterAuditStatusLabel}
+                waterPhysicsAudit={canonicalBovResult.waterPhysicsAudit}
+                sourceDisagreementNote={canonicalBovResult.canonicalMarket.sourceDisagreementNote}
+              />
             )}
 
             {/* Unit 5: Water-Bill Reverse-Engineer Revenue Audit (+14%) & Lease/Tax Verification (+8% -> 96% Cap) */}

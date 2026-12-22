@@ -150,7 +150,7 @@ export default function LeaseExpirationWarningBadge({
   }
 
   const badgeToneClasses = isWithinThirtyDays
-    ? 'bg-red-50 hover:bg-red-100 border-red-300 text-red-800 focus-visible:ring-red-500'
+    ? 'bg-red-50 hover:bg-red-100 border-red-300 text-red-800 focus-visible:ring-red-500 wbh-lease-urgent-pulse'
     : 'bg-amber-50 hover:bg-amber-100 border-amber-300 text-amber-900 focus-visible:ring-amber-500';
 
   const badgeLabel =

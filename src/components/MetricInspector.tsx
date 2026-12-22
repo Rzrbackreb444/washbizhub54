@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { useActiveDeal } from '../context/ActiveDealContext';
 import type { DealViewPerspective } from '../engines/active-deal-pricing';
+import { normalizeBovAddressKey } from '../engines/bov-valuation-engine';
 import {
   buildMetricSnapshot,
   canShowBrokerTalkTrack,
@@ -62,21 +63,181 @@ export function MetricInspectorProvider({
     pricing,
     levers,
     workingCapitalReserve,
+    canonicalBovResult,
+    canonicalBovInput,
   } = useActiveDeal();
 
   const [activeMetricKey, setActiveMetricKey] = useState<MetricKey | null>(null);
 
-  const snapshot = useMemo(
-    () =>
-      buildMetricSnapshot({
-        syncedLocation,
-        simProInput,
-        pricing,
-        levers,
-        workingCapitalReserve,
-      }),
-    [syncedLocation, simProInput, pricing, levers, workingCapitalReserve]
-  );
+  const snapshot = useMemo(() => {
+    const baseSnapshot = buildMetricSnapshot({
+      syncedLocation,
+      simProInput,
+      pricing,
+      levers,
+      workingCapitalReserve,
+    });
+
+    if (!canonicalBovResult) {
+      return baseSnapshot;
+    }
+
+    const activeAddrKey = normalizeBovAddressKey(
+      syncedLocation?.address || simProInput.propertyLabel || ''
+    );
+    const canonicalAddrKey = normalizeBovAddressKey(
+      canonicalBovResult.canonicalMarket.address || canonicalBovResult.locationLabel || ''
+    );
+    if (activeAddrKey && canonicalAddrKey && activeAddrKey !== canonicalAddrKey) {
+      return baseSnapshot;
+    }
+
+    // When a real address is gated (financials not yet entered/confirmed), zero out valuation/debt metrics
+    if (!canonicalBovResult.valuationReady) {
+      return {
+        ...baseSnapshot,
+        propertyLabel:
+          canonicalBovResult.locationLabel ||
+          canonicalBovResult.canonicalMarket.address ||
+          baseSnapshot.propertyLabel,
+        cleanbiGrade: canonicalBovResult.canonicalMarket.cleanbiGrade,
+        cleanbiScore: canonicalBovResult.canonicalMarket.cleanbiScore,
+        cleanbiSynced: true,
+        adjustedMultiple: canonicalBovResult.impliedMultiple,
+        maxSbaBankableOffer: 0,
+        recommendedAskingPrice: 0,
+        targetNegotiationPrice: 0,
+        valuationSpread: 0,
+        verifiedAnnualSde: 0,
+        verifiedAnnualEbitda: 0,
+        activeEarningsBasis: 0,
+        effectiveDscr: 0,
+        effectiveDscrTier: 'high_risk' as const,
+        effectiveAnnualDebtService: 0,
+        effectiveMonthlyDebtService: 0,
+        effectiveYear1NetCashFlow: 0,
+        effectiveMonthlyNetCashFlow: 0,
+        effectiveCashOnCashPercent: 0,
+        downPaymentDollars: 0,
+        estimatedSbaClosingCosts: 0,
+        trueCashToClose: 0,
+        cashFlowBusinessValuation: 0,
+      };
+    }
+
+    // Sync Command Deck 1:1 with canonicalBovResult so Deal Simulator Pro matches Valuation Calculator & PDFs identically
+    const canonicalSde = Math.round(canonicalBovResult.sdeBreakdown.normalizedSde);
+    const canonicalEbitda = Math.max(0, canonicalSde - baseSnapshot.managerSalaryAnnual);
+    const activeEarningsBasis =
+      baseSnapshot.activeValuationMode === 'ebitda' ? canonicalEbitda : canonicalSde;
+    const canonicalTargetAsk = Math.round(canonicalBovResult.asIsTarget);
+    const canonicalTargetLow = Math.round(canonicalBovResult.asIsLow);
+    const canonicalMaxSba = Math.round(canonicalBovResult.maxSbaSupportablePurchasePrice);
+    const canonicalMultiple = canonicalBovResult.impliedMultiple;
+
+    const annualGrossTotal =
+      canonicalBovInput && canonicalBovInput.annualGrossRevenue > 0
+        ? Math.round(canonicalBovInput.annualGrossRevenue)
+        : baseSnapshot.annualGrossTotal;
+    const monthlyGrossTotal = Math.round(annualGrossTotal / 12);
+    const annualRent =
+      canonicalBovInput && canonicalBovInput.annualRent >= 0
+        ? Math.round(canonicalBovInput.annualRent)
+        : baseSnapshot.monthlyRent * 12;
+    const monthlyRent = Math.round(annualRent / 12);
+    const rentToRevenuePercent =
+      annualGrossTotal > 0
+        ? Number(((annualRent / annualGrossTotal) * 100).toFixed(1))
+        : baseSnapshot.rentToRevenuePercent;
+    const rentTone: 'green' | 'yellow' | 'red' =
+      rentToRevenuePercent > 25 ? 'red' : rentToRevenuePercent > 20 ? 'yellow' : 'green';
+
+    // Reconcile monthly OpEx so the Layer 2 Waterfall chart matches canonical SDE cleanly
+    const monthlyEarnings = Math.round(activeEarningsBasis / 12);
+    const impliedTotalOpEx = Math.max(0, monthlyGrossTotal - monthlyEarnings);
+    const monthlyOperatingOther = Math.max(
+      0,
+      impliedTotalOpEx - monthlyRent - baseSnapshot.monthlyUtilitiesTotal
+    );
+
+    const hasExplicitAsk = simProInput.askingPrice > 0;
+    const effectiveMonthlyDebtService = hasExplicitAsk
+      ? baseSnapshot.effectiveMonthlyDebtService
+      : Math.round(canonicalBovResult.estimatedMonthlyDebtAtTarget);
+    const effectiveAnnualDebtService = hasExplicitAsk
+      ? baseSnapshot.effectiveAnnualDebtService
+      : effectiveMonthlyDebtService * 12;
+    const effectiveDscr = hasExplicitAsk
+      ? effectiveAnnualDebtService > 0
+        ? Number((activeEarningsBasis / effectiveAnnualDebtService).toFixed(2))
+        : 0
+      : Number(canonicalBovResult.dscrAtTargetPrice.toFixed(2));
+    const effectiveDscrTier: 'bankable' | 'borderline' | 'high_risk' =
+      effectiveDscr >= 1.25 ? 'bankable' : effectiveDscr >= 1.1 ? 'borderline' : 'high_risk';
+    const effectiveYear1NetCashFlow = Math.round(activeEarningsBasis - effectiveAnnualDebtService);
+    const effectiveMonthlyNetCashFlow = Math.round(effectiveYear1NetCashFlow / 12);
+
+    const downPaymentPercent =
+      simProInput.downPaymentPercent > 0 ? simProInput.downPaymentPercent : 15;
+    const downPaymentDollars = hasExplicitAsk
+      ? baseSnapshot.downPaymentDollars
+      : Math.round(canonicalTargetAsk * (downPaymentPercent / 100));
+    const estimatedSbaClosingCosts = hasExplicitAsk
+      ? baseSnapshot.estimatedSbaClosingCosts
+      : Math.round(canonicalTargetAsk * 0.03);
+    const trueCashToClose = hasExplicitAsk
+      ? baseSnapshot.trueCashToClose
+      : downPaymentDollars + estimatedSbaClosingCosts + Math.round(workingCapitalReserve);
+    const effectiveCashOnCashPercent =
+      trueCashToClose > 0
+        ? Number(((effectiveYear1NetCashFlow / trueCashToClose) * 100).toFixed(1))
+        : 0;
+
+    return {
+      ...baseSnapshot,
+      propertyLabel:
+        canonicalBovResult.locationLabel ||
+        canonicalBovResult.canonicalMarket.address ||
+        baseSnapshot.propertyLabel,
+      cleanbiGrade: canonicalBovResult.canonicalMarket.cleanbiGrade,
+      cleanbiScore: canonicalBovResult.canonicalMarket.cleanbiScore,
+      cleanbiSynced: true,
+      annualGrossTotal,
+      monthlyGrossTotal,
+      monthlyRent,
+      monthlyOperatingOther,
+      rentToRevenuePercent,
+      rentTone,
+      maxSbaBankableOffer: canonicalMaxSba,
+      recommendedAskingPrice: canonicalTargetAsk,
+      targetNegotiationPrice: canonicalTargetLow,
+      valuationSpread: canonicalTargetAsk - canonicalMaxSba,
+      verifiedAnnualSde: canonicalSde,
+      verifiedAnnualEbitda: canonicalEbitda,
+      activeEarningsBasis,
+      adjustedMultiple: canonicalMultiple,
+      effectiveDscr,
+      effectiveDscrTier,
+      effectiveAnnualDebtService,
+      effectiveMonthlyDebtService,
+      effectiveYear1NetCashFlow,
+      effectiveMonthlyNetCashFlow,
+      effectiveCashOnCashPercent,
+      downPaymentDollars,
+      downPaymentPercent,
+      estimatedSbaClosingCosts,
+      trueCashToClose,
+      cashFlowBusinessValuation: canonicalTargetAsk,
+    };
+  }, [
+    syncedLocation,
+    simProInput,
+    pricing,
+    levers,
+    workingCapitalReserve,
+    canonicalBovResult,
+    canonicalBovInput,
+  ]);
 
   const openMetric = useCallback((key: MetricKey) => {
     setActiveMetricKey(key);

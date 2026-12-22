@@ -269,45 +269,37 @@ export default function LiveDealDossierView({
     const leaseYrs = LEASE_TERM_META[levers.leaseTerm].leaseYearsValue;
     setInputs((prev) => ({
       ...prev,
-      askingPrice: simProInput.askingPrice > 0 ? simProInput.askingPrice : prev.askingPrice,
-      monthlyGrossRevenue:
-        simProInput.monthlyGrossRevenue > 0
-          ? simProInput.monthlyGrossRevenue
-          : prev.monthlyGrossRevenue,
+      askingPrice: Math.max(0, simProInput.askingPrice),
+      monthlyGrossRevenue: Math.max(0, simProInput.monthlyGrossRevenue),
       monthlyBaseAndNnnRent: realEstateIncluded
         ? 0
-        : simProInput.monthlyRent >= 0
-          ? simProInput.monthlyRent
-          : prev.monthlyBaseAndNnnRent,
+        : Math.max(0, simProInput.monthlyRent),
       monthlyWaterBill:
         simProInput.monthlyWaterSewerBill > 0
           ? Math.round(simProInput.monthlyWaterSewerBill * 0.58)
-          : prev.monthlyWaterBill,
+          : 0,
       monthlySewerBill:
         simProInput.monthlyWaterSewerBill > 0
           ? Math.round(simProInput.monthlyWaterSewerBill * 0.42)
-          : prev.monthlySewerBill,
+          : 0,
       monthlyGasBill:
         simProInput.monthlyGasElectricBill > 0
           ? Math.round(simProInput.monthlyGasElectricBill * 0.45)
-          : prev.monthlyGasBill,
+          : 0,
       monthlyElectricBill:
         simProInput.monthlyGasElectricBill > 0
           ? Math.round(simProInput.monthlyGasElectricBill * 0.55)
-          : prev.monthlyElectricBill,
-      monthlyPayroll:
-        simProInput.monthlyPayroll >= 0 ? simProInput.monthlyPayroll : prev.monthlyPayroll,
-      washerCount:
-        simProInput.washerCount > 0 ? simProInput.washerCount : prev.washerCount,
-      avgEquipmentAgeYears: equipAvgYears,
+          : 0,
+      monthlyPayroll: Math.max(0, simProInput.monthlyPayroll),
+      washerCount: Math.max(0, simProInput.washerCount),
+      dryerCount: simProInput.washerCount > 0 ? prev.dryerCount : 0,
+      avgEquipmentAgeYears: simProInput.washerCount > 0 ? equipAvgYears : 0,
       leaseYearsRemaining: leaseYrs,
       realEstateIncluded,
-      estimatedRealEstateValue: levers.realEstateValueEstimate,
-      avgWashVendPrice: simProInput.baseAvgVendPrice,
-      waterRatePerKGal: simProInput.waterSewerCostPerKGal,
-      wdfMonthlyRevenue: levers.valueAddChips.includes('wdf')
-        ? Math.max(2_800, simProInput.wdfMonthlyRevenue)
-        : simProInput.wdfMonthlyRevenue,
+      estimatedRealEstateValue: Math.max(0, levers.realEstateValueEstimate),
+      avgWashVendPrice: simProInput.washerCount > 0 ? simProInput.baseAvgVendPrice : 0,
+      waterRatePerKGal: simProInput.monthlyWaterSewerBill > 0 ? simProInput.waterSewerCostPerKGal : 0,
+      wdfMonthlyRevenue: Math.max(0, simProInput.wdfMonthlyRevenue),
     }));
   }, [syncedLocation, simProInput, levers]);
 
@@ -329,33 +321,33 @@ export default function LiveDealDossierView({
     setNotes(prefilledDeal.notes || '');
     setInputs((prev) => ({
       ...prev,
-      askingPrice: prefilledDeal.askingPrice > 0 ? prefilledDeal.askingPrice : prev.askingPrice,
+      askingPrice: Math.max(0, prefilledDeal.askingPrice),
       monthlyGrossRevenue:
         prefilledDeal.annualGross > 0
           ? Math.round(prefilledDeal.annualGross / 12)
-          : prev.monthlyGrossRevenue,
-      monthlyBaseAndNnnRent:
-        prefilledDeal.monthlyRent > 0 ? prefilledDeal.monthlyRent : prev.monthlyBaseAndNnnRent,
-      leaseYearsRemaining:
-        prefilledDeal.leaseYearsRemaining > 0
-          ? prefilledDeal.leaseYearsRemaining
-          : prev.leaseYearsRemaining,
+          : 0,
+      monthlyBaseAndNnnRent: Math.max(0, prefilledDeal.monthlyRent),
+      monthlyWaterBill: 0,
+      monthlySewerBill: 0,
+      monthlyGasBill: 0,
+      monthlyElectricBill: 0,
+      leaseYearsRemaining: Math.max(0, prefilledDeal.leaseYearsRemaining),
       washerCount:
         typeof prefilledDeal.washerCount === 'number' && prefilledDeal.washerCount > 0
           ? prefilledDeal.washerCount
           : prefilledDeal.machineCount > 0
             ? Math.round(prefilledDeal.machineCount * 0.55)
-            : prev.washerCount,
+            : 0,
       dryerCount:
         typeof prefilledDeal.dryerCount === 'number' && prefilledDeal.dryerCount > 0
           ? prefilledDeal.dryerCount
           : prefilledDeal.machineCount > 0
             ? Math.max(0, prefilledDeal.machineCount - Math.round(prefilledDeal.machineCount * 0.55))
-            : prev.dryerCount,
+            : 0,
       avgEquipmentAgeYears:
         typeof prefilledDeal.avgEquipmentAgeYears === 'number' && prefilledDeal.avgEquipmentAgeYears > 0
           ? prefilledDeal.avgEquipmentAgeYears
-          : prev.avgEquipmentAgeYears,
+          : 0,
       realEstateIncluded:
         prefilledDeal.realEstateIncluded === true ||
         prefilledDeal.archetype === 'real_estate_included',

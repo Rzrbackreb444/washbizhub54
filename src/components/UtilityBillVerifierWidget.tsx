@@ -20,6 +20,7 @@ import { useJourneyEntitlements } from '../hooks/useJourneyEntitlements';
 import BlurredPaywallGate from './BlurredPaywallGate';
 import ProPaywallModal from './ProPaywallModal';
 import { PlainEnglishMetricGrid } from './PlainEnglishCallout';
+import GrandStageIntakeLink from './GrandStageIntakeLink';
 import { translateStoreCommandModule } from '../engines/plain-english-translator';
 import {
   canRunUtilityOcrScan,
@@ -107,6 +108,7 @@ export default function UtilityBillVerifierWidget({
   const ocrQuota = canRunUtilityOcrScan(hasOperatorPro);
 
   const [syncedMessage, setSyncedMessage] = useState<string | null>(null);
+  const [hasCompletedAudit, setHasCompletedAudit] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   // Auto-fetch live NREL/EIA commercial electric & gas tariffs whenever state changes
@@ -161,6 +163,7 @@ export default function UtilityBillVerifierWidget({
   ) {
     setInputs((prev) => ({ ...prev, [key]: value }));
     setSyncedMessage(null);
+    setHasCompletedAudit(true);
   }
 
   async function handleFileUpload(e: React.ChangeEvent<HTMLInputElement>) {
@@ -245,6 +248,7 @@ export default function UtilityBillVerifierWidget({
         summaryNotes: ext.summaryNotes,
         confidence: ext.confidence,
       });
+      setHasCompletedAudit(true);
       if (!hasOperatorPro) {
         recordFreeUtilityOcrScanUsed();
         setOcrQuotaTick((n) => n + 1);
@@ -296,6 +300,7 @@ export default function UtilityBillVerifierWidget({
         targetMonthlyGross
       )}/mo gross into your active underwriting deal.`
     );
+    setHasCompletedAudit(true);
   }
 
   function handlePushToRoute(target: '/due-diligence' | '/deal-analyzer') {
@@ -944,6 +949,23 @@ export default function UtilityBillVerifierWidget({
               ]}
               testId="utility-verifier-plain-english"
             />
+
+            {hasCompletedAudit && (
+              <GrandStageIntakeLink
+                source="utility_audit"
+                tone="light"
+                address={syncedLocation?.address || simProInput.propertyLabel || undefined}
+                rev={
+                  (audit.waterImpliedMonthlyGrossUsd > 0
+                    ? audit.waterImpliedMonthlyGrossUsd
+                    : inputs.claimedMonthlyGrossUsd) * 12
+                }
+                cleanbi={syncedLocation?.score ?? syncedLocation?.grade ?? undefined}
+                showCaption
+                className="pt-1"
+                testId="utility-audit-grand-stage-intake"
+              />
+            )}
 
             {/* Automated Monthly Leak Tracking & 12-Month Trend Guard (Operator Pro Deliverable) */}
             <div className="pt-2">

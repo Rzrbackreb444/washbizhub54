@@ -1,7 +1,9 @@
 import { GSE_CRM_INTAKE_URL } from '../config/grand-stage-exits';
 import {
+  createBlankBovInputForAddress,
   DEFAULT_BOV_VALUATION_INPUT,
   evaluateBovValuation,
+  isExampleBovInput,
   type BovDealStructure,
   type BovLeaseTermBand,
   type BovValuationInput,
@@ -11,6 +13,11 @@ import type { BovEnrichmentResponse } from '../../shared/schemas/bovEnrichment';
 
 export interface GseCrmBovParams {
   address?: string;
+  isExample?: boolean;
+  underwritingModeLabel?: string;
+  confidencePct?: number;
+  confidenceTier?: string;
+  waterAuditStatusLabel?: string;
   gross?: number;
   sde?: number;
   recastSde?: number;
@@ -19,11 +26,13 @@ export interface GseCrmBovParams {
   asIsHigh?: number;
   optimizedBov?: number;
   multiple?: number;
+  multipleBandLabel?: string;
   leaseYears?: string;
   monthlyRent?: number;
   dealStructure?: BovDealStructure;
   cleanbiGrade?: string;
   cleanbiScore?: number;
+  competitorsWithin1_5Miles?: number | null;
   sbaBankabilityStatus?: string;
   sbaBuyerPoolPct?: number;
   sharedBovUrl?: string;
@@ -86,23 +95,37 @@ export function buildGseCrmParamsFromBov(
   options?: { sharedBovUrl?: string; source?: string }
 ): GseCrmBovParams {
   const isOwnedRe = input.dealStructure === 'business_and_real_estate' || input.annualRent <= 0;
+  const leaseKnown =
+    input.dealStructure === 'business_and_real_estate' ||
+    Boolean(input.leaseTermConfirmed) ||
+    result.isExample;
   return {
     address: input.locationQuery || result.locationLabel,
-    gross: input.annualGrossRevenue,
-    sde: input.sellerReportedSde,
-    recastSde: result.sdeBreakdown.normalizedSde,
-    asIsBov: result.asIsTarget,
-    asIsLow: result.asIsLow,
-    asIsHigh: result.asIsHigh,
-    optimizedBov: result.exitOptimizedTarget,
-    multiple: result.impliedMultiple,
-    leaseYears: leaseBandToYearsParam(input.leaseTermBand, input.dealStructure),
-    monthlyRent: isOwnedRe ? 0 : Math.round(input.annualRent / 12),
+    isExample: result.isExample,
+    underwritingModeLabel: result.underwritingModeLabel,
+    confidencePct: result.explainableConfidence.scorePct,
+    confidenceTier: result.explainableConfidence.tierLabel,
+    waterAuditStatusLabel: result.waterAuditStatusLabel,
+    gross: result.valuationReady ? input.annualGrossRevenue : undefined,
+    sde: result.valuationReady ? input.sellerReportedSde : undefined,
+    recastSde: result.valuationReady ? result.sdeBreakdown.normalizedSde : undefined,
+    asIsBov: result.valuationReady ? result.asIsTarget : undefined,
+    asIsLow: result.valuationReady ? result.asIsLow : undefined,
+    asIsHigh: result.valuationReady ? result.asIsHigh : undefined,
+    optimizedBov: result.valuationReady ? result.exitOptimizedTarget : undefined,
+    multiple: result.valuationReady ? result.impliedMultiple : undefined,
+    multipleBandLabel: result.canonicalMarket.multipleBandLabel,
+    leaseYears:
+      result.valuationReady && leaseKnown
+        ? leaseBandToYearsParam(input.leaseTermBand, input.dealStructure)
+        : undefined,
+    monthlyRent: result.valuationReady ? (isOwnedRe ? 0 : Math.round(input.annualRent / 12)) : undefined,
     dealStructure: input.dealStructure,
-    cleanbiGrade: result.cleanbiGrade,
-    cleanbiScore: result.cleanbiScore,
-    sbaBankabilityStatus: result.sbaBankabilityStatus,
-    sbaBuyerPoolPct: result.buyerPoolReach.asIsBuyerPoolPct,
+    cleanbiGrade: result.canonicalMarket.cleanbiGrade,
+    cleanbiScore: result.canonicalMarket.cleanbiScore,
+    competitorsWithin1_5Miles: result.canonicalMarket.competitorsWithin1_5Miles,
+    sbaBankabilityStatus: result.valuationReady ? result.sbaBankabilityStatus : undefined,
+    sbaBuyerPoolPct: result.valuationReady ? result.buyerPoolReach.asIsBuyerPoolPct : undefined,
     sharedBovUrl: options?.sharedBovUrl,
     source: options?.source,
   };
@@ -110,7 +133,8 @@ export function buildGseCrmParamsFromBov(
 
 /**
  * Reads active BOV session storage (if present) and computes live GSE CRM params
- * so /sell, /broker, and embedded cards forward exact user BOV metrics automatically.
+ * so /sell, /broker, and embedded cards forward exact user BOV metrics automatically
+ * without ever leaking example defaults into a real address.
  */
 export function buildGseCrmParamsFromActiveSession(
   bovSession: Partial<BovValuationInput> | null,
@@ -120,15 +144,22 @@ export function buildGseCrmParamsFromActiveSession(
   if (!bovSession && !overrides?.address && !overrides?.gross && !overrides?.asIsBov) {
     return null;
   }
+  const targetAddress = (overrides?.address ?? bovSession?.locationQuery ?? '').trim();
+  const baseTemplate = isExampleBovInput({
+    locationQuery: targetAddress,
+    isExample: bovSession?.isExample,
+  })
+    ? DEFAULT_BOV_VALUATION_INPUT
+    : createBlankBovInputForAddress(targetAddress);
   const mergedInput: BovValuationInput = {
-    ...DEFAULT_BOV_VALUATION_INPUT,
+    ...baseTemplate,
     ...(bovSession ?? {}),
     ...(overrides?.address ? { locationQuery: overrides.address } : {}),
     ...(typeof overrides?.gross === 'number' && overrides.gross > 0
-      ? { annualGrossRevenue: overrides.gross }
+      ? { annualGrossRevenue: overrides.gross, financialsConfirmed: true }
       : {}),
     ...(typeof overrides?.sde === 'number' && overrides.sde > 0
-      ? { sellerReportedSde: overrides.sde }
+      ? { sellerReportedSde: overrides.sde, financialsConfirmed: true }
       : {}),
     ...(overrides?.dealStructure ? { dealStructure: overrides.dealStructure } : {}),
   };
@@ -209,13 +240,19 @@ export function buildGseCrmIntakeUrl(params?: GseCrmBovParams | null): string {
 export function buildGseCrmSummaryText(params: GseCrmBovParams): string {
   const intakeUrl = buildGseCrmIntakeUrl(params);
   const lines: string[] = [
-    'WASHBIZHUB × GRAND STAGE EXITS — BOV DEAL SUMMARY',
+    params.isExample
+      ? 'WASHBIZHUB × GRAND STAGE EXITS — [EXAMPLE STORE] BOV DEAL SUMMARY'
+      : 'WASHBIZHUB × GRAND STAGE EXITS — BOV DEAL SUMMARY',
     'Broker: Nick Kremers | GSE Desk: (833) 473-9487 ext. 1008',
     '----------------------------------------------------------------',
   ];
 
   const address = cleanString(params.address, 220);
   if (address) lines.push(`Store Address: ${address}`);
+
+  if (params.underwritingModeLabel) {
+    lines.push(`Underwriting Mode: ${params.underwritingModeLabel}`);
+  }
 
   const structureLabel =
     params.dealStructure === 'business_and_real_estate'
@@ -225,8 +262,16 @@ export function buildGseCrmSummaryText(params: GseCrmBovParams): string {
     ? params.leaseYears === 'owned_re'
       ? 'Owned Real Estate'
       : `${params.leaseYears} yrs`
-    : 'Not specified';
+    : 'Not provided';
   lines.push(`Deal Structure: ${structureLabel} | Lease Term: ${leaseLabel}`);
+
+  if (typeof params.confidencePct === 'number') {
+    const tierPart = params.confidenceTier ? ` (${params.confidenceTier})` : '';
+    lines.push(`Valuation Confidence: ${Math.round(params.confidencePct)}%${tierPart}`);
+  }
+  if (params.waterAuditStatusLabel) {
+    lines.push(`Water Audit: ${params.waterAuditStatusLabel}`);
+  }
 
   if (typeof params.gross === 'number' && params.gross > 0) {
     const rentStr =

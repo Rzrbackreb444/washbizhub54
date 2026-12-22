@@ -759,10 +759,7 @@ export function resolveLegacyRedirect(pathname: string): string | null {
   return null;
 }
 
-export const TEMPORARY_302_REDIRECTS: Readonly<Record<string, string>> = {
-  '/buyer-intake':
-    'https://muse.ai/s/laundromat-buyer-tool-nick-kremers-bxd6sufxixvxugh/uAS7GPZuJ8qp-NuZHy0nGNuDs7mnPK3vhzXjgrStxAg',
-};
+export const TEMPORARY_302_REDIRECTS: Readonly<Record<string, string>> = {};
 
 /**
  * Resolves temporary HTTP 302 redirect paths (exact and trailing-slash variants).

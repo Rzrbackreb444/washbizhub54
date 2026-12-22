@@ -80,6 +80,8 @@ export interface DealSimulatorProInput {
   monthlyGasTherms?: number;
   /** Optional 200G+ commercial front-load washer fleet share (0–100%) */
   frontLoad200GSharePct?: number;
+  /** Optional canonical annual SDE override from the shared BOV valuation engine when optional line-item OpEx boxes are blank */
+  canonicalAnnualSdeOverride?: number;
 }
 
 export const DEFAULT_DEAL_SIMULATOR_PRO_INPUT: DealSimulatorProInput = {
@@ -168,6 +170,7 @@ export interface VendTpdLeverResult {
 }
 
 export type WaterRealityVerdict =
+  | 'not_provided'
   | 'verified_conservative'
   | 'matches_water_usage'
   | 'inflated_verify';
@@ -512,6 +515,27 @@ export function evaluateWaterBillReality(input: {
   const wdf = Math.max(0, input.wdfMonthlyRevenue);
   const claimed = Math.max(0, input.sellerClaimedMonthlyGross);
 
+  if (bill <= 0) {
+    return {
+      monthlyWaterSewerBill: 0,
+      waterSewerCostPerKGal: costPerKGal,
+      impliedMonthlyGallons: 0,
+      impliedMonthlyWashCycles: 0,
+      impliedMonthlyGrossRevenue: 0,
+      sellerClaimedMonthlyGross: claimed,
+      varianceDollars: 0,
+      variancePercent: 0,
+      verdict: 'not_provided',
+      verdictLabel: 'Not provided — verification owed',
+      guidance:
+        'Metered municipal water/sewer bills were not provided for this store. No implied wash turns, implied revenue, or variance is calculated until actual 12–24 month water bills are entered.',
+      impliedMonthlyWaterCcf: 0,
+      impliedWaterTpd: null,
+      gasImpliedMonthlyDryerCycles: null,
+      waterVsGasLeakWarning: false,
+    };
+  }
+
   const impliedMonthlyGallons = Math.round((bill / costPerKGal) * 1000);
   const impliedMonthlyWaterCcf = gallonsToCcf(impliedMonthlyGallons);
   const impliedMonthlyWashCycles = Math.round(impliedMonthlyGallons / galPerCycle);
@@ -535,22 +559,22 @@ export function evaluateWaterBillReality(input: {
 
   // 1.40x accounts for ~40% dryer revenue alongside washer vends
   const impliedSelfServe = Math.round(impliedMonthlyWashCycles * avgVend * 1.4);
-  const impliedMonthlyGrossRevenue = bill > 0 ? impliedSelfServe + wdf : 0;
+  const impliedMonthlyGrossRevenue = impliedSelfServe + wdf;
 
   const varianceDollars = impliedMonthlyGrossRevenue - claimed;
   const variancePercent =
-    claimed > 0 && bill > 0 ? Number(((varianceDollars / claimed) * 100).toFixed(1)) : 0;
+    claimed > 0 ? Number(((varianceDollars / claimed) * 100).toFixed(1)) : 0;
 
   let verdict: WaterRealityVerdict = 'matches_water_usage';
   let verdictLabel = 'Matches Water Usage';
   let guidance =
     'Water-implied monthly revenue tracks within ±10% of seller-claimed gross. Proceed to 24-month utility bill & bank statement verification.';
 
-  if (bill <= 0 || claimed <= 0) {
-    verdict = 'inflated_verify';
-    verdictLabel = 'Inflated / Verify Card & Tax Returns';
+  if (claimed <= 0) {
+    verdict = 'not_provided';
+    verdictLabel = 'Not provided — enter gross revenue';
     guidance =
-      'Enter both monthly water/sewer bill and claimed gross revenue to validate actual wash cycles.';
+      'Enter claimed monthly gross revenue alongside actual metered water/sewer bills to compare implied turns against reported sales.';
   } else if (waterVsGasLeakWarning) {
     verdict = 'verified_conservative';
     verdictLabel = 'Leak Alert — Water Exceeds Gas Physics';
@@ -613,10 +637,19 @@ export function evaluateDealSimulatorPro(
   const maintenanceRate = Math.min(35, Math.max(0, input.maintenancePercentOfGross)) / 100;
   const monthlyMaintenance = Math.round(monthlyGross * maintenanceRate);
 
-  const monthlyOpEx = monthlyRent + monthlyUtilities + monthlyPayroll + monthlyMaintenance;
-  const monthlySde = Math.max(0, Math.round(monthlyGross - monthlyOpEx));
+  const rawMonthlyOpEx = monthlyRent + monthlyUtilities + monthlyPayroll + monthlyMaintenance;
+  const hasCanonicalSde =
+    typeof input.canonicalAnnualSdeOverride === 'number' &&
+    Number.isFinite(input.canonicalAnnualSdeOverride) &&
+    input.canonicalAnnualSdeOverride >= 0;
   const annualGross = Math.round(monthlyGross * 12);
-  const annualSde = Math.round(monthlySde * 12);
+  const annualSde = hasCanonicalSde
+    ? Math.round(input.canonicalAnnualSdeOverride!)
+    : Math.max(0, Math.round(monthlyGross - rawMonthlyOpEx) * 12);
+  const monthlySde = Math.round(annualSde / 12);
+  const monthlyOpEx = hasCanonicalSde
+    ? Math.max(0, Math.round(monthlyGross - monthlySde))
+    : rawMonthlyOpEx;
   const managerSalaryAnnual = Math.min(
     MAX_MANAGER_SALARY,
     Math.max(0, Math.round(input.managerSalaryAnnual ?? DEFAULT_MANAGER_SALARY))
@@ -639,7 +672,11 @@ export function evaluateDealSimulatorPro(
     : annualSde;
   const activeDebtService = capitalStack.totalYear1AnnualDebtService;
   const activeDscr =
-    activeDebtService > 0 ? Number((activeAnnualSde / activeDebtService).toFixed(2)) : 9.99;
+    activeDebtService > 0
+      ? Number((activeAnnualSde / activeDebtService).toFixed(2))
+      : input.askingPrice > 0
+        ? 9.99
+        : 0;
   const activeDscrTier = classifyDscrTier(activeDscr);
   const activeYear1NetCashFlow = Math.round(activeAnnualSde - activeDebtService);
   const activeCashOnCashPercent =
@@ -707,7 +744,12 @@ export function evaluateDealSimulatorPro(
   });
   const asIsSde = annualSde;
   const asIsYear1Debt = asIsStack.totalYear1AnnualDebtService;
-  const asIsDscr = asIsYear1Debt > 0 ? Number((asIsSde / asIsYear1Debt).toFixed(2)) : 9.99;
+  const asIsDscr =
+    asIsYear1Debt > 0
+      ? Number((asIsSde / asIsYear1Debt).toFixed(2))
+      : input.askingPrice > 0
+        ? 9.99
+        : 0;
   const asIsYear1Cf = Math.round(asIsSde - asIsYear1Debt);
   const asIsCoc =
     asIsStack.totalCashToClose > 0
@@ -729,7 +771,11 @@ export function evaluateDealSimulatorPro(
   const valueAddStabilizedSde = Math.round(annualSde + fullValueAddLift);
   const valueAddYear1Debt = valueAddStack.totalYear1AnnualDebtService;
   const valueAddDscr =
-    valueAddYear1Debt > 0 ? Number((valueAddYear1Sde / valueAddYear1Debt).toFixed(2)) : 9.99;
+    valueAddYear1Debt > 0
+      ? Number((valueAddYear1Sde / valueAddYear1Debt).toFixed(2))
+      : input.askingPrice > 0
+        ? 9.99
+        : 0;
   const valueAddYear1Cf = Math.round(valueAddYear1Sde - valueAddYear1Debt);
   const valueAddCoc =
     valueAddStack.totalCashToClose > 0
@@ -761,7 +807,9 @@ export function evaluateDealSimulatorPro(
   const sellerFinDscr =
     sellerFinAnnualDebt > 0
       ? Number((sellerFinYear1Sde / sellerFinAnnualDebt).toFixed(2))
-      : 9.99;
+      : input.askingPrice > 0
+        ? 9.99
+        : 0;
   const sellerFinYear1Cf = Math.round(sellerFinYear1Sde - sellerFinAnnualDebt);
   const sellerFinCoc =
     sellerFinDown > 0 ? Number(((sellerFinYear1Cf / sellerFinDown) * 100).toFixed(1)) : 0;

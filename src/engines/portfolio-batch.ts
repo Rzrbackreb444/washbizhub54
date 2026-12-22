@@ -453,6 +453,65 @@ export const MAX_LOCATION_ADDRESS_LENGTH = 200;
 export const MAX_LOCATION_MONTHLY_RENT = 1_000_000;
 export const MAX_LOCATION_LEASE_NOTES_LENGTH = 1000;
 
+export interface LeaseNotesTemplate {
+  id: string;
+  label: string;
+  snippet: string;
+}
+
+export const LEASE_NOTES_QUICK_FILL_TEMPLATES: readonly LeaseNotesTemplate[] = [
+  {
+    id: 'fixed_3pct_cap',
+    label: '3% Annual Rent Cap + Two 5-Yr Options',
+    snippet:
+      'Escalation: Fixed 3.0% annual base rent increase cap. Renewal Options: Two 5-year options at same 3% cap. Written notice due 180 days prior to expiration.',
+  },
+  {
+    id: 'cpi_capped_4pct',
+    label: 'CPI Adjustment (2% Floor / 4% Cap)',
+    snippet:
+      'Escalation: Annual CPI-U adjustment with 2.0% floor and 4.0% maximum cap. Landlord must provide 30-day written CPI calculation prior to adjustment.',
+  },
+  {
+    id: 'cpi_uncapped_negotiate',
+    label: 'Uncapped CPI — Negotiate 3% Ceiling',
+    snippet:
+      'Escalation: Currently tied to uncapped annual CPI — negotiate a hard 3.0% annual cap at renewal and cap controllable CAM/NNN increases at ≤5% annually.',
+  },
+  {
+    id: 'flat_5yr_10pct_step',
+    label: 'Flat 5-Yr Term + 10% Option Step',
+    snippet:
+      'Escalation: Base rent stays flat during each 5-year term with a 10% step at each 5-year renewal option exercise. No mid-term annual escalators.',
+  },
+  {
+    id: 'nnn_cam_assignment',
+    label: '3% Cap + CAM Cap & SBA Assignment Rights',
+    snippet:
+      'Escalation: 3.0% annual base rent cap; controllable NNN/CAM capped at 5% non-cumulative. Lease assignable to qualified SBA buyer with no profit-share transfer fee.',
+  },
+  {
+    id: 'landlord_contact_checklist',
+    label: 'Landlord Contact & Notice Checklist',
+    snippet:
+      'Landlord / PM: [Name] · Phone: [Phone] · Email: [Email] · Escalation Cap: 3% annual / CPI · Written Option Notice Deadline: [Date] (certified mail).',
+  },
+] as const;
+
+export function applyLeaseNotesTemplate(existingNotes: string, templateId: string): string {
+  const template = LEASE_NOTES_QUICK_FILL_TEMPLATES.find((item) => item.id === templateId);
+  if (!template) return existingNotes;
+
+  const trimmedExisting = existingNotes.trim();
+  if (!trimmedExisting) {
+    return template.snippet.slice(0, MAX_LOCATION_LEASE_NOTES_LENGTH);
+  }
+  if (trimmedExisting.includes(template.snippet)) {
+    return trimmedExisting.slice(0, MAX_LOCATION_LEASE_NOTES_LENGTH);
+  }
+  return `${trimmedExisting}\n${template.snippet}`.slice(0, MAX_LOCATION_LEASE_NOTES_LENGTH);
+}
+
 export interface LocationFormInput {
   name: string;
   address: string;

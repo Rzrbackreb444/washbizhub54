@@ -155,6 +155,9 @@ export interface BovEnrichmentResponse {
   liveProvidersCount: number;
   totalProvidersChecked: number;
   summaryBadgeText: string;
+  canonicalCleanbiScore?: number;
+  canonicalCleanbiGrade?: 'A' | 'A-' | 'B+' | 'B' | 'B-' | 'C+' | 'C';
+  sourceDisagreementNote?: string | null;
   geminiLive: boolean;
   aiPreListingMoves: BovAiPreListingMove[];
   signals: {

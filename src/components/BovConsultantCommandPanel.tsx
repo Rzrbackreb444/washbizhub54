@@ -258,11 +258,15 @@ export default function BovConsultantCommandPanel({
       input: BovValuationInput;
     }> = [
       {
-        label: 'Fort Smith Stabilized Card Store',
+        label: 'EXAMPLE: Fort Smith Stabilized Card Store',
         askingPrice: 545000,
         input: {
           ...DEFAULT_BOV_VALUATION_INPUT,
           locationQuery: 'Fort Smith, AR 72903',
+          isExample: true,
+          exampleLabel: 'EXAMPLE: Fort Smith Stabilized Card Store',
+          financialsConfirmed: true,
+          leaseTermConfirmed: true,
           dealStructure: 'business_only',
           annualGrossRevenue: 315000,
           sellerReportedSde: 122000,
@@ -280,11 +284,15 @@ export default function BovConsultantCommandPanel({
         },
       },
       {
-        label: 'Dallas Overpriced Cash-Only Trap',
+        label: 'EXAMPLE: Dallas Overpriced Cash-Only Trap',
         askingPrice: 695000,
         input: {
           ...DEFAULT_BOV_VALUATION_INPUT,
           locationQuery: 'Dallas, TX 75214',
+          isExample: true,
+          exampleLabel: 'EXAMPLE: Dallas Overpriced Cash-Only Trap',
+          financialsConfirmed: true,
+          leaseTermConfirmed: true,
           dealStructure: 'business_only',
           annualGrossRevenue: 265000,
           sellerReportedSde: 98000,
@@ -302,11 +310,15 @@ export default function BovConsultantCommandPanel({
         },
       },
       {
-        label: 'Austin Store + Fee-Simple Real Estate',
+        label: 'EXAMPLE: Austin Store + Fee-Simple Real Estate',
         askingPrice: 1380000,
         input: {
           ...DEFAULT_BOV_VALUATION_INPUT,
           locationQuery: 'Austin, TX 78745',
+          isExample: true,
+          exampleLabel: 'EXAMPLE: Austin Store + Fee-Simple Real Estate',
+          financialsConfirmed: true,
+          leaseTermConfirmed: true,
           dealStructure: 'business_and_real_estate',
           realEstateNoiAnnual: 78000,
           realEstateCapRatePct: 7.25,
@@ -343,6 +355,23 @@ export default function BovConsultantCommandPanel({
     dossier.offerLadder.walkAway,
   ];
 
+  if (!result.valuationReady) {
+    return (
+      <div
+        data-testid="bov-consultant-command-panel-gated"
+        className="bg-white rounded-xl border border-slate-200 p-6 text-center space-y-2"
+      >
+        <h3 className="text-base font-extrabold text-[#0A1628]">
+          Enter this store&apos;s numbers to unlock Offer Ladder, LOI &amp; 10-Year Model
+        </h3>
+        <p className="text-xs text-slate-600 max-w-xl mx-auto">
+          Gross revenue, SDE, rent, and lease term must be entered for {result.locationLabel} before generating
+          negotiation offers, SBA briefs, or LOI language.
+        </p>
+      </div>
+    );
+  }
+
   return (
     <div
       data-testid="bov-consultant-command-panel"
@@ -352,8 +381,13 @@ export default function BovConsultantCommandPanel({
       <div className="bg-[#0A1628] text-white px-5 py-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <div className="text-[11px] font-semibold text-[#E5C989]">
-              Master Consultant Acquisition Suite · Deterministic Underwriting
+            <div className="text-[11px] font-semibold text-[#E5C989] inline-flex flex-wrap items-center gap-1.5">
+              <span>Master Consultant Acquisition Suite · Deterministic Underwriting</span>
+              {result.isExample && (
+                <span className="px-1.5 py-0.5 rounded bg-amber-400 text-[#0A1628] text-[10px] font-mono font-extrabold uppercase tracking-wider">
+                  EXAMPLE
+                </span>
+              )}
             </div>
             <h3 className="text-base font-extrabold text-white mt-0.5">
               Negotiation Offer Ladder, 10-Year Model &amp; Deal-Closing Desk

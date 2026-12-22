@@ -133,9 +133,9 @@ export interface DownsideStressTestResult {
   baseDscr: number;
   maxRevenueDropBefore125xPct: number;
   maxRevenueDropBeforeCashCallPct: number;
-  currentImpliedTpd: number;
-  breakEvenTpd: number;
-  tpdSafetyMarginPct: number;
+  currentImpliedTpd: number | null;
+  breakEvenTpd: number | null;
+  tpdSafetyMarginPct: number | null;
   revenueShocks: readonly number[];
   scenarios: readonly {
     id: DownsideStressCell['costRateScenarioId'];
@@ -362,10 +362,15 @@ function buildForensicDdChecklist(
   const unverifiedCash = input.revenueVerification === 'unverified_cash';
   const shortLease =
     input.dealStructure === 'business_only' &&
+    (Boolean(input.leaseTermConfirmed) || result.isExample) &&
     (input.leaseTermBand === 'under_7' || input.leaseTermBand === '7_10');
   const highRent = input.dealStructure === 'business_only' && result.rentToRevenuePct > 20;
-  const oldFleet = input.equipmentAgeBand === '10_14' || input.equipmentAgeBand === '15_plus';
-  const utilRedFlag = result.utilityToRevenuePct < 14 || result.utilityToRevenuePct > 28;
+  const oldFleet =
+    result.estimatedMachineCount > 0 &&
+    (input.equipmentAgeBand === '10_14' || input.equipmentAgeBand === '15_plus');
+  const utilRedFlag =
+    input.annualUtilities > 0 &&
+    (result.utilityToRevenuePct < 14 || result.utilityToRevenuePct > 28);
   const waterMismatch =
     result.waterPhysicsAudit !== null && result.waterPhysicsAudit.status !== 'verified_match';
   const taxMismatch =
@@ -852,9 +857,12 @@ export function evaluateConsultantDossier(
   const cashTotalCash = cashOfferPrice + cashClosingCosts + workingCapital;
   const cashCoc = Number(((recastSde / Math.max(1, cashTotalCash)) * 100).toFixed(1));
 
+  const sellerFinancingExcluded = Boolean(input.noSellerFinancing || result.noSellerFinancing);
   const recommendedStructureId: DealStructureComparison['id'] = sbaEligible
     ? 'sba_7a'
-    : 'seller_finance';
+    : sellerFinancingExcluded
+      ? 'all_cash'
+      : 'seller_finance';
 
   const structures: DealStructureComparison[] = [
     {
@@ -880,13 +888,19 @@ export function evaluateConsultantDossier(
       dscr: sbaStructDscr,
       consultantNote: sbaEligible
         ? `Maximizes cash-on-cash ROI (${sbaCoc.toFixed(1)}%) with 10% down and ${sbaStructDscr.toFixed(2)}x DSCR cushion.`
-        : `Currently blocked as-is (${result.sbaBankabilityStatus}). Secure a 10+ yr lease extension and tax/water proof or pivot to Seller Financing.`,
+        : sellerFinancingExcluded
+          ? `Currently blocked as-is (${result.sbaBankabilityStatus}). Seller excluded seller financing — resolve bankability items or close all-cash / conventional.`
+          : `Currently blocked as-is (${result.sbaBankabilityStatus}). Secure a 10+ yr lease extension and tax/water proof or pivot to Seller Financing.`,
     },
     {
       id: 'seller_finance',
       label: 'Seller-Financed Note (25% Down)',
-      badge: !sbaEligible ? 'Consultant Pick — Unlocks Deal' : 'Zero SBA Fees',
-      eligible: true,
+      badge: sellerFinancingExcluded
+        ? 'Excluded by Seller (Clean Exit)'
+        : !sbaEligible
+          ? 'Consultant Pick — Unlocks Deal'
+          : 'Zero SBA Fees',
+      eligible: !sellerFinancingExcluded,
       recommended: recommendedStructureId === 'seller_finance',
       offerPriceUsd: sfOfferPrice,
       downPaymentPct: sfDownPct,
@@ -905,7 +919,9 @@ export function evaluateConsultantDossier(
       dscr: sfDscr,
       totalInterestPaidToSellerUsd: sfTotalInterestFullTerm,
       sellerTotalPayoutUsd: sfSellerTotalPayout,
-      consultantNote: `Bypasses SBA lease/tax bottlenecks, saves ${fmtMoney(sbaGuaranteeFee)} in SBA fees, and pays seller ${fmtMoney(sfSellerTotalPayout)} total over term (principal + interest).`,
+      consultantNote: sellerFinancingExcluded
+        ? 'Seller explicitly specified Clean Exit — No Seller Financing. Do not propose a carryback note; structure cash or third-party bank financing.'
+        : `Bypasses SBA lease/tax bottlenecks, saves ${fmtMoney(sbaGuaranteeFee)} in SBA fees, and pays seller ${fmtMoney(sfSellerTotalPayout)} total over term (principal + interest).`,
     },
     {
       id: 'all_cash',
@@ -1005,29 +1021,46 @@ export function evaluateConsultantDossier(
     Math.min(75, (maxSdeLossBefore100 / (baseAnnualGross * grossContributionFactor)) * 100).toFixed(1)
   );
 
-  // Break-even Turns Per Day (TPD) vs Current Implied TPD
-  const estWashers = Math.max(8, Math.round((result.estimatedMachineCount || 44) * 0.48));
-  const avgVend = input.averageWashVendUsd && input.averageWashVendUsd > 0 ? input.averageWashVendUsd : 4.75;
-  // Wash revenue is ~68% of total self-serve gross (rest is dryers/vending)
-  const currentImpliedTpd =
-    result.waterPhysicsAudit?.verifiedTurnsPerDay ??
-    Number((((baseAnnualGross * 0.68) / 365) / (estWashers * avgVend)).toFixed(2));
-  const breakEvenTpd = Number(
-    Math.max(
-      0.5,
-      currentImpliedTpd * (1 - maxRevenueDropBeforeCashCallPct / 100)
-    ).toFixed(2)
+  // Break-even Turns Per Day (TPD) — ONLY computed when metered water bills OR entered fleet/vend data exist!
+  const hasRealTpdBasis = Boolean(
+    result.waterPhysicsAudit?.verifiedTurnsPerDay ||
+      (input.optionalAuditInputs?.vendTurnsPerDay && input.optionalAuditInputs.vendTurnsPerDay > 0) ||
+      (result.estimatedMachineCount > 0 &&
+        (result.isExample || (input.averageWashVendUsd && input.averageWashVendUsd > 0)))
   );
-  const tpdSafetyMarginPct =
-    currentImpliedTpd > 0
-      ? Number((((currentImpliedTpd - breakEvenTpd) / currentImpliedTpd) * 100).toFixed(1))
+  const estWashers =
+    result.estimatedMachineCount > 0
+      ? Math.max(8, Math.round(result.estimatedMachineCount * 0.48))
       : 0;
+  const avgVend =
+    input.averageWashVendUsd && input.averageWashVendUsd > 0 ? input.averageWashVendUsd : 4.75;
+  const currentImpliedTpd: number | null = !hasRealTpdBasis
+    ? null
+    : (result.waterPhysicsAudit?.verifiedTurnsPerDay ??
+      input.optionalAuditInputs?.vendTurnsPerDay ??
+      (estWashers > 0
+        ? Number((((baseAnnualGross * 0.68) / 365) / (estWashers * avgVend)).toFixed(2))
+        : null));
+  const breakEvenTpd: number | null =
+    currentImpliedTpd !== null
+      ? Number(
+          Math.max(
+            0.5,
+            currentImpliedTpd * (1 - maxRevenueDropBeforeCashCallPct / 100)
+          ).toFixed(2)
+        )
+      : null;
+  const tpdSafetyMarginPct: number | null =
+    currentImpliedTpd !== null && breakEvenTpd !== null && currentImpliedTpd > 0
+      ? Number((((currentImpliedTpd - breakEvenTpd) / currentImpliedTpd) * 100).toFixed(1))
+      : null;
 
+  const tpdClause = breakEvenTpd !== null ? ` (to ${breakEvenTpd} TPD)` : ' (TPD Not provided — enter water bills or fleet/vend)';
   const stressVerdict =
     maxRevenueDropBeforeCashCallPct >= 22
-      ? `Resilient Debt Coverage: Store can absorb up to a -${maxRevenueDropBeforeCashCallPct}% revenue drop (to ${breakEvenTpd} TPD) before requiring out-of-pocket cash, and -${maxRevenueDropBefore125xPct}% before dipping under 1.25x SBA DSCR.`
+      ? `Resilient Debt Coverage: Store can absorb up to a -${maxRevenueDropBeforeCashCallPct}% revenue drop${tpdClause} before requiring out-of-pocket cash, and -${maxRevenueDropBefore125xPct}% before dipping under 1.25x SBA DSCR.`
       : maxRevenueDropBeforeCashCallPct >= 12
-        ? `Moderate Downside Buffer: Breaks even at -${maxRevenueDropBeforeCashCallPct}% revenue (${breakEvenTpd} TPD). Keep at least 3 months of debt + rent in post-closing reserves.`
+        ? `Moderate Downside Buffer: Breaks even at -${maxRevenueDropBeforeCashCallPct}% revenue${tpdClause}. Keep at least 3 months of debt + rent in post-closing reserves.`
         : `Thin Margin of Safety: A -${maxRevenueDropBeforeCashCallPct}% revenue dip triggers a monthly cash call. Lower your offer price toward ${fmtMoney(openAtPrice)} to widen DSCR headroom.`;
 
   const stressTest: DownsideStressTestResult = {
@@ -1077,6 +1110,10 @@ export function buildDealPopulatedLoiText(
   dossier: ConsultantDossierResult,
   options?: ClosingDocOptions
 ): string {
+  if (!result.valuationReady) {
+    return `ENTER THIS STORE'S NUMBERS TO VALUE IT\n\nSubject Address: ${result.locationLabel}\n\nGross revenue, SDE, rent, and lease term must be entered and confirmed for this specific address before generating Letter of Intent (LOI) language. Example financials are never carried over.`;
+  }
+
   const today = new Date().toLocaleDateString('en-US', {
     year: 'numeric',
     month: 'long',
@@ -1090,22 +1127,51 @@ export function buildDealPopulatedLoiText(
   const earnest = options?.earnestMoneyUsd ?? Math.max(10_000, Math.round(target.priceUsd * 0.05 / 1_000) * 1_000);
   const ddDays = options?.dueDiligenceDays ?? 21;
   const closeDays = options?.closingDays ?? 45;
+  const cm = result.canonicalMarket;
+  const rivalsLine =
+    cm.competitorsWithin1_5Miles !== null
+      ? `${cm.competitorsWithin1_5Miles} rivals within 1.5 mi`
+      : 'local rival scan pending';
+  const sourcesLine =
+    cm.totalProvidersChecked > 0
+      ? `${cm.liveProvidersCount} of ${cm.totalProvidersChecked} sources live (${cm.dataTimestampIso.slice(0, 10)})`
+      : `Baseline benchmark (${cm.dataTimestampIso.slice(0, 10)})`;
+  const exampleHeader = result.isExample
+    ? `*** EXAMPLE STORE — ILLUSTRATIVE SAMPLE DATA ONLY (${result.exampleLabel ?? 'EXAMPLE'}) ***\n\n`
+    : '';
 
   const leaseContingency =
     input.dealStructure === 'business_and_real_estate'
-      ? `3. REAL ESTATE & TITLE CONTINGENCY: Conveyance of fee-simple real estate with clean marketable title, satisfactory Phase I environmental review, and commercial property inspection.`
-      : `3. COMMERCIAL LEASE CONTINGENCY (MANDATORY): Execution of a landlord-approved Lease Assignment or New Lease providing a minimum of ten (10) years combined base term plus buyer-controlled renewal options, annual rent escalators capped at <= 3.0%, no demolition/relocation clause, and confirmed all-in rent + NNN of approximately ${fmtMoney(Math.round(input.annualRent / 12))}/month.`;
+      ? `3. REAL ESTATE, MAI APPRAISAL & TITLE CONTINGENCY: Conveyance of fee-simple real estate with clean marketable title, independent MAI commercial appraisal confirming real estate value (modeled separately from operating business SDE after market rent), satisfactory Phase I environmental review, and commercial property inspection.`
+      : `3. COMMERCIAL LEASE CONTINGENCY (MANDATORY): Execution of a landlord-approved Lease Assignment or New Lease providing a minimum of ten (10) years combined base term plus buyer-controlled renewal options, annual rent escalators capped at <= 3.0%, no demolition/relocation clause, and confirmed all-in rent + NNN of approximately ${fmtMoney(Math.round(input.annualRent / 12))}/month (${result.rentToRevenuePct.toFixed(1)}% of gross).`;
 
-  return `NON-BINDING LETTER OF INTENT (ASSET PURCHASE)
+  const conf = result.explainableConfidence;
+  const usedListText = conf.whatWeUsed.map((u) => `  - ${u.label}: ${u.value} (${u.source}, ${u.date})`).join('\n');
+  const strongerListText =
+    conf.whatWouldMakeThisStronger.length > 0
+      ? conf.whatWouldMakeThisStronger
+          .map((m) => `  - [+${m.impactPct}%] ${m.label}: ${m.plainEnglishWhy}`)
+          .join('\n')
+      : '  - All optional verification boxes provided (100% confidence).';
+  const cleanExitNote =
+    result.underwritingMode === 'business_and_building_clean_exit'
+      ? `CLEAN EXIT ALLOCATION: Business Bucket ${fmtMoney(result.businessValueTarget)} + Building Bucket ${result.realEstateValue > 0 ? fmtMoney(result.realEstateValue) : 'Not provided (MAI appraisal owed)'}${result.sellerMinimumPrice ? ` | Seller Min ${fmtMoney(result.sellerMinimumPrice)}` : ''}${result.noSellerFinancing ? ' | No Seller Financing' : ''}\n`
+      : '';
+
+  return `${exampleHeader}NON-BINDING LETTER OF INTENT (ASSET PURCHASE)
 Date: ${today}
 
 TO: Seller / Listing Broker
 RE: Commercial Laundromat Acquisition — ${result.locationLabel}
 FROM: ${buyer} ("Buyer")
-
+UNDERWRITING MODE: ${result.underwritingModeLabel}
+UNDERWRITING BASIS: CLEANBI™ ${cm.cleanbiGrade} (${cm.cleanbiScore}/100) | ${rivalsLine} | Multiple Band ${cm.multipleBandLabel} (${result.impliedMultiple.toFixed(2)}x implied) | ${sourcesLine}
+EXPLAINABLE CONFIDENCE: ${conf.scorePct}% (${conf.tierLabel}) — ${conf.plainEnglishSummary}
+WATER AUDIT STATUS: ${result.waterPhysicsAudit ? `${result.waterPhysicsAudit.verifiedTurnsPerDay} TPD (${result.waterPhysicsAudit.variancePct}% variance)` : result.waterAuditStatusLabel}
+${cleanExitNote}${cm.sourceCoverageNote ? `DATA COVERAGE NOTE: ${cm.sourceCoverageNote}\n` : ''}${cm.sourceDisagreementNote ? `SOURCE SPREAD FLAG: ${cm.sourceDisagreementNote}\n` : ''}
 1. PURCHASE PRICE & ASSET SCOPE
 Buyer proposes to acquire substantially all operating assets of the laundromat located at ${result.locationLabel} (free and clear of all UCC-1 equipment liens, distributor payoffs, and unpaid utility or tax liabilities) for a total Purchase Price of ${fmtMoney(rec.offerPriceUsd)}.
-${dossier.askingAudit ? `(Calibrated against Recast Bankable SDE of ${fmtMoney(result.sdeBreakdown.normalizedSde)}/yr at ${rec.id === 'all_cash' ? dossier.offerLadder.openAt.impliedMultiple.toFixed(2) : target.impliedMultiple.toFixed(2)}x implied business multiple.)` : ''}
+${dossier.askingAudit ? `(Calibrated against Recast Bankable SDE of ${fmtMoney(result.sdeBreakdown.normalizedSde)}/yr at ${rec.id === 'all_cash' ? dossier.offerLadder.openAt.impliedMultiple.toFixed(2) : target.impliedMultiple.toFixed(2)}x implied business multiple.)` : `(Calibrated against Recast Bankable SDE of ${fmtMoney(result.sdeBreakdown.normalizedSde)}/yr at ${result.impliedMultiple.toFixed(2)}x implied business multiple; canonical band ${cm.multipleBandLabel}.)`}
 
 2. FINANCING STRUCTURE (${rec.label.toUpperCase()})
 - Earnest Money Deposit: ${fmtMoney(earnest)} held in neutral third-party escrow upon execution of Asset Purchase Agreement (100% refundable during Due Diligence).
@@ -1123,13 +1189,19 @@ Buyer's obligation to close is expressly contingent upon satisfactory verificati
   (a) 12–24 months of municipal water/sewer utility bills (CCF/gallons) reconciling within +/-15% of claimed gross revenue (${fmtMoney(input.annualGrossRevenue)}/yr);
   (b) 3 years of federal IRS tax return transcripts (Form 4506-C) and 12 months of business bank statements / card-processor settlement reports (Nayax/CCI/SpyderWash);
   (c) A 14-day blind coin-box and cycle-counter audit conducted jointly by Buyer and Seller;
-  (d) Mechanical high-speed spin inspection of all ~${result.estimatedMachineCount} washers/dryers, commercial hot-water boiler, drain trough, and electrical/gas infrastructure.
+  (d) Mechanical high-speed spin inspection of ${result.estimatedMachineCount > 0 ? `all ~${result.estimatedMachineCount}` : 'every'} washer/dryer, commercial hot-water boiler, drain trough, and electrical/gas infrastructure.
 
-5. NON-COMPETE & SELLER TRANSITION
+5. EVIDENCE LEDGER
+What We Used:
+${usedListText}
+What Would Make This Stronger:
+${strongerListText}
+
+6. NON-COMPETE & SELLER TRANSITION
 Seller shall execute a 5-year, 5-mile radius Non-Compete Agreement and provide thirty (30) days of post-closing transition training, including transfer of Google Business Profile, merchant accounts, and vendor contacts, at no additional cost.
 
-6. EXCLUSIVITY & CONFIDENTIALITY
-Upon mutual signature, Seller agrees to cease marketing the business to other prospective buyers for ${ddDays + 14} days while the parties finalize the definitive Asset Purchase Agreement. Except for Sections 5 (Confidentiality) and 6 (Exclusivity), this Letter of Intent is non-binding.
+7. EXCLUSIVITY & CONFIDENTIALITY
+Upon mutual signature, Seller agrees to cease marketing the business to other prospective buyers for ${ddDays + 14} days while the parties finalize the definitive Asset Purchase Agreement. Except for Sections 6 (Confidentiality) and 7 (Exclusivity), this Letter of Intent is non-binding.
 
 AGREED AND ACCEPTED:
 Buyer: ${buyer} ___________________________   Date: ____________
@@ -1145,14 +1217,26 @@ export function buildSellerFinanceProposalText(
   dossier: ConsultantDossierResult,
   options?: ClosingDocOptions
 ): string {
+  if (!result.valuationReady) {
+    return `ENTER THIS STORE'S NUMBERS TO VALUE IT\n\nSubject Address: ${result.locationLabel}\n\nEnter and confirm this store's financials before generating a Seller-Financing Proposal.`;
+  }
+  if (input.noSellerFinancing || result.noSellerFinancing) {
+    return `SELLER EXCLUDED SELLER FINANCING (CLEAN EXIT ONLY)\n\nSubject Address: ${result.locationLabel}\nUnderwriting Mode: ${result.underwritingModeLabel}\n\nSeller explicitly specified Clean Exit — No Seller Financing${result.sellerMinimumPrice ? ` (Seller Minimum: ${fmtMoney(result.sellerMinimumPrice)})` : ''}. Do not send a seller carryback proposal; structure all-cash or third-party SBA 7(a) / conventional financing instead.`;
+  }
+
   const buyer = options?.buyerEntityName?.trim() || '[BUYER ACQUISITION LLC]';
   const sf = dossier.structures.find((s) => s.id === 'seller_finance') ?? dossier.structures[1];
   const cash = dossier.structures.find((s) => s.id === 'all_cash') ?? dossier.structures[2];
   const sellerExtraDollars = (sf.sellerTotalPayoutUsd ?? sf.offerPriceUsd) - cash.offerPriceUsd;
+  const cm = result.canonicalMarket;
+  const exampleHeader = result.isExample
+    ? `*** EXAMPLE STORE — ILLUSTRATIVE SAMPLE DATA ONLY (${result.exampleLabel ?? 'EXAMPLE'}) ***\n\n`
+    : '';
 
-  return `STRUCTURED SELLER-FINANCING ACQUISITION PROPOSAL
+  return `${exampleHeader}STRUCTURED SELLER-FINANCING ACQUISITION PROPOSAL
 Subject Store: ${result.locationLabel}
 Submitted By: ${buyer}
+Underwriting Basis: CLEANBI™ ${cm.cleanbiGrade} (${cm.cleanbiScore}/100) | Multiple Band ${cm.multipleBandLabel} (${result.impliedMultiple.toFixed(2)}x implied)
 
 EXECUTIVE SUMMARY FOR SELLER & BROKER
 Our underwriting team has completed a full financial, utility, and SBA 7(a) bankability review of ${result.locationLabel}. Based on Recast SDE of ${fmtMoney(result.sdeBreakdown.normalizedSde)}/yr${input.leaseTermBand === 'under_7' && input.dealStructure === 'business_only' ? ' and the current sub-7-year lease horizon' : input.revenueVerification === 'unverified_cash' ? ' and the cash/unverified portion of revenue' : ''}, traditional SBA 7(a) financing faces strict bankability hurdles and 60–90 day closing friction.
@@ -1185,15 +1269,44 @@ export function buildSbaBankPackageBriefText(
   dossier: ConsultantDossierResult,
   options?: ClosingDocOptions
 ): string {
+  if (!result.valuationReady) {
+    return `ENTER THIS STORE'S NUMBERS TO VALUE IT\n\nSubject Address: ${result.locationLabel}\n\nEnter and confirm this store's financials before generating an SBA 7(a) Lender Executive Brief.`;
+  }
+
   const buyer = options?.buyerEntityName?.trim() || '[BUYER ACQUISITION LLC]';
   const sba = dossier.structures.find((s) => s.id === 'sba_7a') ?? dossier.structures[0];
+  const cm = result.canonicalMarket;
+  const rivalsSummary =
+    cm.competitorsWithin1_5Miles !== null
+      ? `${cm.competitorsWithin1_5Miles} rivals within 1.5 mi`
+      : 'Rival count pending scan';
+  const sourcesSummary =
+    cm.totalProvidersChecked > 0
+      ? `${cm.liveProvidersCount} of ${cm.totalProvidersChecked} sources live (${cm.dataTimestampIso.slice(0, 10)})`
+      : `Baseline benchmark (${cm.dataTimestampIso.slice(0, 10)})`;
+  const exampleHeader = result.isExample
+    ? `*** EXAMPLE STORE — ILLUSTRATIVE SAMPLE DATA ONLY (${result.exampleLabel ?? 'EXAMPLE'}) ***\n\n`
+    : '';
 
-  return `SBA 7(a) ACQUISITION UNDERWRITING EXECUTIVE BRIEF
+  const conf = result.explainableConfidence;
+  const usedListText = conf.whatWeUsed.map((u) => `  - ${u.label}: ${u.value} (${u.source}, ${u.date})`).join('\n');
+  const strongerListText =
+    conf.whatWouldMakeThisStronger.length > 0
+      ? conf.whatWouldMakeThisStronger
+          .map((m) => `  - [+${m.impactPct}%] ${m.label}: ${m.plainEnglishWhy}`)
+          .join('\n')
+      : '  - All optional verification boxes provided (100% confidence).';
+
+  return `${exampleHeader}SBA 7(a) ACQUISITION UNDERWRITING EXECUTIVE BRIEF
 Applicant / Borrowing Entity: ${buyer}
 Target Acquisition: ${result.locationLabel}
-Deal Structure: ${input.dealStructure === 'business_and_real_estate' ? 'Business + Owner-Occupied Commercial Real Estate (25-Yr Blended Amort)' : 'Commercial Laundromat Asset Purchase (10-Yr Amort)'}
+Underwriting Mode: ${result.underwritingModeLabel}${result.noSellerFinancing ? ' (No Seller Financing)' : ''}${result.sellerMinimumPrice ? ` | Seller Min ${fmtMoney(result.sellerMinimumPrice)}` : ''}
+Explainable Confidence: ${conf.scorePct}% (${conf.tierLabel}) — ${conf.plainEnglishSummary}
+Deal Structure: ${input.dealStructure === 'business_and_real_estate' ? 'Business + Owner-Occupied Commercial Real Estate (Business Bucket & Building Bucket Separate — Subject to MAI Appraisal & Phase I Environmental)' : 'Commercial Laundromat Asset Purchase (10-Yr Amort)'}
 
 1. TRANSACTION SOURCES & USES (AT TARGET CLEARING PRICE)
+- Business Bucket (Operating SDE): ${fmtMoney(result.businessValueTarget)}
+- Building Bucket (Real Estate): ${result.realEstateValue > 0 ? fmtMoney(result.realEstateValue) : 'Not provided / Leased'}
 - Target Purchase Price: ${fmtMoney(sba.offerPriceUsd)}
 - SBA 7(a) Loan Request (90% LTV): ${fmtMoney(sba.loanPrincipalUsd)}
 - Borrower Cash Equity Injection (10%): ${fmtMoney(sba.downPaymentUsd)}
@@ -1203,28 +1316,36 @@ Deal Structure: ${input.dealStructure === 'business_and_real_estate' ? 'Business
 
 2. RECAST CASH FLOW & DEBT SERVICE COVERAGE (DSCR)
 - Trailing Annual Gross Revenue: ${fmtMoney(input.annualGrossRevenue)}
-- Seller Reported Net / SDE: ${fmtMoney(result.sdeBreakdown.sellerReportedSde)}
-- Verified Add-Backs: +${fmtMoney(result.sdeBreakdown.verifiedAddBacksAnnual)}
+- Seller Reported Net / SDE (${result.sdeBreakdown.sdeRentBasis === 'before_rent' ? 'BEFORE rent — market rent recasted out' : 'AFTER rent'}): ${fmtMoney(result.sdeBreakdown.sellerReportedSde)}
+${result.sdeBreakdown.imputedMarketRentDeduction > 0 ? `- Less Recast Market Rent Deduction (No Double-Counting): -${fmtMoney(result.sdeBreakdown.imputedMarketRentDeduction)}\n` : ''}- Verified Add-Backs: +${fmtMoney(result.sdeBreakdown.verifiedAddBacksAnnual)}
 - Less Imputed Owner Labor Replacement (>15 hrs/wk): -${fmtMoney(result.sdeBreakdown.ownerLaborReplacementDeduction)}
-- Less 6% Maintenance CapEx Reserve: -${fmtMoney(result.sdeBreakdown.maintenanceCapexReserve6Pct)}
+- Less Maintenance CapEx Reserve: -${fmtMoney(result.sdeBreakdown.maintenanceCapexReserve6Pct)}
 - RECAST BANKABLE SDE: ${fmtMoney(result.sdeBreakdown.normalizedSde)} (${result.sdeBreakdown.normalizedSdeMarginPct.toFixed(1)}% margin)
 - Projected Annual Debt Service (${sba.termYears}-yr @ ${sba.interestRatePct.toFixed(2)}%): ${fmtMoney(sba.annualDebtServiceUsd)} (${fmtMoney(sba.monthlyDebtServiceUsd)}/mo)
 - UNDERWRITTEN DSCR: ${sba.dscr.toFixed(2)}x (SBA SOP 50 10 8.1 Minimum Floor: 1.25x)
 - Year-1 Post-Debt Free Cash Flow: ${fmtMoney(sba.year1FreeCashFlowUsd)}
 
 3. COLLATERAL, LEASE & FORENSIC AUDIT SUMMARY
-- CLEANBI™ Market Score: Grade ${result.cleanbiGrade} (${result.cleanbiScore}/100) · ${result.renterDensityPercent}% Renter Density
-- Occupancy / Rent-to-Revenue: ${input.dealStructure === 'business_and_real_estate' ? 'Owner-Occupied Real Estate (0% Lease Risk)' : `${result.rentToRevenuePct.toFixed(1)}% of Gross (Target <= 20%)`}
-- Utilities-to-Revenue Ratio: ${result.utilityToRevenuePct.toFixed(1)}% (${result.utilityBenchmarkTier})
-- Fleet Profile: ~${result.estimatedMachineCount} machines · Est. ${result.fleetRemainingLifePct}% Remaining Useful Life · 24-Mo CapEx Haircut: ${fmtMoney(result.retoolCapexDeduction)}
+- CLEANBI™ Market Score: Grade ${cm.cleanbiGrade} (${cm.cleanbiScore}/100) · ${rivalsSummary} · Multiple Band ${cm.multipleBandLabel} (${result.impliedMultiple.toFixed(2)}x implied)
+- Data Provenance: ${sourcesSummary}${cm.sourceCoverageNote ? ` · ${cm.sourceCoverageNote}` : ''}${cm.sourceDisagreementNote ? ` · SOURCE SPREAD FLAG: ${cm.sourceDisagreementNote}` : ''}
+- Renter Density: ${result.renterDensityPercent}% Renter Density
+- Occupancy / Rent-to-Revenue: ${input.dealStructure === 'business_and_real_estate' ? 'Owner-Occupied Real Estate (Operating SDE valued after market rent; Building valued separately via NOI/Cap Rate)' : `${result.rentToRevenuePct.toFixed(1)}% of Gross (Target <= 20%)`}
+- Utilities-to-Revenue Ratio: ${input.annualUtilities > 0 ? `${result.utilityToRevenuePct.toFixed(1)}% (${result.utilityBenchmarkTier})` : 'Not provided'}
+- Fleet Profile: ${result.estimatedMachineCount > 0 ? `~${result.estimatedMachineCount} machines · Est. ${result.fleetRemainingLifePct}% Remaining Useful Life · 24-Mo CapEx Haircut: ${fmtMoney(result.retoolCapexDeduction)}` : 'Not provided (machine audit owed)'}
 - SBA Bankability Status: ${result.sbaBankabilityStatus} (${result.sbaBankabilityScore}/100) — ${result.sbaBankabilityHeadline}
-${result.waterPhysicsAudit ? `- Water-Meter CCF Audit: ${result.waterPhysicsAudit.verifiedTurnsPerDay} TPD · Implied ${fmtMoney(result.waterPhysicsAudit.impliedAnnualGrossUsd)}/yr (${result.waterPhysicsAudit.variancePct >= 0 ? '+' : ''}${result.waterPhysicsAudit.variancePct}% vs Claimed)` : '- Water-Meter CCF Audit: Pending 12-month municipal water bills in DD.'}
-${result.taxCardTieOut ? `- IRS Tax & Card Tie-Out: ${result.taxCardTieOut.summary}` : '- IRS Tax & Card Tie-Out: Form 4506-C transcripts and processor statements requested in DD.'}
+${result.waterPhysicsAudit ? `- Water-Meter CCF Audit: ${result.waterPhysicsAudit.verifiedTurnsPerDay} TPD · Implied ${fmtMoney(result.waterPhysicsAudit.impliedAnnualGrossUsd)}/yr (${result.waterPhysicsAudit.variancePct >= 0 ? '+' : ''}${result.waterPhysicsAudit.variancePct}% vs Claimed)` : `- Water-Meter Audit: ${result.waterAuditStatusLabel}`}
+${result.taxCardTieOut ? `- IRS Tax & Card Tie-Out: ${result.taxCardTieOut.summary}` : '- IRS Tax & Card Tie-Out: Not provided (Form 4506-C transcripts and processor statements requested in DD).'}
 
-4. 10-YEAR DEBT REPAYMENT OUTLOOK (CONSERVATIVE BASE CASE)
+4. EVIDENCE LEDGER
+What We Used:
+${usedListText}
+What Would Make This Stronger:
+${strongerListText}
+
+5. 10-YEAR DEBT REPAYMENT OUTLOOK (CONSERVATIVE BASE CASE)
 - Cumulative 10-Year Free Cash Flow: ${fmtMoney(dossier.proFormaBase.total10YrCashFlowUsd)}
 - Year-10 Ending Loan Balance: ${fmtMoney(dossier.proFormaBase.rows[9]?.endingLoanBalanceUsd ?? 0)}
 - Year-10 Projected Net Equity: ${fmtMoney(dossier.proFormaBase.year10NetEquityUsd)}
 
-[Prepared via WashBizHub Institutional Underwriting Workbench — Subject to Lender Credit Committee & 4506-C Verification]`;
+[Prepared via WashBizHub Institutional Underwriting Workbench — Subject to Lender Credit Committee, MAI Appraisal (if RE), Phase I Environmental & 4506-C Verification]`;
 }

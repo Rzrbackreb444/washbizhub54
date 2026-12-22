@@ -98,6 +98,7 @@ export default function CleanbiView() {
 
   const {
     syncedLocation,
+    canonicalMarket,
     simProInput,
     simProOutput,
     pricing,
@@ -120,6 +121,15 @@ export default function CleanbiView() {
     updateSimProInput,
     setMachineMixVerified,
     setFinancialsVerified,
+    canonicalBovInput,
+    canonicalBovResult,
+    underwritingMode,
+    isExample,
+    exampleLabel,
+    financialsConfirmed,
+    waterAuditAddressKey,
+    sellerMinimumPrice,
+    noSellerFinancing,
   } = useActiveDeal();
 
   const {
@@ -161,8 +171,18 @@ export default function CleanbiView() {
       utilityRates,
       censusDemographics,
       waterAudit,
+      waterAuditAddressKey,
       confidenceBreakdown,
       workingCapitalReserve,
+      canonicalMarket,
+      canonicalBovInput,
+      canonicalBovResult,
+      underwritingMode,
+      isExample,
+      exampleLabel,
+      financialsConfirmed,
+      sellerMinimumPrice,
+      noSellerFinancing,
       competitors: (siteLookup?.competitors ?? []).map((c) => ({
         name: c.name,
         address: c.formattedAddress,
@@ -171,6 +191,13 @@ export default function CleanbiView() {
         reviewCount: c.userRatingCount,
       })),
     });
+    if (!payload.packetReady) {
+      setPdfDownloadNotice(
+        `Enter this store's required numbers in Valuation / Deal Simulator before downloading the packet (Missing: ${payload.missingRequiredInputs.join(', ')}).`
+      );
+      window.setTimeout(() => setPdfDownloadNotice(null), 7000);
+      return;
+    }
     const filename = downloadUnderwritingPacketPdf(payload);
     setPdfDownloadNotice(`Downloaded ${filename}`);
     window.setTimeout(() => setPdfDownloadNotice(null), 5000);
@@ -926,6 +953,16 @@ export default function CleanbiView() {
               renterDensityPercent: renterPct,
               medianHouseholdIncome: medianIncome,
             });
+            const matchesCanonical =
+              canonicalMarket &&
+              canonicalMarket.address.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim() ===
+                activeSiteAddress.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+            const canonicalScoreVal = matchesCanonical ? canonicalMarket.cleanbiScore : cleanbiScore;
+            const canonicalGradeVal = matchesCanonical ? canonicalMarket.cleanbiGrade : gradeInfo.grade;
+            const canonicalRivalVal =
+              matchesCanonical && canonicalMarket.competitorsWithin1_5Miles !== null
+                ? canonicalMarket.competitorsWithin1_5Miles
+                : rivalCount;
             const syncedSdeForAddress =
               syncedLocation?.address &&
               syncedLocation.address.trim().toLowerCase() === activeSiteAddress.trim().toLowerCase() &&
@@ -934,14 +971,26 @@ export default function CleanbiView() {
                 : null;
             const plainCleanbi = translateCleanbiResult({
               address: activeSiteAddress,
-              score: cleanbiScore,
-              grade: gradeInfo.grade,
+              score: canonicalScoreVal,
+              grade: canonicalGradeVal,
               renterDensityPercent: renterPct,
               medianHouseholdIncome: medianIncome,
-              competitorsWithin1_5Miles: rivalCount,
+              competitorsWithin1_5Miles: canonicalRivalVal,
               avgRivalRating: compIntel.freePreview.avgGoogleRating,
               topComplaintTheme: compIntel.freePreview.topComplaintTheme,
               syncedAnnualSde: syncedSdeForAddress,
+              canonicalMultipleBandLabel: matchesCanonical
+                ? canonicalMarket.multipleBandLabel
+                : undefined,
+              impliedMultiple: matchesCanonical ? canonicalMarket.impliedMultiple : undefined,
+              liveProvidersCount: matchesCanonical ? canonicalMarket.liveProvidersCount : undefined,
+              totalProvidersChecked: matchesCanonical
+                ? canonicalMarket.totalProvidersChecked
+                : undefined,
+              dataTimestampIso: matchesCanonical ? canonicalMarket.dataTimestampIso : undefined,
+              sourceCoverageNote: matchesCanonical
+                ? canonicalMarket.sourceCoverageNote
+                : undefined,
             });
 
             return (
@@ -1178,77 +1227,122 @@ export default function CleanbiView() {
         onResetToComputedScore={() => setCleanbiScore(scoreBreakdown.computedScore)}
       />
 
-      {/* Branded Analysis Export Studio Modal */}
+      {/* Branded Analysis Export Studio Modal — Synced to Canonical Engine (Zero Invented Financials) */}
       <AnalysisExportModal
         open={analysisExportOpen}
         onClose={() => setAnalysisExportOpen(false)}
-        document={
-          {
+        document={(() => {
+          const normActive = activeSiteAddress.trim().toLowerCase();
+          const normBov = (
+            canonicalBovInput?.locationQuery ||
+            canonicalBovResult?.locationLabel ||
+            ''
+          )
+            .trim()
+            .toLowerCase();
+          const canonicalMatchesSite = Boolean(
+            canonicalBovResult &&
+              normActive &&
+              normBov &&
+              (normBov === normActive ||
+                normBov.includes(normActive) ||
+                normActive.includes(normBov))
+          );
+          const syncedBov = canonicalMatchesSite && canonicalBovResult?.valuationReady
+            ? canonicalBovResult
+            : null;
+          const syncedScore = syncedBov
+            ? syncedBov.canonicalMarket.cleanbiScore
+            : canonicalMarket?.cleanbiScore ?? cleanbiScore;
+          const syncedGrade = syncedBov
+            ? syncedBov.canonicalMarket.cleanbiGrade
+            : canonicalMarket?.cleanbiGrade ?? gradeInfo.grade;
+          const syncedConfidencePct = syncedBov
+            ? syncedBov.explainableConfidence.scorePct
+            : confidenceBreakdown.totalPct;
+          const syncedConfidenceSub = syncedBov
+            ? `${syncedBov.explainableConfidence.tierLabel} — ${syncedBov.explainableConfidence.plainEnglishSummary}`
+            : confidenceBreakdown.tier;
+          const exampleBanner = isExample ? ' [EXAMPLE STORE]' : '';
+
+          return {
             theme: 'cleanbi',
-            kicker: 'CLEANBI™ Location Intelligence Report',
+            kicker: `CLEANBI™ Location Intelligence Report${exampleBanner}`,
             title: activeSiteAddress,
-            subtitle: `${marketTier} market tier · ${sqFt.toLocaleString('en-US')} sq ft facility · ${gradeInfo.opportunity}`,
+            subtitle: syncedBov
+              ? `${syncedBov.underwritingModeLabel} · ${marketTier} market tier · ${gradeInfo.opportunity}`
+              : `${marketTier} market tier · Location Intelligence Only (Store Financials Not Provided)`,
             filenameSlug: `cleanbi-analysis-${activeSiteAddress}`,
             heroScore: {
-              value: `${cleanbiScore}/100`,
-              caption: `Grade ${gradeInfo.grade}`,
-              sublabel: gradeInfo.label,
+              value: `${syncedScore}/100`,
+              caption: `Grade ${syncedGrade}`,
+              sublabel: syncedBov
+                ? `${syncedBov.canonicalMarket.multipleBandLabel} · ${
+                    syncedBov.canonicalMarket.competitorsWithin1_5Miles !== null
+                      ? `${syncedBov.canonicalMarket.competitorsWithin1_5Miles} rivals (1.5 mi)`
+                      : 'Rivals unverified'
+                  }`
+                : gradeInfo.label,
               tone:
-                cleanbiScore >= 80
+                syncedScore >= 80
                   ? 'positive'
-                  : cleanbiScore >= 65
+                  : syncedScore >= 65
                     ? 'warning'
                     : 'danger',
             },
             verdict: {
-              label: `CLEANBI™ Verdict — Grade ${gradeInfo.grade} (${gradeInfo.opportunity})`,
-              summary: gradeInfo.description,
-              nextMove:
-                cleanbiScore >= 80
-                  ? 'Proceed to lease red-flag audit and municipal water-bill revenue verification to lock down SBA financing.'
-                  : cleanbiScore >= 65
-                    ? 'Negotiate rent ratio below 20% and verify competitor review gaps before issuing an LOI.'
-                    : 'Require a deep valuation discount or evaluate higher-density renter corridors first.',
+              label: `CLEANBI™ Verdict — Grade ${syncedGrade} (${gradeInfo.opportunity})${exampleBanner}`,
+              summary: syncedBov
+                ? syncedBov.explainableConfidence.plainEnglishSummary
+                : `${gradeInfo.description} Financial valuation is withheld until this store's real gross revenue, SDE, and rent/building inputs are entered.`,
+              nextMove: syncedBov
+                ? syncedBov.waterPhysicsAudit
+                  ? 'Review canonical valuation and underwriting dossier before issuing LOI.'
+                  : 'Water bills not provided — verification owed before firming offer price.'
+                : 'Enter this store’s actual gross revenue, SDE (before or after rent), and monthly rent or building mode in the Valuation Calculator.',
               tone:
-                cleanbiScore >= 80
+                syncedScore >= 80
                   ? 'positive'
-                  : cleanbiScore >= 65
+                  : syncedScore >= 65
                     ? 'warning'
                     : 'danger',
             },
             kpis: [
               {
                 label: 'CLEANBI Score',
-                value: `${cleanbiScore} / 100`,
-                subtext: `Grade ${gradeInfo.grade} · ${marketTier}`,
+                value: `${syncedScore} / 100`,
+                subtext: `Grade ${syncedGrade} · ${marketTier}`,
                 tone:
-                  cleanbiScore >= 80
+                  syncedScore >= 80
                     ? 'positive'
-                    : cleanbiScore >= 65
+                    : syncedScore >= 65
                       ? 'warning'
                       : 'danger',
               },
               {
                 label: 'Median Income',
-                value: formatCurrency(medianIncome),
+                value:
+                  syncedBov?.canonicalMarket.medianHouseholdIncome != null
+                    ? formatCurrency(syncedBov.canonicalMarket.medianHouseholdIncome)
+                    : medianIncome > 0
+                      ? formatCurrency(medianIncome)
+                      : 'Not provided',
                 subtext: 'Catchment household band',
               },
               {
-                label: 'Est. Valuation',
-                value: laundryProj
-                  ? formatCurrency(laundryProj.valuation.avg)
-                  : resProj
-                    ? formatCurrency(resProj.estimatedValue.avg)
-                    : 'N/A',
-                subtext: laundryProj
-                  ? `${formatCurrency(laundryProj.valuation.low)} – ${formatCurrency(laundryProj.valuation.high)}`
-                  : 'Modeled midpoint',
-                tone: 'positive',
+                label: syncedBov ? 'Canonical Valuation' : 'Store Valuation',
+                value: syncedBov
+                  ? formatCurrency(syncedBov.asIsTarget)
+                  : 'Not provided',
+                subtext: syncedBov
+                  ? `${formatCurrency(syncedBov.asIsLow)} – ${formatCurrency(syncedBov.asIsHigh)} (${syncedBov.canonicalMarket.multipleBandLabel})`
+                  : 'Enter store numbers in Valuation Calculator',
+                tone: syncedBov ? 'positive' : 'warning',
               },
               {
-                label: 'Data Confidence',
-                value: `${confidenceBreakdown.totalPct}%`,
-                subtext: confidenceBreakdown.tier,
+                label: 'Confidence',
+                value: `${syncedConfidencePct}%`,
+                subtext: syncedConfidenceSub,
               },
             ],
             bars: scoreBreakdown.factors.map((factor) => {
@@ -1263,41 +1357,55 @@ export default function CleanbiView() {
                   pct >= 70 ? 'positive' : pct >= 40 ? 'warning' : 'danger',
               };
             }),
-            sections: [
-              ...(laundryProj
-                ? [
-                    {
-                      type: 'table' as const,
-                      title: 'Projected Store Financial Profile',
-                      subtitle: projection.disclaimer,
-                      columns: ['Financial Metric', 'Conservative', 'Base Estimate', 'Upside'],
-                      rows: [
-                        [
-                          'Annual Gross Revenue',
-                          formatCurrency(laundryProj.annualRevenue.low),
-                          formatCurrency(laundryProj.annualRevenue.avg),
-                          formatCurrency(laundryProj.annualRevenue.high),
-                        ],
-                        [
-                          'Estimated Valuation',
-                          formatCurrency(laundryProj.valuation.low),
-                          formatCurrency(laundryProj.valuation.avg),
-                          formatCurrency(laundryProj.valuation.high),
-                        ],
-                        [
-                          'Annual EBITDA (Est.)',
-                          formatCurrency(laundryProj.ebitda.low),
-                          formatCurrency(laundryProj.ebitda.avg),
-                          formatCurrency(laundryProj.ebitda.high),
-                        ],
-                      ],
-                    },
-                  ]
-                : []),
-            ],
-            footerNote: projection.disclaimer,
-          } satisfies AnalysisExportDocument
-        }
+            sections: syncedBov
+              ? [
+                  {
+                    type: 'table' as const,
+                    title: '1. What We Used (Exact Entered Inputs & Live Sources)',
+                    subtitle: `Mode: ${syncedBov.underwritingModeLabel} · Water Audit: ${syncedBov.waterAuditStatusLabel}`,
+                    columns: ['Input / Signal', 'Value Used', 'Source', 'Date'],
+                    rows: syncedBov.explainableConfidence.whatWeUsed.map((item) => [
+                      item.label,
+                      item.value,
+                      item.source,
+                      item.date,
+                    ]),
+                  },
+                  {
+                    type: 'table' as const,
+                    title: '2. What Would Make This Stronger',
+                    subtitle: syncedBov.explainableConfidence.plainEnglishSummary,
+                    columns: ['Missing Optional Proof', 'Confidence Lift', 'Why It Matters'],
+                    rows:
+                      syncedBov.explainableConfidence.whatWouldMakeThisStronger.length > 0
+                        ? syncedBov.explainableConfidence.whatWouldMakeThisStronger.map((item) => [
+                            item.label,
+                            `+${item.impactPct}%`,
+                            item.plainEnglishWhy,
+                          ])
+                        : [['All optional proofs provided', '+0%', 'No missing optional verification items.']],
+                  },
+                ]
+              : [
+                  {
+                    type: 'table' as const,
+                    title: 'Financial Valuation Status — Not Provided',
+                    subtitle:
+                      'WashBizHub never invents store gross revenue, SDE, asking price, or water gallons from square footage alone.',
+                    columns: ['Required Input', 'Current Status', 'Action Required'],
+                    rows: [
+                      ['Annual Gross Revenue', 'Not provided', 'Enter seller gross in Valuation Calculator'],
+                      ['Seller SDE + Rent Basis', 'Not provided', 'Enter SDE and specify before-rent vs after-rent'],
+                      ['Monthly Rent / Building Mode', 'Not provided', 'Enter lease rent or choose Clean Exit Building mode'],
+                      ['Water / Sewer Bills', 'Not provided — verification owed', 'Optional (+12% confidence when entered)'],
+                    ],
+                  },
+                ],
+            footerNote: syncedBov
+              ? `Synced to Canonical Engine (${syncedBov.canonicalMarket.dataTimestampIso.slice(0, 10)}) · Zero invented figures.`
+              : 'Location intelligence report only — store financial valuation requires user-entered revenue, SDE, and lease/building inputs.',
+          } satisfies AnalysisExportDocument;
+        })()}
       />
     </div>
   );

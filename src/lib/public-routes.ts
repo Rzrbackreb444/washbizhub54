@@ -106,7 +106,7 @@ export function extractSharedBovToken(pathname: string): string | null {
 export function resolvePublicRoute(pathname: string): PublicRouteId {
   const clean = normalizePathname(pathname);
   if (clean === '/') return 'home';
-  if (clean === '/buy') return 'buy';
+  if (clean === '/buy' || clean === '/buyer-intake') return 'buy';
   if (clean === '/buy-a-laundromat' || clean === '/marketplace' || clean === '/buyers') return 'buyers';
   if (clean === '/sell-your-laundromat' || clean === '/sellers' || clean === '/sell') return 'sellers';
   if (clean === '/funding') return 'funding';

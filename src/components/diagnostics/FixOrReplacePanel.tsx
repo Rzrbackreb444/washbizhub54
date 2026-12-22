@@ -30,11 +30,16 @@ import {
   type FixOrReplaceMachineType,
 } from '../../engines/fixOrReplace';
 import type { FixOrReplacePrefillPayload } from './PhotoDiagnosisPanel';
+import { useActiveDeal } from '../../context/ActiveDealContext';
+import GrandStageIntakeLink from '../GrandStageIntakeLink';
+import { shouldShowServiceGuyIntake } from '../../lib/buildGrandStageIntakeUrl';
 
 interface FixOrReplacePanelProps {
   onNavigate: (path: string) => void;
   prefill?: FixOrReplacePrefillPayload | null;
   compact?: boolean;
+  /** Optional count of aging units flagged across the operator's fleet. */
+  agingUnitCount?: number;
 }
 
 const CATALOG_PRESETS: readonly EquipmentItem2025[] = EQUIPMENT_DATABASE_2025.filter(
@@ -66,7 +71,9 @@ export default function FixOrReplacePanel({
   onNavigate,
   prefill,
   compact = false,
+  agingUnitCount = 0,
 }: FixOrReplacePanelProps) {
+  const { simProInput, syncedLocation } = useActiveDeal();
   const [brand, setBrand] = useState<EquipmentBrandId>(prefill?.brand ?? 'speed_queen');
   const [machineType, setMachineType] = useState<FixOrReplaceMachineType>(
     prefill?.machineType ?? 'washer'
@@ -565,6 +572,28 @@ export default function FixOrReplacePanel({
               </button>
             </div>
           </div>
+
+          {shouldShowServiceGuyIntake({
+            repairCostUsd,
+            repairToFmvPercent: result.repairToFmvPercent,
+            verdict: result.verdict,
+            agingUnitCount,
+          }) && (
+            <GrandStageIntakeLink
+              source="service_guy"
+              tone="dark"
+              address={syncedLocation?.address || simProInput.propertyLabel || undefined}
+              rev={
+                simProInput.monthlyGrossRevenue > 0
+                  ? simProInput.monthlyGrossRevenue * 12
+                  : undefined
+              }
+              cleanbi={syncedLocation?.score ?? syncedLocation?.grade ?? undefined}
+              showCaption
+              className="px-1 pt-0.5"
+              testId="service-guy-grand-stage-intake"
+            />
+          )}
         </div>
       </div>
     </section>

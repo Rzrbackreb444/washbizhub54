@@ -25,7 +25,7 @@ import Header from './Header';
 import GlobalPublicFooter from './GlobalPublicFooter';
 import DealPacketDropzone from './DealPacketDropzone';
 import BovPlainEnglishVerdict from './BovPlainEnglishVerdict';
-import NickWalkthroughPlayerCard from './NickWalkthroughPlayerCard';
+import BuyerIntakeForm from './BuyerIntakeForm';
 import BizBuySellBenchmarksCard from './BizBuySellBenchmarksCard';
 import {
   EXIT_STRATEGY_GUIDE_SLUGS,
@@ -619,9 +619,9 @@ export default function GrandStageExitsAdvisoryView({
           </div>
         </section>
 
-        {/* VERIFIED 2025/2026 BIZBUYSELL MARKET BENCHMARKS + NICK KREMERS MUSE.AI WALKTHROUGH */}
+        {/* VERIFIED 2025/2026 BIZBUYSELL MARKET BENCHMARKS + NATIVE CONFIDENTIAL BUYER INTAKE */}
         <section
-          aria-label="2026 Laundromat Market Benchmarks and Valuation Walkthrough"
+          aria-label="2026 Laundromat Market Benchmarks and Confidential Buyer Intake"
           className="bg-[#0A1628] border-b border-[#C59B5F]/30 py-12 sm:py-14"
         >
           <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
@@ -630,10 +630,7 @@ export default function GrandStageExitsAdvisoryView({
               showFlyerPreview
               crmIntakeUrl={dynamicCrmIntakeUrl}
             />
-            <NickWalkthroughPlayerCard
-              variant="dark"
-              crmIntakeUrl={dynamicCrmIntakeUrl}
-            />
+            <BuyerIntakeForm sourceRoute={activePath} compact />
           </div>
         </section>
 

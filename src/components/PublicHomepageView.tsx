@@ -21,6 +21,7 @@ import ThreeDoorSelectorBand from './ThreeDoorSelectorBand';
 import HeroUnderwritingWorkbench, {
   HERO_OFFER_REDUCER_FLAGS,
 } from './HeroUnderwritingWorkbench';
+import GrandStageIntakeLink from './GrandStageIntakeLink';
 import PublicMegaMenuHeader from './PublicMegaMenuHeader';
 import GlobalPublicFooter from './GlobalPublicFooter';
 import type { VerifiedSubscriptionPayload } from './ProPaywallModal';
@@ -38,6 +39,10 @@ import {
 import CompetitorIntelligencePanel from './CompetitorIntelligencePanel';
 import { translateCleanbiResult } from '../engines/plain-english-translator';
 import { analyzeCompetitorIntelligence } from '../engines/competitor-intelligence';
+import {
+  isKnownExampleAddress,
+  normalizeBovAddressKey,
+} from '../engines/bov-valuation-engine';
 
 import { lazyWithRetry } from '../utils/lazyWithRetry';
 
@@ -271,6 +276,16 @@ export default function PublicHomepageView({
     setCustomUtilityRates,
     resetUtilityRatesToLive,
     updateSimProInput,
+    canonicalMarket,
+    canonicalBovInput,
+    canonicalBovResult,
+    underwritingMode,
+    isExample,
+    exampleLabel,
+    financialsConfirmed,
+    waterAuditAddressKey,
+    sellerMinimumPrice,
+    noSellerFinancing,
   } = useActiveDeal();
 
   const [pdfUnlockOpen, setPdfUnlockOpen] = useState(false);
@@ -306,8 +321,18 @@ export default function PublicHomepageView({
       utilityRates,
       censusDemographics,
       waterAudit,
+      waterAuditAddressKey,
       confidenceBreakdown,
       workingCapitalReserve,
+      canonicalMarket,
+      canonicalBovInput,
+      canonicalBovResult,
+      underwritingMode,
+      isExample,
+      exampleLabel,
+      financialsConfirmed,
+      sellerMinimumPrice,
+      noSellerFinancing,
       competitors: (liveLookup?.competitors ?? []).map((c) => ({
         name: c.name,
         address: c.formattedAddress,
@@ -316,6 +341,13 @@ export default function PublicHomepageView({
         reviewCount: c.userRatingCount,
       })),
     });
+    if (!payload.packetReady) {
+      setPdfDownloadNotice(
+        `Enter this store's required numbers before downloading the underwriting packet (Missing: ${payload.missingRequiredInputs.join(', ')}).`
+      );
+      window.setTimeout(() => setPdfDownloadNotice(null), 7000);
+      return;
+    }
     const filename = downloadUnderwritingPacketPdf(payload);
     setPdfDownloadNotice(`Downloaded 3-page lender packet: ${filename}`);
     window.setTimeout(() => setPdfDownloadNotice(null), 5000);
@@ -1361,7 +1393,70 @@ export default function PublicHomepageView({
         )}
 
         {/* INSTANT FREE GRADE RESULTS PANEL (renders upon address submit) */}
-        {gradeResult && (
+        {gradeResult && (() => {
+          const gradeAddrKey = normalizeBovAddressKey(gradeResult.normalizedAddress);
+          const canonicalMatches =
+            Boolean(canonicalMarket?.address) &&
+            (normalizeBovAddressKey(canonicalMarket?.address ?? '') === gradeAddrKey ||
+              gradeAddrKey.includes(normalizeBovAddressKey(canonicalMarket?.address ?? '').slice(0, 14)));
+          const displayGrade = canonicalMatches && canonicalMarket ? canonicalMarket.cleanbiGrade : gradeResult.grade;
+          const displayScore = canonicalMatches && canonicalMarket ? canonicalMarket.cleanbiScore : gradeResult.score;
+          const displayRivals =
+            canonicalMatches && canonicalMarket && canonicalMarket.competitorsWithin1_5Miles !== null
+              ? canonicalMarket.competitorsWithin1_5Miles
+              : liveCompetitorCount !== null
+                ? liveCompetitorCount
+                : gradeResult.competitorsWithin1_5Miles;
+          const displayMultipleBand =
+            canonicalMatches && canonicalMarket ? canonicalMarket.multipleBandLabel : null;
+          const displayLiveCount =
+            canonicalMatches && canonicalMarket ? canonicalMarket.liveProvidersCount : null;
+          const displayTotalCount =
+            canonicalMatches && canonicalMarket ? canonicalMarket.totalProvidersChecked : null;
+          const displayTimestamp =
+            canonicalMatches && canonicalMarket ? canonicalMarket.dataTimestampIso : null;
+          const displayCoverageNote =
+            canonicalMatches && canonicalMarket ? canonicalMarket.sourceCoverageNote : null;
+          const displayIsExample = isKnownExampleAddress(gradeResult.normalizedAddress);
+          const activeRenterPct =
+            (gradeResult.renterIsLive ?? gradeResult.dataBasis === 'live') || !censusDemographics
+              ? gradeResult.renterDensityPercent
+              : censusDemographics.renterOccupiedPct;
+          const activeIncome =
+            (gradeResult.incomeIsLive ?? gradeResult.dataBasis === 'live') ||
+            !censusDemographics ||
+            !(censusDemographics.medianHouseholdIncome > 0)
+              ? gradeResult.medianHouseholdIncome
+              : censusDemographics.medianHouseholdIncome;
+          const compIntelPreview = analyzeCompetitorIntelligence({
+            address: gradeResult.normalizedAddress,
+            competitorsWithin1_5Miles: displayRivals,
+            liveCompetitors: liveLookup?.competitors ?? null,
+            radiusCounts: liveLookup?.radiusCounts ?? null,
+            renterDensityPercent: activeRenterPct,
+            medianHouseholdIncome: activeIncome,
+          });
+          const cleanbiPlain = translateCleanbiResult({
+            address: gradeResult.normalizedAddress,
+            score: displayScore,
+            grade: displayGrade,
+            renterDensityPercent: activeRenterPct,
+            medianHouseholdIncome: activeIncome,
+            competitorsWithin1_5Miles: displayRivals,
+            avgRivalRating: compIntelPreview.freePreview.avgGoogleRating,
+            topComplaintTheme: compIntelPreview.freePreview.topComplaintTheme,
+            canonicalMultipleBandLabel: displayMultipleBand,
+            liveProvidersCount: displayLiveCount,
+            totalProvidersChecked: displayTotalCount,
+            dataTimestampIso: displayTimestamp,
+            sourceCoverageNote: displayCoverageNote,
+            isExample: displayIsExample,
+          });
+          const actionPlanUnlocked = Boolean(
+            fullCleanbiBreakdownUnlocked || hasPurchasedMemoOrBundle || isAdmin
+          );
+
+          return (
           <section
             ref={resultsRef}
             aria-label="CLEANBI Free Grade Result"
@@ -1371,13 +1466,25 @@ export default function PublicHomepageView({
               <div className="bg-white border border-slate-200 rounded-lg p-6 sm:p-8 space-y-6">
                 <div className="flex flex-col md:flex-row md:items-start justify-between gap-6 border-b border-slate-200 pb-6">
                   <div className="space-y-1.5">
-                    <div className="text-xs font-semibold uppercase tracking-wide text-[#2BB5B2]">
-                      Instant {SCORE_NAME}™ Location Grade
+                    <div className="flex flex-wrap items-center gap-2 text-xs font-semibold uppercase tracking-wide text-[#2BB5B2]">
+                      <span>Instant {SCORE_NAME}™ Location Grade</span>
+                      {displayIsExample && (
+                        <span className="rounded bg-amber-100 border border-amber-300 px-1.5 py-0.5 text-[10px] font-extrabold text-amber-900">
+                          EXAMPLE
+                        </span>
+                      )}
+                      {displayLiveCount !== null && displayTotalCount !== null && (
+                        <span className="font-mono text-[11px] font-semibold text-slate-500 normal-case">
+                          · {displayLiveCount}/{displayTotalCount} sources live
+                        </span>
+                      )}
                     </div>
                     <h2 className="text-xl sm:text-2xl font-bold text-[#0A1628]">
                       {gradeResult.normalizedAddress}
                     </h2>
-                    <p className="text-sm text-slate-600 max-w-2xl">{gradeResult.marketSignal}</p>
+                    <p className="text-sm text-slate-600 max-w-2xl">
+                      {displayCoverageNote || gradeResult.marketSignal}
+                    </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-3 shrink-0">
                     <DataConfidencePill
@@ -1386,15 +1493,15 @@ export default function PublicHomepageView({
                     />
                     <div
                       className={`px-4 py-3 rounded-lg border text-center shrink-0 ${gradeAccentClasses(
-                        gradeResult.grade
+                        displayGrade as FreeGradeResult['grade']
                       )}`}
                     >
                       <div className="text-xs font-semibold uppercase tracking-wide">Grade</div>
                       <div className="text-3xl font-extrabold font-mono tabular-nums leading-tight">
-                        {gradeResult.grade}
+                        {displayGrade}
                       </div>
                       <div className="text-xs font-mono tabular-nums mt-0.5">
-                        {gradeResult.score}/100
+                        {displayScore}/100
                       </div>
                     </div>
                   </div>
@@ -1462,16 +1569,14 @@ export default function PublicHomepageView({
                   <div className="p-4 rounded-md bg-[#F8FAFC] border border-slate-200">
                     <div className="text-xs text-slate-500">
                       Competitors (1.5 mi)
-                      {liveCompetitorCount !== null && (
+                      {displayRivals !== null && (
                         <span className="ml-1 text-[10px] font-semibold text-[#2BB5B2]">
                           Live
                         </span>
                       )}
                     </div>
                     <div className="mt-1 text-xl font-bold font-mono tabular-nums text-[#0A1628]">
-                      {liveCompetitorCount !== null
-                        ? liveCompetitorCount
-                        : (gradeResult.competitorsWithin1_5Miles ?? 'N/A')}
+                      {displayRivals !== null ? displayRivals : 'N/A'}
                     </div>
                   </div>
                   <div className="p-4 rounded-md bg-[#F8FAFC] border border-slate-200">
@@ -1492,113 +1597,74 @@ export default function PublicHomepageView({
                 </div>
 
                 {/* Plain-English Translation Layer for Graded Location Metrics */}
-                {(() => {
-                  const activeRivalsCount =
-                    liveCompetitorCount !== null
-                      ? liveCompetitorCount
-                      : gradeResult.competitorsWithin1_5Miles;
-                  const activeRenterPct =
-                    (gradeResult.renterIsLive ?? gradeResult.dataBasis === 'live') || !censusDemographics
-                      ? gradeResult.renterDensityPercent
-                      : censusDemographics.renterOccupiedPct;
-                  const activeIncome =
-                    (gradeResult.incomeIsLive ?? gradeResult.dataBasis === 'live') ||
-                    !censusDemographics ||
-                    !(censusDemographics.medianHouseholdIncome > 0)
-                      ? gradeResult.medianHouseholdIncome
-                      : censusDemographics.medianHouseholdIncome;
-                  const compIntelPreview = analyzeCompetitorIntelligence({
-                    address: gradeResult.normalizedAddress,
-                    competitorsWithin1_5Miles: activeRivalsCount,
-                    liveCompetitors: liveLookup?.competitors ?? null,
-                    radiusCounts: liveLookup?.radiusCounts ?? null,
-                    renterDensityPercent: activeRenterPct,
-                    medianHouseholdIncome: activeIncome,
-                  });
-                  const cleanbiPlain = translateCleanbiResult({
-                    address: gradeResult.normalizedAddress,
-                    score: gradeResult.score,
-                    grade: gradeResult.grade,
-                    renterDensityPercent: activeRenterPct,
-                    medianHouseholdIncome: activeIncome,
-                    competitorsWithin1_5Miles: activeRivalsCount,
-                    avgRivalRating: compIntelPreview.freePreview.avgGoogleRating,
-                    topComplaintTheme: compIntelPreview.freePreview.topComplaintTheme,
-                  });
-                  const actionPlanUnlocked = Boolean(
-                    fullCleanbiBreakdownUnlocked || hasPurchasedMemoOrBundle || isAdmin
-                  );
-                  return (
-                    <div className="space-y-5">
-                      <PlainEnglishVerdictBox
-                        eyebrow="What This CLEANBI™ Grade Means in Plain English"
-                        verdictLabel={cleanbiPlain.verdictLabel}
-                        tone={cleanbiPlain.tone}
-                        verdictText={cleanbiPlain.plainEnglishVerdict}
-                        exactNextMove={cleanbiPlain.exactNextMove}
-                        testId="homepage-cleanbi-plain-english"
-                      />
+                <div className="space-y-5">
+                  <PlainEnglishVerdictBox
+                    eyebrow="What This CLEANBI™ Grade Means in Plain English"
+                    verdictLabel={cleanbiPlain.verdictLabel}
+                    tone={cleanbiPlain.tone}
+                    verdictText={cleanbiPlain.plainEnglishVerdict}
+                    exactNextMove={cleanbiPlain.exactNextMove}
+                    testId="homepage-cleanbi-plain-english"
+                  />
 
-                      <PlainEnglishMetricGrid
-                        title="Plain-English Breakdown of Every Location Metric"
-                        subtitle="No Wall Street jargon—why each factor matters, the risk or upside it creates, and your exact next move."
-                        metrics={cleanbiPlain.metrics}
-                        testId="homepage-cleanbi-metric-grid"
-                      />
+                  <PlainEnglishMetricGrid
+                    title="Plain-English Breakdown of Every Location Metric"
+                    subtitle="No Wall Street jargon—why each factor matters, the risk or upside it creates, and your exact next move."
+                    metrics={cleanbiPlain.metrics}
+                    testId="homepage-cleanbi-metric-grid"
+                  />
 
-                      <CompetitorIntelligencePanel
-                        input={{
-                          address: gradeResult.normalizedAddress,
-                          competitorsWithin1_5Miles: activeRivalsCount,
-                          liveCompetitors: liveLookup?.competitors ?? null,
-                          radiusCounts: liveLookup?.radiusCounts ?? null,
-                          renterDensityPercent: activeRenterPct,
-                          medianHouseholdIncome: activeIncome,
-                        }}
-                        unlocked={fullCleanbiBreakdownUnlocked}
-                        onUnlockSingleReport={() =>
-                          openCheckout('full_cleanbi', gradeResult.normalizedAddress)
-                        }
-                        onUnlockMemo={() =>
-                          openCheckout('acquisition_memo', gradeResult.normalizedAddress)
-                        }
-                        onUnlockPro={() =>
-                          openProUpgradeModal(
-                            'Unlimited Competitor Vulnerability Matrix & Operator Pro',
-                            'pro_monthly'
-                          )
-                        }
-                        testId="homepage-competitor-intelligence"
-                      />
+                  <CompetitorIntelligencePanel
+                    input={{
+                      address: gradeResult.normalizedAddress,
+                      competitorsWithin1_5Miles: displayRivals,
+                      liveCompetitors: liveLookup?.competitors ?? null,
+                      radiusCounts: liveLookup?.radiusCounts ?? null,
+                      renterDensityPercent: activeRenterPct,
+                      medianHouseholdIncome: activeIncome,
+                    }}
+                    unlocked={fullCleanbiBreakdownUnlocked}
+                    onUnlockSingleReport={() =>
+                      openCheckout('full_cleanbi', gradeResult.normalizedAddress)
+                    }
+                    onUnlockMemo={() =>
+                      openCheckout('acquisition_memo', gradeResult.normalizedAddress)
+                    }
+                    onUnlockPro={() =>
+                      openProUpgradeModal(
+                        'Unlimited Competitor Vulnerability Matrix & Operator Pro',
+                        'pro_monthly'
+                      )
+                    }
+                    testId="homepage-competitor-intelligence"
+                  />
 
-                      <GatedActionPlanCard
-                        unlocked={actionPlanUnlocked}
-                        summary={cleanbiPlain}
-                        propertyLabel={gradeResult.normalizedAddress}
-                        onUnlockMemo={() =>
-                          openCheckout('acquisition_memo', gradeResult.normalizedAddress)
-                        }
-                        onUnlockBundle={() =>
-                          openCheckout('buyer_bundle', gradeResult.normalizedAddress)
-                        }
-                        onUnlockPro={() =>
-                          openProUpgradeModal(
-                            'Plain-English 5-Point Action Plan & Operator Pro',
-                            'pro_monthly'
-                          )
-                        }
-                        testId="homepage-cleanbi-action-plan"
-                      />
-                    </div>
-                  );
-                })()}
+                  <GatedActionPlanCard
+                    unlocked={actionPlanUnlocked}
+                    summary={cleanbiPlain}
+                    propertyLabel={gradeResult.normalizedAddress}
+                    onUnlockMemo={() =>
+                      openCheckout('acquisition_memo', gradeResult.normalizedAddress)
+                    }
+                    onUnlockBundle={() =>
+                      openCheckout('buyer_bundle', gradeResult.normalizedAddress)
+                    }
+                    onUnlockPro={() =>
+                      openProUpgradeModal(
+                        'Plain-English 5-Point Action Plan & Operator Pro',
+                        'pro_monthly'
+                      )
+                    }
+                    testId="homepage-cleanbi-action-plan"
+                  />
+                </div>
 
                 {/* Executive Deal Advisor Verdict & Low/Mid/High Valuation Bands */}
                 <DealAdvisorPanel
                   overrides={{
                     propertyLabel: gradeResult.normalizedAddress,
-                    cleanbiScore: gradeResult.score,
-                    cleanbiGrade: gradeResult.grade,
+                    cleanbiScore: displayScore,
+                    cleanbiGrade: displayGrade as FreeGradeResult['grade'],
                   }}
                 />
 
@@ -1606,7 +1672,9 @@ export default function PublicHomepageView({
                 <div className="rounded-md border border-[#1B365D]/15 bg-[#F4F7FA] px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div className="text-xs text-slate-700">
                     <span className="font-bold text-[#1B365D]">Synced to Active Deal Engine:</span>{' '}
-                    CLEANBI™ {gradeResult.grade} ({gradeResult.score}/100), renter density, and regional benchmarks are loaded in the Deal Simulator &amp; Pricing Band below.
+                    CLEANBI™ {displayGrade} ({displayScore}/100)
+                    {displayRivals !== null ? ` · ${displayRivals} rivals (1.5 mi)` : ''}
+                    {displayMultipleBand ? ` · ${displayMultipleBand} SDE band` : ''} loaded in the Deal Simulator &amp; Pricing Band below.
                   </div>
                   <div className="flex flex-wrap items-center gap-x-4 gap-y-2 shrink-0 text-xs font-semibold">
                     <a
@@ -1938,7 +2006,7 @@ export default function PublicHomepageView({
                   >
                     <div className="space-y-1">
                       <div className="text-xs font-semibold uppercase tracking-wide text-[#C8A661]">
-                        Next Step for Grade {gradeResult.grade} ({gradeResult.score}/100)
+                        Next Step for Grade {displayGrade} ({displayScore}/100)
                       </div>
                       <h3 className="text-lg font-bold">
                         {PRICING_TIERS.full_cleanbi.name} — {PRICING_TIERS.full_cleanbi.priceDisplay}
@@ -1981,8 +2049,8 @@ export default function PublicHomepageView({
                         const cleanbiBookingHref = buildDealBookingUrl({
                           source: 'cleanbi_grade_card',
                           address: gradeResult.normalizedAddress,
-                          cleanbiGrade: gradeResult.grade,
-                          cleanbiScore: gradeResult.score,
+                          cleanbiGrade: displayGrade,
+                          cleanbiScore: displayScore,
                           askingPrice: simProInput.askingPrice > 0 ? simProInput.askingPrice : null,
                         });
                         return (
@@ -2002,7 +2070,7 @@ export default function PublicHomepageView({
                       })()}
                     </div>
                     <p className="text-[11px] text-slate-300">
-                      30-day no-questions-asked refund guarantee · Booking form pre-fills your Grade {gradeResult.grade} address automatically.
+                      30-day no-questions-asked refund guarantee · Booking form pre-fills your Grade {displayGrade} address automatically.
                     </p>
                   </div>
                 </div>
@@ -2061,8 +2129,8 @@ export default function PublicHomepageView({
 
                 <ContextualDealActionBar
                   address={gradeResult.normalizedAddress}
-                  cleanbiGrade={gradeResult.grade}
-                  cleanbiScore={gradeResult.score}
+                  cleanbiGrade={displayGrade as FreeGradeResult['grade']}
+                  cleanbiScore={displayScore}
                   askingPrice={simProInput.askingPrice}
                   estimatedRetoolCapex={
                     pricing.equipmentValuation.fiveYearRetoolCapexLiability || 150_000
@@ -2073,7 +2141,8 @@ export default function PublicHomepageView({
               </div>
             </div>
           </section>
-        )}
+          );
+        })()}
 
         {/* SECTION 2: FOUR DOORS (Buy · Sell · Run · Fix) */}
         <ThreeDoorSelectorBand onNavigate={onNavigate} />
@@ -2170,15 +2239,36 @@ export default function PublicHomepageView({
                       </div>
                     </div>
 
-                    <button
-                      type="button"
-                      data-testid={`case-study-load-${study.id}`}
-                      onClick={() => handleLoadCaseStudyIntoSimulator(study)}
-                      className="w-full min-h-[44px] px-4 py-2.5 rounded-lg border border-slate-300 bg-white hover:border-[#0A1628] text-[#0A1628] text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C8A661]"
-                    >
-                      <span>Run these numbers yourself</span>
-                      <ArrowRight className="w-4 h-4 shrink-0" aria-hidden="true" />
-                    </button>
+                    <div className="space-y-2">
+                      <button
+                        type="button"
+                        data-testid={`case-study-load-${study.id}`}
+                        onClick={() => handleLoadCaseStudyIntoSimulator(study)}
+                        className="w-full min-h-[44px] px-4 py-2.5 rounded-lg border border-slate-300 bg-white hover:border-[#0A1628] text-[#0A1628] text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C8A661]"
+                      >
+                        <span>Run these numbers yourself</span>
+                        <ArrowRight className="w-4 h-4 shrink-0" aria-hidden="true" />
+                      </button>
+                      <GrandStageIntakeLink
+                        source="comp_card"
+                        tone="light"
+                        align="center"
+                        address={study.address}
+                        rev={study.simPrefill.monthlyGrossRevenue * 12}
+                        cleanbi={study.cleanbiScore}
+                        dscr={
+                          study.keyMetrics
+                            .find((m) => m.startsWith('DSCR '))
+                            ?.replace(/[^0-9.]/g, '') ?? undefined
+                        }
+                        lease={
+                          study.keyMetrics.some((m) => m.includes('15-Yr'))
+                            ? '15+'
+                            : undefined
+                        }
+                        testId={`comp-card-grand-stage-${study.id}`}
+                      />
+                    </div>
                   </article>
                 );
               })}

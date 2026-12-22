@@ -5,6 +5,8 @@
  * UTM campaigns, and device breakdown in real time.
  */
 
+import { trackAnalyticsEvent } from './firebase';
+
 const VISIT_SESSION_KEY = 'wbh_visit_session_id';
 const UTM_CACHE_KEY = 'wbh_visit_utm_cache';
 
@@ -143,6 +145,17 @@ export function recordFundingPartnerClickBeacon(event: FundingPartnerClickEvent)
   const source = (withoutQuery.startsWith('/') ? withoutQuery : `/${withoutQuery}`).slice(0, 200);
 
   const sessionId = getOrCreateVisitSessionId();
+
+  // Client-side PII-scrubbed telemetry (emits only partnerId, dealValue, sourceRoute)
+  try {
+    trackAnalyticsEvent('partner_apply_click', {
+      partnerId,
+      dealValue,
+      sourceRoute: source,
+    });
+  } catch {
+    // Non-blocking analytics fallback
+  }
 
   const body = JSON.stringify({
     partnerId,

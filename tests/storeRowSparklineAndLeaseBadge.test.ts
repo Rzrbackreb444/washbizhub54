@@ -12,7 +12,9 @@ import {
   summarizePortfolioLeaseAlerts,
 } from '../src/engines/portfolio-lease';
 import {
+  applyLeaseNotesTemplate,
   buildLocationFormValues,
+  LEASE_NOTES_QUICK_FILL_TEMPLATES,
   MAX_LOCATION_LEASE_NOTES_LENGTH,
   validateLocationFormInput,
 } from '../src/engines/portfolio-batch';
@@ -211,5 +213,26 @@ describe('Location landlord contact & renewal terms notes prefill and validation
       assert.match(tooLong.error, /1,000 characters/);
     }
   });
+
+  it('inserts and appends escalation cap and CPI quick-fill templates without duplicating or exceeding limit', () => {
+    assert.ok(LEASE_NOTES_QUICK_FILL_TEMPLATES.some((t) => /3%/.test(t.label)));
+    assert.ok(LEASE_NOTES_QUICK_FILL_TEMPLATES.some((t) => /CPI/.test(t.label)));
+
+    const first = applyLeaseNotesTemplate('', 'fixed_3pct_cap');
+    assert.match(first, /3\.0% annual/);
+
+    // Applying the same template twice does not duplicate the snippet
+    assert.equal(applyLeaseNotesTemplate(first, 'fixed_3pct_cap'), first);
+
+    // Appending a second template preserves existing contact/notes cleanly
+    const combined = applyLeaseNotesTemplate('Landlord: Sarah Lin (555-0192)', 'cpi_capped_4pct');
+    assert.ok(combined.startsWith('Landlord: Sarah Lin (555-0192)\n'));
+    assert.match(combined, /CPI-U/);
+    assert.ok(combined.length <= MAX_LOCATION_LEASE_NOTES_LENGTH);
+
+    // Unknown template ID leaves notes untouched
+    assert.equal(applyLeaseNotesTemplate('Existing note', 'nonexistent_id'), 'Existing note');
+  });
 });
+
 

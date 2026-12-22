@@ -60,10 +60,22 @@ export interface CleanbiPlainEnglishInput {
   topComplaintTheme?: string | null;
   /** Optional verified/synced Recast SDE for this address when already modeled in Deal Analyzer */
   syncedAnnualSde?: number | null;
+  /** Canonical multiple band from the shared valuation engine (prevents hardcoded band drift) */
+  canonicalMultipleBandLabel?: string | null;
+  /** Optional canonical point multiple (e.g., 3.10) when store financials are entered */
+  impliedMultiple?: number | null;
+  /** Canonical live source count + total checked from /api/bov/enrich */
+  liveProvidersCount?: number | null;
+  totalProvidersChecked?: number | null;
+  dataTimestampIso?: string | null;
+  sourceCoverageNote?: string | null;
+  /** True when the briefing describes an EXAMPLE sample store rather than a live user address */
+  isExample?: boolean;
 }
 
 export function translateCleanbiResult(input: CleanbiPlainEnglishInput): PlainEnglishSummaryBlock {
   const address = input.address.trim() || 'Subject Laundromat';
+  const isExample = Boolean(input.isExample);
   const renterPct = Math.round(input.renterDensityPercent);
   const income = Math.round(input.medianHouseholdIncome);
   const rivalsKnown =
@@ -79,18 +91,40 @@ export function translateCleanbiResult(input: CleanbiPlainEnglishInput): PlainEn
   // Only real, measured competitor facts make it into the sentence
   const rivalClause = !rivalsKnown
     ? 'Competitors have not been scanned for this address yet'
-    : `${rivals} nearby ${rivals === 1 ? 'rival' : 'rivals'}${avgRating !== null ? ` ${rivals === 1 ? 'averages' : 'average'} ${avgRating.toFixed(1)}★` : ''}${complaint ? ` (most common complaint: ${complaint.toLowerCase()})` : ''}`;
-  const rivalsPhrase = rivalsKnown ? `${rivals} nearby rivals` : 'unscanned local competition';
+    : `${rivals} ${rivals === 1 ? 'rival' : 'rivals'} within 1.5 mi${avgRating !== null ? ` (${rivals === 1 ? 'averages' : 'average'} ${avgRating.toFixed(1)}★)` : ''}${complaint ? ` — most common complaint: ${complaint.toLowerCase()}` : ''}`;
+  const rivalsPhrase = rivalsKnown
+    ? `${rivals} ${rivals === 1 ? 'rival' : 'rivals'} within 1.5 mi`
+    : 'unscanned local competition';
 
   const tone: MetricSignalTone =
     input.score >= 85 ? 'strong' : input.score >= 72 ? 'caution' : 'risk';
 
-  const sdeMultipleBand =
+  const fallbackBand =
     tone === 'strong'
       ? '4.0x–4.8x Recast SDE'
       : tone === 'caution'
         ? '3.3x–4.0x Recast SDE'
         : '2.5x–3.3x Recast SDE';
+
+  const sdeMultipleBand = input.canonicalMultipleBandLabel?.trim()
+    ? `${input.canonicalMultipleBandLabel.trim()} Recast SDE`
+    : fallbackBand;
+
+  const liveSourcesPhrase =
+    typeof input.liveProvidersCount === 'number' &&
+    typeof input.totalProvidersChecked === 'number' &&
+    input.totalProvidersChecked > 0
+      ? `${input.liveProvidersCount} of ${input.totalProvidersChecked} sources live`
+      : null;
+  const timestampShort = input.dataTimestampIso
+    ? input.dataTimestampIso.replace('T', ' ').slice(0, 16) + ' UTC'
+    : null;
+  const sourceAuditClause = liveSourcesPhrase
+    ? ` (${liveSourcesPhrase}${timestampShort ? ` · ${timestampShort}` : ''})`
+    : '';
+  const coverageNoteClause = input.sourceCoverageNote?.trim()
+    ? ` ${input.sourceCoverageNote.trim()}`
+    : '';
 
   const syncedSdeClause = syncedSde
     ? ` Synced Deal Model Recast SDE: ${fmtUsd(syncedSde)}/yr (Seller's Discretionary Earnings).`
@@ -110,12 +144,16 @@ export function translateCleanbiResult(input: CleanbiPlainEnglishInput): PlainEn
         ? '3.5–4.4 TPD'
         : '2.5–3.4 TPD';
 
+  const examplePrefix = isExample ? '[EXAMPLE STORE] ' : '';
+
+  const gradeTag = `CLEANBI™ Grade ${input.grade} (${Math.round(input.score)}/100): `;
+
   const plainEnglishVerdict =
     tone === 'strong'
-      ? `Strong renter density (${renterPct}%) and ${fmtUsd(income)} median income support ${tpdEstimate}, a profile that typically commands ${sdeMultipleBand} (Seller's Discretionary Earnings — true annual owner cash flow). ${rivalClause}.${syncedSdeClause} Cashless card readers and a 200G high-extract retool are the fastest ways to lift annual SDE and take share.`
+      ? `${examplePrefix}${gradeTag}Strong renter density (${renterPct}%) and ${fmtUsd(income)} median income support ${tpdEstimate}, a profile that typically commands ${sdeMultipleBand} (Seller's Discretionary Earnings — true annual owner cash flow). ${rivalClause}.${syncedSdeClause}${coverageNoteClause} Cashless card readers and a 200G high-extract retool are the fastest ways to lift annual SDE and take share.`
       : tone === 'caution'
-        ? `Solid neighborhood demand (${renterPct}% renters, ${fmtUsd(income)} median income) supports ${tpdEstimate} and a ${sdeMultipleBand} valuation range, but with ${rivalsPhrase} your lease terms and machine condition will make or break annual SDE.${syncedSdeClause}`
-        : `Tighter demand (${renterPct}% renters) against ${rivalsPhrase} limits easy walk-in volume and caps bankable pricing near ${sdeMultipleBand}.${syncedSdeClause} Do not pay top SDE multiples unless metered water bills prove steady turns and rent stays under 18% of gross.`;
+        ? `${examplePrefix}${gradeTag}Solid neighborhood demand (${renterPct}% renters, ${fmtUsd(income)} median income) supports ${tpdEstimate} and a ${sdeMultipleBand} valuation range, but with ${rivalsPhrase} your lease terms and machine condition will make or break annual SDE.${syncedSdeClause}${coverageNoteClause}`
+        : `${examplePrefix}${gradeTag}Tighter demand (${renterPct}% renters) against ${rivalsPhrase} limits easy walk-in volume and caps bankable pricing near ${sdeMultipleBand}.${syncedSdeClause}${coverageNoteClause} Do not pay top SDE multiples unless metered water bills prove steady turns and rent stays under 18% of gross.`;
 
   const exactNextMove =
     tone === 'strong'
@@ -129,7 +167,7 @@ export function translateCleanbiResult(input: CleanbiPlainEnglishInput): PlainEn
       id: 'cleanbi_score',
       metricLabel: 'CLEANBI™ Score & SDE Multiple Band',
       metricValue: `${input.grade} · ${Math.round(input.score)}/100`,
-      statusLabel: `${verdictLabel} (${sdeMultipleBand})`,
+      statusLabel: `${verdictLabel} (${sdeMultipleBand})${liveSourcesPhrase ? ` · ${liveSourcesPhrase}` : ''}`,
       tone,
       whyItMatters:
         'Measures whether enough apartment renters live nearby without too many strong competitors—directly setting what multiple of Recast SDE (Seller\'s Discretionary Earnings, or true annual owner cash flow) buyers and SBA lenders will pay.',
@@ -219,13 +257,13 @@ export function translateCleanbiResult(input: CleanbiPlainEnglishInput): PlainEn
   ];
 
   const counterOfferScript =
-    `Based on our CLEANBI™ (${input.grade} · ${Math.round(input.score)}/100) market audit and local competitor review for ${address}, ` +
+    `${isExample ? '[EXAMPLE TEMPLATE] ' : ''}Based on our CLEANBI™ (${input.grade} · ${Math.round(input.score)}/100) market audit and local competitor review (${rivalsPhrase}) for ${address}, ` +
     `we are prepared to move forward subject to 24-month municipal water-bill reconciliation of Recast SDE, a minimum 10-year assignable lease with rent capped at ≤20% of verified gross, ` +
     `and a closing credit for deferred equipment modernization required to beat nearby competitors.`;
 
   const executiveBriefText = [
-    `WASHBIZHUB PLAIN-ENGLISH LOCATION BRIEFING — ${address}`,
-    `CLEANBI Grade: ${input.grade} (${Math.round(input.score)}/100) · ${verdictLabel} · Target Valuation Band: ${sdeMultipleBand}${syncedSde ? ` · Synced Recast SDE: ${fmtUsd(syncedSde)}/yr` : ''}`,
+    `${isExample ? 'EXAMPLE — ' : ''}WASHBIZHUB PLAIN-ENGLISH LOCATION BRIEFING — ${address}`,
+    `CLEANBI Grade: ${input.grade} (${Math.round(input.score)}/100) · ${verdictLabel} · Target Valuation Band: ${sdeMultipleBand}${sourceAuditClause}${syncedSde ? ` · Synced Recast SDE: ${fmtUsd(syncedSde)}/yr` : ''}`,
     `Renter Density: ${renterPct}% · Median Income: ${fmtUsd(income)} · 1.5-Mi Rivals: ${rivalsKnown ? `${rivals}${avgRating !== null ? ` (${avgRating.toFixed(1)}★ avg)` : ''}` : 'not scanned'}`,
     '',
     `PLAIN-ENGLISH VERDICT:`,
@@ -241,7 +279,7 @@ export function translateCleanbiResult(input: CleanbiPlainEnglishInput): PlainEn
   ].join('\n');
 
   return {
-    headline: `CLEANBI™ ${input.grade} (${Math.round(input.score)}/100) — ${verdictLabel}`,
+    headline: `${isExample ? 'EXAMPLE · ' : ''}CLEANBI™ ${input.grade} (${Math.round(input.score)}/100) — ${verdictLabel}`,
     verdictLabel,
     tone,
     plainEnglishVerdict,

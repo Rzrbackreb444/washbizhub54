@@ -61,10 +61,19 @@ function buildDeterministicPreListingMoves(
   base: Omit<BovEnrichmentResponse, 'aiPreListingMoves' | 'geminiLive'>,
   sellerContext?: BovEnrichSellerContext
 ): BovAiPreListingMove[] {
-  const gross = Math.max(120_000, sellerContext?.annualGrossRevenue ?? 384_000);
-  const sde = Math.max(40_000, sellerContext?.sellerReportedSde ?? 138_000);
-  const rent = sellerContext?.annualRent ?? 68_400;
-  const leaseBand = sellerContext?.leaseTermBand ?? '10_15';
+  if (
+    !sellerContext ||
+    typeof sellerContext.annualGrossRevenue !== 'number' ||
+    sellerContext.annualGrossRevenue <= 0 ||
+    typeof sellerContext.sellerReportedSde !== 'number' ||
+    sellerContext.sellerReportedSde <= 0
+  ) {
+    return [];
+  }
+  const gross = Math.max(10_000, sellerContext.annualGrossRevenue);
+  const sde = Math.max(1_000, sellerContext.sellerReportedSde);
+  const rent = Math.max(0, sellerContext.annualRent ?? 0);
+  const leaseBand = sellerContext.leaseTermBand ?? '10_15';
   const c = base.signals.catchment;
   const u = base.signals.utilitySolar;
   const b = base.signals.buildingLease;
@@ -206,12 +215,22 @@ async function synthesizeGeminiPreListingMoves(
     return { moves: [], live: false };
   }
 
-  const gross = sellerContext?.annualGrossRevenue ?? 384_000;
-  const sde = sellerContext?.sellerReportedSde ?? 138_000;
-  const rent = sellerContext?.annualRent ?? 68_400;
-  const utilities = sellerContext?.annualUtilities ?? 76_800;
-  const leaseBand = sellerContext?.leaseTermBand ?? '10_15';
-  const dealStructure = sellerContext?.dealStructure ?? 'business_only';
+  if (
+    !sellerContext ||
+    typeof sellerContext.annualGrossRevenue !== 'number' ||
+    sellerContext.annualGrossRevenue <= 0 ||
+    typeof sellerContext.sellerReportedSde !== 'number' ||
+    sellerContext.sellerReportedSde <= 0
+  ) {
+    return { moves: [], live: false };
+  }
+
+  const gross = sellerContext.annualGrossRevenue;
+  const sde = sellerContext.sellerReportedSde;
+  const rent = Math.max(0, sellerContext.annualRent ?? 0);
+  const utilities = Math.max(0, sellerContext.annualUtilities ?? 0);
+  const leaseBand = sellerContext.leaseTermBand ?? '10_15';
+  const dealStructure = sellerContext.dealStructure ?? 'business_only';
 
   const cacheKey = [
     base.inputAddress.toLowerCase(),
@@ -875,6 +894,14 @@ export async function runSilentBovEnrichment(
       solarOffsetAnnualUsd ? `$${Math.round(solarOffsetAnnualUsd / 1000)}k/yr Solar` : `${electricCents.toFixed(1)}¢/kWh`,
     ];
 
+    const rawCleanbiGradeScore = recon?.cleanbi?.gradeResult?.score ?? null;
+    const sourceDisagreementNote =
+      rawCleanbiGradeScore !== null && Math.abs(rawCleanbiGradeScore - compositeScore) >= 8
+        ? `Quick address screen scored ${rawCleanbiGradeScore}/100 while the 4-factor CLEANBI composite (demographics, rivals, utility/solar, building fit) scored ${compositeScore}/100; all views use the canonical ${compositeGrade} (${compositeScore}/100) composite.`
+        : liveProvidersCount < totalProvidersChecked
+          ? `${liveProvidersCount} of ${totalProvidersChecked} live providers returned data; remaining factors use state benchmarks.`
+          : null;
+
     basePayload = {
       checkedAt: new Date().toISOString(),
       cached: false,
@@ -887,6 +914,9 @@ export async function runSilentBovEnrichment(
       liveProvidersCount,
       totalProvidersChecked,
       summaryBadgeText: badgeParts.join(' · '),
+      canonicalCleanbiScore: compositeScore,
+      canonicalCleanbiGrade: compositeGrade,
+      sourceDisagreementNote,
       signals: {
         catchment: {
           indexScore: catchmentIndexScore,

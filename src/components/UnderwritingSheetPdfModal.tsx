@@ -276,7 +276,11 @@ function buildUnderwritingSheetHtml(
       <div class="box">
         <div style="font-size:10px;color:#64748b;text-transform:uppercase;">Water-Bill Reality Check</div>
         <div style="font-size:14px;font-weight:800;color:#1B365D;margin-top:4px;">${escapeHtml(output.waterReality.verdictLabel)}</div>
-        <div style="font-size:11px;color:#475569;">Implied ${fmtUsd(output.waterReality.impliedMonthlyGrossRevenue)}/mo vs. ${fmtUsd(output.waterReality.sellerClaimedMonthlyGross)}/mo</div>
+        <div style="font-size:11px;color:#475569;">${
+          output.waterReality.verdict === 'not_provided'
+            ? 'No metered water bills entered for this store — implied turns &amp; revenue withheld.'
+            : `Implied ${fmtUsd(output.waterReality.impliedMonthlyGrossRevenue)}/mo vs. ${fmtUsd(output.waterReality.sellerClaimedMonthlyGross)}/mo`
+        }</div>
       </div>
     </div>
 
@@ -491,8 +495,9 @@ export default function UnderwritingSheetPdfModal({
                 {output.waterReality.verdictLabel}
               </div>
               <div className="text-xs text-slate-600 font-mono tabular-nums mt-1">
-                Implied {fmtUsd(output.waterReality.impliedMonthlyGrossRevenue)}/mo vs. Claimed{' '}
-                {fmtUsd(output.waterReality.sellerClaimedMonthlyGross)}/mo
+                {output.waterReality.verdict === 'not_provided'
+                  ? 'No metered water bills entered — verification owed.'
+                  : `Implied ${fmtUsd(output.waterReality.impliedMonthlyGrossRevenue)}/mo vs. Claimed ${fmtUsd(output.waterReality.sellerClaimedMonthlyGross)}/mo`}
               </div>
             </div>
           </div>

@@ -28,23 +28,25 @@ import {
   TrendingUp,
 } from 'lucide-react';
 import {
+  createBlankBovInputForAddress,
   DEFAULT_BOV_VALUATION_INPUT,
   deriveOwnerInvolvementFromHours,
   equipmentAgeBandToYears,
   evaluateBovValuation,
+  isKnownExampleAddress,
+  resolveBovUnderwritingMode,
   type BovDealStructure,
   type BovEquipmentAgeBand,
   type BovHudUpsideLever,
-  type BovLeaseTermBand,
+  type BovOptionalAuditInputs,
   type BovRevenueVerification,
+  type BovSdeRentBasis,
+  type BovUnderwritingMode,
   type BovValuationInput,
 } from '../engines/bov-valuation-engine';
 import type { BovEnrichmentResponse } from '../../shared/schemas/bovEnrichment';
 import type { ParsedDealPacket } from '../../shared/schemas/dealPacket';
-import {
-  getStateMarketCalibration,
-  getStateUtilityProfile,
-} from '../../shared/data/usMarketCalibration';
+import { getStateMarketCalibration } from '../../shared/data/usMarketCalibration';
 import { downloadBovDossierPdf } from '../lib/bovPdfExport';
 import { downloadBovCsvLazy, downloadBovExcelWorkbookLazy } from '../lib/bovExportsLazy';
 import { saveBovEnrichmentSession } from '../lib/bovBrokerSnapshot';
@@ -64,12 +66,13 @@ import SendBovEmailModal from './SendBovEmailModal';
 import DealPacketDropzone from './DealPacketDropzone';
 import BovPlainEnglishVerdict from './BovPlainEnglishVerdict';
 import BovVisualCharts from './BovVisualCharts';
-import NickWalkthroughPlayerCard from './NickWalkthroughPlayerCard';
 import ValuePorthole, { ValuePortholeLegend } from './ValuePorthole';
 import BizBuySellBenchmarksCard from './BizBuySellBenchmarksCard';
 import BovClosedCompsCard from './BovClosedCompsCard';
 import ListingForensicPasteBar from './ListingForensicPasteBar';
 import BovConsultantCommandPanel from './BovConsultantCommandPanel';
+import BovOptionalAuditPanel from './BovOptionalAuditPanel';
+import BovExplainableConfidenceCard from './BovExplainableConfidenceCard';
 import { evaluateConsultantDossier } from '../engines/consultant-dossier-engine';
 import type { ListingForensicAudit } from '../engines/listing-forensic-parser';
 
@@ -105,11 +108,17 @@ interface BovScenarioPreset {
 
 const FORT_SMITH_SHOWCASE_INPUT: BovValuationInput = {
   ...DEFAULT_BOV_VALUATION_INPUT,
+  isExample: true,
+  exampleLabel: 'Example: Mid-South Stabilized (Fort Smith, AR)',
+  financialsConfirmed: true,
+  leaseTermConfirmed: true,
+  sdeRentBasis: 'after_rent',
   locationQuery: '3113 Phoenix Ave, Fort Smith, AR 72903',
   dealStructure: 'business_only',
   annualGrossRevenue: 354_000,
   sellerReportedSde: 136_000,
   annualRent: 57_600,
+  marketRentAnnual: 57_600,
   annualUtilities: 69_000,
   attendantPayrollAnnual: 28_800,
   ownerWeeklyHours: 8,
@@ -124,20 +133,26 @@ const FORT_SMITH_SHOWCASE_INPUT: BovValuationInput = {
 const BOV_PRESETS: readonly BovScenarioPreset[] = [
   {
     id: 'fort_smith_showcase',
-    label: 'Mid-South Stabilized (AR)',
+    label: 'Example: Mid-South (AR)',
     sub: '$354k gross · Verified',
     patch: FORT_SMITH_SHOWCASE_INPUT,
   },
   {
     id: 'modern_card',
-    label: 'Modernized Card Store',
+    label: 'Example: Dallas Card Store',
     sub: '$460k gross · 12-yr lease',
     patch: {
+      isExample: true,
+      exampleLabel: 'Example: Dallas Modernized Card Store',
+      financialsConfirmed: true,
+      leaseTermConfirmed: true,
+      sdeRentBasis: 'after_rent',
       locationQuery: '2100 Ross Ave, Dallas, TX 75201',
       dealStructure: 'business_only',
       annualGrossRevenue: 460_000,
       sellerReportedSde: 172_000,
       annualRent: 78_000,
+      marketRentAnnual: 78_000,
       annualUtilities: 84_000,
       attendantPayrollAnnual: 46_000,
       ownerWeeklyHours: 4,
@@ -151,14 +166,20 @@ const BOV_PRESETS: readonly BovScenarioPreset[] = [
   },
   {
     id: 'lease_trap_turnaround',
-    label: 'Short-Lease Cash Store',
+    label: 'Example: Short-Lease Cash',
     sub: '$310k gross · 6-yr lease',
     patch: {
+      isExample: true,
+      exampleLabel: 'Example: Short-Lease Cash Store (Chicago)',
+      financialsConfirmed: true,
+      leaseTermConfirmed: true,
+      sdeRentBasis: 'after_rent',
       locationQuery: '233 S Wacker Dr, Chicago, IL 60606',
       dealStructure: 'business_only',
       annualGrossRevenue: 310_000,
       sellerReportedSde: 112_000,
       annualRent: 84_000,
+      marketRentAnnual: 84_000,
       annualUtilities: 96_000,
       attendantPayrollAnnual: 18_000,
       ownerWeeklyHours: 28,
@@ -172,12 +193,18 @@ const BOV_PRESETS: readonly BovScenarioPreset[] = [
   },
   {
     id: 'store_plus_re',
-    label: 'Store + Real Estate',
+    label: 'Example: Store + Building',
     sub: '$520k gross · Owned Bldg',
     patch: {
+      isExample: true,
+      exampleLabel: 'Example: Store + Owned Building (Austin)',
+      financialsConfirmed: true,
+      leaseTermConfirmed: true,
+      sdeRentBasis: 'before_rent',
       locationQuery: '4210 S Congress Ave, Austin, TX 78745',
       dealStructure: 'business_and_real_estate',
       realEstateNoiAnnual: 86_000,
+      marketRentAnnual: 86_000,
       realEstateCapRatePct: 7.25,
       annualGrossRevenue: 520_000,
       sellerReportedSde: 215_000,
@@ -193,13 +220,6 @@ const BOV_PRESETS: readonly BovScenarioPreset[] = [
       totalMachines: 64,
     },
   },
-];
-
-const LEASE_OPTIONS: readonly { value: BovLeaseTermBand; label: string; note: string }[] = [
-  { value: 'under_7', label: '< 7 yrs', note: 'SBA risk' },
-  { value: '7_10', label: '7–10 yrs', note: 'Tight' },
-  { value: '10_15', label: '10–15 yrs', note: 'SBA ready' },
-  { value: '15_plus', label: '15+ yrs', note: 'Prime' },
 ];
 
 const EQUIPMENT_AGE_OPTIONS: readonly { value: BovEquipmentAgeBand; label: string }[] = [
@@ -254,13 +274,28 @@ export default function BovValuationCalculatorView({
   onLoadIntoDealSimulator,
   onNavigate,
 }: BovValuationCalculatorViewProps) {
-  const { updateSimProInput, updateLevers, updateEquipmentInput, levers } = useActiveDeal();
+  const {
+    updateSimProInput,
+    updateLevers,
+    updateEquipmentInput,
+    levers,
+    syncCanonicalBovMarket,
+    syncCanonicalBovDeal,
+  } = useActiveDeal();
 
   const [input, setInput] = useState<BovValuationInput>(() => {
     const handoff = readBovHandoffSession();
-    return handoff
-      ? { ...FORT_SMITH_SHOWCASE_INPUT, ...handoff }
-      : { ...FORT_SMITH_SHOWCASE_INPUT };
+    if (!handoff) {
+      return { ...FORT_SMITH_SHOWCASE_INPUT };
+    }
+    const handoffAddr = (handoff.locationQuery ?? '').trim();
+    const handoffIsExample =
+      handoff.isExample === true || (handoff.isExample !== false && isKnownExampleAddress(handoffAddr));
+    if (handoffIsExample) {
+      return { ...FORT_SMITH_SHOWCASE_INPUT, ...handoff, isExample: true };
+    }
+    // Non-example handoff: NEVER merge example Fort Smith / Dallas financials!
+    return { ...createBlankBovInputForAddress(handoffAddr), ...handoff, isExample: false };
   });
 
   const [enrichment, setEnrichment] = useState<BovEnrichmentResponse | null>(null);
@@ -277,7 +312,11 @@ export default function BovValuationCalculatorView({
   const [listingForensicAudit, setListingForensicAudit] = useState<ListingForensicAudit | null>(
     null
   );
-  const [activePresetId, setActivePresetId] = useState<string | null>('fort_smith_showcase');
+  const [activePresetId, setActivePresetId] = useState<string | null>(() => {
+    const handoff = readBovHandoffSession();
+    if (handoff && handoff.isExample === false) return null;
+    return 'fort_smith_showcase';
+  });
   const [bovModalOpen, setBovModalOpen] = useState(false);
   const [sendBovModalOpen, setSendBovModalOpen] = useState(false);
   const [pdfDownloadedName, setPdfDownloadedName] = useState<string | null>(null);
@@ -299,19 +338,8 @@ export default function BovValuationCalculatorView({
   const abortRef = useRef<AbortController | null>(null);
   const latestInputRef = useRef<BovValuationInput>(input);
   latestInputRef.current = input;
-  // Track whether the user explicitly entered custom utilities, machine counts, or cap rate;
-  // otherwise keep them calibrated proportionally to revenue and local state benchmarks.
-  const [utilitiesManuallyEdited, setUtilitiesManuallyEdited] = useState(false);
-  const [machinesManuallyEdited, setMachinesManuallyEdited] = useState(false);
+  // Track whether the user explicitly edited the cap rate so state lookup never overwrites custom entries.
   const [capRateManuallyEdited, setCapRateManuallyEdited] = useState(false);
-
-  // Sync handoff updates if navigated in from Homepage Hero
-  useEffect(() => {
-    const handoff = readBovHandoffSession();
-    if (handoff) {
-      setInput((prev) => ({ ...prev, ...handoff }));
-    }
-  }, []);
 
   // Silent server-side 10-API triangulation pipeline (Maps Places/Distance, Aerial 3D/Street,
   // Census ACS, HUD SAFMR, Walk Score, NREL/EIA Utility, Google Solar Footprint, Perplexity, Gemini)
@@ -327,20 +355,21 @@ export default function BovValuationCalculatorView({
     const current = latestInputRef.current;
     setEnrichmentLoading(true);
     try {
+      const bodyPayload: Record<string, unknown> = { address: trimmed };
+      if (current.annualGrossRevenue > 0 && current.sellerReportedSde > 0) {
+        bodyPayload.sellerContext = {
+          annualGrossRevenue: current.annualGrossRevenue,
+          sellerReportedSde: current.sellerReportedSde,
+          annualRent: current.annualRent,
+          annualUtilities: current.annualUtilities,
+          leaseTermBand: current.leaseTermBand,
+          dealStructure: current.dealStructure,
+        };
+      }
       const res = await fetch('/api/bov/enrich', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          address: trimmed,
-          sellerContext: {
-            annualGrossRevenue: current.annualGrossRevenue,
-            sellerReportedSde: current.sellerReportedSde,
-            annualRent: current.annualRent,
-            annualUtilities: current.annualUtilities,
-            leaseTermBand: current.leaseTermBand,
-            dealStructure: current.dealStructure,
-          },
-        }),
+        body: JSON.stringify(bodyPayload),
         signal: controller.signal,
       });
       if (!res.ok) return;
@@ -379,37 +408,124 @@ export default function BovValuationCalculatorView({
     [input, enrichment]
   );
 
+  // Publish canonical deal & market snapshot to ActiveDealContext so Homepage, CLEANBI, Deal Simulator, and PDFs never diverge
+  useEffect(() => {
+    if (!input.locationQuery.trim()) return;
+    syncCanonicalBovMarket(enrichment, result.canonicalMarket);
+    syncCanonicalBovDeal(input, result, enrichment);
+  }, [input, result, enrichment, syncCanonicalBovMarket, syncCanonicalBovDeal]);
+
+  function computeFinancialsConfirmed(next: BovValuationInput): boolean {
+    const mode = resolveBovUnderwritingMode(next);
+    const hasCore = next.annualGrossRevenue > 0 && next.sellerReportedSde > 0;
+    if (!hasCore) return false;
+    if (mode === 'business_and_building_clean_exit') {
+      return (
+        next.realEstateNoiAnnual > 0 ||
+        (next.marketRentAnnual ?? 0) > 0 ||
+        (next.buildingAppraisedValue ?? 0) > 0 ||
+        next.annualRent > 0
+      );
+    }
+    if (mode === 'buyer_underwriting') {
+      return next.annualRent > 0 && (next.buyerAskingPrice ?? 0) > 0;
+    }
+    return next.annualRent > 0;
+  }
+
+  function handleSelectUnderwritingMode(mode: BovUnderwritingMode) {
+    setActivePresetId(null);
+    setInput((prev) => {
+      const nextStructure: BovDealStructure =
+        mode === 'business_and_building_clean_exit' ? 'business_and_real_estate' : 'business_only';
+      const next: BovValuationInput = {
+        ...prev,
+        underwritingMode: mode,
+        dealStructure: nextStructure,
+      };
+      if (
+        mode === 'business_and_building_clean_exit' &&
+        (next.marketRentAnnual ?? 0) <= 0 &&
+        prev.annualRent > 0
+      ) {
+        // Carry the user's own entered rent as market rent basis so business SDE isn't double-counted,
+        // without ever inventing an NOI or building appraisal.
+        next.marketRentAnnual = prev.annualRent;
+      }
+      if (mode === 'buyer_underwriting' && !next.buyerAskingPrice && askingPriceUsd && askingPriceUsd > 0) {
+        next.buyerAskingPrice = askingPriceUsd;
+      }
+      next.financialsConfirmed = computeFinancialsConfirmed(next);
+      saveBovHandoffSession(next);
+      return next;
+    });
+  }
+
+  function patchOptionalAudit(patch: Partial<BovOptionalAuditInputs>) {
+    setActivePresetId(null);
+    setInput((prev) => {
+      const next: BovValuationInput = {
+        ...prev,
+        optionalAuditInputs: {
+          ...(prev.optionalAuditInputs ?? {}),
+          ...patch,
+        },
+      };
+      saveBovHandoffSession(next);
+      return next;
+    });
+  }
+
   function patchInput<K extends keyof BovValuationInput>(key: K, value: BovValuationInput[K]) {
     setActivePresetId(null);
-    if (key === 'annualUtilities') setUtilitiesManuallyEdited(true);
-    if (key === 'totalMachines') setMachinesManuallyEdited(true);
     if (key === 'realEstateCapRatePct') setCapRateManuallyEdited(true);
+    if (key === 'buyerAskingPrice') {
+      setAskingPriceUsd(typeof value === 'number' && value > 0 ? value : null);
+    }
+
+    // Changing address away from an example store MUST immediately wipe all example financials
+    if (key === 'locationQuery' && typeof value === 'string') {
+      const nextAddr = value;
+      const switchingAwayFromExample =
+        Boolean(input.isExample || isKnownExampleAddress(input.locationQuery)) &&
+        !isKnownExampleAddress(nextAddr);
+      if (switchingAwayFromExample) {
+        const blank = createBlankBovInputForAddress(nextAddr);
+        const stateCal = getStateMarketCalibration(nextAddr);
+        if (stateCal) {
+          blank.realEstateCapRatePct = stateCal.typicalReCapRatePct;
+        }
+        setCapRateManuallyEdited(false);
+        setEnrichment(null);
+        lastEnrichedAddressRef.current = '';
+        setDealPacket(null);
+        saveDealPacketSession(null);
+        setListingForensicAudit(null);
+        setAskingPriceUsd(null);
+        setSharedLinkInfo(null);
+        setInput(blank);
+        saveBovHandoffSession(blank);
+        return;
+      }
+      // Also clear stale enrichment when editing a real address
+      if (nextAddr.trim().toLowerCase() !== lastEnrichedAddressRef.current.toLowerCase()) {
+        setEnrichment(null);
+        lastEnrichedAddressRef.current = '';
+      }
+    }
 
     setInput((prev) => {
       const next: BovValuationInput = { ...prev, [key]: value };
       const addrForCal =
         key === 'locationQuery' && typeof value === 'string' ? value : prev.locationQuery;
       const stateCal = getStateMarketCalibration(addrForCal);
-      const utilProfile = getStateUtilityProfile(addrForCal);
-      const defaultUtilRatio =
-        utilProfile.tariffTier === 'High Tariff'
-          ? 0.22
-          : utilProfile.tariffTier === 'Low Tariff'
-            ? 0.175
-            : 0.195;
 
-      if (key === 'annualGrossRevenue' && typeof value === 'number') {
-        if (!utilitiesManuallyEdited) {
-          next.annualUtilities = Math.round(value * defaultUtilRatio);
-        }
-        if (!machinesManuallyEdited) {
-          next.totalMachines = Math.max(16, Math.min(160, Math.round(value / 7_200)));
-        }
+      if (key === 'leaseTermBand') {
+        next.leaseTermConfirmed = true;
       }
+      // ZERO-INVENTION RULE: Never auto-fill annualUtilities or totalMachines when gross or address changes.
+      // Only update state default cap rate if user has not manually edited it.
       if (key === 'locationQuery' && typeof value === 'string') {
-        if (!utilitiesManuallyEdited && prev.annualGrossRevenue > 0) {
-          next.annualUtilities = Math.round(prev.annualGrossRevenue * defaultUtilRatio);
-        }
         if (!capRateManuallyEdited && stateCal) {
           next.realEstateCapRatePct = stateCal.typicalReCapRatePct;
         }
@@ -419,26 +535,65 @@ export default function BovValuationCalculatorView({
       }
       if (key === 'dealStructure') {
         const structure = value as BovDealStructure;
+        next.underwritingMode =
+          structure === 'business_and_real_estate'
+            ? 'business_and_building_clean_exit'
+            : next.underwritingMode === 'buyer_underwriting'
+              ? 'buyer_underwriting'
+              : 'business_only';
         if (structure === 'business_and_real_estate') {
-          if (prev.realEstateNoiAnnual <= 0) {
-            next.realEstateNoiAnnual = Math.max(48_000, Math.round(prev.annualRent * 0.92) || 72_000);
+          if ((next.marketRentAnnual ?? 0) <= 0 && prev.annualRent > 0) {
+            next.marketRentAnnual = prev.annualRent;
           }
           if (!capRateManuallyEdited && stateCal) {
             next.realEstateCapRatePct = stateCal.typicalReCapRatePct;
           }
         }
       }
+      if (
+        key === 'annualGrossRevenue' ||
+        key === 'sellerReportedSde' ||
+        key === 'annualRent' ||
+        key === 'realEstateNoiAnnual' ||
+        key === 'marketRentAnnual' ||
+        key === 'buildingAppraisedValue' ||
+        key === 'buyerAskingPrice' ||
+        key === 'dealStructure' ||
+        key === 'underwritingMode'
+      ) {
+        next.financialsConfirmed = computeFinancialsConfirmed(next);
+      }
       saveBovHandoffSession(next);
       return next;
     });
   }
 
-  function handleApplyPreset(preset: BovScenarioPreset) {
-    const next = { ...DEFAULT_BOV_VALUATION_INPUT, ...preset.patch };
-    setActivePresetId(preset.id);
-    setUtilitiesManuallyEdited(false);
-    setMachinesManuallyEdited(false);
+  function handleClearForNewStore() {
+    const blank = createBlankBovInputForAddress('');
+    setActivePresetId(null);
     setCapRateManuallyEdited(false);
+    setEnrichment(null);
+    lastEnrichedAddressRef.current = '';
+    setDealPacket(null);
+    saveDealPacketSession(null);
+    setListingForensicAudit(null);
+    setAskingPriceUsd(null);
+    setSharedLinkInfo(null);
+    setInput(blank);
+    saveBovHandoffSession(blank);
+  }
+
+  function handleApplyPreset(preset: BovScenarioPreset) {
+    const next: BovValuationInput = {
+      ...DEFAULT_BOV_VALUATION_INPUT,
+      ...preset.patch,
+      isExample: true,
+      financialsConfirmed: true,
+      leaseTermConfirmed: true,
+    };
+    setActivePresetId(preset.id);
+    setCapRateManuallyEdited(false);
+    setEnrichment(null);
     setInput(next);
     saveBovHandoffSession(next);
     if (next.locationQuery) {
@@ -450,9 +605,8 @@ export default function BovValuationCalculatorView({
 
   function handleReset() {
     setActivePresetId('fort_smith_showcase');
-    setUtilitiesManuallyEdited(false);
-    setMachinesManuallyEdited(false);
     setCapRateManuallyEdited(false);
+    setEnrichment(null);
     setInput({ ...FORT_SMITH_SHOWCASE_INPUT });
     saveBovHandoffSession(FORT_SMITH_SHOWCASE_INPUT);
     setDealPacket(null);
@@ -468,12 +622,6 @@ export default function BovValuationCalculatorView({
     setActivePresetId(null);
     if (audit.fields.askingPrice) {
       setAskingPriceUsd(audit.fields.askingPrice);
-    }
-    if (typeof audit.bovInputPatch.annualUtilities === 'number' && audit.bovInputPatch.annualUtilities > 0) {
-      setUtilitiesManuallyEdited(true);
-    }
-    if (typeof audit.bovInputPatch.totalMachines === 'number' && audit.bovInputPatch.totalMachines >= 8) {
-      setMachinesManuallyEdited(true);
     }
     const next: BovValuationInput = {
       ...input,
@@ -505,12 +653,6 @@ export default function BovValuationCalculatorView({
     setAdvancedLeversOpen(true);
     if (packet.storeProfile.cimAskingPrice && packet.storeProfile.cimAskingPrice > 0) {
       setAskingPriceUsd(packet.storeProfile.cimAskingPrice);
-    }
-    if (typeof packet.bovInputPatch.annualUtilities === 'number' && packet.bovInputPatch.annualUtilities > 0) {
-      setUtilitiesManuallyEdited(true);
-    }
-    if (typeof packet.bovInputPatch.totalMachines === 'number' && packet.bovInputPatch.totalMachines >= 10) {
-      setMachinesManuallyEdited(true);
     }
     const next: BovValuationInput = {
       ...input,
@@ -577,24 +719,39 @@ export default function BovValuationCalculatorView({
   }
 
   function handleLoadIntoDealSimulator() {
-    const monthlyGross = Math.max(1000, Math.round(input.annualGrossRevenue / 12));
+    syncCanonicalBovDeal(input, result, enrichment);
+
+    const monthlyGross = input.annualGrossRevenue > 0 ? Math.round(input.annualGrossRevenue / 12) : 0;
     const monthlyRent =
       input.dealStructure === 'business_and_real_estate'
         ? 0
         : Math.max(0, Math.round(input.annualRent / 12));
+    const enteredWaterBill = input.optionalAuditInputs?.waterSewerBillMonthly ?? 0;
     const monthlyUtilities = Math.max(0, Math.round(input.annualUtilities / 12));
+    const monthlyWaterSewerBill =
+      enteredWaterBill > 0 ? Math.round(enteredWaterBill) : 0;
+    const monthlyGasElectricBill =
+      monthlyUtilities > 0 ? Math.max(0, monthlyUtilities - monthlyWaterSewerBill) : 0;
     const monthlyPayroll = Math.max(0, Math.round(input.attendantPayrollAnnual / 12));
+    const askingToUse =
+      result.underwritingMode === 'buyer_underwriting' && (input.buyerAskingPrice ?? 0) > 0
+        ? input.buyerAskingPrice ?? 0
+        : result.underwritingMode === 'business_and_building_clean_exit' && (input.sellerMinimumPrice ?? 0) > 0
+          ? input.sellerMinimumPrice ?? 0
+          : result.valuationReady
+            ? result.asIsTarget
+            : 0;
 
     updateSimProInput({
       propertyLabel: enrichment?.formattedAddress || result.locationLabel,
-      askingPrice: result.asIsTarget,
+      askingPrice: askingToUse,
       downPaymentPercent: 20,
       sbaRatePercent: result.sbaRatePct,
       sbaTermYears: result.sbaTermYears,
       monthlyGrossRevenue: monthlyGross,
       monthlyRent,
-      monthlyWaterSewerBill: Math.round(monthlyUtilities * 0.55),
-      monthlyGasElectricBill: Math.round(monthlyUtilities * 0.45),
+      monthlyWaterSewerBill,
+      monthlyGasElectricBill,
       monthlyPayroll,
     });
 
@@ -668,15 +825,21 @@ export default function BovValuationCalculatorView({
         : 'Owner-Operator';
 
   const activeUpsideTotals = useMemo(() => {
+    if (!result.valuationReady) {
+      return { count: 0, annualSdeLiftUsd: 0, exitPriceLiftUsd: 0 };
+    }
     const active = result.upsideSimulator.levers.filter(
       (lever) => lever.applicable && selectedUpsideIds.includes(lever.id)
     );
+    const rawLift = active.reduce((sum, lever) => sum + lever.exitPriceLiftUsd, 0);
+    const cappedLift =
+      result.fixImpactCapMaxUsd > 0 ? Math.min(rawLift, result.fixImpactCapMaxUsd) : rawLift;
     return {
       count: active.length,
       annualSdeLiftUsd: active.reduce((sum, lever) => sum + lever.annualSdeLiftUsd, 0),
-      exitPriceLiftUsd: active.reduce((sum, lever) => sum + lever.exitPriceLiftUsd, 0),
+      exitPriceLiftUsd: cappedLift,
     };
-  }, [result.upsideSimulator.levers, selectedUpsideIds]);
+  }, [result.valuationReady, result.upsideSimulator.levers, result.fixImpactCapMaxUsd, selectedUpsideIds]);
 
   const fleetAgeLabel =
     EQUIPMENT_AGE_OPTIONS.find((opt) => opt.value === input.equipmentAgeBand)?.label ?? '5–9 yrs';
@@ -796,14 +959,94 @@ export default function BovValuationCalculatorView({
 
           {/* Block B: 4 Core Store Inputs Card */}
           <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-5 sm:p-6 space-y-5">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
               <div>
-                <h2 className="text-lg font-bold tracking-tight text-[#0A1628]">
-                  Your store&apos;s numbers
-                </h2>
+                <div className="flex items-center gap-2">
+                  <h2 className="text-lg font-bold tracking-tight text-[#0A1628]">
+                    Your store&apos;s numbers
+                  </h2>
+                  {result.isExample && (
+                    <span
+                      data-testid="bov-inputs-example-badge"
+                      className="rounded bg-amber-100 border border-amber-300 px-1.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-amber-900"
+                    >
+                      EXAMPLE
+                    </span>
+                  )}
+                </div>
                 <p className="text-sm text-slate-500">
-                  Four numbers. The valuation updates as you type.
+                  {result.isExample
+                    ? 'Viewing an example store. Entering a real address clears these numbers.'
+                    : 'Enter required core numbers below. Optional audit boxes stay blank unless you enter them — nothing is ever invented.'}
                 </p>
+              </div>
+              <button
+                type="button"
+                data-testid="bov-clear-new-store-btn"
+                onClick={handleClearForNewStore}
+                className="text-xs font-bold text-[#1D3461] hover:text-[#0A1628] underline underline-offset-4 cursor-pointer shrink-0"
+              >
+                New / Blank Store
+              </button>
+            </div>
+
+            {/* UNDERWRITING MODE TOGGLE (3 Separate Modes — Displayed on Every Page & Export) */}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between text-xs font-bold text-[#0A1628]">
+                <span>Underwriting Mode</span>
+                <span className="text-[11px] font-normal text-slate-500">
+                  Separate buckets · no double-counting
+                </span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2" role="radiogroup" aria-label="Underwriting Mode">
+                {(
+                  [
+                    {
+                      value: 'business_only' as const,
+                      testId: 'bov-structure-business_only',
+                      label: 'Business-Only',
+                      sub: 'SDE after market rent',
+                    },
+                    {
+                      value: 'business_and_building_clean_exit' as const,
+                      testId: 'bov-structure-business_and_real_estate',
+                      label: 'Business + Building',
+                      sub: 'Clean exit · separate buckets',
+                    },
+                    {
+                      value: 'buyer_underwriting' as const,
+                      testId: 'bov-structure-buyer_underwriting',
+                      label: 'Buyer Underwriting',
+                      sub: 'Asking price required',
+                    },
+                  ] as const
+                ).map((mode) => {
+                  const active = result.underwritingMode === mode.value;
+                  return (
+                    <button
+                      key={mode.value}
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      data-testid={mode.testId}
+                      onClick={() => handleSelectUnderwritingMode(mode.value)}
+                      className={`px-3 py-2 rounded-lg border text-left transition-colors cursor-pointer ${
+                        active
+                          ? 'bg-[#0A1628] text-white border-[#0A1628]'
+                          : 'bg-white text-slate-700 border-slate-200 hover:border-[#C8A661]'
+                      }`}
+                    >
+                      <div className="text-xs font-bold leading-tight">{mode.label}</div>
+                      <div
+                        className={`text-[10px] mt-0.5 ${
+                          active ? 'text-[#E5C989]' : 'text-slate-500'
+                        }`}
+                      >
+                        {mode.sub}
+                      </div>
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
@@ -815,7 +1058,7 @@ export default function BovValuationCalculatorView({
               >
                 <span>1. Store Street Address or ZIP</span>
                 <span className="text-[11px] font-normal text-slate-500">
-                  Auto-enriches local market
+                  Changing address clears example data
                 </span>
               </label>
 
@@ -828,7 +1071,7 @@ export default function BovValuationCalculatorView({
                   lastEnrichedAddressRef.current = '';
                   void runSilentEnrichment(place.formattedAddress);
                 }}
-                placeholder="e.g., 2100 Ross Ave, Dallas, TX 75201"
+                placeholder="Enter real street address (e.g., 160 W 144th St, Riverdale, IL 60827)"
                 className="w-full h-11 pl-9 pr-3 rounded-lg border border-slate-300 focus:border-[#0A1628] focus:ring-2 focus:ring-[#C8A661]/40 text-sm text-[#0A1628] bg-white"
               />
 
@@ -1087,7 +1330,9 @@ export default function BovValuationCalculatorView({
               >
                 <span>2. Annual Gross Revenue</span>
                 <span className="font-mono text-[11px] font-semibold text-slate-500 tabular-nums">
-                  {fmtUsd(Math.round(input.annualGrossRevenue / 12))}/mo
+                  {input.annualGrossRevenue > 0
+                    ? `${fmtUsd(Math.round(input.annualGrossRevenue / 12))}/mo`
+                    : 'Enter store gross'}
                 </span>
               </label>
               <div className="relative">
@@ -1098,25 +1343,32 @@ export default function BovValuationCalculatorView({
                   id="bov-annual-gross"
                   type="text"
                   inputMode="numeric"
-                  value={input.annualGrossRevenue.toLocaleString('en-US')}
+                  placeholder="Enter annual gross (e.g. 232,000)"
+                  value={
+                    input.annualGrossRevenue > 0
+                      ? input.annualGrossRevenue.toLocaleString('en-US')
+                      : ''
+                  }
                   onChange={(e) => {
                     const nextGross = parseCurrencyInput(e.target.value);
                     patchInput('annualGrossRevenue', nextGross);
                   }}
-                  className="w-full h-11 pl-7 pr-3 rounded-lg border border-slate-300 focus:border-[#0A1628] focus:ring-2 focus:ring-[#C8A661]/40 font-mono text-sm font-bold text-[#0A1628] tabular-nums"
+                  className="w-full h-11 pl-7 pr-3 rounded-lg border border-slate-300 focus:border-[#0A1628] focus:ring-2 focus:ring-[#C8A661]/40 font-mono text-sm font-bold text-[#0A1628] placeholder:text-slate-400 placeholder:font-sans placeholder:font-normal tabular-nums"
                 />
               </div>
             </div>
 
-            {/* INPUT 3: Annual Seller Cash Flow / SDE */}
-            <div className="space-y-1.5">
+            {/* INPUT 3: Annual Seller Cash Flow / SDE + Before/After Rent Basis Selector */}
+            <div className="space-y-2">
               <label
                 htmlFor="bov-annual-sde"
                 className="flex items-center justify-between text-xs font-bold text-[#0A1628]"
               >
                 <span>3. Annual Cash Flow / Seller Net (SDE)</span>
                 <span className="font-mono text-[11px] font-semibold text-[#1B7A78] tabular-nums">
-                  {sdeMarginPct}% reported margin
+                  {input.annualGrossRevenue > 0 && input.sellerReportedSde > 0
+                    ? `${sdeMarginPct}% reported margin`
+                    : 'Enter store SDE'}
                 </span>
               </label>
               <div className="relative">
@@ -1127,95 +1379,352 @@ export default function BovValuationCalculatorView({
                   id="bov-annual-sde"
                   type="text"
                   inputMode="numeric"
-                  value={input.sellerReportedSde.toLocaleString('en-US')}
+                  placeholder="Enter annual SDE (e.g. 76,600)"
+                  value={
+                    input.sellerReportedSde > 0
+                      ? input.sellerReportedSde.toLocaleString('en-US')
+                      : ''
+                  }
                   onChange={(e) => {
                     patchInput('sellerReportedSde', parseCurrencyInput(e.target.value));
                   }}
-                  className="w-full h-11 pl-7 pr-3 rounded-lg border border-slate-300 focus:border-[#0A1628] focus:ring-2 focus:ring-[#C8A661]/40 font-mono text-sm font-bold text-[#0A1628] tabular-nums"
+                  className="w-full h-11 pl-7 pr-3 rounded-lg border border-slate-300 focus:border-[#0A1628] focus:ring-2 focus:ring-[#C8A661]/40 font-mono text-sm font-bold text-[#0A1628] placeholder:text-slate-400 placeholder:font-sans placeholder:font-normal tabular-nums"
                 />
               </div>
-              <p className="text-[11px] text-slate-500">
-                Recast bankable SDE ({result.sdeBreakdown.repairsAlreadyInPnl ? 'repairs in P&L' : '−6% maint. reserve'}):{' '}
-                <strong className="font-mono text-[#0A1628] tabular-nums">
-                  {fmtUsd(result.sdeBreakdown.normalizedSde)}/yr
-                </strong>
-              </p>
-            </div>
 
-            {/* INPUT 4: Monthly Rent + Remaining Lease Years */}
-            <div className="space-y-3 pt-1 border-t border-slate-100">
-              <div className="space-y-1.5">
-                <label
-                  htmlFor="bov-monthly-rent"
-                  className="flex items-center justify-between text-xs font-bold text-[#0A1628]"
-                >
-                  <span>4. Monthly Base Rent + NNN</span>
-                  <span className="font-mono text-[11px] font-semibold text-slate-500 tabular-nums">
-                    {input.dealStructure === 'business_and_real_estate'
-                      ? 'Owner-Occupied Real Estate'
-                      : `${result.rentToRevenuePct.toFixed(1)}% of gross`}
-                  </span>
-                </label>
-                <div className="relative">
-                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm font-mono">
-                    $
-                  </span>
-                  <input
-                    id="bov-monthly-rent"
-                    type="text"
-                    inputMode="numeric"
-                    disabled={input.dealStructure === 'business_and_real_estate'}
-                    value={
-                      input.dealStructure === 'business_and_real_estate'
-                        ? '0'
-                        : monthlyRentDisplay.toLocaleString('en-US')
-                    }
-                    onChange={(e) => {
-                      const monthly = parseCurrencyInput(e.target.value);
-                      patchInput('annualRent', monthly * 12);
-                    }}
-                    className="w-full h-11 pl-7 pr-14 rounded-lg border border-slate-300 disabled:bg-slate-100 disabled:text-slate-400 focus:border-[#0A1628] focus:ring-2 focus:ring-[#C8A661]/40 font-mono text-sm font-bold text-[#0A1628] tabular-nums"
-                  />
-                  <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-400 font-mono">
-                    / mo
-                  </span>
-                </div>
-              </div>
-
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between text-xs font-bold text-[#0A1628]">
-                  <span>Guaranteed Lease Term Remaining (incl. options)</span>
-                  <span className="text-[11px] font-normal text-slate-500">SBA rule: 10+ yrs</span>
-                </div>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
-                  {LEASE_OPTIONS.map((opt) => {
-                    const active = input.leaseTermBand === opt.value;
-                    return (
-                      <button
-                        key={opt.value}
-                        type="button"
-                        onClick={() => patchInput('leaseTermBand', opt.value)}
-                        className={`px-2 py-2 rounded-lg border text-center transition-colors cursor-pointer min-w-0 ${
-                          active
-                            ? 'bg-[#0A1628] text-white border-[#0A1628]'
-                            : 'bg-white text-slate-700 border-slate-200 hover:border-[#C8A661]'
+              {/* Explicit SDE Before-Rent vs. After-Rent Selector */}
+              <div className="grid grid-cols-2 gap-1.5" role="radiogroup" aria-label="SDE Rent Basis">
+                {(
+                  [
+                    {
+                      value: 'after_rent' as BovSdeRentBasis,
+                      label: 'SDE is AFTER Rent',
+                      hint: 'Rent already deducted',
+                    },
+                    {
+                      value: 'before_rent' as BovSdeRentBasis,
+                      label: 'SDE is BEFORE Rent',
+                      hint: 'Deduct rent / market NOI',
+                    },
+                  ] as const
+                ).map((opt) => {
+                  const selected = (input.sdeRentBasis ?? 'after_rent') === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      role="radio"
+                      aria-checked={selected}
+                      data-testid={`bov-sde-basis-${opt.value}`}
+                      onClick={() => patchInput('sdeRentBasis', opt.value)}
+                      className={`px-2.5 py-1.5 rounded-lg border text-left transition-colors cursor-pointer ${
+                        selected
+                          ? 'bg-[#1D3461] text-white border-[#1D3461]'
+                          : 'bg-slate-50 text-slate-700 border-slate-200 hover:border-[#C8A661]'
+                      }`}
+                    >
+                      <div className="text-[11px] font-bold leading-tight">{opt.label}</div>
+                      <div
+                        className={`text-[10px] leading-tight mt-0.5 ${
+                          selected ? 'text-[#E5C989]' : 'text-slate-500'
                         }`}
                       >
-                        <div className="text-xs font-bold leading-tight">{opt.label}</div>
-                        <div
-                          className={`text-[10px] leading-tight mt-0.5 ${
-                            active ? 'text-[#E5C989]' : 'text-slate-400'
-                          }`}
-                        >
-                          {opt.note}
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
+                        {opt.hint}
+                      </div>
+                    </button>
+                  );
+                })}
               </div>
+
+              {result.valuationReady && (
+                <p className="text-[11px] text-slate-500">
+                  Recast bankable SDE (after-rent business cash flow
+                  {result.sdeBreakdown.imputedMarketRentDeduction > 0
+                    ? `, −${fmtUsd(result.sdeBreakdown.imputedMarketRentDeduction)} rent recast`
+                    : ''}
+                  ):{' '}
+                  <strong className="font-mono text-[#0A1628] tabular-nums">
+                    {fmtUsd(result.sdeBreakdown.normalizedSde)}/yr
+                  </strong>
+                </p>
+              )}
+            </div>
+
+            {/* INPUT 4: Monthly Rent (Leased / Buyer Mode) OR Building Bucket & Clean-Exit Terms (Business+Building) */}
+            <div className="space-y-3 pt-1 border-t border-slate-100">
+              {result.underwritingMode !== 'business_and_building_clean_exit' ? (
+                <>
+                  <div className="space-y-1.5">
+                    <label
+                      htmlFor="bov-monthly-rent"
+                      className="flex items-center justify-between text-xs font-bold text-[#0A1628]"
+                    >
+                      <span>4. Monthly Base Rent + NNN</span>
+                      <span
+                        className={`font-mono text-[11px] font-semibold tabular-nums ${
+                          result.rentToRevenuePct > 25
+                            ? 'text-red-700 font-bold'
+                            : result.rentToRevenuePct > 20
+                              ? 'text-amber-700'
+                              : 'text-slate-500'
+                        }`}
+                      >
+                        {input.annualGrossRevenue > 0 && input.annualRent > 0
+                          ? `${result.rentToRevenuePct.toFixed(1)}% of gross`
+                          : 'Enter monthly rent'}
+                      </span>
+                    </label>
+                    <div className="relative">
+                      <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm font-mono">
+                        $
+                      </span>
+                      <input
+                        id="bov-monthly-rent"
+                        type="text"
+                        inputMode="numeric"
+                        placeholder="Enter monthly rent (e.g. 5,000)"
+                        value={monthlyRentDisplay > 0 ? monthlyRentDisplay.toLocaleString('en-US') : ''}
+                        onChange={(e) => {
+                          const monthly = parseCurrencyInput(e.target.value);
+                          patchInput('annualRent', monthly * 12);
+                        }}
+                        className="w-full h-11 pl-7 pr-14 rounded-lg border border-slate-300 focus:border-[#0A1628] focus:ring-2 focus:ring-[#C8A661]/40 font-mono text-sm font-bold text-[#0A1628] placeholder:text-slate-400 placeholder:font-sans placeholder:font-normal tabular-nums"
+                      />
+                      <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-400 font-mono">
+                        / mo
+                      </span>
+                    </div>
+                  </div>
+
+                  {result.underwritingMode === 'buyer_underwriting' && (
+                    <div className="space-y-1.5 pt-2 border-t border-slate-100">
+                      <label
+                        htmlFor="bov-buyer-asking-price"
+                        className="flex items-center justify-between text-xs font-bold text-[#0A1628]"
+                      >
+                        <span>5. Asking Price (Required for Buyer Mode)</span>
+                        <span className="text-[11px] font-normal text-slate-500">
+                          Never estimated
+                        </span>
+                      </label>
+                      <div className="relative">
+                        <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm font-mono">
+                          $
+                        </span>
+                        <input
+                          id="bov-buyer-asking-price"
+                          data-testid="bov-buyer-asking-input"
+                          type="text"
+                          inputMode="numeric"
+                          placeholder="Enter listing asking price"
+                          value={
+                            input.buyerAskingPrice && input.buyerAskingPrice > 0
+                              ? input.buyerAskingPrice.toLocaleString('en-US')
+                              : ''
+                          }
+                          onChange={(e) => {
+                            const val = parseCurrencyInput(e.target.value);
+                            patchInput('buyerAskingPrice', val > 0 ? val : undefined);
+                          }}
+                          className="w-full h-11 pl-7 pr-3 rounded-lg border border-slate-300 focus:border-[#0A1628] focus:ring-2 focus:ring-[#C8A661]/40 font-mono text-sm font-bold text-[#0A1628] placeholder:text-slate-400 placeholder:font-sans placeholder:font-normal tabular-nums"
+                        />
+                      </div>
+                    </div>
+                  )}
+                </>
+              ) : (
+                <div className="space-y-3 p-3.5 rounded-lg bg-amber-50/70 border border-[#C8A661]/50">
+                  <div className="text-[11px] font-extrabold text-[#0A1628]">
+                    4. Business + Building Clean Exit (Separate Buckets · Zero Rent Double-Count)
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="space-y-1">
+                      <label
+                        htmlFor="bov-core-market-rent"
+                        className="block text-[11px] font-bold text-[#0A1628]"
+                      >
+                        Market Rent Basis ($/mo)
+                      </label>
+                      <input
+                        id="bov-core-market-rent"
+                        data-testid="bov-core-market-rent"
+                        type="text"
+                        inputMode="numeric"
+                        placeholder="e.g. 5,000"
+                        value={
+                          (input.marketRentAnnual ?? 0) > 0
+                            ? Math.round((input.marketRentAnnual ?? 0) / 12).toLocaleString('en-US')
+                            : ''
+                        }
+                        onChange={(e) => {
+                          const monthly = parseCurrencyInput(e.target.value);
+                          patchInput('marketRentAnnual', monthly * 12);
+                        }}
+                        className="w-full h-10 px-3 rounded-md border border-slate-300 bg-white font-mono text-xs font-bold text-[#0A1628] tabular-nums"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label
+                        htmlFor="bov-core-bldg-appraisal"
+                        className="block text-[11px] font-bold text-[#0A1628]"
+                      >
+                        Building Appraisal ($ · optional)
+                      </label>
+                      <input
+                        id="bov-core-bldg-appraisal"
+                        data-testid="bov-core-bldg-appraisal"
+                        type="text"
+                        inputMode="numeric"
+                        placeholder="Not provided (MAI appraisal)"
+                        value={
+                          (input.buildingAppraisedValue ?? 0) > 0
+                            ? (input.buildingAppraisedValue ?? 0).toLocaleString('en-US')
+                            : ''
+                        }
+                        onChange={(e) => {
+                          const val = parseCurrencyInput(e.target.value);
+                          patchInput('buildingAppraisedValue', val > 0 ? val : undefined);
+                        }}
+                        className="w-full h-10 px-3 rounded-md border border-slate-300 bg-white font-mono text-xs font-bold text-[#0A1628] tabular-nums"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label
+                        htmlFor="bov-core-re-noi"
+                        className="block text-[11px] font-bold text-[#0A1628]"
+                      >
+                        OR Building Market NNN NOI ($/yr)
+                      </label>
+                      <input
+                        id="bov-core-re-noi"
+                        type="text"
+                        inputMode="numeric"
+                        placeholder="Not provided"
+                        value={
+                          input.realEstateNoiAnnual > 0
+                            ? input.realEstateNoiAnnual.toLocaleString('en-US')
+                            : ''
+                        }
+                        onChange={(e) => {
+                          const val = parseCurrencyInput(e.target.value);
+                          patchInput('realEstateNoiAnnual', val);
+                        }}
+                        className="w-full h-10 px-3 rounded-md border border-slate-300 bg-white font-mono text-xs font-bold text-[#0A1628] tabular-nums"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label
+                        htmlFor="bov-core-re-cap"
+                        className="flex items-center justify-between text-[11px] font-bold text-[#0A1628]"
+                      >
+                        <span>Local Cap Rate (%)</span>
+                        <span className="font-mono text-[#9E7C38] tabular-nums">
+                          {result.realEstateValue > 0
+                            ? `Bldg ${fmtCompactUsd(result.realEstateValue)}`
+                            : 'Not provided'}
+                        </span>
+                      </label>
+                      <input
+                        id="bov-core-re-cap"
+                        type="number"
+                        step="0.25"
+                        min="4"
+                        max="12"
+                        value={input.realEstateCapRatePct}
+                        onChange={(e) => {
+                          const val = Number.parseFloat(e.target.value);
+                          patchInput('realEstateCapRatePct', Number.isFinite(val) ? val : 7.5);
+                        }}
+                        className="w-full h-10 px-3 rounded-md border border-slate-300 bg-white font-mono text-xs font-bold text-[#0A1628] tabular-nums"
+                      />
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-[#C8A661]/30">
+                    <div className="space-y-1">
+                      <label
+                        htmlFor="bov-core-seller-min"
+                        className="block text-[11px] font-bold text-[#0A1628]"
+                      >
+                        Seller Minimum Price ($ · optional)
+                      </label>
+                      <input
+                        id="bov-core-seller-min"
+                        data-testid="bov-core-seller-min"
+                        type="text"
+                        inputMode="numeric"
+                        placeholder="e.g. 1,000,000"
+                        value={
+                          (input.sellerMinimumPrice ?? 0) > 0
+                            ? (input.sellerMinimumPrice ?? 0).toLocaleString('en-US')
+                            : ''
+                        }
+                        onChange={(e) => {
+                          const val = parseCurrencyInput(e.target.value);
+                          patchInput('sellerMinimumPrice', val > 0 ? val : undefined);
+                        }}
+                        className="w-full h-10 px-3 rounded-md border border-slate-300 bg-white font-mono text-xs font-bold text-[#0A1628] tabular-nums"
+                      />
+                    </div>
+                    <label className="flex items-center gap-2 pt-5 text-xs font-bold text-[#0A1628] cursor-pointer">
+                      <input
+                        id="bov-core-no-seller-financing"
+                        data-testid="bov-core-no-seller-financing"
+                        type="checkbox"
+                        checked={input.noSellerFinancing === true}
+                        onChange={(e) => patchInput('noSellerFinancing', e.target.checked)}
+                        className="h-4 w-4 rounded border-slate-300 accent-[#0A1628] shrink-0"
+                      />
+                      <span>Clean Exit — No Seller Financing</span>
+                    </label>
+                  </div>
+                </div>
+              )}
+
+              {/* INPUT SANITY CHECKS PANEL (Rent %, SDE Margin, Rent+SDE>Gross, Pre-Rent Recast) */}
+              {result.inputSanityChecks.length > 0 && (
+                <div
+                  data-testid="bov-input-sanity-checks"
+                  className="space-y-2 pt-2 border-t border-slate-100"
+                >
+                  {result.inputSanityChecks.map((check) => (
+                    <div
+                      key={check.id}
+                      className={`rounded-lg border px-3 py-2 text-xs flex items-start gap-2 ${
+                        check.severity === 'danger'
+                          ? 'bg-red-50 border-red-200 text-red-950'
+                          : check.severity === 'warning'
+                            ? 'bg-amber-50 border-amber-200 text-amber-950'
+                            : 'bg-sky-50 border-sky-200 text-sky-950'
+                      }`}
+                    >
+                      <AlertTriangle
+                        className={`w-3.5 h-3.5 shrink-0 mt-0.5 ${
+                          check.severity === 'danger'
+                            ? 'text-red-600'
+                            : check.severity === 'warning'
+                              ? 'text-amber-600'
+                              : 'text-sky-600'
+                        }`}
+                        aria-hidden="true"
+                      />
+                      <div className="min-w-0">
+                        <span className="font-bold">{check.title}:</span>{' '}
+                        <span className="leading-snug">{check.detail}</span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
+
+          {/* Block C: Optional Verification & Audit Boxes (Red/Amber when blank, analysis runs without them) */}
+          <BovOptionalAuditPanel
+            input={input}
+            underwritingMode={result.underwritingMode}
+            onPatchInput={patchInput}
+            onPatchOptional={patchOptionalAudit}
+          />
 
           {/* COLLAPSIBLE ACCORDION: Fine-Tune Store Details & Pre-Listing Levers (Collapsed by default) */}
           <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
@@ -1348,12 +1857,16 @@ export default function BovValuationCalculatorView({
                       <input
                         id="bov-total-machines"
                         type="number"
-                        min={10}
+                        min={0}
                         max={300}
-                        value={input.totalMachines ?? result.estimatedMachineCount}
+                        placeholder="—"
+                        value={input.totalMachines && input.totalMachines > 0 ? input.totalMachines : ''}
                         onChange={(e) => {
                           const parsed = Number.parseInt(e.target.value, 10);
-                          patchInput('totalMachines', Number.isFinite(parsed) ? Math.max(10, Math.min(300, parsed)) : 40);
+                          patchInput(
+                            'totalMachines',
+                            Number.isFinite(parsed) && parsed > 0 ? Math.min(300, parsed) : undefined
+                          );
                         }}
                         className="w-16 h-7 px-2 rounded border border-slate-300 bg-white font-mono text-xs font-bold text-[#0A1628] tabular-nums"
                       />
@@ -1432,14 +1945,15 @@ export default function BovValuationCalculatorView({
                         id="bov-annual-utilities"
                         type="text"
                         inputMode="numeric"
-                        value={input.annualUtilities.toLocaleString('en-US')}
+                        placeholder="Not provided"
+                        value={input.annualUtilities > 0 ? input.annualUtilities.toLocaleString('en-US') : ''}
                         onChange={(e) =>
                           patchInput('annualUtilities', parseCurrencyInput(e.target.value))
                         }
                         className="w-24 h-7 px-2 rounded border border-slate-300 bg-white font-mono text-xs font-bold text-[#0A1628] tabular-nums"
                       />
                       <span className="font-mono text-slate-500 tabular-nums">
-                        ({utilitiesPctDisplay}%{!utilitiesManuallyEdited ? ' auto' : ''})
+                        {input.annualUtilities > 0 ? `(${utilitiesPctDisplay}%)` : '(Not provided)'}
                       </span>
                     </div>
                   </div>
@@ -1758,11 +2272,34 @@ export default function BovValuationCalculatorView({
           {/* 1. DECISIVE BOV GAUGE CARD */}
           <div className="rounded-xl bg-white border border-slate-200 shadow-sm overflow-hidden">
             {/* Dark Institutional Valuation Header */}
-            <div className="bg-gradient-to-b from-[#13253F] to-[#0A1628] text-white p-6 sm:p-7 space-y-6">
+            <div className="bg-gradient-to-b from-[#13253F] to-[#0A1628] text-white p-6 sm:p-7 space-y-5">
+              {result.isExample && (
+                <div
+                  data-testid="bov-example-banner"
+                  className="rounded-lg bg-amber-500/15 border border-amber-400/50 px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-100"
+                >
+                  <span>
+                    <strong className="uppercase tracking-wider text-amber-300">EXAMPLE STORE:</strong>{' '}
+                    {(result.exampleLabel || 'Sample Laundromat').replace(/^EXAMPLE\s*[:—-]\s*/i, '')} — numbers shown are sample data.
+                    Enter your real address to clear them.
+                  </span>
+                </div>
+              )}
+
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="min-w-0">
-                  <div className="text-sm font-semibold text-white">Your valuation</div>
-                  <div className="text-xs text-slate-400 truncate">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="text-sm font-semibold text-white">
+                      {result.isExample ? 'Example valuation' : 'Your valuation'}
+                    </div>
+                    <span
+                      data-testid="bov-active-mode-badge"
+                      className="rounded bg-[#C8A661]/20 border border-[#C8A661]/50 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-[#E5C989]"
+                    >
+                      MODE: {result.underwritingModeLabel}
+                    </span>
+                  </div>
+                  <div className="text-xs text-slate-400 truncate mt-0.5">
                     {enrichment?.formattedAddress || result.locationLabel}
                   </div>
                 </div>
@@ -1771,118 +2308,259 @@ export default function BovValuationCalculatorView({
                     data-testid="bov-cleanbi-grade"
                     className="px-2.5 py-1 rounded-full bg-white/5 ring-1 ring-white/10 text-xs font-semibold text-[#E5C989] whitespace-nowrap"
                   >
-                    CLEANBI™ {result.cleanbiGrade} ({result.cleanbiScore})
+                    CLEANBI™ {result.canonicalMarket.cleanbiGrade} ({result.canonicalMarket.cleanbiScore})
                   </span>
                   <span
-                    className={`px-2.5 py-1 rounded-full border text-xs font-semibold whitespace-nowrap ${sbaBadgeClass}`}
+                    data-testid="bov-confidence-badge"
+                    className="px-2.5 py-1 rounded-full bg-white/10 ring-1 ring-white/15 text-xs font-semibold text-white whitespace-nowrap"
                   >
-                    {result.sbaBankabilityStatus} ({result.sbaBankabilityScore}/100)
+                    Confidence {result.explainableConfidence.scorePct}% ({result.explainableConfidence.tierLabel})
+                  </span>
+                  {result.valuationReady && (
+                    <span
+                      className={`px-2.5 py-1 rounded-full border text-xs font-semibold whitespace-nowrap ${sbaBadgeClass}`}
+                    >
+                      {result.sbaBankabilityStatus} ({result.sbaBankabilityScore}/100)
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              {/* Canonical Market Telemetry Strip (single source of truth across all surfaces) */}
+              <div
+                data-testid="bov-canonical-market-strip"
+                className="rounded-lg bg-black/25 ring-1 ring-white/10 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-300"
+              >
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                  <span>
+                    Rivals (1.5 mi):{' '}
+                    <strong className="font-mono text-white tabular-nums">
+                      {result.canonicalMarket.competitorsWithin1_5Miles !== null
+                        ? result.canonicalMarket.competitorsWithin1_5Miles
+                        : 'Pending scan'}
+                    </strong>
+                  </span>
+                  <span>
+                    Multiple Band:{' '}
+                    <strong className="font-mono text-[#E5C989] tabular-nums">
+                      {result.canonicalMarket.multipleBandLabel}
+                    </strong>
                   </span>
                 </div>
-              </div>
-
-              <div
-                className="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)] gap-6 sm:gap-8 items-center"
-                data-testid="bov-price-gauge"
-              >
-                <div className="space-y-4" data-testid="bov-asis-target" data-value={result.asIsTarget}>
-                  <ValuePorthole
-                    asIsLow={result.asIsLow}
-                    asIsTarget={result.asIsTarget}
-                    asIsHigh={result.asIsHigh}
-                    exitTarget={result.exitOptimizedTarget}
-                    sbaCeiling={result.maxSbaSupportablePurchasePrice}
-                    className="mx-auto max-w-[280px]"
-                  />
-                  <ValuePortholeLegend sbaCeiling={result.maxSbaSupportablePurchasePrice} />
+                <div className="font-mono tabular-nums text-slate-400">
+                  {result.canonicalMarket.liveProvidersCount}/{result.canonicalMarket.totalProvidersChecked} sources live ·{' '}
+                  {result.canonicalMarket.dataTimestampIso.replace('T', ' ').slice(0, 16)} UTC
                 </div>
-
-                <dl className="divide-y divide-white/10">
-                  <div className="pb-4">
-                    <dt className="text-sm text-slate-400">Priced at</dt>
-                    <dd className="mt-1 text-3xl sm:text-4xl font-bold tracking-tight text-white">
-                      {result.impliedMultiple.toFixed(2)}x
-                      <span className="ml-1.5 text-base font-medium text-slate-400">SDE</span>
-                    </dd>
-                    <dd className="mt-1 text-sm text-slate-400">
-                      Times the owner&apos;s yearly cash flow, the way buyers and lenders price it
-                    </dd>
-                  </div>
-                  <div className="py-4">
-                    <dt className="text-sm text-slate-400">After the fixes below</dt>
-                    <dd
-                      data-testid="bov-exit-target"
-                      className="mt-1 text-2xl font-bold tracking-tight text-[#2BB5B2]"
-                    >
-                      {fmtUsd(result.exitOptimizedTarget)}
-                    </dd>
-                    <dd className="mt-0.5 text-sm text-slate-400">
-                      {result.totalEquityUplift > 0
-                        ? `${fmtUsd(result.totalEquityUplift)} more than today`
-                        : 'Already near the top of its range'}
-                    </dd>
-                  </div>
-                  <div className="pt-4">
-                    <dt className="text-sm text-slate-400">Most an SBA lender will finance</dt>
-                    <dd data-testid="bov-sba-ceiling" className="mt-1 text-2xl font-bold tracking-tight text-white">
-                      {fmtUsd(result.maxSbaSupportablePurchasePrice)}
-                    </dd>
-                    <dd className="mt-0.5 text-sm text-slate-400">
-                      {result.dscrAtTargetPrice.toFixed(2)}x debt coverage at today&apos;s value
-                    </dd>
-                  </div>
-                </dl>
               </div>
 
-              {/* Consultant Offer Ladder Quick Strip (Shown Instantly When Asking Price Is Active) */}
-              {consultantDossier.askingAudit && (
-                <div
-                  data-testid="bov-header-asking-strip"
-                  className="rounded-lg bg-[#0F1E36] border border-[#C8A661]/45 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs"
-                >
-                  <div className="space-y-0.5 min-w-0">
-                    <div className="font-extrabold text-[#E5C989]">
-                      Consultant Verdict: {consultantDossier.askingAudit.verdictLabel}
-                    </div>
-                    <div className="text-[11px] font-mono tabular-nums text-slate-200">
-                      Ask {fmtCompactUsd(consultantDossier.askingAudit.askingPrice)} (
-                      {consultantDossier.askingAudit.spreadPct >= 0 ? '+' : ''}
-                      {consultantDossier.askingAudit.spreadPct.toFixed(1)}% vs BOV) · Open{' '}
-                      <strong className="text-white">
-                        {fmtCompactUsd(consultantDossier.offerLadder.openAt.priceUsd)}
-                      </strong>{' '}
-                      · Target{' '}
-                      <strong className="text-emerald-300">
-                        {fmtCompactUsd(consultantDossier.offerLadder.target.priceUsd)}
-                      </strong>{' '}
-                      · Walk{' '}
-                      <strong className="text-amber-300">
-                        {fmtCompactUsd(consultantDossier.offerLadder.walkAway.priceUsd)}
-                      </strong>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setActiveAnalysisTab('consultant')}
-                    className="min-h-[34px] px-3 py-1.5 rounded-md bg-[#C8A661] hover:bg-[#d8b873] text-[#0A1628] text-[11px] font-extrabold cursor-pointer whitespace-nowrap shrink-0"
-                  >
-                    Open War Room →
-                  </button>
+              {(result.canonicalMarket.sourceCoverageNote ||
+                result.canonicalMarket.sourceDisagreementNote) && (
+                <div className="text-[11px] text-slate-300/90 leading-relaxed">
+                  {result.canonicalMarket.sourceCoverageNote}
+                  {result.canonicalMarket.sourceDisagreementNote &&
+                  !result.canonicalMarket.sourceDisagreementNote.includes('remaining factors use state benchmarks')
+                    ? ` ${result.canonicalMarket.sourceDisagreementNote}`
+                    : ''}
                 </div>
               )}
 
-              <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-slate-300 border-t border-white/10 pt-4">
-                <span>{result.sbaBankabilityHeadline}</span>
-                {result.realEstateValue > 0 && (
-                  <span className="text-[#E5C989]">
-                    Includes real estate: {fmtCompactUsd(result.realEstateValue)}
-                  </span>
-                )}
-              </div>
+              {!result.valuationReady ? (
+                <div
+                  data-testid="bov-valuation-gated"
+                  className="rounded-xl bg-black/30 border border-amber-500/40 p-6 text-center space-y-3"
+                >
+                  <div className="text-xl font-extrabold text-white">
+                    Enter this store&apos;s numbers to value it
+                  </div>
+                  <p className="text-xs sm:text-sm text-slate-300 max-w-lg mx-auto leading-relaxed">
+                    We cleared all example financials so you never quote the wrong store&apos;s
+                    value. Valuation, SBA financing limit, DSCR, fixes dollar impact, LOI language,
+                    and exports stay locked until you enter this store&apos;s required numbers on the
+                    left. Optional audit boxes stay blank until you add them.
+                  </p>
+                  <div className="flex flex-wrap justify-center gap-2 pt-1">
+                    {result.readiness.missingFields.map((item) => {
+                      const label =
+                        item === 'annualGrossRevenue'
+                          ? 'Annual Gross Revenue'
+                          : item === 'sellerReportedSde'
+                            ? 'Annual Net / SDE'
+                            : item === 'annualRent'
+                              ? 'Monthly / Annual Rent'
+                              : item === 'buyerAskingPrice'
+                                ? 'Asking Price (Buyer Mode)'
+                                : item === 'realEstateNoiAnnual'
+                                  ? 'Market Rent / Building NOI / Appraisal'
+                                  : 'Store Address';
+                      return (
+                        <span
+                          key={item}
+                          className="rounded-md bg-amber-500/15 border border-amber-400/40 px-2.5 py-1 text-xs font-semibold text-amber-200"
+                        >
+                          Missing: {label}
+                        </span>
+                      );
+                    })}
+                  </div>
+                </div>
+              ) : (
+                <>
+                  {/* Clean Exit Separate Buckets Strip (Zero Rent Double-Count) */}
+                  {result.underwritingMode === 'business_and_building_clean_exit' && (
+                    <div
+                      data-testid="bov-clean-exit-buckets"
+                      className="rounded-xl bg-black/30 border border-[#C8A661]/45 p-4 grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs"
+                    >
+                      <div className="space-y-0.5">
+                        <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                          Bucket 1 — Business Only
+                        </div>
+                        <div className="text-lg font-extrabold font-mono text-white tabular-nums">
+                          {fmtUsd(result.businessValueTarget)}
+                        </div>
+                        <div className="text-[11px] text-slate-300 font-mono tabular-nums">
+                          {fmtUsd(result.businessValueLow)}–{fmtUsd(result.businessValueHigh)} · {result.canonicalMarket.multipleBandLabel}
+                        </div>
+                      </div>
+                      <div className="space-y-0.5 border-t sm:border-t-0 sm:border-l border-white/10 pt-2 sm:pt-0 sm:pl-3">
+                        <div className="text-[10px] font-bold uppercase tracking-wider text-[#E5C989]">
+                          Bucket 2 — Building / Real Estate
+                        </div>
+                        <div className="text-lg font-extrabold font-mono text-[#E5C989] tabular-nums">
+                          {result.realEstateValue > 0 ? fmtUsd(result.realEstateValue) : 'Not provided'}
+                        </div>
+                        <div className="text-[11px] text-slate-300">
+                          {result.realEstateValue > 0
+                            ? 'Separate from business SDE (no double-count)'
+                            : 'Enter MAI appraisal or NNN NOI to value building'}
+                        </div>
+                      </div>
+                      <div className="space-y-0.5 border-t sm:border-t-0 sm:border-l border-white/10 pt-2 sm:pt-0 sm:pl-3">
+                        <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                          Seller Exit Terms
+                        </div>
+                        <div className="text-sm font-extrabold font-mono text-white tabular-nums">
+                          {input.sellerMinimumPrice && input.sellerMinimumPrice > 0
+                            ? `Min ${fmtUsd(input.sellerMinimumPrice)}`
+                            : 'No minimum entered'}
+                        </div>
+                        <div className="text-[11px] text-slate-300">
+                          {input.noSellerFinancing
+                            ? 'Clean exit — no seller financing'
+                            : 'Financing terms: Not specified'}
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  <div
+                    className="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)] gap-6 sm:gap-8 items-center"
+                    data-testid="bov-price-gauge"
+                  >
+                    <div className="space-y-4" data-testid="bov-asis-target" data-value={result.asIsTarget}>
+                      <ValuePorthole
+                        asIsLow={result.asIsLow}
+                        asIsTarget={result.asIsTarget}
+                        asIsHigh={result.asIsHigh}
+                        exitTarget={result.exitOptimizedTarget}
+                        sbaCeiling={result.maxSbaSupportablePurchasePrice}
+                        className="mx-auto max-w-[280px]"
+                      />
+                      <ValuePortholeLegend sbaCeiling={result.maxSbaSupportablePurchasePrice} />
+                    </div>
+
+                    <dl className="divide-y divide-white/10">
+                      <div className="pb-4">
+                        <dt className="text-sm text-slate-400">
+                          {input.dealStructure === 'business_and_real_estate'
+                            ? 'Business component priced at'
+                            : 'Priced at'}
+                        </dt>
+                        <dd className="mt-1 text-3xl sm:text-4xl font-bold tracking-tight text-white">
+                          {result.impliedMultiple.toFixed(2)}x
+                          <span className="ml-1.5 text-base font-medium text-slate-400">SDE</span>
+                        </dd>
+                        <dd className="mt-1 text-sm text-slate-400">
+                          Times after-rent Recast SDE ({fmtUsd(result.sdeBreakdown.normalizedSde)}/yr)
+                        </dd>
+                      </div>
+                      <div className="py-4">
+                        <dt className="text-sm text-slate-400">After the fixes below</dt>
+                        <dd
+                          data-testid="bov-exit-target"
+                          className="mt-1 text-2xl font-bold tracking-tight text-[#2BB5B2]"
+                        >
+                          {fmtUsd(result.exitOptimizedTarget)}
+                        </dd>
+                        <dd className="mt-0.5 text-sm text-slate-400">
+                          {result.totalEquityUplift > 0
+                            ? `${fmtUsd(result.totalEquityUplift)} more than today${result.fixImpactCapApplied ? ' (capped)' : ''}`
+                            : 'Already near the top of its range'}
+                        </dd>
+                      </div>
+                      <div className="pt-4">
+                        <dt className="text-sm text-slate-400">Most an SBA lender will finance</dt>
+                        <dd data-testid="bov-sba-ceiling" className="mt-1 text-2xl font-bold tracking-tight text-white">
+                          {fmtUsd(result.maxSbaSupportablePurchasePrice)}
+                        </dd>
+                        <dd className="mt-0.5 text-sm text-slate-400">
+                          {result.dscrAtTargetPrice.toFixed(2)}x debt coverage at today&apos;s value
+                        </dd>
+                      </div>
+                    </dl>
+                  </div>
+
+                  {/* Consultant Offer Ladder Quick Strip (Shown Instantly When Asking Price Is Active) */}
+                  {consultantDossier.askingAudit && (
+                    <div
+                      data-testid="bov-header-asking-strip"
+                      className="rounded-lg bg-[#0F1E36] border border-[#C8A661]/45 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs"
+                    >
+                      <div className="space-y-0.5 min-w-0">
+                        <div className="font-extrabold text-[#E5C989]">
+                          Consultant Verdict: {consultantDossier.askingAudit.verdictLabel}
+                        </div>
+                        <div className="text-[11px] font-mono tabular-nums text-slate-200">
+                          Ask {fmtCompactUsd(consultantDossier.askingAudit.askingPrice)} (
+                          {consultantDossier.askingAudit.spreadPct >= 0 ? '+' : ''}
+                          {consultantDossier.askingAudit.spreadPct.toFixed(1)}% vs BOV) · Open{' '}
+                          <strong className="text-white">
+                            {fmtCompactUsd(consultantDossier.offerLadder.openAt.priceUsd)}
+                          </strong>{' '}
+                          · Target{' '}
+                          <strong className="text-emerald-300">
+                            {fmtCompactUsd(consultantDossier.offerLadder.target.priceUsd)}
+                          </strong>{' '}
+                          · Walk{' '}
+                          <strong className="text-amber-300">
+                            {fmtCompactUsd(consultantDossier.offerLadder.walkAway.priceUsd)}
+                          </strong>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setActiveAnalysisTab('consultant')}
+                        className="min-h-[34px] px-3 py-1.5 rounded-md bg-[#C8A661] hover:bg-[#d8b873] text-[#0A1628] text-[11px] font-extrabold cursor-pointer whitespace-nowrap shrink-0"
+                      >
+                        Open War Room →
+                      </button>
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-slate-300 border-t border-white/10 pt-4">
+                    <span>{result.sbaBankabilityHeadline}</span>
+                    {result.realEstateValue > 0 && (
+                      <span className="text-[#E5C989]">
+                        Includes real estate: {fmtCompactUsd(result.realEstateValue)}
+                      </span>
+                    )}
+                  </div>
+                </>
+              )}
             </div>
 
-            {/* CRITICAL ALERTS (Rendered Only When Red Flags Are Triggered) */}
-            {result.alerts.length > 0 && (
+            {/* CRITICAL ALERTS (Rendered Only When Red Flags Are Triggered & Valuation Ready) */}
+            {result.valuationReady && result.alerts.length > 0 && (
               <div className="px-5 sm:px-6 pt-4 space-y-2">
                 {result.alerts.map((alert) => (
                   <div
@@ -1908,7 +2586,131 @@ export default function BovValuationCalculatorView({
               </div>
             )}
 
-            {/* TOP 3 PLAIN-ENGLISH MOVES */}
+            {/* EXPLAINABLE CONFIDENCE + TWO MANDATORY LISTS (What We Used + What Would Make This Stronger) */}
+            <div className="px-5 sm:px-6 pt-4">
+              <BovExplainableConfidenceCard
+                confidence={result.explainableConfidence}
+                underwritingModeLabel={result.underwritingModeLabel}
+                waterAuditStatusLabel={result.waterAuditStatusLabel}
+                waterPhysicsAudit={result.waterPhysicsAudit}
+                sourceDisagreementNote={result.canonicalMarket.sourceDisagreementNote}
+              />
+            </div>
+
+            {/* SIDE-BY-SIDE BUSINESS-ONLY vs. BUSINESS+BUILDING STRUCTURE COMPARISON */}
+            {result.valuationReady && result.sideBySideComparison && (
+              <div
+                data-testid="bov-side-by-side-comparison"
+                className="px-5 sm:px-6 pt-5 space-y-3"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Building2 className="w-4 h-4 text-[#1D3461]" aria-hidden="true" />
+                    <h2 className="text-sm font-extrabold text-[#0A1628]">
+                      Business-Only vs. Business + Building (Side-by-Side)
+                    </h2>
+                  </div>
+                  <span className="text-[11px] font-semibold text-slate-500">
+                    Active: {input.dealStructure === 'business_and_real_estate' ? 'Business + Building' : 'Business Only'}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                  {/* Business-Only Column */}
+                  <div
+                    className={`rounded-lg border p-3.5 space-y-2 ${
+                      input.dealStructure === 'business_only'
+                        ? 'border-[#0A1628] bg-[#F8FAFC]'
+                        : 'border-slate-200 bg-white'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-extrabold text-[#0A1628]">Business Only (Leased)</span>
+                      <span className="font-mono text-[11px] font-bold text-[#1B7A78] tabular-nums">
+                        {result.sideBySideComparison.businessOnly.impliedMultiple.toFixed(2)}x SDE
+                      </span>
+                    </div>
+                    <div className="text-xl font-extrabold font-mono text-[#0A1628] tabular-nums">
+                      {fmtUsd(result.sideBySideComparison.businessOnly.businessValueTarget)}
+                    </div>
+                    <div className="space-y-1 text-[11px] text-slate-600 font-mono tabular-nums">
+                      <div className="flex justify-between">
+                        <span>After-Rent Recast SDE</span>
+                        <strong className="text-[#0A1628]">
+                          {fmtUsd(result.sideBySideComparison.businessOnly.recastSdeAfterRent)}/yr
+                        </strong>
+                      </div>
+                      <div className="flex justify-between">
+                        <span>Annual Rent ({result.sideBySideComparison.businessOnly.rentPctOfGross.toFixed(1)}%)</span>
+                        <strong className="text-[#0A1628]">
+                          {fmtUsd(result.sideBySideComparison.businessOnly.annualRentUsed)}/yr
+                        </strong>
+                      </div>
+                      <div className="flex justify-between">
+                        <span>Lease · SBA 10-Yr DSCR</span>
+                        <strong className="text-[#0A1628]">
+                          {result.sideBySideComparison.businessOnly.leaseAssumptionLabel} ·{' '}
+                          {result.sideBySideComparison.businessOnly.dscrAtTarget.toFixed(2)}x
+                        </strong>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Business + Building Column */}
+                  <div
+                    className={`rounded-lg border p-3.5 space-y-2 ${
+                      input.dealStructure === 'business_and_real_estate'
+                        ? 'border-[#0A1628] bg-amber-50/40'
+                        : 'border-slate-200 bg-white'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-extrabold text-[#0A1628]">Business + Building (Owned)</span>
+                      <span className="font-mono text-[11px] font-bold text-[#9E7C38] tabular-nums">
+                        {result.sideBySideComparison.businessAndBuilding.capRatePct.toFixed(2)}% Cap
+                      </span>
+                    </div>
+                    <div className="text-xl font-extrabold font-mono text-[#0A1628] tabular-nums">
+                      {fmtUsd(result.sideBySideComparison.businessAndBuilding.combinedTargetValue)}
+                    </div>
+                    <div className="space-y-1 text-[11px] text-slate-600 font-mono tabular-nums">
+                      <div className="flex justify-between">
+                        <span>Business (After-Rent SDE)</span>
+                        <strong className="text-[#0A1628]">
+                          {fmtUsd(result.sideBySideComparison.businessAndBuilding.businessComponentValue)}
+                        </strong>
+                      </div>
+                      <div className="flex justify-between">
+                        <span>Building (NOI {fmtCompactUsd(result.sideBySideComparison.businessAndBuilding.marketRentNoiAnnual)}/yr)</span>
+                        <strong className="text-[#0A1628]">
+                          {fmtUsd(result.sideBySideComparison.businessAndBuilding.realEstateComponentValue)}
+                        </strong>
+                      </div>
+                      <div className="flex justify-between">
+                        <span>SBA 25-Yr DSCR</span>
+                        <strong className="text-[#0A1628]">
+                          {result.sideBySideComparison.businessAndBuilding.dscrAtTarget.toFixed(2)}x
+                        </strong>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="rounded-lg bg-slate-50 border border-slate-200 px-3 py-2 text-[11px] text-slate-600 space-y-1 leading-relaxed">
+                  <div>
+                    <strong className="text-[#0A1628]">No double-counting:</strong>{' '}
+                    {result.sideBySideComparison.businessAndBuilding.doubleCountPreventedNote}
+                  </div>
+                  <div>
+                    <strong className="text-[#0A1628]">Appraisal caveat:</strong>{' '}
+                    {result.sideBySideComparison.businessAndBuilding.appraisalCaveat}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* TOP 3 PLAIN-ENGLISH MOVES & ACTIONS (Gated when !valuationReady) */}
+            {result.valuationReady && (
             <div className="p-5 sm:p-6 space-y-3.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
@@ -1920,6 +2722,7 @@ export default function BovValuationCalculatorView({
                 {result.totalEquityUplift > 0 && (
                   <span className="text-xs font-mono font-extrabold text-emerald-700 tabular-nums">
                     +{fmtUsd(result.totalEquityUplift)} Exit Impact
+                    {result.fixImpactCapApplied ? ' (Capped)' : ''}
                   </span>
                 )}
               </div>
@@ -1958,6 +2761,11 @@ export default function BovValuationCalculatorView({
                       </div>
                     </div>
                   ))}
+                  {result.fixImpactAssumptions && (
+                    <p className="text-[11px] text-slate-500 leading-relaxed pt-0.5">
+                      {result.fixImpactAssumptions}
+                    </p>
+                  )}
                 </div>
               ) : (
                 <div className="rounded-lg border border-emerald-200 bg-emerald-50/70 p-3.5 flex items-start gap-2.5 text-xs text-emerald-950">
@@ -2146,12 +2954,14 @@ export default function BovValuationCalculatorView({
                 </div>
               </div>
             </div>
+            )}
           </div>
 
         </div>
       </div>
 
       {/* Deeper analysis gets the full width, under the inputs and the headline result */}
+      {result.valuationReady ? (
       <div data-testid="bov-deeper-analysis" className="mt-8 space-y-6">
           {/* 2. 4-TAB PROGRESSIVE DISCLOSURE RESULTS SECTION */}
           <div className="space-y-4">
@@ -2534,13 +3344,21 @@ export default function BovValuationCalculatorView({
             }
           />
       </div>
-
-      {/* 2-Minute valuation walkthrough: below the calculator so visitors reach the inputs first */}
-      <NickWalkthroughPlayerCard
-        collapsibleDrawer
-        variant="light"
-        crmIntakeUrl={crmIntakeUrl}
-      />
+      ) : (
+        <div
+          data-testid="bov-deeper-analysis-gated"
+          className="mt-6 rounded-xl border border-slate-200 bg-white p-6 text-center space-y-2"
+        >
+          <div className="text-sm font-extrabold text-[#0A1628]">
+            Enter this store&apos;s numbers to unlock the Plain-English Brief, LOI Language, Charts &amp; Comps
+          </div>
+          <p className="text-xs text-slate-600 max-w-xl mx-auto">
+            Briefing, LOI copy, 10-year pro forma, PDF/Excel/CSV exports, and share links stay locked
+            until you enter gross revenue, SDE, rent/NOI, and lease term for{' '}
+            <strong>{result.locationLabel}</strong>.
+          </p>
+        </div>
+      )}
 
       {/* Verified 2025/2026 BizBuySell Market Benchmarks & Official Grand Stage Exits Intake */}
       <BizBuySellBenchmarksCard

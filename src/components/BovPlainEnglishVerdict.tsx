@@ -118,14 +118,55 @@ export default function BovPlainEnglishVerdict({
         ? result.impliedMultiple
         : 4.0;
 
+  if (!result.valuationReady) {
+    return (
+      <section
+        data-testid="bov-plain-english-verdict-gated"
+        aria-labelledby="layman-verdict-heading"
+        className={`rounded-xl border p-6 text-center space-y-2 ${
+          isDark
+            ? 'bg-[#0F1E36] border-slate-700 text-white'
+            : 'bg-white border-slate-200 text-[#0A1628]'
+        }`}
+      >
+        <h3 id="layman-verdict-heading" className="text-base font-extrabold">
+          Enter this store&apos;s numbers to value it
+        </h3>
+        <p className={`text-xs max-w-xl mx-auto leading-relaxed ${isDark ? 'text-slate-300' : 'text-slate-600'}`}>
+          Add this store&apos;s required gross revenue, SDE, and rent/building inputs to unlock the plain-English valuation brief,
+          buyer pushback flags, and prioritized pre-listing moves.
+        </p>
+      </section>
+    );
+  }
+
+  const cm = result.canonicalMarket;
+  const rivalsSummary =
+    cm.competitorsWithin1_5Miles !== null
+      ? `${cm.competitorsWithin1_5Miles} rival${cm.competitorsWithin1_5Miles === 1 ? '' : 's'} (1.5 mi)`
+      : 'Rivals pending scan';
+  const liveSourcesLabel =
+    cm.totalProvidersChecked > 0
+      ? `${cm.liveProvidersCount}/${cm.totalProvidersChecked} sources live`
+      : 'Baseline model';
+  const canonicalTimestamp = new Date(cm.dataTimestampIso).toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  });
+
   const worthRightNowCopy =
     packet?.plainEnglishVerdict.worthRightNowSummary ||
-    `If you put this store on the market as-is today, a realistic buyer or SBA bank will value it around ${fmtUsd(result.asIsTarget)} (range ${fmtUsd(result.asIsLow)}–${fmtUsd(result.asIsHigh)}) based on ${fmtUsd(recastSde)}/yr in Recast SDE (Seller's Discretionary Earnings — true annual owner cash flow after maintenance reserves) at ${result.impliedMultiple.toFixed(2)}x SDE.`;
+    `${result.isExample ? 'EXAMPLE STORE: ' : ''}If you put this store on the market as-is today, a realistic buyer or SBA bank will value it around ${fmtUsd(result.asIsTarget)} (range ${fmtUsd(result.asIsLow)}–${fmtUsd(result.asIsHigh)}) based on ${fmtUsd(recastSde)}/yr in Recast SDE at ${result.impliedMultiple.toFixed(2)}x SDE (CLEANBI™ ${cm.cleanbiGrade} ${cm.cleanbiScore}/100 · ${rivalsSummary} · band ${cm.multipleBandLabel}).${
+      input.dealStructure === 'business_and_real_estate'
+        ? ' Real estate value is estimated separately via NOI/cap rate and requires an MAI appraisal and Phase I environmental review.'
+        : ''
+    }`;
 
   const afterFixesCopy =
     packet?.plainEnglishVerdict.afterFixesSummary ||
     (result.totalEquityUplift > 0
-      ? `Before talking to buyers, fixing the friction items below can raise your sale price to roughly ${fmtUsd(result.exitOptimizedTarget)} (+${fmtUsd(result.totalEquityUplift)} more in your pocket) and open your store up to ${result.buyerPoolReach.exitOptimizedBuyerPoolPct}% of active SBA-financed buyers.`
+      ? `Before talking to buyers, fixing the friction items below can raise your sale price to roughly ${fmtUsd(result.exitOptimizedTarget)} (+${fmtUsd(result.totalEquityUplift)} capped pre-listing lift) and open your store up to ${result.buyerPoolReach.exitOptimizedBuyerPoolPct}% of active SBA-financed buyers.`
       : `Your store fundamentals are already clean and SBA-friendly. Packaging your 24-month utility bills and lease under NDA lets you command top-of-range offers around ${fmtUsd(result.asIsHigh)}.`);
 
   const cimAsk = packet?.storeProfile.cimAskingPrice ?? null;
@@ -149,21 +190,50 @@ export default function BovPlainEnglishVerdict({
             : 'bg-[#0A1628] text-white border-slate-800'
         }`}
       >
-        <div className="space-y-0.5">
-          <div className="text-[11px] font-bold text-[#C8A661] inline-flex items-center gap-1.5">
-            <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+        <div className="space-y-0.5 min-w-0">
+          <div className="text-[11px] font-bold text-[#C8A661] inline-flex flex-wrap items-center gap-1.5">
+            <Sparkles className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
             <span>Layman&apos;s Translator · Zero-Jargon Deal Brief</span>
+            {result.isExample && (
+              <span
+                data-testid="verdict-example-badge"
+                className="px-1.5 py-0.5 rounded bg-amber-400 text-[#0A1628] text-[10px] font-mono font-extrabold uppercase tracking-wider"
+              >
+                EXAMPLE
+              </span>
+            )}
           </div>
           <h3 id="layman-verdict-heading" className="text-base sm:text-lg font-extrabold text-white">
             Plain-English Deal Verdict &amp; What You Need to Do
           </h3>
+          <div className="text-[11px] font-mono tabular-nums text-slate-300 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+            <span className="text-[#E5C989] font-bold">MODE: {result.underwritingModeLabel}</span>
+            <span className="text-slate-500">·</span>
+            <span>CLEANBI™ {cm.cleanbiGrade} ({cm.cleanbiScore}/100)</span>
+            <span className="text-slate-500">·</span>
+            <span>{rivalsSummary}</span>
+            <span className="text-slate-500">·</span>
+            <span>Band {cm.multipleBandLabel}</span>
+            <span className="text-slate-500">·</span>
+            <span>Confidence {result.explainableConfidence.scorePct}% ({result.explainableConfidence.tierLabel})</span>
+            <span className="text-slate-500">·</span>
+            <span>{liveSourcesLabel}</span>
+            <span className="text-slate-500">·</span>
+            <span>{canonicalTimestamp}</span>
+          </div>
         </div>
-        <span className="text-[11px] font-mono font-bold text-slate-300 tabular-nums">
-          {packet ? `${packet.filesProcessed.length} Docs Cross-Checked` : 'Live BOV Translation'}
+        <span className="text-[11px] font-mono font-bold text-slate-300 tabular-nums shrink-0">
+          {packet ? `${packet.filesProcessed.length} Docs Cross-Checked` : 'Canonical BOV Brief'}
         </span>
       </div>
 
       <div className="p-5 sm:p-6 space-y-5">
+        {cm.sourceCoverageNote && (
+          <div className="rounded-lg border border-amber-300 bg-amber-50/90 text-amber-950 px-3.5 py-2 text-[11px] leading-relaxed">
+            <strong>Data Coverage Notice:</strong> {cm.sourceCoverageNote}
+            {cm.sourceDisagreementNote ? ` ${cm.sourceDisagreementNote}` : ''}
+          </div>
+        )}
         {/* 1. As-Is vs. After Simple Fixes + Replacement Cost Cushion */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div

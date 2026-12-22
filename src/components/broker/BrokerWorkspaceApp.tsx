@@ -101,11 +101,13 @@ import {
   type ParsedLocationImportRow,
 } from '../../engines/portfolio-csv';
 import {
+  applyLeaseNotesTemplate,
   buildLocationFormValues,
   countLocationsByStatus,
   formatBatchDeleteNotice,
   formatBatchStatusNotice,
   getVisibleSelectionState,
+  LEASE_NOTES_QUICK_FILL_TEMPLATES,
   MAX_LOCATION_LEASE_NOTES_LENGTH,
   planBatchDeleteLocations,
   planBatchStatusUpdate,
@@ -177,6 +179,8 @@ import {
   buildMyStoresKpiMonthlySparklines,
   buildPortfolioSummaryMetrics,
   DEFAULT_SERVICE_INTERVAL_HOURS,
+  filterEquipmentByOverduePmHours,
+  isEquipmentPmServiceOverdue,
   resolveEquipmentServiceIntervalHours,
   type LocationPerformanceTier,
   type PortfolioDateRange,
@@ -358,6 +362,7 @@ export default function BrokerWorkspaceApp({
   const [locationGroupMode, setLocationGroupMode] = useState<LocationTagGroupMode>('none');
   const [locationSort, setLocationSort] = useState<LocationSortConfig | null>(null);
   const [equipmentFilter, setEquipmentFilter] = useState<'all' | EquipmentStatus>('all');
+  const [equipmentOverduePmOnly, setEquipmentOverduePmOnly] = useState(false);
   const [activeModal, setActiveModal] = useState<
     'none' | 'location' | 'equipment' | 'import-locations' | 'compare-stores'
   >('none');
@@ -653,6 +658,16 @@ export default function BrokerWorkspaceApp({
   );
 
   const { filteredLocations, filteredEquipment, chartEquipment, kpis: metrics } = dashboardState;
+
+  const overduePmEquipmentCount = useMemo(
+    () => filteredEquipment.filter((item) => isEquipmentPmServiceOverdue(item)).length,
+    [filteredEquipment]
+  );
+
+  const displayedEquipment = useMemo(
+    () => filterEquipmentByOverduePmHours(filteredEquipment, equipmentOverduePmOnly),
+    [filteredEquipment, equipmentOverduePmOnly]
+  );
 
   const portfolioRoiProjection = useMemo(
     () =>
@@ -2174,7 +2189,7 @@ export default function BrokerWorkspaceApp({
                             onClick={() =>
                               setLeaseRenewalFilter((prev) => (prev === '30d' ? 'all' : '30d'))
                             }
-                            className={`wbh-badge-enter inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border text-[11px] font-semibold font-mono tabular-nums whitespace-nowrap shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C8A661] ${
+                            className={`wbh-badge-enter wbh-lease-urgent-pulse inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border text-[11px] font-semibold font-mono tabular-nums whitespace-nowrap shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C8A661] ${
                               leaseRenewalFilter === '30d'
                                 ? 'border-red-700 bg-red-700 text-white'
                                 : 'border-red-200 bg-red-50 text-red-800 hover:bg-red-100'
@@ -2336,7 +2351,7 @@ export default function BrokerWorkspaceApp({
                             onClick={() =>
                               setLeaseRenewalFilter((prev) => (prev === '30d' ? 'all' : '30d'))
                             }
-                            className={`wbh-badge-enter inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-semibold font-mono tabular-nums whitespace-nowrap shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C8A661] ${
+                            className={`wbh-badge-enter wbh-lease-urgent-pulse inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-semibold font-mono tabular-nums whitespace-nowrap shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C8A661] ${
                               leaseRenewalFilter === '30d'
                                 ? 'border-red-700 bg-red-700 text-white'
                                 : 'border-red-300 bg-red-50 text-red-800 hover:bg-red-100'
@@ -3798,13 +3813,49 @@ export default function BrokerWorkspaceApp({
                 {/* Equipment */}
                 <section className="space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div className="flex items-center gap-2.5">
+                    <div className="flex flex-wrap items-center gap-2.5">
                       <h2 className="text-base font-semibold text-[#0A1628]">
                         Tracked Floor Equipment
                       </h2>
                       <span className="text-xs text-slate-500 font-mono tabular-nums">
-                        {filteredEquipment.length} shown
+                        {displayedEquipment.length} shown
                       </span>
+                      <button
+                        type="button"
+                        data-testid="equipment-overdue-pm-toggle"
+                        aria-pressed={equipmentOverduePmOnly}
+                        onClick={() => setEquipmentOverduePmOnly((prev) => !prev)}
+                        className={`min-h-[32px] px-2.5 py-1 rounded-md border text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+                          equipmentOverduePmOnly
+                            ? 'bg-red-700 border-red-700 text-white shadow-xs'
+                            : overduePmEquipmentCount > 0
+                              ? 'bg-amber-50/90 border-amber-300 text-amber-900 hover:bg-amber-100/90'
+                              : 'bg-white border-slate-200 text-slate-600 hover:border-slate-300 hover:text-[#0A1628]'
+                        }`}
+                      >
+                        <Wrench
+                          className={`w-3.5 h-3.5 shrink-0 ${
+                            equipmentOverduePmOnly
+                              ? 'text-amber-200'
+                              : overduePmEquipmentCount > 0
+                                ? 'text-amber-700'
+                                : 'text-slate-400'
+                          }`}
+                          aria-hidden="true"
+                        />
+                        <span>Overdue PM Hours</span>
+                        <span
+                          className={`px-1.5 py-0.5 rounded font-mono text-[11px] tabular-nums ${
+                            equipmentOverduePmOnly
+                              ? 'bg-white/20 text-white'
+                              : overduePmEquipmentCount > 0
+                                ? 'bg-amber-200/80 text-amber-950'
+                                : 'bg-slate-100 text-slate-500'
+                          }`}
+                        >
+                          {overduePmEquipmentCount}
+                        </span>
+                      </button>
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">
@@ -3817,13 +3868,13 @@ export default function BrokerWorkspaceApp({
                         <span>Scan Machine QR</span>
                       </button>
 
-                      {filteredEquipment.length > 0 && (
+                      {displayedEquipment.length > 0 && (
                         <>
                           <button
                             type="button"
                             onClick={() =>
                               setQrModalMachines(
-                                filteredEquipment.map((item) =>
+                                displayedEquipment.map((item) =>
                                   toMachineQrDescriptor(
                                     item,
                                     locationMap.get(item.locationId)?.name
@@ -3894,7 +3945,32 @@ export default function BrokerWorkspaceApp({
                           </tr>
                         </thead>
                         <tbody>
-                          {filteredEquipment.map((item) => {
+                          {displayedEquipment.length === 0 ? (
+                            <tr>
+                              <td
+                                colSpan={7}
+                                className="py-8 px-4 text-center text-xs text-slate-500 bg-white"
+                              >
+                                <div className="space-y-2">
+                                  <p className="font-medium text-slate-700">
+                                    {equipmentOverduePmOnly
+                                      ? 'No tracked machines currently exceed their PM service hour interval.'
+                                      : 'No equipment matches your active portfolio filters.'}
+                                  </p>
+                                  {equipmentOverduePmOnly && (
+                                    <button
+                                      type="button"
+                                      onClick={() => setEquipmentOverduePmOnly(false)}
+                                      className="text-xs font-semibold text-[#1B365D] hover:text-[#0A1628] underline underline-offset-4 cursor-pointer"
+                                    >
+                                      Show all tracked equipment
+                                    </button>
+                                  )}
+                                </div>
+                              </td>
+                            </tr>
+                          ) : (
+                          displayedEquipment.map((item) => {
                             const intervalHours = resolveEquipmentServiceIntervalHours(item);
                             const loggedHours =
                               typeof item.operatingHours === 'number' &&
@@ -3936,19 +4012,56 @@ export default function BrokerWorkspaceApp({
                                 )}
                               </td>
                               <td className="py-3 px-4">
-                                <button
-                                  type="button"
-                                  onClick={() => void handleCycleEquipmentStatus(item)}
-                                  className={`text-xs font-medium hover:underline ${
-                                    item.status === 'operational'
-                                      ? 'text-emerald-700'
-                                      : item.status === 'service_due'
-                                        ? 'text-amber-700'
-                                        : 'text-red-700'
-                                  }`}
-                                >
-                                  {EQUIPMENT_STATUS_LABELS[item.status]}
-                                </button>
+                                {(() => {
+                                  const isServiceDueBadge =
+                                    item.status === 'service_due' ||
+                                    (item.status === 'operational' && isIntervalExceeded);
+                                  return (
+                                    <button
+                                      type="button"
+                                      data-testid={`equipment-status-badge-${item.id}`}
+                                      data-status-pulse={isServiceDueBadge ? 'true' : undefined}
+                                      onClick={() => void handleCycleEquipmentStatus(item)}
+                                      title={
+                                        isServiceDueBadge
+                                          ? 'Service due — click to cycle machine status'
+                                          : 'Click to cycle machine status'
+                                      }
+                                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                                        item.status === 'service_due'
+                                          ? 'wbh-status-service-due-pulse bg-amber-50 border-amber-300/90 text-amber-900 hover:bg-amber-100'
+                                          : item.status === 'operational'
+                                            ? `${
+                                                isServiceDueBadge
+                                                  ? 'wbh-status-service-due-pulse border-amber-300 '
+                                                  : 'border-emerald-200 '
+                                              }bg-emerald-50 text-emerald-800 hover:bg-emerald-100`
+                                            : 'bg-red-50 border-red-200 text-red-800 hover:bg-red-100'
+                                      }`}
+                                    >
+                                      <span
+                                        aria-hidden="true"
+                                        className="relative inline-flex h-2 w-2 shrink-0 items-center justify-center"
+                                      >
+                                        {isServiceDueBadge && (
+                                          <span className="wbh-status-dot-ring absolute inset-0 rounded-full bg-amber-400/75" />
+                                        )}
+                                        <span
+                                          className={`relative inline-flex h-1.5 w-1.5 rounded-full ${
+                                            item.status === 'service_due'
+                                              ? 'bg-amber-500 wbh-status-dot-pulse'
+                                              : item.status === 'operational'
+                                                ? isServiceDueBadge
+                                                  ? 'bg-amber-500 wbh-status-dot-pulse'
+                                                  : 'bg-emerald-500'
+                                                : 'bg-red-500'
+                                          }`}
+                                        />
+                                      </span>
+                                      <span>{EQUIPMENT_STATUS_LABELS[item.status]}</span>
+                                    </button>
+                                  );
+                                })()}
                               </td>
                               <td className="py-3 px-4 text-right font-mono tabular-nums text-[#0A1628]">
                                 {formatCurrency(item.vendPrice)}
@@ -4004,7 +4117,7 @@ export default function BrokerWorkspaceApp({
                               </td>
                             </tr>
                             );
-                          })}
+                          }))}
                         </tbody>
                       </table>
                     </div>
@@ -4180,7 +4293,7 @@ export default function BrokerWorkspaceApp({
 
               {/* Landlord Contact & Lease Renewal Terms Notes */}
               <div>
-                <div className="flex items-center justify-between gap-2 mb-1">
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
                   <label
                     htmlFor="loc-lease-notes"
                     className="block text-xs font-medium text-slate-700"
@@ -4201,6 +4314,29 @@ export default function BrokerWorkspaceApp({
                       </button>
                     )}
                   </div>
+                </div>
+                <div className="mb-2 flex items-center gap-2">
+                  <label htmlFor="loc-lease-notes-template" className="sr-only">
+                    Quick-fill lease escalation template
+                  </label>
+                  <select
+                    id="loc-lease-notes-template"
+                    data-testid="location-lease-notes-template-select"
+                    value=""
+                    onChange={(e) => {
+                      const templateId = e.target.value;
+                      if (!templateId) return;
+                      setLocLeaseNotes((prev) => applyLeaseNotesTemplate(prev, templateId));
+                    }}
+                    className="w-full h-9 px-2.5 text-xs font-medium text-[#0A1628] bg-slate-50 border border-slate-200 rounded-md hover:border-slate-300 focus:outline-none focus:ring-2 focus:ring-[#C8A661] cursor-pointer"
+                  >
+                    <option value="">Quick-fill escalation cap or CPI clause…</option>
+                    {LEASE_NOTES_QUICK_FILL_TEMPLATES.map((tpl) => (
+                      <option key={tpl.id} value={tpl.id}>
+                        {tpl.label}
+                      </option>
+                    ))}
+                  </select>
                 </div>
                 <textarea
                   id="loc-lease-notes"

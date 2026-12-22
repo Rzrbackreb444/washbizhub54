@@ -6,8 +6,18 @@ import {
   BOV_RENT_TRAP_MULTIPLE_CAP,
   DEFAULT_BOV_VALUATION_INPUT,
   WDF_BREAK_EVEN_LBS_PER_SHIFT,
+  createBlankBovInputForAddress,
   evaluateBovValuation,
 } from './bov-valuation-engine';
+import { translateCleanbiResult } from './plain-english-translator';
+import {
+  buildDealPopulatedLoiText,
+  buildSbaBankPackageBriefText,
+  evaluateConsultantDossier,
+} from './consultant-dossier-engine';
+import { generateBovDossierPdfBytes } from '../lib/bovPdfExport';
+import { buildBovCsvContent, buildBovExcelWorkbook } from '../lib/bovSpreadsheetExport';
+import { buildSharedBovFirestorePayload } from '../lib/sharedBovSnapshot';
 
 test('evaluateBovValuation avoids double-deducting repairs already in P&L and applies >15 hrs/wk owner labor recast (plus 6% reserve only when P&L excludes repairs)', () => {
   const pnlIncludesRepairs = evaluateBovValuation({
@@ -535,5 +545,339 @@ test('IRS Schedule C / 1120-S and Nayax/CCI card-processor tie-out tightens spre
   assert.ok(discrepancy.confidenceSpreadPct >= 14);
   assert.ok(discrepancy.sbaBankabilityScore < bankable.sbaBankabilityScore);
 });
+
+test('Regression (Dec 21, 2026): Example stores are clearly labeled EXAMPLE and switching to 160 W 144th St, Riverdale, IL 60827 clears financials and gates valuation', () => {
+  // 1. Default Dallas example must be clearly flagged as EXAMPLE
+  const dallasExample = evaluateBovValuation(DEFAULT_BOV_VALUATION_INPUT);
+  assert.equal(dallasExample.isExample, true);
+  assert.equal(dallasExample.valuationReady, true);
+  assert.ok(dallasExample.exampleLabel && dallasExample.exampleLabel.includes('EXAMPLE'));
+
+  // 2. Switching address to real store resets all Dallas example financials and blocks valuation
+  const riverdaleBlank = createBlankBovInputForAddress('160 W 144th St, Riverdale, IL 60827');
+  assert.equal(riverdaleBlank.isExample, false);
+  assert.equal(riverdaleBlank.annualGrossRevenue, 0);
+  assert.equal(riverdaleBlank.sellerReportedSde, 0);
+  assert.equal(riverdaleBlank.annualRent, 0);
+  assert.equal(riverdaleBlank.financialsConfirmed, false);
+  assert.equal(riverdaleBlank.leaseTermConfirmed, false);
+
+  const riverdaleGated = evaluateBovValuation(riverdaleBlank);
+  assert.equal(riverdaleGated.isExample, false);
+  assert.equal(riverdaleGated.valuationReady, false);
+  assert.equal(riverdaleGated.asIsTarget, 0);
+  assert.equal(riverdaleGated.asIsLow, 0);
+  assert.equal(riverdaleGated.asIsHigh, 0);
+  assert.equal(riverdaleGated.maxSbaSupportablePurchasePrice, 0);
+  assert.equal(riverdaleGated.dscrAtTargetPrice, 0);
+  assert.equal(riverdaleGated.totalEquityUplift, 0);
+  assert.equal(riverdaleGated.exitRoadmap.length, 0);
+  assert.equal(riverdaleGated.sideBySideComparison, null);
+  assert.ok(
+    riverdaleGated.readiness.headline.toLowerCase().includes("enter this store's numbers")
+  );
+  assert.ok(riverdaleGated.readiness.missingFields.length >= 3);
+  assert.equal(riverdaleGated.explainableConfidence.scorePct, 15);
+  assert.equal(riverdaleGated.waterAuditStatusLabel, 'Not provided — verification owed');
+
+  // LOI text also gates rather than producing fake numbers
+  const gatedDossier = evaluateConsultantDossier(riverdaleBlank, riverdaleGated);
+  const gatedLoi = buildDealPopulatedLoiText(riverdaleBlank, riverdaleGated, gatedDossier);
+  assert.ok(gatedLoi.includes("ENTER THIS STORE'S NUMBERS TO VALUE IT"));
+});
+
+test('Regression (Dec 21, 2026): Riverdale $232k gross / $76.6k SDE / $5,000/mo rent flags 25.9% rent burden, enforces 3.10x cap, prevents Business+Building double-count, and keeps canonical grade/rivals/multiple consistent across every output', () => {
+  const riverdaleEnrichment = {
+    checkedAt: '2026-12-21T12:00:00.000Z',
+    cached: false,
+    inputAddress: '160 W 144th St, Riverdale, IL 60827',
+    formattedAddress: '160 W 144th St, Riverdale, IL 60827, USA',
+    city: 'Riverdale',
+    state: 'IL',
+    zipCode: '60827',
+    coordinates: { lat: 41.633, lng: -87.632 },
+    liveProvidersCount: 6,
+    totalProvidersChecked: 13,
+    summaryBadgeText: '52% Renters · 6 Rivals (1.5mi) · 6/13 sources live',
+    geminiLive: false,
+    aiPreListingMoves: [],
+    signals: {
+      catchment: {
+        indexScore: 76,
+        renterPct: 52,
+        walkScore: 68,
+        walkDescription: 'Somewhat Walkable',
+        transitScore: 45,
+        population1Mile: 14_200,
+        population3Mile: 68_500,
+        multifamily5PlusPct: 38,
+        demographicsVintage: 'ACS 2020-2024 5-Year',
+        medianHouseholdIncome: 46_000,
+        hudOneBrFmr: 1_240,
+        hudTwoBrFmr: 1_480,
+        hudAreaName: 'Chicago-Joliet-Naperville, IL HUD Metro FMR Area',
+        hudLive: true,
+        vendPriceCeilingIndex: 'Standard' as const,
+        wdfDemandTier: 'Moderate' as const,
+        liveSources: ['U.S. Census ACS', 'HUD SAFMR'],
+      },
+      rivalPressure: {
+        indexScore: 70,
+        competitorsWithin1Mile: 3,
+        competitorsWithin1_5Miles: 6,
+        competitorsWithin3Miles: 12,
+        competitorsWithin5Miles: 20,
+        totalNearbyCompetitors: 20,
+        avgRivalRating: 3.9,
+        nearestTopRivalName: 'South Suburban Wash',
+        nearestTopRivalRating: 4.0,
+        nearestTopRivalDriveMinutes: 4,
+        nearestTopRivalDistanceMiles: 0.9,
+        pressureLabel: 'Moderate Pressure' as const,
+        distanceMatrixLive: true,
+        aerialVideoUrl: null,
+        satelliteImageDataUrl: null,
+        streetViewImageDataUrl: null,
+        googleMapsSatelliteUrl: null,
+        googleMapsStreetUrl: null,
+        aerialLive: false,
+        streetViewLive: false,
+      },
+      utilitySolar: {
+        indexScore: 74,
+        electricCentsPerKwh: 13.8,
+        gasDollarsPerMcf: 9.8,
+        utilityProviderName: 'ComEd',
+        tariffTier: 'Moderate Tariff' as const,
+        solarPotentialKw: null,
+        solarYearlyKwh: null,
+        solarOffsetAnnualUsd: null,
+        solarTier: 'Standard Roof' as const,
+        recommendedUtilityPctLow: 14,
+        recommendedUtilityPctHigh: 26,
+        nrelLive: true,
+        eiaLive: true,
+        solarLive: false,
+      },
+      buildingLease: {
+        indexScore: 72,
+        buildingSqFt: 2_600,
+        yearBuilt: 1978,
+        assessedTotalValue: null,
+        marketTotalValue: null,
+        benchmarkRentPerSqFtAnnual: 22,
+        perplexityRentRange: null,
+        perplexitySummary: null,
+        localDemandSignals: [],
+        solarFootprintLive: false,
+        perplexityLive: false,
+      },
+    },
+    telemetryRows: [],
+  };
+
+  // Riverdale runs basic analysis with ONLY required core inputs (ZERO optional boxes filled!)
+  const riverdaleBusinessOnlyInput = {
+    ...createBlankBovInputForAddress('160 W 144th St, Riverdale, IL 60827'),
+    underwritingMode: 'business_only' as const,
+    dealStructure: 'business_only' as const,
+    annualGrossRevenue: 232_000,
+    sellerReportedSde: 76_600,
+    sdeRentBasis: 'after_rent' as const,
+    annualRent: 60_000, // $5,000/mo -> 25.9% rent burden
+    financialsConfirmed: true,
+  };
+
+  const res = evaluateBovValuation(riverdaleBusinessOnlyInput, riverdaleEnrichment);
+  assert.equal(res.isExample, false);
+  assert.equal(res.valuationReady, true);
+  assert.equal(res.underwritingMode, 'business_only');
+  // Rent burden = 60,000 / 232,000 = 25.86% -> 25.9%, explicitly flagged danger
+  assert.equal(res.rentToRevenuePct, 25.9);
+  assert.ok(
+    res.inputSanityChecks.some((c) => c.id === 'rent_burden_high' && c.severity === 'danger')
+  );
+  // Riverdale $232k/$76.6k/$5k rent business-only = 3.3x-4.0x, ~$253k-$306k, NEVER Dallas $524k or invented $463k!
+  assert.ok(res.impliedMultiple >= 3.3 && res.impliedMultiple <= 4.0, `Expected 3.3-4.0x, got ${res.impliedMultiple}`);
+  assert.ok(res.asIsLow >= 245_000 && res.asIsLow <= 265_000, `Expected low ~$253k, got ${res.asIsLow}`);
+  assert.ok(res.asIsHigh >= 295_000 && res.asIsHigh <= 315_000, `Expected high ~$306k, got ${res.asIsHigh}`);
+  // ZERO invented water audit or machine count when optional boxes are blank
+  assert.equal(res.waterPhysicsAudit, null);
+  assert.equal(res.waterAuditStatusLabel, 'Not provided — verification owed');
+  assert.equal(res.estimatedMachineCount, 0);
+  // Explainable layman confidence: 50% (Medium) with exact missing-box weights totaling +50%
+  assert.equal(res.explainableConfidence.scorePct, 50);
+  assert.equal(res.explainableConfidence.tierLabel, 'Medium');
+  assert.ok(res.explainableConfidence.plainEnglishSummary.includes('Confidence is 50%'));
+  assert.ok(res.explainableConfidence.plainEnglishSummary.includes('+12%'));
+  assert.equal(
+    res.explainableConfidence.whatWouldMakeThisStronger.reduce((s, i) => s + i.impactPct, 0),
+    50
+  );
+  assert.ok(res.explainableConfidence.whatWeUsed.length >= 4);
+
+  // Adding optional water bills (+12%) & P&L/tax (+10%) raises explainable confidence by exact matching points (50 -> 72%)
+  const riverdaleWithProof = evaluateBovValuation(
+    {
+      ...riverdaleBusinessOnlyInput,
+      monthlyWaterCcf: 120,
+      taxReturnGrossAnnual: 230_000,
+    },
+    riverdaleEnrichment
+  );
+  assert.equal(riverdaleWithProof.explainableConfidence.scorePct, 72);
+
+  // Buyer Underwriting mode requires user-entered asking price (never invents $750k)
+  const buyerModeMissingAsk = evaluateBovValuation(
+    {
+      ...riverdaleBusinessOnlyInput,
+      underwritingMode: 'buyer_underwriting',
+      buyerAskingPrice: undefined,
+    },
+    riverdaleEnrichment
+  );
+  assert.equal(buyerModeMissingAsk.valuationReady, false);
+  assert.ok(buyerModeMissingAsk.readiness.missingFields.includes('buyerAskingPrice'));
+
+  // Partial live coverage (6 of 13) triggers explicit coverage notice
+  assert.equal(res.canonicalMarket.liveProvidersCount, 6);
+  assert.equal(res.canonicalMarket.totalProvidersChecked, 13);
+  assert.ok(res.canonicalMarket.sourceCoverageNote?.includes('6 of 13'));
+  // Side-by-side comparison always populated for both structures
+  assert.ok(res.sideBySideComparison !== null);
+  assert.ok(
+    res.sideBySideComparison.businessAndBuilding.appraisalCaveat.includes('MAI') &&
+      res.sideBySideComparison.businessAndBuilding.appraisalCaveat.includes('Phase I')
+  );
+  // Fixes impact is defensibly capped
+  assert.ok(res.totalEquityUplift <= res.fixImpactCapMaxUsd);
+
+  // Business+Building Clean Exit ($1M min, no seller financing): separates Business Bucket & Building Bucket, no rent double-count!
+  const riverdaleWithBuildingBeforeRent = evaluateBovValuation(
+    {
+      ...riverdaleBusinessOnlyInput,
+      underwritingMode: 'business_and_building_clean_exit',
+      dealStructure: 'business_and_real_estate',
+      sdeRentBasis: 'before_rent',
+      sellerReportedSde: 136_600, // $76.6k + $60k rent before occupancy
+      marketRentAnnual: 60_000,
+      realEstateNoiAnnual: 54_000,
+      realEstateCapRatePct: 8.5,
+      sellerMinimumPrice: 1_000_000,
+      noSellerFinancing: true,
+    },
+    riverdaleEnrichment
+  );
+  assert.equal(riverdaleWithBuildingBeforeRent.underwritingMode, 'business_and_building_clean_exit');
+  assert.equal(riverdaleWithBuildingBeforeRent.sdeBreakdown.imputedMarketRentDeduction, 60_000);
+  assert.equal(riverdaleWithBuildingBeforeRent.sdeBreakdown.normalizedSde, 76_600);
+  assert.equal(riverdaleWithBuildingBeforeRent.realEstateValue, 635_000);
+  assert.ok(
+    riverdaleWithBuildingBeforeRent.businessValueTarget <
+      136_600 * riverdaleWithBuildingBeforeRent.impliedMultiple
+  );
+
+  // Canonical parity across Briefing, LOI, SBA Brief, PDF, Excel, CSV, and Shared Snapshot
+  const cm = res.canonicalMarket;
+  const briefing = translateCleanbiResult({
+    address: riverdaleBusinessOnlyInput.locationQuery,
+    score: cm.cleanbiScore,
+    grade: cm.cleanbiGrade,
+    renterDensityPercent: res.renterDensityPercent,
+    medianHouseholdIncome: res.medianHouseholdIncome,
+    competitorsWithin1_5Miles: cm.competitorsWithin1_5Miles ?? 0,
+    canonicalMultipleBandLabel: cm.multipleBandLabel,
+    impliedMultiple: cm.impliedMultiple,
+    liveProvidersCount: cm.liveProvidersCount,
+    totalProvidersChecked: cm.totalProvidersChecked,
+    dataTimestampIso: cm.dataTimestampIso,
+    sourceCoverageNote: cm.sourceCoverageNote,
+    isExample: res.isExample,
+  });
+  assert.ok(briefing.plainEnglishVerdict.includes(cm.multipleBandLabel));
+  assert.ok(briefing.plainEnglishVerdict.includes(`Grade ${cm.cleanbiGrade}`));
+  assert.ok(briefing.plainEnglishVerdict.includes(`${cm.competitorsWithin1_5Miles} rivals`));
+
+  const dossier = evaluateConsultantDossier(riverdaleBusinessOnlyInput, res);
+  const loiText = buildDealPopulatedLoiText(riverdaleBusinessOnlyInput, res, dossier);
+  const sbaBrief = buildSbaBankPackageBriefText(riverdaleBusinessOnlyInput, res, dossier);
+  assert.ok(loiText.includes(`CLEANBI™ ${cm.cleanbiGrade} (${cm.cleanbiScore}/100)`));
+  assert.ok(loiText.includes(`${cm.competitorsWithin1_5Miles} rivals within 1.5 mi`));
+  assert.ok(loiText.includes(cm.multipleBandLabel));
+  assert.ok(loiText.includes('50%') && loiText.includes('Medium'));
+  assert.ok(loiText.includes('Not provided — verification owed'));
+  assert.ok(sbaBrief.includes(`Grade ${cm.cleanbiGrade} (${cm.cleanbiScore}/100)`));
+  assert.ok(sbaBrief.includes('6 of 13 sources live'));
+
+  const pdfBytes = generateBovDossierPdfBytes(riverdaleBusinessOnlyInput, res, riverdaleEnrichment, undefined, dossier);
+  const pdfText = new TextDecoder('latin1')
+    .decode(pdfBytes)
+    .replace(/\\\(/g, '(')
+    .replace(/\\\)/g, ')');
+  assert.ok(pdfText.includes(`CANONICAL CLEANBI ${cm.cleanbiGrade} (${cm.cleanbiScore}/100)`));
+  assert.ok(pdfText.includes(`${cm.competitorsWithin1_5Miles} RIVALS WITHIN 1.5 MI`));
+  assert.ok(pdfText.includes(cm.multipleBandLabel.replace(/[–—]/g, '-')));
+  assert.ok(pdfText.includes('MODE: BUSINESS-ONLY'));
+  assert.ok(pdfText.includes('50%') && pdfText.includes('Medium'));
+  assert.ok(pdfText.includes('1. WHAT WE USED'));
+  assert.ok(pdfText.includes('2. WHAT WOULD MAKE THIS STRONGER'));
+  assert.ok(!pdfText.includes('429,996'));
+  assert.ok(!pdfText.includes('123,552'));
+  assert.ok(!pdfText.includes('750,000'));
+
+  const csv = buildBovCsvContent(riverdaleBusinessOnlyInput, res, riverdaleEnrichment);
+  assert.ok(csv.includes(`CLEANBI ${cm.cleanbiGrade} (${cm.cleanbiScore}/100)`));
+  assert.ok(csv.includes(`${cm.competitorsWithin1_5Miles} rivals (1.5 mi)`));
+  assert.ok(csv.includes(cm.multipleBandLabel));
+  assert.ok(csv.includes('Underwriting Mode'));
+  assert.ok(csv.includes('What We Used'));
+  assert.ok(csv.includes('What Would Make This Stronger'));
+
+  const wb = buildBovExcelWorkbook(riverdaleBusinessOnlyInput, res, riverdaleEnrichment, null, dossier);
+  const summarySheet = wb.getWorksheet('Executive BOV Summary');
+  assert.ok(summarySheet);
+  const sheetDump: string[] = [];
+  summarySheet.eachRow((row) => {
+    sheetDump.push(String(row.values));
+  });
+  const sheetText = sheetDump.join('\n');
+  assert.ok(sheetText.includes(`CLEANBI™ ${cm.cleanbiGrade} (${cm.cleanbiScore}/100)`));
+  assert.ok(sheetText.includes(`${cm.competitorsWithin1_5Miles} rivals (1.5 mi)`));
+  assert.ok(sheetText.includes(cm.multipleBandLabel));
+  assert.ok(sheetText.includes('50%') && sheetText.includes('Medium'));
+  assert.ok(sheetText.includes('WHAT WOULD MAKE THIS STRONGER') || sheetText.includes('What Would Make This Stronger'));
+
+  const sharedPayload = buildSharedBovFirestorePayload(
+    'bov_0123456789abcdef0123456789abcdef0123',
+    riverdaleBusinessOnlyInput,
+    res
+  );
+  assert.equal(sharedPayload.cleanbiGrade, cm.cleanbiGrade);
+  assert.equal(sharedPayload.cleanbiScore, cm.cleanbiScore);
+  assert.ok(String(sharedPayload.worthRightNowSummary).includes(cm.multipleBandLabel));
+  assert.ok(!String(sharedPayload.locationLabel).includes('[EXAMPLE]'));
+
+  // And verify EXAMPLE store stamps [EXAMPLE] across PDF, CSV, Excel, LOI, and Shared Snapshot
+  const dallasExample = evaluateBovValuation(DEFAULT_BOV_VALUATION_INPUT);
+  const dallasDossier = evaluateConsultantDossier(DEFAULT_BOV_VALUATION_INPUT, dallasExample);
+  assert.ok(
+    buildDealPopulatedLoiText(DEFAULT_BOV_VALUATION_INPUT, dallasExample, dallasDossier).includes(
+      'EXAMPLE STORE'
+    )
+  );
+  assert.ok(buildBovCsvContent(DEFAULT_BOV_VALUATION_INPUT, dallasExample).includes('EXAMPLE'));
+  const dallasPdf = new TextDecoder('latin1').decode(
+    generateBovDossierPdfBytes(DEFAULT_BOV_VALUATION_INPUT, dallasExample)
+  );
+  assert.ok(dallasPdf.includes('EXAMPLE STORE'));
+  const dallasShared = buildSharedBovFirestorePayload(
+    'bov_0123456789abcdef0123456789abcdef0123',
+    DEFAULT_BOV_VALUATION_INPUT,
+    dallasExample
+  );
+  assert.ok(String(dallasShared.locationLabel).startsWith('[EXAMPLE]'));
+});
+
+
 
 

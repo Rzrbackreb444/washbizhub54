@@ -1,9 +1,3 @@
-export const MUSE_WALKTHROUGH_URL =
-  'https://muse.ai/s/laundromat-buyer-tool-nick-kremers-bxd6sufxixvxugh/uAS7GPZuJ8qp-NuZHy0nGNuDs7mnPK3vhzXjgrStxAg';
-
-export const MUSE_WALKTHROUGH_PREVIEW_IMAGE =
-  'https://muse.ai/s/laundromat-buyer-tool-nick-kremers-bxd6sufxixvxugh/preview-image?share_key=uAS7GPZuJ8qp-NuZHy0nGNuDs7mnPK3vhzXjgrStxAg';
-
 export const GSE_CRM_INTAKE_URL =
   'https://grandstageexitscrm.com/intake.html?b=Nick%20Kremers';
 

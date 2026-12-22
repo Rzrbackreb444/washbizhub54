@@ -150,25 +150,44 @@ function drawHeaderFooter(
   pageNum: number,
   totalPages: number,
   dateStr: string,
-  location: string
+  location: string,
+  isExample = false,
+  modeLabel = 'Business-Only (SDE After Market Rent)',
+  confidencePct?: number
 ) {
   p.rect(0, 728, 612, 64, NAVY);
   p.rect(0, 725, 612, 3, GOLD);
   p.text(36, 766, 'GRAND STAGE EXITS  x  WASHBIZHUB', { font: 'F2', size: 12, rgb: GOLD });
-  p.text(36, 748, 'CONFIDENTIAL BOV & 90 / 180 / 365-DAY EXIT COUNTDOWN PLAYBOOK', {
+  p.text(
+    36,
+    748,
+    isExample
+      ? 'EXAMPLE STORE (SAMPLE DATA) - BOV & 90 / 180 / 365-DAY EXIT PLAYBOOK'
+      : 'CONFIDENTIAL BOV & 90 / 180 / 365-DAY EXIT COUNTDOWN PLAYBOOK',
+    {
+      font: 'F2',
+      size: 8.5,
+      rgb: isExample ? GOLD : WHITE,
+    }
+  );
+  p.text(36, 735, `MODE: ${modeLabel.toUpperCase()}`, {
     font: 'F2',
-    size: 8.5,
-    rgb: WHITE,
+    size: 7.4,
+    rgb: [0.65, 0.9, 0.88],
   });
   p.text(448, 766, `Issued: ${dateStr}`, { font: 'F1', size: 8, rgb: [0.82, 0.86, 0.92] });
   p.text(448, 750, `Page ${pageNum} of ${totalPages}`, { font: 'F2', size: 8, rgb: GOLD });
+  if (typeof confidencePct === 'number') {
+    p.text(448, 735, `Confidence: ${confidencePct}%`, { font: 'F2', size: 7.6, rgb: WHITE });
+  }
 
   p.rect(0, 703, 612, 22, BG_SOFT);
   p.line(0, 703, 612, 703, BORDER_LIGHT, 0.6);
-  p.text(36, 711, `Subject Store / Market: ${location.slice(0, 78)}`, {
+  const locPrefix = isExample ? '[EXAMPLE] ' : '';
+  p.text(36, 711, `Subject Store / Market: ${`${locPrefix}${location}`.slice(0, 78)}`, {
     font: 'F2',
     size: 8,
-    rgb: NAVY,
+    rgb: isExample ? ROSE : NAVY,
   });
 
   p.line(36, 46, 576, 46, BORDER_LIGHT, 0.6);
@@ -194,54 +213,121 @@ function buildBovPage1(
   totalPages = 3
 ): string {
   const p = new PdfCanvas();
-  drawHeaderFooter(p, 1, totalPages, dateStr, result.locationLabel);
+  drawHeaderFooter(
+    p,
+    1,
+    totalPages,
+    dateStr,
+    result.locationLabel,
+    result.isExample,
+    result.underwritingModeLabel,
+    result.explainableConfidence.scorePct
+  );
 
   // Side-by-Side Valuation Cards
+  const isCleanExit = result.underwritingMode === 'business_and_building_clean_exit';
   p.rect(36, 586, 262, 106, WHITE, BORDER_LIGHT, 0.9);
   p.rect(36, 672, 262, 20, NAVY);
-  p.text(46, 679, 'DEFENSIBLE AS-IS BOV RANGE', { font: 'F2', size: 8, rgb: GOLD });
-  p.text(46, 648, fmtUsd(result.asIsTarget), { font: 'F2', size: 20, rgb: NAVY });
+  p.text(
+    46,
+    679,
+    isCleanExit ? '1. BUSINESS BUCKET (OPERATING SDE)' : 'DEFENSIBLE AS-IS BOV RANGE',
+    { font: 'F2', size: 7.8, rgb: GOLD }
+  );
+  p.text(
+    46,
+    648,
+    fmtUsd(isCleanExit ? result.businessValueTarget : result.asIsTarget),
+    { font: 'F2', size: 20, rgb: NAVY }
+  );
   p.text(
     46,
     633,
-    `Formula: (${fmtUsd(result.equationAudit.recastSde)} x ${result.impliedMultiple.toFixed(2)}x) - ${fmtUsd(result.retoolCapexDeduction)}${result.realEstateValue > 0 ? ` + ${fmtUsd(result.realEstateValue)} RE` : ''}`,
+    isCleanExit
+      ? `Band ${result.canonicalMarket.multipleBandLabel} (${result.impliedMultiple.toFixed(2)}x SDE) | After market rent`
+      : `Formula: (${fmtUsd(result.equationAudit.recastSde)} x ${result.impliedMultiple.toFixed(2)}x) - ${fmtUsd(result.retoolCapexDeduction)}`,
     { font: 'F1', size: 6.9, rgb: SLATE_MUTED }
   );
   p.line(46, 624, 288, 624, BORDER_LIGHT, 0.5);
-  p.text(46, 609, `Conservative Low:  ${fmtUsd(result.asIsLow)}`, { font: 'F2', size: 8.2, rgb: SLATE_DARK });
-  p.text(46, 594, `Optimistic High:   ${fmtUsd(result.asIsHigh)} (+/-${result.confidenceSpreadPct}%)`, {
-    font: 'F2',
-    size: 8.2,
-    rgb: SLATE_DARK,
-  });
+  p.text(
+    46,
+    609,
+    `Range Low:  ${fmtUsd(isCleanExit ? result.businessValueLow : result.asIsLow)}`,
+    { font: 'F2', size: 8.2, rgb: SLATE_DARK }
+  );
+  p.text(
+    46,
+    594,
+    `Range High: ${fmtUsd(isCleanExit ? result.businessValueHigh : result.asIsHigh)} (${result.canonicalMarket.multipleBandLabel})`,
+    {
+      font: 'F2',
+      size: 8.2,
+      rgb: SLATE_DARK,
+    }
+  );
 
   p.rect(314, 586, 262, 106, BG_SOFT, GOLD, 1.1);
   p.rect(314, 672, 262, 20, NAVY_MID);
-  p.text(324, 679, 'EXIT-OPTIMIZED VALUE (AFTER PLAYBOOK)', {
-    font: 'F2',
-    size: 7.8,
-    rgb: WHITE,
-  });
-  p.text(324, 648, fmtUsd(result.exitOptimizedTarget), { font: 'F2', size: 20, rgb: EMERALD });
   p.text(
     324,
-    633,
-    `+${fmtUsd(result.totalEquityUplift)} Estimated Pre-Listing Equity Lift`,
-    { font: 'F2', size: 7.8, rgb: TEAL }
+    679,
+    isCleanExit ? '2. BUILDING BUCKET & CLEAN EXIT TOTAL' : 'EXIT-OPTIMIZED VALUE (AFTER PLAYBOOK)',
+    {
+      font: 'F2',
+      size: 7.6,
+      rgb: WHITE,
+    }
   );
-  p.line(324, 624, 566, 624, BORDER_LIGHT, 0.5);
-  p.text(
-    324,
-    609,
-    `Optimized Multiple: ${result.exitOptimizedMultiple.toFixed(2)}x vs. ${result.impliedMultiple.toFixed(2)}x As-Is`,
-    { font: 'F2', size: 8.1, rgb: SLATE_DARK }
-  );
-  p.text(
-    324,
-    594,
-    `Optimized Ceiling:  ${fmtUsd(result.exitOptimizedHigh)}`,
-    { font: 'F1', size: 8.1, rgb: SLATE_DARK }
-  );
+  if (isCleanExit) {
+    p.text(
+      324,
+      648,
+      result.realEstateValue > 0 ? fmtUsd(result.realEstateValue) : 'Not provided',
+      { font: 'F2', size: result.realEstateValue > 0 ? 19 : 14, rgb: EMERALD }
+    );
+    p.text(
+      324,
+      633,
+      `Combined Target: ${fmtUsd(result.asIsTarget)} (No rent double-count)`,
+      { font: 'F2', size: 7.6, rgb: TEAL }
+    );
+    p.line(324, 624, 566, 624, BORDER_LIGHT, 0.5);
+    p.text(
+      324,
+      609,
+      `Seller Min: ${result.sellerMinimumPrice ? fmtUsd(result.sellerMinimumPrice) : 'Not provided'}${result.noSellerFinancing ? ' | NO Seller Financing' : ''}`,
+      { font: 'F2', size: 7.7, rgb: SLATE_DARK }
+    );
+    p.text(
+      324,
+      594,
+      'Building requires independent MAI appraisal & Phase I ESA',
+      { font: 'F1', size: 7.2, rgb: SLATE_MUTED }
+    );
+  } else {
+    p.text(324, 648, fmtUsd(result.exitOptimizedTarget), { font: 'F2', size: 20, rgb: EMERALD });
+    p.text(
+      324,
+      633,
+      `+${fmtUsd(result.totalEquityUplift)} Estimated Pre-Listing Equity Lift`,
+      { font: 'F2', size: 7.8, rgb: TEAL }
+    );
+    p.line(324, 624, 566, 624, BORDER_LIGHT, 0.5);
+    p.text(
+      324,
+      609,
+      `Optimized Multiple: ${result.exitOptimizedMultiple.toFixed(2)}x vs. ${result.impliedMultiple.toFixed(2)}x As-Is`,
+      { font: 'F2', size: 8.1, rgb: SLATE_DARK }
+    );
+    p.text(
+      324,
+      594,
+      result.buyerAskingPrice
+        ? `Buyer Asking Entered: ${fmtUsd(result.buyerAskingPrice)}`
+        : `Optimized Ceiling:  ${fmtUsd(result.exitOptimizedHigh)}`,
+      { font: 'F1', size: 8.1, rgb: SLATE_DARK }
+    );
+  }
 
   // Recast SDE Breakdown Table
   p.rect(36, 408, 540, 166, WHITE, BORDER_LIGHT, 0.8);
@@ -278,12 +364,14 @@ function buildBovPage1(
     [
       'Underwritable Recast SDE',
       fmtUsd(result.sdeBreakdown.normalizedSde),
-      `${result.sdeBreakdown.normalizedSdeMarginPct}% recast margin | Rent ${result.rentToRevenuePct}% | Util ${result.utilityToRevenuePct}%`,
+      `${result.sdeBreakdown.normalizedSdeMarginPct}% recast margin | Rent ${result.rentToRevenuePct}% | Util ${input.annualUtilities > 0 ? `${result.utilityToRevenuePct}%` : 'Not provided'}`,
     ],
     [
       '24-Month Equipment CapEx Haircut',
-      result.retoolCapexDeduction > 0 ? `-${fmtUsd(result.retoolCapexDeduction)}` : '$0 (Modern Fleet)',
-      `~${result.fleetRemainingLifePct}% est. fleet life | ${Math.round(input.highSpeed200GMixPct)}% 200G+ mix`,
+      result.retoolCapexDeduction > 0 ? `-${fmtUsd(result.retoolCapexDeduction)}` : result.estimatedMachineCount > 0 ? '$0 (Modern Fleet)' : '$0 (Machine Audit Not Provided)',
+      result.estimatedMachineCount > 0
+        ? `~${result.fleetRemainingLifePct}% est. fleet life | ${result.estimatedMachineCount} machines`
+        : 'Machine count & age Not provided — verify on-site',
     ],
   ];
 
@@ -347,61 +435,61 @@ function buildBovPage1(
   // Market source triangulation, Aerial / Street View Recon & Telemetry Summary (Bottom of Page 1)
   p.rect(36, 62, 540, 178, BG_SOFT, BORDER_LIGHT, 0.8);
   p.rect(36, 220, 540, 20, NAVY);
+  const cm = result.canonicalMarket;
+  const canonicalRivalsText =
+    cm.competitorsWithin1_5Miles !== null
+      ? `${cm.competitorsWithin1_5Miles} rivals within 1.5 mi`
+      : 'Rivals pending scan';
+  const canonicalSourcesText =
+    cm.totalProvidersChecked > 0
+      ? `${cm.liveProvidersCount}/${cm.totalProvidersChecked} LIVE`
+      : 'BASELINE MODEL';
   p.text(
     46,
     227,
-    enrichment
-      ? `${enrichment.totalProvidersChecked}-SOURCE MARKET TRIANGULATION & AERIAL / STREET VIEW RECON (${enrichment.liveProvidersCount}/${enrichment.totalProvidersChecked} LIVE)`
-      : 'CLEANBI MARKET & VISUAL RECONNAISSANCE SUMMARY',
-    { font: 'F2', size: 7.8, rgb: GOLD }
+    `CANONICAL CLEANBI ${cm.cleanbiGrade} (${cm.cleanbiScore}/100) | ${canonicalRivalsText.toUpperCase()} | BAND ${cm.multipleBandLabel} (${canonicalSourcesText})`,
+    { font: 'F2', size: 7.5, rgb: GOLD }
   );
 
-  const reconLines: Array<[string, string]> = enrichment
-    ? [
-        [
-          'Demand & HUD Pricing Power',
-          `Score ${enrichment.signals.catchment.indexScore}/100 | ${enrichment.signals.catchment.renterPct}% Renters | Median Inc ${fmtUsd(enrichment.signals.catchment.medianHouseholdIncome)} | 1-mi Pop ${enrichment.signals.catchment.population1Mile !== null ? enrichment.signals.catchment.population1Mile.toLocaleString('en-US') : 'N/A'} (${enrichment.signals.catchment.demographicsVintage}) | HUD 2BR FMR ${enrichment.signals.catchment.hudTwoBrFmr ? fmtUsd(enrichment.signals.catchment.hudTwoBrFmr) : 'Benchmarked'} | Walk ${enrichment.signals.catchment.walkScore ?? 'N/A'}`,
-        ],
-        [
-          'Competitive Moat & Ingress',
-          `Score ${enrichment.signals.rivalPressure.indexScore}/100 | ${enrichment.signals.rivalPressure.competitorsWithin1Mile === null ? 'Competitors not scanned' : `${enrichment.signals.rivalPressure.competitorsWithin1Mile}/${enrichment.signals.rivalPressure.competitorsWithin3Miles}/${enrichment.signals.rivalPressure.competitorsWithin5Miles}${enrichment.signals.rivalPressure.competitorCountsCapped ? '+' : ''} rivals (1/3/5 mi)`} | Avg ${enrichment.signals.rivalPressure.avgRivalRating ?? 'N/A'}* | Nearest ${enrichment.signals.rivalPressure.nearestTopRivalName ?? 'N/A'}${enrichment.signals.rivalPressure.nearestTopRivalDriveMinutes !== null ? ` (${enrichment.signals.rivalPressure.nearestTopRivalDriveMinutes} min drive)` : ''}`,
-        ],
-        [
-          'Aerial, Street View & Traffic',
-          `${enrichment.signals.rivalPressure.aerialLive ? 'Aerial 3D / Satellite verified' : 'Standard satellite coverage'} | ${enrichment.signals.rivalPressure.streetViewLive ? 'Street View storefront visibility verified' : 'Street View ready via Google Maps'} | ${
-            enrichment.signals.catchment.trafficLive
-              ? enrichment.signals.catchment.trafficAadtWithin500Ft
-                ? `FHWA traffic ${enrichment.signals.catchment.trafficAadtWithin500Ft.toLocaleString('en-US')}/day within 500 ft`
-                : `No FHWA-counted road within 500 ft${enrichment.signals.catchment.trafficAadtWithinQuarterMile ? ` (${enrichment.signals.catchment.trafficAadtWithinQuarterMile.toLocaleString('en-US')}/day within 1/4 mi)` : ''}`
-              : 'Traffic count pending site visit'
-          }`,
-        ],
-        [
-          'Utility & Roof Solar Audit',
-          `Score ${enrichment.signals.utilitySolar.indexScore}/100 | NREL/EIA ${enrichment.signals.utilitySolar.electricCentsPerKwh.toFixed(1)}c/kWh (${enrichment.signals.utilitySolar.tariffTier}) | Solar ${enrichment.signals.utilitySolar.solarPotentialKw ? `${enrichment.signals.utilitySolar.solarPotentialKw} kW (~${fmtUsd(enrichment.signals.utilitySolar.solarOffsetAnnualUsd ?? 0)}/yr)` : 'Pending roof coverage'}`,
-        ],
-        [
-          'Building, Flood Zone & Rent Comps',
-          `Score ${enrichment.signals.buildingLease.indexScore}/100 | ${enrichment.signals.buildingLease.buildingSqFt ? `~${enrichment.signals.buildingLease.buildingSqFt.toLocaleString()} sq ft` : 'Sq ft benchmarked'} | FEMA ${enrichment.signals.buildingLease.floodZone ? `Zone ${enrichment.signals.buildingLease.floodZone}${enrichment.signals.buildingLease.inSpecialFloodHazardArea ? ' (SFHA: flood insurance required)' : ''}` : 'flood zone not checked'} | Local NNN ~$${enrichment.signals.buildingLease.benchmarkRentPerSqFtAnnual}/sf${enrichment.signals.buildingLease.perplexityRentRange ? ` (${enrichment.signals.buildingLease.perplexityRentRange})` : ''}`,
-        ],
-      ]
-    : [
-        [
-          'CLEANBI Corridor Rating',
-          `Grade ${result.cleanbiGrade} (${result.cleanbiScore}/100) | ${result.renterDensityPercent}% Renter Density | Median Income ${fmtUsd(result.medianHouseholdIncome)}`,
-        ],
-        [
-          'Utility & Lease Guardrails',
-          `${result.utilityBenchmarkTier} | Rent ${result.rentToRevenuePct}% of gross | Utilities ${result.utilityToRevenuePct}% of gross`,
-        ],
-      ];
+  const conf = result.explainableConfidence;
+  const waterLine = result.waterPhysicsAudit
+    ? `Verified ${result.waterPhysicsAudit.verifiedTurnsPerDay} TPD | Implied ${fmtUsd(result.waterPhysicsAudit.impliedAnnualGrossUsd)}/yr (${result.waterPhysicsAudit.variancePct >= 0 ? '+' : ''}${result.waterPhysicsAudit.variancePct}%)`
+    : result.waterAuditStatusLabel;
 
-  reconLines.forEach(([label, val], idx) => {
-    const y = 200 - idx * 27;
-    p.text(46, y, label, { font: 'F2', size: 7.7, rgb: NAVY });
-    const wrapped = wrapText(val, 92);
+  const reconLines: Array<[string, string]> = [
+    [
+      `Explainable Confidence: ${conf.scorePct}% (${conf.tierLabel})`,
+      conf.plainEnglishSummary,
+    ],
+    [
+      'Water-Bill Physics Audit',
+      waterLine,
+    ],
+    ...(enrichment
+      ? ([
+          [
+            'Demand, Rivals & Source Coverage',
+            `CLEANBI ${cm.cleanbiGrade} (${cm.cleanbiScore}/100) | ${canonicalRivalsText} | ${enrichment.signals.catchment.renterPct}% Renters | Median Inc ${fmtUsd(enrichment.signals.catchment.medianHouseholdIncome)} | Data ${cm.dataTimestampIso.slice(0, 10)}${cm.sourceDisagreementNote ? ` | SPREAD FLAG: ${cm.sourceDisagreementNote}` : ''}`,
+          ],
+          [
+            'Utility, Solar & Building Footprint',
+            `NREL/EIA ${enrichment.signals.utilitySolar.electricCentsPerKwh.toFixed(1)}c/kWh | ${enrichment.signals.buildingLease.buildingSqFt ? `~${enrichment.signals.buildingLease.buildingSqFt.toLocaleString()} sq ft` : 'Sq ft Not provided'} | FEMA ${enrichment.signals.buildingLease.floodZone ? `Zone ${enrichment.signals.buildingLease.floodZone}` : 'Not checked'}`,
+          ],
+        ] as Array<[string, string]>)
+      : ([
+          [
+            'Canonical CLEANBI & Market Provenance',
+            `Grade ${cm.cleanbiGrade} (${cm.cleanbiScore}/100) | ${canonicalRivalsText} | Multiple Band ${cm.multipleBandLabel} | ${result.renterDensityPercent}% Renters | Median Inc ${fmtUsd(result.medianHouseholdIncome)} | Data ${cm.dataTimestampIso.slice(0, 10)}${cm.sourceDisagreementNote ? ` | SPREAD FLAG: ${cm.sourceDisagreementNote}` : ''}`,
+          ],
+        ] as Array<[string, string]>)),
+  ];
+
+  reconLines.slice(0, 5).forEach(([label, val], idx) => {
+    const y = 202 - idx * 31;
+    p.text(46, y, label, { font: 'F2', size: 7.6, rgb: NAVY });
+    const wrapped = wrapText(val, 96);
     wrapped.slice(0, 2).forEach((line, lIdx) => {
-      p.text(46, y - 10 - lIdx * 9, line, { font: 'F1', size: 7.1, rgb: SLATE_DARK });
+      p.text(46, y - 9.5 - lIdx * 9, line, { font: 'F1', size: 7.0, rgb: SLATE_DARK });
     });
   });
 
@@ -415,7 +503,16 @@ function buildBovPage2(
   totalPages = 3
 ): string {
   const p = new PdfCanvas();
-  drawHeaderFooter(p, 2, totalPages, dateStr, result.locationLabel);
+  drawHeaderFooter(
+    p,
+    2,
+    totalPages,
+    dateStr,
+    result.locationLabel,
+    result.isExample,
+    result.underwritingModeLabel,
+    result.explainableConfidence.scorePct
+  );
 
   // Section 1: Line-by-Line BOV Math Audit Table
   p.rect(36, 404, 540, 288, WHITE, BORDER_LIGHT, 0.8);
@@ -484,8 +581,8 @@ function buildBovPage2(
     p.text(
       432,
       cardTop - 15,
-      `+${fmtUsd(lever.exitPriceLiftUsd)} at Closing`,
-      { font: 'F2', size: 8.3, rgb: lever.exitPriceLiftUsd > 0 ? EMERALD : SLATE_MUTED }
+      lever.applicable ? `+${fmtUsd(lever.exitPriceLiftUsd)} at Closing` : 'Not provided',
+      { font: 'F2', size: 8.3, rgb: lever.applicable && lever.exitPriceLiftUsd > 0 ? EMERALD : SLATE_MUTED }
     );
     p.text(56, cardTop - 29, lever.subtitle.slice(0, 96), {
       font: 'F1',
@@ -495,8 +592,10 @@ function buildBovPage2(
     p.text(
       56,
       cardTop - 44,
-      `Annual SDE Lift: +${fmtUsd(lever.annualSdeLiftUsd)}/yr   |   Est. Cost: ${fmtUsd(lever.estimatedCostUsd)}   |   ${lever.metricsNote.slice(0, 52)}`,
-      { font: 'F2', size: 7.1, rgb: TEAL }
+      lever.applicable
+        ? `Annual SDE Lift: +${fmtUsd(lever.annualSdeLiftUsd)}/yr   |   Est. Cost: ${fmtUsd(lever.estimatedCostUsd)}   |   ${lever.metricsNote.slice(0, 52)}`
+        : lever.metricsNote.slice(0, 96),
+      { font: 'F2', size: 7.1, rgb: lever.applicable ? TEAL : SLATE_MUTED }
     );
   });
 
@@ -509,27 +608,36 @@ function buildBovPage2(
     { font: 'F2', size: 7.9, rgb: GOLD }
   );
 
-  // Key Red-Flag Watchlist Summary (Bottom of Page 2)
-  p.rect(36, 60, 540, 80, BG_SOFT, BORDER_LIGHT, 0.7);
-  p.text(46, 126, 'STORE-SPECIFIC RED FLAGS IDENTIFIED FOR PRE-LISTING REMEDIATION', {
-    font: 'F2',
-    size: 7.8,
-    rgb: NAVY,
+  // Bottom of Page 2: Two Mandatory Evidence Lists (1. What We Used & 2. What Would Make This Stronger)
+  const conf = result.explainableConfidence;
+  p.rect(36, 56, 264, 90, BG_SOFT, BORDER_LIGHT, 0.7);
+  p.rect(36, 130, 264, 16, NAVY);
+  p.text(44, 135, '1. WHAT WE USED (EXACT INPUTS & DATE)', { font: 'F2', size: 7.0, rgb: GOLD });
+  conf.whatWeUsed.slice(0, 5).forEach((item, idx) => {
+    const y = 119 - idx * 12.2;
+    p.text(44, y, `${item.label}: ${item.value} (${item.date})`.slice(0, 48), {
+      font: 'F1',
+      size: 6.5,
+      rgb: SLATE_DARK,
+    });
   });
-  if (result.alerts.length === 0) {
-    p.text(
-      46,
-      102,
-      'Zero critical underwriting red flags detected. Store is ready for confidential NDA marketing to vetted SBA buyers.',
-      { font: 'F2', size: 8.1, rgb: EMERALD }
-    );
+
+  p.rect(312, 56, 264, 90, [0.99, 0.96, 0.94], ROSE, 0.7);
+  p.rect(312, 130, 264, 16, ROSE);
+  p.text(320, 135, '2. WHAT WOULD MAKE THIS STRONGER (+% CONF.)', { font: 'F2', size: 6.9, rgb: WHITE });
+  if (conf.whatWouldMakeThisStronger.length === 0) {
+    p.text(320, 114, 'All optional verification boxes provided (100% confidence).', {
+      font: 'F2',
+      size: 7.2,
+      rgb: EMERALD,
+    });
   } else {
-    result.alerts.slice(0, 3).forEach((alert, idx) => {
-      const y = 109 - idx * 17;
-      p.text(46, y, `[${alert.severity.toUpperCase()}] ${alert.title.slice(0, 74)}`, {
+    conf.whatWouldMakeThisStronger.slice(0, 5).forEach((item, idx) => {
+      const y = 119 - idx * 12.2;
+      p.text(320, y, `[+${item.impactPct}%] ${item.label}`.slice(0, 48), {
         font: 'F2',
-        size: 7.5,
-        rgb: alert.severity === 'danger' ? ROSE : GOLD,
+        size: 6.6,
+        rgb: SLATE_DARK,
       });
     });
   }
@@ -545,7 +653,16 @@ function buildBovPage3(
   totalPages = 3
 ): string {
   const p = new PdfCanvas();
-  drawHeaderFooter(p, 3, totalPages, dateStr, result.locationLabel);
+  drawHeaderFooter(
+    p,
+    3,
+    totalPages,
+    dateStr,
+    result.locationLabel,
+    result.isExample,
+    result.underwritingModeLabel,
+    result.explainableConfidence.scorePct
+  );
 
   const d30 = addDaysLabel(baseDate, 30);
   const d60 = addDaysLabel(baseDate, 60);
@@ -554,28 +671,31 @@ function buildBovPage3(
   const d270 = addDaysLabel(baseDate, 270);
   const d365 = addDaysLabel(baseDate, 365);
 
+  const leaseConfirmed = Boolean(input.leaseTermConfirmed) || result.isExample;
   const needsLease =
     input.dealStructure === 'business_only' &&
+    leaseConfirmed &&
     (input.leaseTermBand === 'under_7' || input.leaseTermBand === '7_10');
-  const needsUtilFix = result.utilityToRevenuePct > 28 || (input.annualUtilities > 0 && result.utilityToRevenuePct < 14);
+  const needsUtilFix = input.annualUtilities > 0 && (result.utilityToRevenuePct > 28 || result.utilityToRevenuePct < 14);
   const needsCardBooks = input.revenueVerification !== 'utility_card_verified';
   const needsRentRelief = input.dealStructure === 'business_only' && result.rentToRevenuePct > 25;
+  const vendLever = result.upsideSimulator.levers[0];
 
   const phases = [
     {
       banner: `PHASE 1: DAYS 1-90 (TARGET COMPLETION: ${d90}) - ELIMINATE DEAL KILLERS & LOCK SBA BANKABILITY`,
       items: [
-        `[By ${d30}] ${needsLease ? 'Negotiate 10+ Year Lease Option Extension with landlord using Grand Stage Exits Assignment Script (eliminates -0.65x non-SBA haircut; lifts buyer reach to ~82%).' : 'Obtain landlord estoppel confirmation & verify clean assignment language for SBA 7(a) closing.'}`,
+        `[By ${d30}] ${needsLease ? 'Negotiate 10+ Year Lease Option Extension with landlord using Grand Stage Exits Assignment Script (eliminates -0.65x non-SBA haircut; lifts buyer reach to ~82%).' : !leaseConfirmed && input.dealStructure === 'business_only' ? 'Verify written remaining lease years, renewal options & NNN terms (Not provided yet) and confirm 10+ yr SBA assignment runway.' : 'Obtain landlord estoppel confirmation & verify clean assignment language for SBA 7(a) closing.'}`,
         `[By ${d60}] ${needsUtilFix ? `Audit water/gas meters & dump valves (current utilities ${result.utilityToRevenuePct}% of gross) and compile 24 months of municipal water bills to prove TPD.` : 'Compile 24 months of municipal water/gas/electric invoices and reconcile gallons-per-turn to reported coin/card deposits.'}`,
-        `[By ${d90}] Clear every out-of-order sign, service dryer igniters/belts, and log serial numbers + maintenance history for all ${result.estimatedMachineCount} machines.`,
+        `[By ${d90}] Clear every out-of-order sign, service dryer igniters/belts, and log serial numbers + maintenance history for ${result.estimatedMachineCount > 0 ? `all ${result.estimatedMachineCount} machines` : 'every washer and dryer on the floor (machine count Not provided)'}.`,
       ],
     },
     {
       banner: `PHASE 2: DAYS 91-180 (TARGET COMPLETION: ${d180}) - EXPAND RECAST SDE & EXIT MULTIPLE`,
       items: [
-        `[By ${addDaysLabel(baseDate, 120)}] Implement HUD-calibrated washer vend lift (+$${result.upsideSimulator.recommendedVendLiftPerTurn.toFixed(2)}/turn on mid/large washers) to capture +${fmtUsd(result.upsideSimulator.levers[0]?.annualSdeLiftUsd ?? 0)}/yr direct SDE.`,
+        `[By ${addDaysLabel(baseDate, 120)}] ${vendLever?.applicable ? `Implement HUD-calibrated washer vend lift (+$${result.upsideSimulator.recommendedVendLiftPerTurn.toFixed(2)}/turn on mid/large washers) to capture +${fmtUsd(vendLever.annualSdeLiftUsd)}/yr direct SDE.` : 'Log current machine mix and vend prices by poundage to evaluate HUD-calibrated washer vend pricing.'}`,
         `[By ${addDaysLabel(baseDate, 150)}] ${needsCardBooks ? 'Deploy Nayax/PayRange hybrid readers on anchor 40-80lb washers so 90+ days of cloud revenue telemetry verify cash flow for SBA lenders.' : 'Export trailing-12-month cloud card telemetry + POS reports showing clean month-over-month revenue stability.'}`,
-        `[By ${d180}] ${needsRentRelief ? 'Scale Wash-Dry-Fold past 115 lbs/shift break-even to dilute occupancy under 25% of gross and remove the 3.10x Doctrine multiple cap.' : `Scale Wash-Dry-Fold above 115 lbs/shift break-even (@ $${result.upsideSimulator.wdfRecommendedPricePerLb.toFixed(2)}/lb) and document attendant SOPs to push owner time below 10 hrs/wk.`}`,
+        `[By ${d180}] ${needsRentRelief ? 'Address high occupancy burden (>25% rent-to-gross) via lease renegotiation or verified revenue growth to remove buyer multiple compression.' : 'Verify Wash-Dry-Fold margin, commercial accounts, and attendant SOPs to push owner time below 10 hrs/wk.'}`,
       ],
     },
     {
@@ -637,7 +757,16 @@ function buildBovPage4ConsultantMemo(
   dateStr: string
 ): string {
   const p = new PdfCanvas();
-  drawHeaderFooter(p, 4, 4, dateStr, result.locationLabel);
+  drawHeaderFooter(
+    p,
+    4,
+    4,
+    dateStr,
+    result.locationLabel,
+    result.isExample,
+    result.underwritingModeLabel,
+    result.explainableConfidence.scorePct
+  );
 
   // Section 1: Offer Ladder & Asking-Price Reality Verdict
   p.rect(36, 560, 540, 132, WHITE, BORDER_LIGHT, 0.9);
@@ -748,7 +877,7 @@ function buildBovPage4ConsultantMemo(
   p.text(
     46,
     374,
-    `Max Revenue Drop Before 1.25x SBA Floor: -${st.maxRevenueDropBefore125xPct}%   |   Before Cash Call (1.00x): -${st.maxRevenueDropBeforeCashCallPct}%   |   Break-Even TPD: ${st.breakEvenTpd} (vs ${st.currentImpliedTpd} TPD)`,
+    `Max Rev Drop Before 1.25x SBA: -${st.maxRevenueDropBefore125xPct}%  |  Before Cash Call (1.00x): -${st.maxRevenueDropBeforeCashCallPct}%  |  Break-Even TPD: ${st.breakEvenTpd !== null && st.currentImpliedTpd !== null ? `${st.breakEvenTpd} (vs ${st.currentImpliedTpd})` : 'Not provided'}`,
     { font: 'F2', size: 7.4, rgb: NAVY }
   );
   const verdictLines = wrapText(st.stressVerdict, 102);
@@ -907,6 +1036,11 @@ export function downloadBovDossierPdf(
   enrichment?: BovEnrichmentResponse | null,
   dossier?: ConsultantDossierResult | null
 ): string {
+  if (!result.valuationReady) {
+    throw new Error(
+      `Enter this store's required numbers before downloading the BOV PDF (${result.readiness.missingFields.join(', ')}).`
+    );
+  }
   const dateStr = new Date().toISOString().slice(0, 10);
   const slug =
     sanitizeAscii(result.locationLabel)

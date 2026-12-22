@@ -65,9 +65,47 @@ import {
   type ComparedStoreRecord,
   type ComparedStoreUpsertInput,
 } from '../utils/comparedStores';
+import {
+  normalizeBovAddressKey,
+  resolveBovUnderwritingMode,
+  type BovCanonicalMarketSnapshot,
+  type BovSdeRentBasis,
+  type BovUnderwritingMode,
+  type BovValuationInput,
+  type BovValuationResult,
+} from '../engines/bov-valuation-engine';
+import type { BovEnrichmentResponse } from '../../shared/schemas/bovEnrichment';
 
 const STORAGE_KEY = 'wbh_active_deal_v1';
 const COMPARED_STORES_SESSION_KEY = 'wbh_compared_stores_v1';
+const CANONICAL_MARKET_SESSION_KEY = 'wbh_canonical_market_v1';
+
+interface CanonicalMarketSessionPayload {
+  market: BovCanonicalMarketSnapshot | null;
+  enrichment: BovEnrichmentResponse | null;
+  bovInput?: BovValuationInput | null;
+  bovResult?: BovValuationResult | null;
+}
+
+function loadSessionCanonicalMarket(): CanonicalMarketSessionPayload {
+  if (typeof window === 'undefined') {
+    return { market: null, enrichment: null, bovInput: null, bovResult: null };
+  }
+  try {
+    const raw = window.sessionStorage.getItem(CANONICAL_MARKET_SESSION_KEY);
+    if (!raw) return { market: null, enrichment: null, bovInput: null, bovResult: null };
+    const parsed = JSON.parse(raw) as Partial<CanonicalMarketSessionPayload>;
+    return {
+      market: parsed.market && typeof parsed.market === 'object' ? parsed.market : null,
+      enrichment:
+        parsed.enrichment && typeof parsed.enrichment === 'object' ? parsed.enrichment : null,
+      bovInput: parsed.bovInput && typeof parsed.bovInput === 'object' ? parsed.bovInput : null,
+      bovResult: parsed.bovResult && typeof parsed.bovResult === 'object' ? parsed.bovResult : null,
+    };
+  } catch {
+    return { market: null, enrichment: null, bovInput: null, bovResult: null };
+  }
+}
 
 function loadSessionComparedStores(): ComparedStoreRecord[] {
   if (typeof window === 'undefined') return [];
@@ -107,6 +145,19 @@ interface PersistedActiveDealState {
   financialsVerified: boolean;
   machineMixVerified: boolean;
   leaseAndTaxConfirmed: boolean;
+  /** Explicit example flag — example stores must be labeled EXAMPLE everywhere */
+  isExample: boolean;
+  exampleLabel: string | null;
+  /** False after changing address until operator enters/confirms numbers for THAT address */
+  financialsConfirmed: boolean;
+  financialsAddressKey: string | null;
+  /** Strict address key binding so Fort Smith 156k gal audit can NEVER leak to another store */
+  waterAuditAddressKey: string | null;
+  underwritingMode: BovUnderwritingMode;
+  sdeRentBasis: BovSdeRentBasis;
+  sellerReportedAnnualSde: number | null;
+  sellerMinimumPrice: number | null;
+  noSellerFinancing: boolean;
 }
 
 function cloneDefaultEquipmentInput(): EquipmentValuationInput {
@@ -117,6 +168,31 @@ function cloneDefaultEquipmentInput(): EquipmentValuationInput {
 }
 
 const FORT_SMITH_DEFAULT_ADDRESS = '3113 Phoenix Ave, Fort Smith, AR 72903';
+const FORT_SMITH_ADDRESS_KEY = normalizeBovAddressKey(FORT_SMITH_DEFAULT_ADDRESS);
+
+function createBlankSimProInputForAddress(
+  address: string,
+  regionalWaterCostPerKGal?: number
+): DealSimulatorProInput {
+  return {
+    ...DEFAULT_DEAL_SIMULATOR_PRO_INPUT,
+    propertyLabel: address.trim(),
+    askingPrice: 0,
+    monthlyGrossRevenue: 0,
+    wdfMonthlyRevenue: 0,
+    monthlyRent: 0,
+    monthlyWaterSewerBill: 0,
+    monthlyGasElectricBill: 0,
+    monthlyPayroll: 0,
+    retoolEnabled: false,
+    retoolAmount: 0,
+    realEstateValue: 0,
+    waterSewerCostPerKGal:
+      regionalWaterCostPerKGal && regionalWaterCostPerKGal > 0
+        ? regionalWaterCostPerKGal
+        : DEFAULT_DEAL_SIMULATOR_PRO_INPUT.waterSewerCostPerKGal,
+  };
+}
 
 function createFortSmithDefaultState(): PersistedActiveDealState {
   const baseSim: DealSimulatorProInput = {
@@ -196,6 +272,16 @@ function createFortSmithDefaultState(): PersistedActiveDealState {
     financialsVerified: true,
     machineMixVerified: true,
     leaseAndTaxConfirmed: true,
+    isExample: true,
+    exampleLabel: 'EXAMPLE — Fort Smith, AR Sample Store',
+    financialsConfirmed: true,
+    financialsAddressKey: FORT_SMITH_ADDRESS_KEY,
+    waterAuditAddressKey: FORT_SMITH_ADDRESS_KEY,
+    underwritingMode: 'buyer_underwriting',
+    sdeRentBasis: 'after_rent',
+    sellerReportedAnnualSde: null,
+    sellerMinimumPrice: null,
+    noSellerFinancing: false,
   };
 }
 
@@ -296,12 +382,56 @@ function loadPersistedState(): PersistedActiveDealState {
         ? parsed.censusDemographics
         : null;
 
-    const waterAudit =
+    const activeAddressKey = normalizeBovAddressKey(
+      syncedLocation?.address || mergedSim.propertyLabel || ''
+    );
+    const isFortSmithExample =
+      activeAddressKey === FORT_SMITH_ADDRESS_KEY ||
+      (parsed.isExample === true && Boolean(parsed.exampleLabel));
+
+    // Prevent stale waterAudit from another address (e.g., Fort Smith 156k gal) from ever leaking onto a real address
+    const rawWaterAudit =
       parsed.waterAudit &&
       typeof parsed.waterAudit === 'object' &&
       typeof parsed.waterAudit.impliedMonthlyRevenue === 'number'
         ? parsed.waterAudit
         : null;
+    const savedWaterKey =
+      typeof parsed.waterAuditAddressKey === 'string' ? parsed.waterAuditAddressKey : null;
+    const waterAudit =
+      rawWaterAudit &&
+      (isFortSmithExample || (savedWaterKey && activeAddressKey && savedWaterKey === activeAddressKey))
+        ? rawWaterAudit
+        : null;
+
+    const savedFinancialsKey =
+      typeof parsed.financialsAddressKey === 'string' ? parsed.financialsAddressKey : null;
+    const financialsConfirmed = isFortSmithExample
+      ? true
+      : typeof parsed.financialsConfirmed === 'boolean'
+        ? parsed.financialsConfirmed &&
+          (!savedFinancialsKey || savedFinancialsKey === activeAddressKey)
+        : Boolean(
+            parsed.financialsVerified &&
+              mergedSim.monthlyGrossRevenue > 0 &&
+              activeAddressKey &&
+              activeAddressKey !== FORT_SMITH_ADDRESS_KEY
+          );
+
+    const validModes: BovUnderwritingMode[] = [
+      'business_only',
+      'business_and_building_clean_exit',
+      'buyer_underwriting',
+    ];
+    const underwritingMode: BovUnderwritingMode =
+      typeof parsed.underwritingMode === 'string' &&
+      validModes.includes(parsed.underwritingMode as BovUnderwritingMode)
+        ? (parsed.underwritingMode as BovUnderwritingMode)
+        : mergedLevers.valueAddChips.includes('real_estate_included')
+          ? 'business_and_building_clean_exit'
+          : isFortSmithExample
+            ? 'buyer_underwriting'
+            : 'business_only';
 
     return {
       syncedLocation,
@@ -316,6 +446,24 @@ function loadPersistedState(): PersistedActiveDealState {
       financialsVerified: Boolean(parsed.financialsVerified),
       machineMixVerified: Boolean(parsed.machineMixVerified),
       leaseAndTaxConfirmed: Boolean(parsed.leaseAndTaxConfirmed),
+      isExample: isFortSmithExample,
+      exampleLabel: isFortSmithExample
+        ? parsed.exampleLabel || 'EXAMPLE — Fort Smith, AR Sample Store'
+        : null,
+      financialsConfirmed,
+      financialsAddressKey: financialsConfirmed ? activeAddressKey || null : null,
+      waterAuditAddressKey: waterAudit ? activeAddressKey || null : null,
+      underwritingMode,
+      sdeRentBasis: parsed.sdeRentBasis === 'before_rent' ? 'before_rent' : 'after_rent',
+      sellerReportedAnnualSde:
+        typeof parsed.sellerReportedAnnualSde === 'number' && parsed.sellerReportedAnnualSde > 0
+          ? parsed.sellerReportedAnnualSde
+          : null,
+      sellerMinimumPrice:
+        typeof parsed.sellerMinimumPrice === 'number' && parsed.sellerMinimumPrice > 0
+          ? parsed.sellerMinimumPrice
+          : null,
+      noSellerFinancing: Boolean(parsed.noSellerFinancing),
     };
   } catch {
     return fallback;
@@ -395,6 +543,38 @@ export interface ActiveDealContextValue {
   recordComparedStore: (entry: ComparedStoreUpsertInput) => void;
   removeComparedStore: (storeId: string) => void;
   clearComparedStores: () => void;
+  /** Explicit example / confirmation / 3-mode underwriting state */
+  isExample: boolean;
+  exampleLabel: string | null;
+  financialsConfirmed: boolean;
+  financialsAddressKey: string | null;
+  waterAuditAddressKey: string | null;
+  underwritingMode: BovUnderwritingMode;
+  sdeRentBasis: BovSdeRentBasis;
+  sellerReportedAnnualSde: number | null;
+  sellerMinimumPrice: number | null;
+  noSellerFinancing: boolean;
+  setUnderwritingMode: (mode: BovUnderwritingMode) => void;
+  setSdeRentBasis: (basis: BovSdeRentBasis) => void;
+  setSellerExitTerms: (patch: {
+    sellerReportedAnnualSde?: number | null;
+    sellerMinimumPrice?: number | null;
+    noSellerFinancing?: boolean;
+  }) => void;
+  /** Single canonical market snapshot & BOV deal shared across Homepage, BOV Calculator, Briefing, CLEANBI, and Deal Simulator */
+  canonicalMarket: BovCanonicalMarketSnapshot | null;
+  canonicalEnrichment: BovEnrichmentResponse | null;
+  canonicalBovInput: BovValuationInput | null;
+  canonicalBovResult: BovValuationResult | null;
+  syncCanonicalBovMarket: (
+    enrichment: BovEnrichmentResponse | null,
+    market: BovCanonicalMarketSnapshot | null
+  ) => void;
+  syncCanonicalBovDeal: (
+    bovInput: BovValuationInput,
+    bovResult: BovValuationResult,
+    enrichment?: BovEnrichmentResponse | null
+  ) => void;
 }
 
 const ActiveDealContext = createContext<ActiveDealContextValue | null>(null);
@@ -403,6 +583,9 @@ export function ActiveDealProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<PersistedActiveDealState>(loadPersistedState);
   const [comparedStores, setComparedStores] = useState<ComparedStoreRecord[]>(
     loadSessionComparedStores
+  );
+  const [canonicalSession, setCanonicalSession] = useState<CanonicalMarketSessionPayload>(
+    loadSessionCanonicalMarket
   );
   const [comparisonDrawerOpen, setComparisonDrawerOpen] = useState<boolean>(false);
   const [portfolioLocations, setPortfolioLocations] = useState<LocationRecord[]>([]);
@@ -453,6 +636,272 @@ export function ActiveDealProvider({ children }: { children: ReactNode }) {
     }
   }, [comparedStores]);
 
+  useEffect(() => {
+    try {
+      window.sessionStorage.setItem(
+        CANONICAL_MARKET_SESSION_KEY,
+        JSON.stringify(canonicalSession)
+      );
+    } catch {
+      // Ignore private-mode storage restriction
+    }
+  }, [canonicalSession]);
+
+  const syncCanonicalBovMarket = useCallback(
+    (enrichment: BovEnrichmentResponse | null, market: BovCanonicalMarketSnapshot | null) => {
+      setCanonicalSession((prev) => ({
+        ...prev,
+        enrichment,
+        market,
+      }));
+      if (!market || !market.address?.trim()) return;
+      const nextBand = gradeToCleanbiBand(market.cleanbiGrade as SyncedCleanbiLocation['grade']);
+      const nextKey = normalizeBovAddressKey(market.address);
+      setState((prev) => {
+        const existing = prev.syncedLocation;
+        const prevKey = normalizeBovAddressKey(existing?.address || prev.simProInput.propertyLabel);
+        const addressChanged = Boolean(nextKey && prevKey && nextKey !== prevKey);
+        const renterDensityPercent =
+          enrichment?.signals?.catchment?.renterPct ??
+          market.renterDensityPercent ??
+          existing?.renterDensityPercent ??
+          52;
+        const medianHouseholdIncome =
+          enrichment?.signals?.catchment?.medianHouseholdIncome ??
+          market.medianHouseholdIncome ??
+          existing?.medianHouseholdIncome ??
+          60_000;
+        const coords = enrichment?.coordinates ?? existing?.coordinates ?? null;
+        const nextSynced: SyncedCleanbiLocation = {
+          address: market.address,
+          grade: market.cleanbiGrade as SyncedCleanbiLocation['grade'],
+          score: market.cleanbiScore,
+          renterDensityPercent,
+          medianHouseholdIncome,
+          competitorsWithin1_5Miles: market.competitorsWithin1_5Miles ?? 0,
+          estimatedPopulation1Mile:
+            enrichment?.signals?.catchment?.population1Mile
+              ? Math.round(enrichment.signals.catchment.population1Mile)
+              : existing?.estimatedPopulation1Mile ?? 12_000,
+          marketSignal: market.sourceCoverageNote,
+          regionalBenchmarkMonthlyGross: existing?.regionalBenchmarkMonthlyGross ?? 0,
+          regionalBenchmarkMonthlyRent: existing?.regionalBenchmarkMonthlyRent ?? 0,
+          regionalWaterCostPerKGal: existing?.regionalWaterCostPerKGal ?? 11.5,
+          coordinates: coords,
+          syncedAt: market.dataTimestampIso,
+        };
+        if (addressChanged) {
+          // KILL INVENTED DEFAULTS ON ADDRESS CHANGE: never carry Fort Smith/prior store financials, AR EIA rates, or 156k gal water audit!
+          return {
+            ...prev,
+            syncedLocation: nextSynced,
+            utilityRates: null,
+            censusDemographics: null,
+            simProInput: createBlankSimProInputForAddress(market.address, nextSynced.regionalWaterCostPerKGal),
+            waterAudit: null,
+            waterAuditAddressKey: null,
+            isExample: false,
+            exampleLabel: null,
+            financialsConfirmed: false,
+            financialsAddressKey: null,
+            financialsVerified: false,
+            machineMixVerified: false,
+            leaseAndTaxConfirmed: false,
+            sellerReportedAnnualSde: null,
+            sellerMinimumPrice: null,
+            noSellerFinancing: false,
+            levers: {
+              ...prev.levers,
+              cleanbiBand: nextBand,
+              cleanbiOverridden: false,
+              valueAddChips: [],
+            },
+          };
+        }
+        return {
+          ...prev,
+          syncedLocation: nextSynced,
+          levers: {
+            ...prev.levers,
+            cleanbiBand: nextBand,
+            cleanbiOverridden: false,
+          },
+        };
+      });
+    },
+    []
+  );
+
+  const syncCanonicalBovDeal = useCallback(
+    (
+      bovInput: BovValuationInput,
+      bovResult: BovValuationResult,
+      enrichment?: BovEnrichmentResponse | null
+    ) => {
+      setCanonicalSession({
+        enrichment: enrichment ?? null,
+        market: bovResult.canonicalMarket,
+        bovInput,
+        bovResult,
+      });
+
+      const address = bovResult.locationLabel || bovInput.locationQuery.trim();
+      const addrKey = normalizeBovAddressKey(address);
+      const mode = resolveBovUnderwritingMode(bovInput);
+      const isCleanExit = mode === 'business_and_building_clean_exit';
+      const nextBand = gradeToCleanbiBand(bovResult.cleanbiGrade as SyncedCleanbiLocation['grade']);
+      const monthlyGross = bovInput.annualGrossRevenue > 0 ? Math.round(bovInput.annualGrossRevenue / 12) : 0;
+      const monthlyRent =
+        !isCleanExit && bovInput.annualRent > 0 ? Math.round(bovInput.annualRent / 12) : 0;
+      const monthlyUtilitiesTotal =
+        bovInput.annualUtilities > 0 ? Math.round(bovInput.annualUtilities / 12) : 0;
+      const explicitWaterBill =
+        typeof bovInput.optionalAuditInputs?.waterSewerBillMonthly === 'number' &&
+        bovInput.optionalAuditInputs.waterSewerBillMonthly > 0
+          ? Math.round(bovInput.optionalAuditInputs.waterSewerBillMonthly)
+          : 0;
+      const monthlyPayroll =
+        bovInput.attendantPayrollAnnual > 0 ? Math.round(bovInput.attendantPayrollAnnual / 12) : 0;
+
+      // Water audit ONLY if actual metered CCF or gallons entered for THIS address!
+      const syncedWaterAudit =
+        bovResult.waterPhysicsAudit !== null
+          ? runWaterBillRevenueAudit({
+              monthlyWaterSpend:
+                explicitWaterBill > 0
+                  ? explicitWaterBill
+                  : Math.round(bovResult.waterPhysicsAudit.estimatedAnnualWaterBillUsd / 12),
+              monthlyUsage: bovResult.waterPhysicsAudit.monthlyGallons,
+              unit: 'gallons',
+              avgVendPrice: bovResult.waterPhysicsAudit.averageWashVendUsd,
+              avgGallonsPerTurn: bovResult.waterPhysicsAudit.gallonsPerWashCycle,
+              statedMonthlyRevenue: monthlyGross,
+            })
+          : null;
+
+      setState((prev) => {
+        const prevAddrKey = normalizeBovAddressKey(
+          prev.syncedLocation?.address || prev.simProInput.propertyLabel || ''
+        );
+        const addressChanged = Boolean(addrKey && prevAddrKey && addrKey !== prevAddrKey);
+        const nextStateCode = extractUsStateCode(address);
+        const stateMismatch = Boolean(
+          nextStateCode && prev.utilityRates?.state && prev.utilityRates.state !== nextStateCode
+        );
+
+        const nextSynced: SyncedCleanbiLocation = {
+          address,
+          grade: bovResult.cleanbiGrade as SyncedCleanbiLocation['grade'],
+          score: bovResult.cleanbiScore,
+          renterDensityPercent: bovResult.renterDensityPercent,
+          medianHouseholdIncome: bovResult.medianHouseholdIncome,
+          competitorsWithin1_5Miles: bovResult.canonicalMarket.competitorsWithin1_5Miles ?? 0,
+          estimatedPopulation1Mile:
+            enrichment?.signals?.catchment?.population1Mile
+              ? Math.round(enrichment.signals.catchment.population1Mile)
+              : prev.syncedLocation?.estimatedPopulation1Mile ?? 12_000,
+          marketSignal: bovResult.canonicalMarket.sourceCoverageNote,
+          regionalBenchmarkMonthlyGross: 0,
+          regionalBenchmarkMonthlyRent: 0,
+          regionalWaterCostPerKGal: prev.syncedLocation?.regionalWaterCostPerKGal ?? 11.5,
+          coordinates: enrichment?.coordinates ?? prev.syncedLocation?.coordinates ?? null,
+          syncedAt: bovResult.canonicalMarket.dataTimestampIso,
+        };
+
+        const activeAsk =
+          mode === 'buyer_underwriting' && bovResult.buyerAskingPrice
+            ? bovResult.buyerAskingPrice
+            : isCleanExit && bovResult.sellerMinimumPrice
+              ? bovResult.sellerMinimumPrice
+              : 0;
+
+        return {
+          ...prev,
+          syncedLocation: nextSynced,
+          utilityRates: addressChanged || stateMismatch ? null : prev.utilityRates,
+          censusDemographics: addressChanged ? null : prev.censusDemographics,
+          isExample: bovResult.isExample,
+          exampleLabel: bovResult.exampleLabel,
+          financialsConfirmed: bovResult.valuationReady,
+          financialsAddressKey: bovResult.valuationReady ? addrKey : null,
+          financialsVerified: bovResult.valuationReady,
+          waterAudit: syncedWaterAudit,
+          waterAuditAddressKey: syncedWaterAudit ? addrKey : null,
+          underwritingMode: mode,
+          sdeRentBasis: bovInput.sdeRentBasis ?? 'after_rent',
+          sellerReportedAnnualSde:
+            bovInput.sellerReportedSde > 0 ? Math.round(bovInput.sellerReportedSde) : null,
+          sellerMinimumPrice: bovResult.sellerMinimumPrice,
+          noSellerFinancing: bovResult.noSellerFinancing,
+          simProInput: {
+            ...createBlankSimProInputForAddress(address, nextSynced.regionalWaterCostPerKGal),
+            askingPrice: activeAsk,
+            monthlyGrossRevenue: monthlyGross,
+            wdfMonthlyRevenue:
+              typeof bovInput.optionalAuditInputs?.wdfAnnualRevenue === 'number' &&
+              bovInput.optionalAuditInputs.wdfAnnualRevenue > 0
+                ? Math.round(bovInput.optionalAuditInputs.wdfAnnualRevenue / 12)
+                : 0,
+            monthlyRent,
+            monthlyWaterSewerBill: explicitWaterBill,
+            monthlyGasElectricBill: Math.max(0, monthlyUtilitiesTotal - explicitWaterBill),
+            monthlyPayroll,
+            realEstateValue: isCleanExit ? bovResult.realEstateValue : 0,
+            sbaTermYears: isCleanExit ? REAL_ESTATE_SBA_TERM_YEARS : 10,
+            sellerNotePercent: bovResult.noSellerFinancing ? 0 : prev.simProInput.sellerNotePercent,
+          },
+          levers: {
+            ...prev.levers,
+            cleanbiBand: nextBand,
+            cleanbiOverridden: false,
+            valueAddChips: isCleanExit ? ['real_estate_included'] : [],
+          },
+        };
+      });
+    },
+    []
+  );
+
+  const setUnderwritingMode = useCallback((mode: BovUnderwritingMode) => {
+    setState((prev) => ({
+      ...prev,
+      underwritingMode: mode,
+      levers: {
+        ...prev.levers,
+        valueAddChips:
+          mode === 'business_and_building_clean_exit'
+            ? Array.from(new Set([...prev.levers.valueAddChips, 'real_estate_included']))
+            : prev.levers.valueAddChips.filter((c) => c !== 'real_estate_included'),
+      },
+    }));
+  }, []);
+
+  const setSdeRentBasis = useCallback((basis: BovSdeRentBasis) => {
+    setState((prev) => ({ ...prev, sdeRentBasis: basis }));
+  }, []);
+
+  const setSellerExitTerms = useCallback(
+    (patch: {
+      sellerReportedAnnualSde?: number | null;
+      sellerMinimumPrice?: number | null;
+      noSellerFinancing?: boolean;
+    }) => {
+      setState((prev) => ({
+        ...prev,
+        ...(patch.sellerReportedAnnualSde !== undefined
+          ? { sellerReportedAnnualSde: patch.sellerReportedAnnualSde }
+          : {}),
+        ...(patch.sellerMinimumPrice !== undefined
+          ? { sellerMinimumPrice: patch.sellerMinimumPrice }
+          : {}),
+        ...(patch.noSellerFinancing !== undefined
+          ? { noSellerFinancing: patch.noSellerFinancing }
+          : {}),
+      }));
+    },
+    []
+  );
+
   const recordComparedStore = useCallback((entry: ComparedStoreUpsertInput) => {
     setComparedStores((prev) => upsertComparedStore(prev, entry, MAX_COMPARED_STORES));
   }, []);
@@ -477,12 +926,30 @@ export function ActiveDealProvider({ children }: { children: ReactNode }) {
     [comparedStores]
   );
 
-  // Keep DealSimulatorProOutput aligned with active value-add chips (Dexter Retool / Real Estate)
+  // Keep DealSimulatorProOutput aligned with active value-add chips & canonical BOV SDE
   const effectiveSimProInput = useMemo<DealSimulatorProInput>(() => {
     const chips = new Set(state.levers.valueAddChips);
     const realEstate = chips.has('real_estate_included');
     const dexterRetool = chips.has('dexter_retool');
     const wdfOn = chips.has('wdf');
+
+    let canonicalAnnualSdeOverride: number | undefined;
+    if (canonicalSession.bovResult) {
+      const activeAddrKey = normalizeBovAddressKey(
+        state.syncedLocation?.address || state.simProInput.propertyLabel || ''
+      );
+      const canonicalAddrKey = normalizeBovAddressKey(
+        canonicalSession.bovResult.canonicalMarket.address ||
+          canonicalSession.bovResult.locationLabel ||
+          ''
+      );
+      if (!activeAddrKey || !canonicalAddrKey || activeAddrKey === canonicalAddrKey) {
+        canonicalAnnualSdeOverride = canonicalSession.bovResult.valuationReady
+          ? Math.round(canonicalSession.bovResult.sdeBreakdown.normalizedSde)
+          : 0;
+      }
+    }
+
     return {
       ...state.simProInput,
       propertyLabel:
@@ -497,24 +964,155 @@ export function ActiveDealProvider({ children }: { children: ReactNode }) {
       sbaTermYears: realEstate
         ? Math.max(state.simProInput.sbaTermYears, REAL_ESTATE_SBA_TERM_YEARS)
         : state.simProInput.sbaTermYears,
+      canonicalAnnualSdeOverride,
     };
-  }, [state.simProInput, state.levers.valueAddChips, state.syncedLocation]);
+  }, [
+    state.simProInput,
+    state.levers.valueAddChips,
+    state.syncedLocation,
+    canonicalSession.bovResult,
+  ]);
 
   const simProOutput = useMemo(
     () => evaluateDealSimulatorPro(effectiveSimProInput),
     [effectiveSimProInput]
   );
 
-  const pricing = useMemo(
-    () =>
-      evaluateActiveDealPricing(
-        state.simProInput,
-        state.levers,
-        state.equipmentInput,
-        state.workingCapitalReserve
-      ),
-    [state.simProInput, state.levers, state.equipmentInput, state.workingCapitalReserve]
-  );
+  const pricing = useMemo<BuyerSellerPricingResult>(() => {
+    const basePricing = evaluateActiveDealPricing(
+      state.simProInput,
+      state.levers,
+      state.equipmentInput,
+      state.workingCapitalReserve
+    );
+
+    const canonicalRes = canonicalSession.bovResult;
+    if (!canonicalRes) {
+      return basePricing;
+    }
+
+    const activeAddrKey = normalizeBovAddressKey(
+      state.syncedLocation?.address || state.simProInput.propertyLabel || ''
+    );
+    const canonicalAddrKey = normalizeBovAddressKey(
+      canonicalRes.canonicalMarket.address || canonicalRes.locationLabel || ''
+    );
+    if (activeAddrKey && canonicalAddrKey && activeAddrKey !== canonicalAddrKey) {
+      return basePricing;
+    }
+
+    if (!canonicalRes.valuationReady) {
+      return {
+        ...basePricing,
+        adjustedMultiple: canonicalRes.impliedMultiple,
+        baselineAnnualSde: 0,
+        valueAddAnnualSdeLift: 0,
+        verifiedAnnualSde: 0,
+        verifiedAnnualEbitda: 0,
+        recommendedAskingPrice: 0,
+        maxSbaBankableOffer: 0,
+        targetNegotiationPrice: 0,
+        defensibleMarketRangeLow: 0,
+        defensibleMarketRangeHigh: 0,
+        valuationSpread: 0,
+        cashFlowBusinessValuation: 0,
+        effectiveAnnualDebtService: 0,
+        effectiveMonthlyDebtService: 0,
+        effectiveDscr: 0,
+        effectiveDscrTier: 'high_risk',
+        effectiveYear1NetCashFlow: 0,
+        effectiveCashToClose: 0,
+        effectiveTrueCashToClose: 0,
+        effectiveCashOnCashPercent: 0,
+        sbaBankable: false,
+      };
+    }
+
+    const canonicalSde = Math.round(canonicalRes.sdeBreakdown.normalizedSde);
+    const canonicalEbitda = Math.max(0, canonicalSde - basePricing.managerSalaryAnnual);
+    const activeEarnings =
+      basePricing.activeValuationMode === 'ebitda' ? canonicalEbitda : canonicalSde;
+    const canonicalTarget = Math.round(canonicalRes.asIsTarget);
+    const canonicalLow = Math.round(canonicalRes.asIsLow);
+    const canonicalHigh = Math.round(canonicalRes.asIsHigh);
+    const canonicalMaxSba = Math.round(canonicalRes.maxSbaSupportablePurchasePrice);
+    const canonicalMultiple = canonicalRes.impliedMultiple;
+
+    const hasExplicitAsk = state.simProInput.askingPrice > 0;
+    const effectiveMonthlyDebtService = hasExplicitAsk
+      ? Math.round(basePricing.effectiveMonthlyDebtService)
+      : Math.round(canonicalRes.estimatedMonthlyDebtAtTarget);
+    const effectiveAnnualDebtService = hasExplicitAsk
+      ? Math.round(basePricing.effectiveAnnualDebtService)
+      : effectiveMonthlyDebtService * 12;
+    const effectiveDscr = hasExplicitAsk
+      ? effectiveAnnualDebtService > 0
+        ? Number((activeEarnings / effectiveAnnualDebtService).toFixed(2))
+        : 0
+      : Number(canonicalRes.dscrAtTargetPrice.toFixed(2));
+    const effectiveDscrTier: 'bankable' | 'borderline' | 'high_risk' =
+      effectiveDscr >= 1.25 ? 'bankable' : effectiveDscr >= 1.1 ? 'borderline' : 'high_risk';
+    const effectiveYear1NetCashFlow = Math.round(activeEarnings - effectiveAnnualDebtService);
+
+    const downPaymentPct =
+      state.simProInput.downPaymentPercent > 0 ? state.simProInput.downPaymentPercent : 15;
+    const downPayment = hasExplicitAsk
+      ? Math.round(basePricing.guardrails.trueCashToClose.downPayment)
+      : Math.round(canonicalTarget * (downPaymentPct / 100));
+    const closingCosts = hasExplicitAsk
+      ? Math.round(
+          basePricing.guardrails.trueCashToClose.sbaGuaranteeFee +
+            basePricing.guardrails.trueCashToClose.estimatedClosingCosts
+        )
+      : Math.round(canonicalTarget * 0.03);
+    const effectiveTrueCashToClose = hasExplicitAsk
+      ? Math.round(basePricing.effectiveTrueCashToClose)
+      : downPayment + closingCosts + Math.round(state.workingCapitalReserve);
+    const effectiveCashOnCashPercent =
+      effectiveTrueCashToClose > 0
+        ? Number(((effectiveYear1NetCashFlow / effectiveTrueCashToClose) * 100).toFixed(1))
+        : 0;
+
+    return {
+      ...basePricing,
+      adjustedMultiple: canonicalMultiple,
+      baselineAnnualSde: canonicalSde,
+      valueAddAnnualSdeLift: 0,
+      verifiedAnnualSde: canonicalSde,
+      verifiedAnnualEbitda: canonicalEbitda,
+      recommendedAskingPrice: canonicalTarget,
+      maxSbaBankableOffer: canonicalMaxSba,
+      targetNegotiationPrice: canonicalLow,
+      defensibleMarketRangeLow: canonicalLow,
+      defensibleMarketRangeHigh: canonicalHigh,
+      valuationSpread: canonicalTarget - canonicalMaxSba,
+      cashFlowBusinessValuation: canonicalTarget,
+      effectiveAnnualDebtService,
+      effectiveMonthlyDebtService,
+      effectiveDscr,
+      effectiveDscrTier,
+      effectiveYear1NetCashFlow,
+      effectiveCashToClose: downPayment,
+      effectiveTrueCashToClose,
+      effectiveCashOnCashPercent,
+      sbaBankable: effectiveDscr >= 1.25,
+      askingSdeMultiple:
+        hasExplicitAsk && canonicalSde > 0
+          ? Number((state.simProInput.askingPrice / canonicalSde).toFixed(2))
+          : canonicalMultiple,
+      askingEbitdaMultiple:
+        hasExplicitAsk && canonicalEbitda > 0
+          ? Number((state.simProInput.askingPrice / canonicalEbitda).toFixed(2))
+          : 0,
+    };
+  }, [
+    state.simProInput,
+    state.levers,
+    state.equipmentInput,
+    state.workingCapitalReserve,
+    state.syncedLocation?.address,
+    canonicalSession.bovResult,
+  ]);
 
   // Keep active store inside `comparedStores` updated as async EIA / Census / pricing resolve
   useEffect(() => {
@@ -580,29 +1178,65 @@ export function ActiveDealProvider({ children }: { children: ReactNode }) {
     pricing.defensibleMarketRangeHigh,
   ]);
 
-  const confidenceBreakdown = useMemo<ConfidenceScoreBreakdown>(
-    () =>
-      calculateDataConfidence({
-        hasAddressAndCleanbi: Boolean(state.syncedLocation),
-        utilityRates: state.utilityRates,
-        censusDemographics: state.censusDemographics,
-        hasFinancialsAndSbaTerms: state.financialsVerified,
-        hasExactMachineMix: state.machineMixVerified,
-        waterAudit: state.waterAudit,
-        leaseAndTaxConfirmed: state.leaseAndTaxConfirmed,
-        booksVerification: state.levers.booksVerification,
-      }),
-    [
-      state.syncedLocation,
-      state.utilityRates,
-      state.censusDemographics,
-      state.financialsVerified,
-      state.machineMixVerified,
-      state.waterAudit,
-      state.leaseAndTaxConfirmed,
-      state.levers.booksVerification,
-    ]
-  );
+  const confidenceBreakdown = useMemo<ConfidenceScoreBreakdown>(() => {
+    const base = calculateDataConfidence({
+      hasAddressAndCleanbi: Boolean(state.syncedLocation),
+      utilityRates: state.utilityRates,
+      censusDemographics: state.censusDemographics,
+      hasFinancialsAndSbaTerms: state.financialsVerified,
+      hasExactMachineMix: state.machineMixVerified,
+      waterAudit: state.waterAudit,
+      leaseAndTaxConfirmed: state.leaseAndTaxConfirmed,
+      booksVerification: state.levers.booksVerification,
+    });
+
+    const canonicalConfidence = canonicalSession.bovResult?.explainableConfidence;
+    if (!canonicalConfidence) {
+      return base;
+    }
+
+    const activeAddrKey = normalizeBovAddressKey(
+      state.syncedLocation?.address || state.simProInput.propertyLabel || ''
+    );
+    const canonicalAddrKey = normalizeBovAddressKey(
+      canonicalSession.bovResult?.canonicalMarket.address ||
+        canonicalSession.bovResult?.locationLabel ||
+        ''
+    );
+    if (activeAddrKey && canonicalAddrKey && activeAddrKey !== canonicalAddrKey) {
+      return base;
+    }
+
+    const syncedPct = Math.min(96, Math.max(0, Math.round(canonicalConfidence.scorePct)));
+    const syncedTier: ConfidenceScoreBreakdown['tier'] =
+      syncedPct >= 94
+        ? 'Lender-Ready'
+        : syncedPct >= 88
+          ? 'Water-Verified'
+          : syncedPct >= 74
+            ? 'Asset-Verified'
+            : syncedPct >= 62
+              ? 'Pre-Underwritten'
+              : 'Listing Estimate';
+
+    return {
+      ...base,
+      totalPct: syncedPct,
+      tier: syncedTier,
+      disclaimer: `${canonicalConfidence.plainEnglishSummary} (${base.disclaimer})`,
+    };
+  }, [
+    state.syncedLocation,
+    state.simProInput.propertyLabel,
+    state.utilityRates,
+    state.censusDemographics,
+    state.financialsVerified,
+    state.machineMixVerified,
+    state.waterAudit,
+    state.leaseAndTaxConfirmed,
+    state.levers.booksVerification,
+    canonicalSession.bovResult,
+  ]);
 
   const fetchLiveLocationIntel = useCallback(
     async (params: {
@@ -880,10 +1514,16 @@ export function ActiveDealProvider({ children }: { children: ReactNode }) {
   ]);
 
   const setWaterAudit = useCallback((audit: WaterBillAuditResult | null) => {
-    setState((prev) => ({
-      ...prev,
-      waterAudit: audit,
-    }));
+    setState((prev) => {
+      const addrKey = normalizeBovAddressKey(
+        prev.syncedLocation?.address || prev.simProInput.propertyLabel || ''
+      );
+      return {
+        ...prev,
+        waterAudit: audit,
+        waterAuditAddressKey: audit && addrKey ? addrKey : null,
+      };
+    });
   }, []);
 
   const setLeaseAndTaxConfirmed = useCallback((confirmed: boolean) => {
@@ -946,31 +1586,61 @@ export function ActiveDealProvider({ children }: { children: ReactNode }) {
 
       const inlineCensus = liveLookup?.censusDemographics ?? null;
 
-      setState((prev) => ({
-        ...prev,
-        syncedLocation,
-        censusDemographics: inlineCensus ?? prev.censusDemographics,
-        simProInput: {
-          ...prev.simProInput,
-          propertyLabel: gradeResult.normalizedAddress,
-          waterSewerCostPerKGal: benchmarks.regionalWaterCostPerKGal,
-        },
-        levers: {
-          ...prev.levers,
-          cleanbiBand: nextBand,
-          cleanbiOverridden: false,
-        },
-      }));
+      const nextAddrKey = normalizeBovAddressKey(gradeResult.normalizedAddress);
 
-      // Estimate initial Low/Mid/High valuation band from regional gross & CLEANBI grade
-      const estAnnualGross = benchmarks.regionalBenchmarkMonthlyGross * 12;
-      const estAnnualSde = Math.round(estAnnualGross * 0.34);
-      const baseMult =
-        gradeResult.score >= 85 ? 4.2 : gradeResult.score >= 70 ? 3.8 : gradeResult.score >= 55 ? 3.3 : 2.7;
-      const estMid = Math.max(50_000, Math.round(estAnnualSde * baseMult));
-      const estLow = Math.max(30_000, Math.round(estMid * 0.86));
-      const estHigh = Math.round(estMid * 1.14);
+      setState((prev) => {
+        const prevAddrKey = normalizeBovAddressKey(
+          prev.syncedLocation?.address || prev.simProInput.propertyLabel
+        );
+        const addressChanged = Boolean(nextAddrKey && prevAddrKey && nextAddrKey !== prevAddrKey);
+        if (addressChanged) {
+          // Clear example/prior financials and Fort Smith 156k gal water audit immediately when address changes!
+          return {
+            ...prev,
+            syncedLocation,
+            censusDemographics: inlineCensus ?? null,
+            simProInput: createBlankSimProInputForAddress(
+              gradeResult.normalizedAddress,
+              benchmarks.regionalWaterCostPerKGal
+            ),
+            waterAudit: null,
+            waterAuditAddressKey: null,
+            isExample: false,
+            exampleLabel: null,
+            financialsConfirmed: false,
+            financialsAddressKey: null,
+            financialsVerified: false,
+            machineMixVerified: false,
+            leaseAndTaxConfirmed: false,
+            sellerReportedAnnualSde: null,
+            sellerMinimumPrice: null,
+            noSellerFinancing: false,
+            levers: {
+              ...prev.levers,
+              cleanbiBand: nextBand,
+              cleanbiOverridden: false,
+              valueAddChips: [],
+            },
+          };
+        }
+        return {
+          ...prev,
+          syncedLocation,
+          censusDemographics: inlineCensus ?? prev.censusDemographics,
+          simProInput: {
+            ...prev.simProInput,
+            propertyLabel: gradeResult.normalizedAddress,
+            waterSewerCostPerKGal: benchmarks.regionalWaterCostPerKGal,
+          },
+          levers: {
+            ...prev.levers,
+            cleanbiBand: nextBand,
+            cleanbiOverridden: false,
+          },
+        };
+      });
 
+      // NEVER invent gross/SDE/valuation estimates before store numbers are entered!
       recordComparedStore({
         address: gradeResult.normalizedAddress,
         storeName: compareMeta?.storeName ?? null,
@@ -984,9 +1654,9 @@ export function ActiveDealProvider({ children }: { children: ReactNode }) {
         competitorsWithin1_5Miles: competitors,
         googleRating: compareMeta?.googleRating ?? null,
         googleReviewCount: compareMeta?.googleReviewCount ?? null,
-        valuationLow: estLow,
-        valuationMid: estMid,
-        valuationHigh: estHigh,
+        valuationLow: 0,
+        valuationMid: 0,
+        valuationHigh: 0,
         gradeResultSnapshot: gradeResult,
         liveLookupSnapshot: liveLookup ?? null,
       });
@@ -1064,11 +1734,57 @@ export function ActiveDealProvider({ children }: { children: ReactNode }) {
         'sbaTermYears' in patch ||
         'downPaymentPercent' in patch;
 
+      const prevAddrKey = normalizeBovAddressKey(
+        prev.syncedLocation?.address || prev.simProInput.propertyLabel || ''
+      );
+      const nextAddrKey = normalizeBovAddressKey(
+        patch.propertyLabel !== undefined ? patch.propertyLabel : prevAddrKey
+      );
+      const changedAddressViaLabel =
+        patch.propertyLabel !== undefined &&
+        nextAddrKey.length >= 3 &&
+        prevAddrKey.length >= 3 &&
+        nextAddrKey !== prevAddrKey &&
+        !touchedFinancials;
+
+      if (changedAddressViaLabel) {
+        return {
+          ...prev,
+          simProInput: createBlankSimProInputForAddress(
+            patch.propertyLabel || '',
+            prev.simProInput.waterSewerCostPerKGal
+          ),
+          waterAudit: null,
+          waterAuditAddressKey: null,
+          isExample: false,
+          exampleLabel: null,
+          financialsConfirmed: false,
+          financialsAddressKey: null,
+          financialsVerified: false,
+          machineMixVerified: false,
+          leaseAndTaxConfirmed: false,
+          sellerReportedAnnualSde: null,
+          sellerMinimumPrice: null,
+          noSellerFinancing: false,
+          levers: { ...prev.levers, valueAddChips: [] },
+        };
+      }
+
+      const activeKey = nextAddrKey || prevAddrKey;
+      const nowConfirmed =
+        prev.financialsConfirmed ||
+        (touchedFinancials && nextSim.monthlyGrossRevenue > 0);
+      const stillExample = prev.isExample && !touchedFinancials && activeKey === FORT_SMITH_ADDRESS_KEY;
+
       return {
         ...prev,
         simProInput: nextSim,
         levers: { ...prev.levers, valueAddChips: nextChips },
         financialsVerified: prev.financialsVerified || touchedFinancials,
+        financialsConfirmed: nowConfirmed,
+        financialsAddressKey: nowConfirmed ? activeKey || null : prev.financialsAddressKey,
+        isExample: stillExample,
+        exampleLabel: stillExample ? prev.exampleLabel : null,
       };
     });
   }, []);
@@ -1410,6 +2126,25 @@ export function ActiveDealProvider({ children }: { children: ReactNode }) {
       recordComparedStore,
       removeComparedStore,
       clearComparedStores,
+      isExample: state.isExample,
+      exampleLabel: state.exampleLabel,
+      financialsConfirmed: state.financialsConfirmed,
+      financialsAddressKey: state.financialsAddressKey,
+      waterAuditAddressKey: state.waterAuditAddressKey,
+      underwritingMode: state.underwritingMode,
+      sdeRentBasis: state.sdeRentBasis,
+      sellerReportedAnnualSde: state.sellerReportedAnnualSde,
+      sellerMinimumPrice: state.sellerMinimumPrice,
+      noSellerFinancing: state.noSellerFinancing,
+      setUnderwritingMode,
+      setSdeRentBasis,
+      setSellerExitTerms,
+      canonicalMarket: canonicalSession.market,
+      canonicalEnrichment: canonicalSession.enrichment,
+      canonicalBovInput: canonicalSession.bovInput ?? null,
+      canonicalBovResult: canonicalSession.bovResult ?? null,
+      syncCanonicalBovMarket,
+      syncCanonicalBovDeal,
     }),
     [
       state.syncedLocation,
@@ -1424,6 +2159,16 @@ export function ActiveDealProvider({ children }: { children: ReactNode }) {
       state.financialsVerified,
       state.machineMixVerified,
       state.leaseAndTaxConfirmed,
+      state.isExample,
+      state.exampleLabel,
+      state.financialsConfirmed,
+      state.financialsAddressKey,
+      state.waterAuditAddressKey,
+      state.underwritingMode,
+      state.sdeRentBasis,
+      state.sellerReportedAnnualSde,
+      state.sellerMinimumPrice,
+      state.noSellerFinancing,
       intelStatus,
       confidenceBreakdown,
       pricing,
@@ -1458,6 +2203,15 @@ export function ActiveDealProvider({ children }: { children: ReactNode }) {
       recordComparedStore,
       removeComparedStore,
       clearComparedStores,
+      setUnderwritingMode,
+      setSdeRentBasis,
+      setSellerExitTerms,
+      canonicalSession.market,
+      canonicalSession.enrichment,
+      canonicalSession.bovInput,
+      canonicalSession.bovResult,
+      syncCanonicalBovMarket,
+      syncCanonicalBovDeal,
     ]
   );
 
