@@ -1605,12 +1605,53 @@ export interface StripeWebhookStageLog {
   detail?: string;
 }
 
+/**
+ * Picks which endpoint signing secret must verify a webhook delivery.
+ *
+ * Stripe signs test-mode deliveries with the TEST endpoint's signing secret and
+ * live deliveries with the LIVE endpoint's secret, so one endpoint URL serving
+ * both modes needs both secrets configured. The ONLY thing read from the
+ * unverified payload is the top-level `livemode` boolean, used solely to choose
+ * which secret runs FULL signature verification — the payload is never trusted
+ * or acted on until `constructEvent` verifies the signature over the exact raw
+ * bytes (which include that flag, so flipping it invalidates the signature).
+ *
+ * - `livemode === true`, or the flag is missing/unreadable: the live secret —
+ *   byte-for-byte the historical single-secret behavior.
+ * - `livemode === false`: the test secret. When no test secret is configured,
+ *   the delivery is rejected exactly like a bad signature, so production
+ *   behavior is unchanged until STRIPE_WEBHOOK_SECRET_TEST is set.
+ */
+export function selectStripeWebhookVerificationSecret(
+  rawBody: Buffer | string,
+  secrets: { liveSecret: string; testSecret?: string }
+): string {
+  let livemode: unknown;
+  try {
+    const text = Buffer.isBuffer(rawBody) ? rawBody.toString('utf8') : String(rawBody);
+    livemode = (JSON.parse(text) as { livemode?: unknown } | null)?.livemode;
+  } catch {
+    livemode = undefined;
+  }
+  if (livemode === false) {
+    const testSecret = secrets.testSecret?.trim();
+    if (!testSecret) {
+      throw new StripeWebhookSignatureError(
+        'Stripe test-mode webhook received but STRIPE_WEBHOOK_SECRET_TEST is not configured on the server.'
+      );
+    }
+    return testSecret;
+  }
+  return secrets.liveSecret;
+}
+
 export async function verifyAndProcessStripeWebhook(
   stripe: StripeClientLike,
   params: {
     rawBody: Buffer | string;
     signature: string;
     webhookSecret: string;
+    webhookSecretTest?: string;
     appBaseUrl: string;
     fulfilledSessionIds: Set<string>;
     claimEventKey?: (dedupKey: string, eventType: string) => Promise<{ claimed: boolean }>;
@@ -1647,10 +1688,14 @@ export async function verifyAndProcessStripeWebhook(
   const tolerance = params.toleranceSeconds ?? STRIPE_WEBHOOK_REPLAY_TOLERANCE_SEC;
   let event: Stripe.Event;
   try {
+    const verificationSecret = selectStripeWebhookVerificationSecret(params.rawBody, {
+      liveSecret: params.webhookSecret,
+      testSecret: params.webhookSecretTest,
+    });
     event = stripe.webhooks.constructEvent(
       params.rawBody,
       params.signature,
-      params.webhookSecret,
+      verificationSecret,
       tolerance
     );
   } catch (err) {
