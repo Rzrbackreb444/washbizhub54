@@ -66,6 +66,7 @@ import {
   type ComparedStoreUpsertInput,
 } from '../utils/comparedStores';
 import {
+  isCompleteBovResultShape,
   normalizeBovAddressKey,
   resolveBovUnderwritingMode,
   type BovCanonicalMarketSnapshot,
@@ -96,12 +97,17 @@ function loadSessionCanonicalMarket(): CanonicalMarketSessionPayload {
     const raw = window.sessionStorage.getItem(CANONICAL_MARKET_SESSION_KEY);
     if (!raw) return { market: null, enrichment: null, bovInput: null, bovResult: null };
     const parsed = JSON.parse(raw) as Partial<CanonicalMarketSessionPayload>;
+    // Shape-guard the rehydrated result: a payload written by an older build can be
+    // missing nested objects (sdeBreakdown, dscrMathAudit, inputSanityChecks, ...) that
+    // first-render surfaces read unguarded — the source of the intermittent cold-load
+    // "reading 'checks'" crash. Incomplete shapes are discarded, never trusted.
+    const bovResult = isCompleteBovResultShape(parsed.bovResult) ? parsed.bovResult : null;
     return {
       market: parsed.market && typeof parsed.market === 'object' ? parsed.market : null,
       enrichment:
         parsed.enrichment && typeof parsed.enrichment === 'object' ? parsed.enrichment : null,
       bovInput: parsed.bovInput && typeof parsed.bovInput === 'object' ? parsed.bovInput : null,
-      bovResult: parsed.bovResult && typeof parsed.bovResult === 'object' ? parsed.bovResult : null,
+      bovResult,
     };
   } catch {
     return { market: null, enrichment: null, bovInput: null, bovResult: null };
@@ -1073,7 +1079,18 @@ export function ActiveDealProvider({ children }: { children: ReactNode }) {
     const wdfOn = chips.has('wdf');
 
     let canonicalAnnualSdeOverride: number | undefined;
-    if (canonicalSession.bovResult) {
+    // An override already stamped on the sim input was bound to THIS deal by a canonical
+    // sync (syncCanonicalBovDeal / BovValuationCalculatorView) and is cleared on any
+    // operating-line edit or deal clear — trust it over fragile address-string matching
+    // (geocoded canonicalMarket.address vs locationLabel formatting used to silently
+    // drop the canonical SDE and let surfaces re-derive their own).
+    if (
+      typeof state.simProInput.canonicalAnnualSdeOverride === 'number' &&
+      Number.isFinite(state.simProInput.canonicalAnnualSdeOverride) &&
+      state.simProInput.canonicalAnnualSdeOverride >= 0
+    ) {
+      canonicalAnnualSdeOverride = state.simProInput.canonicalAnnualSdeOverride;
+    } else if (canonicalSession.bovResult) {
       const activeAddrKey = normalizeBovAddressKey(
         state.syncedLocation?.address || state.simProInput.propertyLabel || ''
       );
@@ -1130,14 +1147,25 @@ export function ActiveDealProvider({ children }: { children: ReactNode }) {
       return basePricing;
     }
 
-    const activeAddrKey = normalizeBovAddressKey(
-      state.syncedLocation?.address || state.simProInput.propertyLabel || ''
-    );
-    const canonicalAddrKey = normalizeBovAddressKey(
-      canonicalRes.canonicalMarket.address || canonicalRes.locationLabel || ''
-    );
-    if (activeAddrKey && canonicalAddrKey && activeAddrKey !== canonicalAddrKey) {
-      return basePricing;
+    // Canonical binding: an override stamped on the sim input was placed there by a
+    // canonical sync for THIS deal (and is cleared on edit/clear), so it binds the
+    // canonical result to the active deal even when address strings differ in format
+    // (geocoded canonicalMarket.address vs locationLabel). Fall back to the address-key
+    // comparison only when no stamped override exists.
+    const simBoundToCanonical =
+      typeof state.simProInput.canonicalAnnualSdeOverride === 'number' &&
+      Number.isFinite(state.simProInput.canonicalAnnualSdeOverride) &&
+      state.simProInput.canonicalAnnualSdeOverride >= 0;
+    if (!simBoundToCanonical) {
+      const activeAddrKey = normalizeBovAddressKey(
+        state.syncedLocation?.address || state.simProInput.propertyLabel || ''
+      );
+      const canonicalAddrKey = normalizeBovAddressKey(
+        canonicalRes.canonicalMarket.address || canonicalRes.locationLabel || ''
+      );
+      if (activeAddrKey && canonicalAddrKey && activeAddrKey !== canonicalAddrKey) {
+        return basePricing;
+      }
     }
 
     if (!canonicalRes.valuationReady) {
