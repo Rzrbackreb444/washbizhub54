@@ -19,6 +19,7 @@ import type {
 import {
   LEASE_TERM_META,
 } from '../engines/active-deal-pricing';
+import { pctOfBase } from '../engines/bov-valuation-engine';
 import type {
   DealSimulatorProInput,
 } from '../engines/deal-simulator-pro';
@@ -529,7 +530,7 @@ export function resolveMetricInspection(
     }
 
     case 'sde_ebitda': {
-      const marginPct = s.annualGrossTotal > 0 ? (s.activeEarningsBasis / s.annualGrossTotal) * 100 : 0;
+      const marginPct = pctOfBase(s.activeEarningsBasis, s.annualGrossTotal);
       const tone: MetricStatusTone = marginPct >= 30 ? 'green' : marginPct >= 20 ? 'yellow' : 'red';
       const statusLabel =
         tone === 'green' ? 'Healthy Net Margin' : tone === 'yellow' ? 'Average Margin' : 'Compressed Margin';
@@ -1040,13 +1041,16 @@ export function buildMonthlyWaterfallChartData(
 export function buildExpenseMarginDonutData(
   s: MetricInspectorSnapshot
 ): ExpenseDonutDatum[] {
-  const gross = Math.max(1, s.monthlyGrossTotal);
-  const rentPct = Number(((s.monthlyRent / gross) * 100).toFixed(1));
-  const utilPct = Number(((s.monthlyUtilitiesTotal / gross) * 100).toFixed(1));
+  // Percent-of-gross slices route through pctOfBase (0 on zero gross, capped
+  // 999.9; net margin additionally clamped at -999.9) — a floored $1
+  // denominator here printed five-figure percents on near-zero gross.
+  const gross = Math.max(0, s.monthlyGrossTotal);
+  const rentPct = Number(pctOfBase(s.monthlyRent, gross).toFixed(1));
+  const utilPct = Number(pctOfBase(s.monthlyUtilitiesTotal, gross).toFixed(1));
   const opDebtDollars = s.monthlyOperatingOther + s.effectiveMonthlyDebtService;
-  const opDebtPct = Number(((opDebtDollars / gross) * 100).toFixed(1));
+  const opDebtPct = Number(pctOfBase(opDebtDollars, gross).toFixed(1));
   const netDollars = s.monthlyGrossTotal - s.monthlyRent - s.monthlyUtilitiesTotal - opDebtDollars;
-  const rawNetPct = Number(((netDollars / gross) * 100).toFixed(1));
+  const rawNetPct = Number(Math.max(-999.9, pctOfBase(netDollars, gross)).toFixed(1));
 
   const rentColor =
     s.rentTone === 'red' ? '#EF4444' : s.rentTone === 'yellow' ? '#F59E0B' : '#C8A661';

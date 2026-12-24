@@ -1618,26 +1618,13 @@ function clamp(val: number, min: number, max: number): number {
 }
 
 /**
- * Display ceiling for "percent of a base" readouts (percent of gross, percent
- * of SDE, percent of NOI, …). A real laundromat ratio never legitimately
- * exceeds a few hundred percent; anything larger is a near-zero denominator
- * artifact (e.g. SDE $138,000 against $1 of gross printed "13800000.0%").
- * Every threshold comparison in this engine tops out at 100%, so capping the
- * stored ratio at 999.9 preserves all decision logic while guaranteeing no
- * surface — UI, PDF, or email — can ever render a five-figure percent.
+ * pctOfBase + PCT_OF_BASE_DISPLAY_CAP live in the dependency-free leaf
+ * module `./pct-of-base.ts` (so server-loaded engines can import the guard
+ * without pulling this engine's graph into Node's ESM loader) and are
+ * re-exported here for every existing consumer.
  */
-export const PCT_OF_BASE_DISPLAY_CAP = 999.9;
-
-/**
- * Safe percent-of-base: returns 0 when the base is zero/negative/non-finite
- * (never NaN/Infinity), and caps the result at PCT_OF_BASE_DISPLAY_CAP.
- */
-export function pctOfBase(numerator: number, base: number): number {
-  if (!Number.isFinite(numerator) || !Number.isFinite(base) || base <= 0) return 0;
-  const pct = (numerator / base) * 100;
-  if (!Number.isFinite(pct)) return 0;
-  return Math.min(pct, PCT_OF_BASE_DISPLAY_CAP);
-}
+export { pctOfBase, PCT_OF_BASE_DISPLAY_CAP } from './pct-of-base.ts';
+import { pctOfBase } from './pct-of-base.ts';
 
 function roundToHundred(val: number): number {
   return Math.round(val / 100) * 100;

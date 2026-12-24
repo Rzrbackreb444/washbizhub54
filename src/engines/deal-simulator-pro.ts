@@ -24,6 +24,7 @@ import {
   computeFleetGallonsPerLoad,
   gallonsToCcf,
 } from './utility-verifier';
+import { pctOfBase } from './pct-of-base.ts';
 
 export const MAX_ASKING_PRICE = 3_500_000;
 export const MAX_ANNUAL_GROSS_REVENUE = 2_500_000;
@@ -562,8 +563,11 @@ export function evaluateWaterBillReality(input: {
   const impliedMonthlyGrossRevenue = impliedSelfServe + wdf;
 
   const varianceDollars = impliedMonthlyGrossRevenue - claimed;
-  const variancePercent =
-    claimed > 0 ? Number(((varianceDollars / claimed) * 100).toFixed(1)) : 0;
+  // Signed variance vs claimed gross: pctOfBase caps the positive side;
+  // clamp the negative side symmetrically (never a five-figure percent).
+  const variancePercent = Number(
+    Math.max(-999.9, pctOfBase(varianceDollars, claimed)).toFixed(1)
+  );
 
   let verdict: WaterRealityVerdict = 'matches_water_usage';
   let verdictLabel = 'Matches Water Usage';
@@ -656,15 +660,14 @@ export function evaluateDealSimulatorPro(
   );
   const annualEbitda = Math.max(0, annualSde - managerSalaryAnnual);
 
-  const sdeMarginPercent =
-    annualGross > 0 ? Number(((annualSde / annualGross) * 100).toFixed(1)) : 0;
-  const ebitdaMarginPercent =
-    annualGross > 0 ? Number(((annualEbitda / annualGross) * 100).toFixed(1)) : 0;
+  // Percent-of-gross readouts route through pctOfBase (0 on zero gross,
+  // capped 999.9) — a canonical SDE override against a near-zero gross must
+  // never print a five-figure margin (Dec 24 external-audit artifact).
+  const sdeMarginPercent = Number(pctOfBase(annualSde, annualGross).toFixed(1));
+  const ebitdaMarginPercent = Number(pctOfBase(annualEbitda, annualGross).toFixed(1));
   const effectiveSbaTermYears = Math.max(1, Math.round(input.sbaTermYears));
-  const rentToRevenuePercent =
-    monthlyGross > 0 ? Number(((monthlyRent / monthlyGross) * 100).toFixed(1)) : 0;
-  const utilityToRevenuePercent =
-    monthlyGross > 0 ? Number(((monthlyUtilities / monthlyGross) * 100).toFixed(1)) : 0;
+  const rentToRevenuePercent = Number(pctOfBase(monthlyRent, monthlyGross).toFixed(1));
+  const utilityToRevenuePercent = Number(pctOfBase(monthlyUtilities, monthlyGross).toFixed(1));
 
   // Active deal metrics (reflects current user capital stack + optional retool/vend lift if retool enabled)
   const activeAnnualSde = input.retoolEnabled
@@ -687,8 +690,7 @@ export function evaluateDealSimulatorPro(
   // Monthly Revenue-to-SDE Waterfall (baseline operations vs active debt service)
   const monthlyDebtService = Math.round(activeDebtService / 12);
   const monthlyNetCashFlow = Math.round(monthlySde - monthlyDebtService);
-  const pct = (val: number) =>
-    monthlyGross > 0 ? Number(((Math.max(0, val) / monthlyGross) * 100).toFixed(1)) : 0;
+  const pct = (val: number) => Number(pctOfBase(Math.max(0, val), monthlyGross).toFixed(1));
 
   const monthlyWaterfall: ExpenseWaterfallSegment[] = [
     {
@@ -730,7 +732,11 @@ export function evaluateDealSimulatorPro(
       id: 'net_cash_flow',
       label: 'Net Cash Flow',
       monthlyAmount: monthlyNetCashFlow,
-      percentOfGross: monthlyGross > 0 ? Number(((monthlyNetCashFlow / monthlyGross) * 100).toFixed(1)) : 0,
+      // Signed percent-of-gross: pctOfBase caps the positive side; clamp the
+      // negative side symmetrically so a tiny gross can never explode it.
+      percentOfGross: Number(
+        Math.max(-999.9, pctOfBase(monthlyNetCashFlow, monthlyGross)).toFixed(1)
+      ),
       color: monthlyNetCashFlow >= 0 ? '#2BB3A3' : '#DC2626',
     },
   ];

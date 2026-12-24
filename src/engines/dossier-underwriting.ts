@@ -9,6 +9,7 @@ import type {
   LiveDossierUnderwriting,
   WaterAuditVerdict,
 } from '../types/deal-dossier.ts';
+import { pctOfBase } from './pct-of-base.ts';
 
 export const DEFAULT_LIVE_CALL_INPUTS: LiveCallBusinessInputs = {
   askingPrice: 425000,
@@ -115,7 +116,7 @@ export function evaluateLiveDealUnderwriting(
   const revenueDiscrepancyDollars = waterImpliedAnnualGross - claimedAnnualGross;
   const revenueDiscrepancyPercent =
     claimedAnnualGross > 0 && monthlyWaterBill > 0
-      ? Number(((revenueDiscrepancyDollars / claimedAnnualGross) * 100).toFixed(1))
+      ? Number(Math.max(-999.9, pctOfBase(revenueDiscrepancyDollars, claimedAnnualGross)).toFixed(1))
       : 0;
 
   let waterAuditVerdict: WaterAuditVerdict = 'insufficient_data';
@@ -141,10 +142,9 @@ export function evaluateLiveDealUnderwriting(
       ? Math.min(claimedAnnualGross, waterImpliedAnnualGross)
       : claimedAnnualGross;
 
-  const rentToRevenuePercent =
-    !inputs.realEstateIncluded && claimedAnnualGross > 0
-      ? Number(((annualRent / claimedAnnualGross) * 100).toFixed(1))
-      : 0;
+  const rentToRevenuePercent = !inputs.realEstateIncluded
+    ? Number(pctOfBase(annualRent, claimedAnnualGross).toFixed(1))
+    : 0;
 
   const rentHealth: LiveDossierUnderwriting['rentHealth'] = inputs.realEstateIncluded
     ? 'owner_occupied'
@@ -154,10 +154,7 @@ export function evaluateLiveDealUnderwriting(
         ? 'watch'
         : 'red_flag';
 
-  const utilityToRevenuePercent =
-    claimedAnnualGross > 0
-      ? Number(((annualUtilities / claimedAnnualGross) * 100).toFixed(1))
-      : 0;
+  const utilityToRevenuePercent = Number(pctOfBase(annualUtilities, claimedAnnualGross).toFixed(1));
 
   // 3. Verified Annual SDE (conservative basis when water audit flags overstatement)
   const maintenanceRate =
@@ -180,10 +177,7 @@ export function evaluateLiveDealUnderwriting(
         annualMaintenanceAndSupplies
     )
   );
-  const sdeMarginPercent =
-    underwritingGross > 0
-      ? Number(((verifiedAnnualSde / underwritingGross) * 100).toFixed(1))
-      : 0;
+  const sdeMarginPercent = Number(pctOfBase(verifiedAnnualSde, underwritingGross).toFixed(1));
   const askingMultiple =
     verifiedAnnualSde > 0 ? Number((askingPrice / verifiedAnnualSde).toFixed(2)) : 0;
 

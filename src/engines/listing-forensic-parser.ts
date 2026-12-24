@@ -8,6 +8,7 @@
  * Engine AND detects 15+ classic broker traps & mathematical contradictions.
  */
 
+import { pctOfBase } from './pct-of-base.ts';
 import type {
   BovDealStructure,
   BovEquipmentAgeBand,
@@ -465,7 +466,7 @@ export function parseRawBrokerListing(rawText: string): ListingForensicAudit {
 
   // Flag 4: Impossible SDE Margin (> 55% on leased store)
   if (annualGrossRevenue && sellerReportedSde && annualGrossRevenue > 0) {
-    const claimedMarginPct = (sellerReportedSde / annualGrossRevenue) * 100;
+    const claimedMarginPct = pctOfBase(sellerReportedSde, annualGrossRevenue);
     const threshold = realEstateIncluded ? 62 : 52;
     if (claimedMarginPct > threshold) {
       brokerRedFlags.push({
@@ -483,7 +484,7 @@ export function parseRawBrokerListing(rawText: string): ListingForensicAudit {
 
   // Flag 5: Rent-to-Revenue Trap (> 22% / > 25%)
   if (!realEstateIncluded && annualGrossRevenue && annualRent && annualGrossRevenue > 0) {
-    const rentPct = (annualRent / annualGrossRevenue) * 100;
+    const rentPct = pctOfBase(annualRent, annualGrossRevenue);
     if (rentPct > 25) {
       brokerRedFlags.push({
         id: 'flag_rent_over_25',

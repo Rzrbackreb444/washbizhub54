@@ -23,7 +23,11 @@ import {
   Table2,
   TrendingUp,
 } from 'lucide-react';
-import type { BovValuationInput, BovValuationResult } from '../engines/bov-valuation-engine';
+import {
+  pctOfBase,
+  type BovValuationInput,
+  type BovValuationResult,
+} from '../engines/bov-valuation-engine';
 import type { ParsedDealPacket } from '../../shared/schemas/dealPacket';
 
 export interface BovVisualChartsProps {
@@ -96,7 +100,9 @@ export default function BovVisualCharts({
       }));
     }
 
-    const gross = Math.max(12_000, input.annualGrossRevenue);
+    // ZERO-INVENTION: no revenue floor — $0 entered gross renders $0 months,
+    // never an invented $12,000/yr curve next to zeroed form inputs.
+    const gross = Math.max(0, input.annualGrossRevenue);
     const totalExp = Math.max(0, gross - input.sellerReportedSde);
     return MONTH_SHORT.map((m, idx) => {
       const w = SEASONAL_WEIGHTS[idx];
@@ -113,7 +119,9 @@ export default function BovVisualCharts({
 
   // Chart 2: Expense Ratio Breakdown Donut vs. Laundromat Doctrine Benchmarks
   const expenseDonutData = useMemo(() => {
-    const gross = Math.max(1, input.annualGrossRevenue);
+    // Percent slices go through pctOfBase (0 on zero gross, capped 999.9):
+    // raw SDE-over-gross division printed 13800000.0% for SDE $138k on $1 gross.
+    const gross = Math.max(0, input.annualGrossRevenue);
     const rent = input.dealStructure === 'business_and_real_estate' ? 0 : input.annualRent;
     const utilities = input.annualUtilities;
     const payroll = input.attendantPayrollAnnual;
@@ -134,35 +142,35 @@ export default function BovVisualCharts({
       {
         name: 'Rent / NNN',
         value: Math.round(rent),
-        pct: Number(((rent / gross) * 100).toFixed(1)),
+        pct: Number(pctOfBase(rent, gross).toFixed(1)),
         benchmark: 'Target ≤ 20%',
         color: DONUT_COLORS[0],
       },
       {
         name: 'Utilities',
         value: Math.round(utilities),
-        pct: Number(((utilities / gross) * 100).toFixed(1)),
+        pct: Number(pctOfBase(utilities, gross).toFixed(1)),
         benchmark: 'Doctrine 14–25%',
         color: DONUT_COLORS[1],
       },
       {
         name: 'Payroll',
         value: Math.round(payroll),
-        pct: Number(((payroll / gross) * 100).toFixed(1)),
+        pct: Number(pctOfBase(payroll, gross).toFixed(1)),
         benchmark: 'Typical 10–18%',
         color: DONUT_COLORS[2],
       },
       {
         name: 'Repairs & Ops',
         value: Math.round(repairsAndOther),
-        pct: Number(((repairsAndOther / gross) * 100).toFixed(1)),
+        pct: Number(pctOfBase(repairsAndOther, gross).toFixed(1)),
         benchmark: '6% CapEx Reserve',
         color: DONUT_COLORS[3],
       },
       {
         name: 'Seller Net (SDE)',
         value: Math.round(netSde),
-        pct: Number(((netSde / gross) * 100).toFixed(1)),
+        pct: Number(pctOfBase(netSde, gross).toFixed(1)),
         benchmark: 'Strong ≥ 32%',
         color: DONUT_COLORS[4],
       },

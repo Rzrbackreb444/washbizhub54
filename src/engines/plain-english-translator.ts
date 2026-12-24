@@ -13,6 +13,7 @@
  */
 
 import { GRAND_STAGE_COMPLIANCE_NOTICE } from '../config/brand-constants';
+import { pctOfBase } from './pct-of-base.ts';
 
 export type MetricSignalTone = 'strong' | 'caution' | 'risk';
 
@@ -313,18 +314,21 @@ export interface DealMetricsPlainEnglishInput {
 
 export function translateDealMetrics(input: DealMetricsPlainEnglishInput): PlainEnglishSummaryBlock {
   const ask = Math.max(0, Math.round(input.askingPrice));
-  const gross = Math.max(1, Math.round(input.annualGrossRevenue));
+  const gross = Math.max(0, Math.round(input.annualGrossRevenue));
   const realEstateIncluded = Boolean(input.realEstateIncluded);
   const effectiveMonthlyRent = realEstateIncluded ? 0 : Math.max(0, input.monthlyRent);
   const isZeroRent = realEstateIncluded || effectiveMonthlyRent <= 0;
-  const rentPct = isZeroRent ? 0 : Number((((effectiveMonthlyRent * 12) / gross) * 100).toFixed(1));
+  // All percent-of-gross readouts route through pctOfBase (0 on zero/invalid
+  // base, capped at 999.9): raw division here printed "13800000.0% of gross"
+  // for SDE $138,000 against $1 of claimed gross (Dec 24 external audit).
+  const rentPct = isZeroRent ? 0 : Number(pctOfBase(effectiveMonthlyRent * 12, gross).toFixed(1));
   const rentPctFormatted = rentPct.toFixed(1);
   const upgPct =
     typeof input.utilityToRevenuePercent === 'number' && Number.isFinite(input.utilityToRevenuePercent)
-      ? Number(input.utilityToRevenuePercent.toFixed(1))
+      ? Number(Math.min(input.utilityToRevenuePercent, 999.9).toFixed(1))
       : 19.5;
   const sde = Math.max(0, Math.round(input.annualSde));
-  const sdeMarginPct = gross > 0 ? Number(((sde / gross) * 100).toFixed(1)) : 0;
+  const sdeMarginPct = Number(pctOfBase(sde, gross).toFixed(1));
   const dscr = Number(input.dscr.toFixed(2));
   const paybackYears = sde > 0 ? Number((ask / sde).toFixed(2)) : 99;
   const leaseYears = input.leaseRemainingYears ?? 10;
@@ -594,7 +598,7 @@ export function translateDueDiligenceSummary(
         'Every dollar of hidden boiler, roof, drain, or aged-machine replacement comes straight out of your Year-1 cash pocket if not credited at closing.',
       riskOrUpside:
         input.recommendedCapexDeduction > 0
-          ? `Documenting ${fmtUsd(input.recommendedCapexDeduction)} in itemized credits reduces your required purchase price by ${Math.round((input.recommendedCapexDeduction / Math.max(1, input.askingPrice)) * 100)}%.`
+          ? `Documenting ${fmtUsd(input.recommendedCapexDeduction)} in itemized credits reduces your required purchase price by ${Math.round(pctOfBase(input.recommendedCapexDeduction, input.askingPrice))}%.`
           : 'Zero deductions logged yet—flag any aged machinery (>12 yrs) or short lease to auto-price credits.',
       exactNextMove:
         `Send ${fmtUsd(input.adjustedOfferPrice)} to Deal Simulator Pro and attach two vendor repair bids to your LOI retrade.`,

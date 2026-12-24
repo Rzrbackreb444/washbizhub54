@@ -1164,14 +1164,16 @@ export default function BovValuationCalculatorView({
       return d.toLocaleString();
     }
   }, [result.canonicalMarket.dataTimestampIso]);
-  const sdeMarginPct =
-    input.annualGrossRevenue > 0
-      ? Math.round((input.sellerReportedSde / input.annualGrossRevenue) * 100)
-      : 0;
-  const utilitiesPctDisplay =
-    input.annualGrossRevenue > 0
-      ? ((input.annualUtilities / input.annualGrossRevenue) * 100).toFixed(1)
-      : '0.0';
+  // Percent-of-gross labels MUST go through pctOfBase (zero-safe, capped at
+  // 999.9): raw (sde / gross) * 100 printed "13600000% reported margin" when
+  // gross was $1 against a $136,000 SDE (Dec 24 external-audit repro).
+  const sdeMarginPct = Math.round(
+    pctOfBase(input.sellerReportedSde, input.annualGrossRevenue)
+  );
+  const utilitiesPctDisplay = pctOfBase(
+    input.annualUtilities,
+    input.annualGrossRevenue
+  ).toFixed(1);
 
   const topMoves = result.exitRoadmap.slice(0, 3);
   const sbaBadgeClass =
