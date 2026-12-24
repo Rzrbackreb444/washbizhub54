@@ -14,6 +14,7 @@ import {
   type PricingTierId,
 } from '../config/pricing';
 import { LEGAL_COPY } from '../config/brand-constants';
+import { BrandedPrice } from './BrandedPrice';
 
 export interface TemplateCheckoutModalProps {
   tierId: PricingTierId | null;
@@ -176,7 +177,8 @@ export default function TemplateCheckoutModal({
               id="template-checkout-modal-title"
               className="text-lg font-extrabold text-white leading-snug"
             >
-              {tier.name} — <span className="font-mono tabular-nums">{tier.priceDisplay}</span>
+              {tier.name} —{' '}
+              <BrandedPrice className="font-mono tabular-nums">{tier.priceDisplay}</BrandedPrice>
             </h2>
           </div>
           <button

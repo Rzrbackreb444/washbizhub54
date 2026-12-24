@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import PlacesAddressInput from './PlacesAddressInput';
 import WasherLoader from './WasherLoader';
+import { BrandedPrice } from './BrandedPrice';
 import ThreeDoorSelectorBand from './ThreeDoorSelectorBand';
 import HeroUnderwritingWorkbench, {
   HERO_OFFER_REDUCER_FLAGS,
@@ -2154,7 +2155,8 @@ export default function PublicHomepageView({
                         Next Step for Grade {displayGrade} ({displayScore}/100)
                       </div>
                       <h3 className="text-lg font-bold">
-                        {PRICING_TIERS.full_cleanbi.name} — {PRICING_TIERS.full_cleanbi.priceDisplay}
+                        {PRICING_TIERS.full_cleanbi.name} —{' '}
+                        <BrandedPrice>{PRICING_TIERS.full_cleanbi.priceDisplay}</BrandedPrice>
                       </h3>
                       <p className="text-xs text-slate-300 leading-relaxed">
                         Prefilled for <span className="text-white font-medium">{gradeResult.normalizedAddress}</span>. Unlocks the 100-point factor breakdown, 1/3/5-mile rival map, and rent-to-revenue ceiling.
@@ -2673,7 +2675,8 @@ export default function PublicHomepageView({
                   {activeCheckoutTier.billingLabel}
                 </div>
                 <h2 id="checkout-modal-title" className="text-lg font-bold text-[#0A1628] mt-0.5">
-                  {activeCheckoutTier.name} — {activeCheckoutTier.priceDisplay}
+                  {activeCheckoutTier.name} —{' '}
+                  <BrandedPrice>{activeCheckoutTier.priceDisplay}</BrandedPrice>
                 </h2>
               </div>
               <button
@@ -3055,7 +3058,7 @@ export default function PublicHomepageView({
                               tierId === 'acquisition_memo' ? 'text-[#C8A661]' : 'text-[#0A1628]'
                             }`}
                           >
-                            {tier.priceDisplay}
+                            <BrandedPrice>{tier.priceDisplay}</BrandedPrice>
                           </span>
                         </div>
                         <p

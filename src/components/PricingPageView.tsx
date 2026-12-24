@@ -14,6 +14,7 @@ import {
 import PublicMegaMenuHeader from './PublicMegaMenuHeader';
 import GlobalPublicFooter from './GlobalPublicFooter';
 import ZeroParalysisPricingSection from './ZeroParalysisPricingSection';
+import { BrandedPrice } from './BrandedPrice';
 import { useActiveDeal } from '../context/ActiveDealContext';
 import { useCredits } from '../context/CreditsContext';
 import { LEGAL_COPY, SCORE_NAME } from '../config/brand-constants';
@@ -328,7 +329,7 @@ export default function PricingPageView({
                       </div>
                       <div className="text-right shrink-0">
                         <div className="text-3xl font-extrabold font-mono tabular-nums leading-none">
-                          {pack.priceDisplay}
+                          <BrandedPrice>{pack.priceDisplay}</BrandedPrice>
                         </div>
                         <div
                           className={`text-xs font-mono tabular-nums mt-1 whitespace-nowrap ${
@@ -532,7 +533,7 @@ export default function PricingPageView({
 
                     <div>
                       <div className="text-3xl font-extrabold font-mono tabular-nums">
-                        {tier.priceDisplay}
+                        <BrandedPrice>{tier.priceDisplay}</BrandedPrice>
                       </div>
                       <div
                         className={`text-xs mt-0.5 ${
@@ -613,7 +614,7 @@ export default function PricingPageView({
                         <th key={id} className="py-3.5 px-3 text-center font-semibold">
                           <div className="whitespace-nowrap">{t.name}</div>
                           <div className="font-mono text-[11px] text-[#C8A661] tabular-nums mt-0.5">
-                            {t.priceDisplay}
+                            <BrandedPrice>{t.priceDisplay}</BrandedPrice>
                           </div>
                         </th>
                       );
@@ -715,7 +716,7 @@ export default function PricingPageView({
                   {activeTier.billingLabel}
                 </div>
                 <h2 id="pricing-checkout-title" className="text-lg font-bold text-[#0A1628] mt-0.5">
-                  {activeTier.name} — {activeTier.priceDisplay}
+                  {activeTier.name} — <BrandedPrice>{activeTier.priceDisplay}</BrandedPrice>
                 </h2>
               </div>
               <button

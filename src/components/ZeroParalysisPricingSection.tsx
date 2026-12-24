@@ -6,6 +6,7 @@ import {
   Wrench,
 } from 'lucide-react';
 import { PRICING_TIERS, type PricingTierId } from '../config/pricing';
+import { BrandedPrice } from './BrandedPrice';
 
 export type PricingMode = 'unlimited' | 'single_deal';
 export type BillingCadence = 'monthly' | 'annual';
@@ -179,7 +180,7 @@ export default function ZeroParalysisPricingSection({
                       isMostPopular ? 'text-white' : 'text-[#0A1628]'
                     }`}
                   >
-                    {tier.priceDisplay}
+                    <BrandedPrice>{tier.priceDisplay}</BrandedPrice>
                   </span>
                   {!isFree && tier.billingInterval === 'year' && (
                     <span

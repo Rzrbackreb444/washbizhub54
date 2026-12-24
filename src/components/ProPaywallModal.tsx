@@ -8,6 +8,7 @@ import {
   X,
 } from 'lucide-react';
 import { PRICING_TIERS, type PricingTierId } from '../config/pricing';
+import { BrandedPrice } from './BrandedPrice';
 import { signInWithGoogle } from '../lib/firebase';
 import { saveStoredEntitlement } from '../lib/journey-paywall';
 
@@ -381,7 +382,7 @@ export default function ProPaywallModal({
                         {tier.name.replace(' (Annual)', '')}
                       </span>
                       <span className="font-mono text-base font-extrabold tabular-nums text-[#0A1628] shrink-0">
-                        {tier.priceDisplay}
+                        <BrandedPrice>{tier.priceDisplay}</BrandedPrice>
                       </span>
                     </div>
                     <p className="text-[11px] text-slate-500 mt-0.5">{tier.billingLabel}</p>

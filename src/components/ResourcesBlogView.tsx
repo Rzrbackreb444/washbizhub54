@@ -17,6 +17,7 @@ import PublicMegaMenuHeader from './PublicMegaMenuHeader';
 import GlobalPublicFooter from './GlobalPublicFooter';
 import SeoHead from './SeoHead';
 import TemplatePreviewModal from './TemplatePreviewModal';
+import { BrandedPrice } from './BrandedPrice';
 import TemplateCheckoutModal from './TemplateCheckoutModal';
 import { InstitutionalEmptyState } from './InstitutionalStates';
 import {
@@ -617,7 +618,7 @@ export default function ResourcesBlogView({
                         </div>
                       </div>
                       <span className="text-lg font-extrabold font-mono tabular-nums text-[#0A1628] shrink-0">
-                        {workbook.priceDisplay}
+                        <BrandedPrice>{workbook.priceDisplay}</BrandedPrice>
                       </span>
                     </div>
 

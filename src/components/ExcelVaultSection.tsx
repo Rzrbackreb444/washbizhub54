@@ -24,6 +24,7 @@ import {
   CLEANBI_SCORECARD_DOWNLOAD_FILENAME,
   CLEANBI_SCORECARD_FREE_PDF_URL,
 } from '../config/laundromat-doctrine';
+import { BrandedPrice } from './BrandedPrice';
 
 export default function ExcelVaultSection() {
   const [selectedRole, setSelectedRole] = useState<ExcelVaultRole | 'all'>('all');
@@ -123,7 +124,7 @@ export default function ExcelVaultSection() {
                       ${bundle.individualTotalDollars}
                     </div>
                     <div className="text-2xl font-extrabold font-mono text-[#C8A661] tabular-nums leading-none">
-                      {bundle.priceDisplay}
+                      <BrandedPrice>{bundle.priceDisplay}</BrandedPrice>
                     </div>
                   </div>
                 </div>
@@ -225,7 +226,7 @@ export default function ExcelVaultSection() {
                     wb.priceDollars === 0 ? 'text-[#2BB5B2]' : 'text-[#C8A661]'
                   }`}
                 >
-                  {wb.priceDisplay}
+                  <BrandedPrice>{wb.priceDisplay}</BrandedPrice>
                 </span>
               </div>
 
