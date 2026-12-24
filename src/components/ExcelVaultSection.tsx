@@ -11,6 +11,8 @@ import {
 } from 'lucide-react';
 import {
   EXCEL_VAULT_BUNDLES,
+  EXCEL_VAULT_DELIVERY_FILENAMES,
+  EXCEL_VAULT_FREE_SKU,
   EXCEL_VAULT_ROLE_LABELS,
   EXCEL_VAULT_ROLE_ORDER,
   EXCEL_VAULT_TOTAL_FORMULAS,
@@ -51,10 +53,10 @@ export default function ExcelVaultSection() {
       id="excel-vault"
       aria-labelledby="excel-vault-heading"
       data-testid="excel-vault-section"
-      className="space-y-8 pt-4"
+      className="space-y-12 pt-8"
     >
       {/* Section Header */}
-      <div className="rounded-2xl bg-gradient-to-br from-[#0A1628] via-[#0F1B33] to-[#0A1628] border border-[#C8A661]/35 p-6 sm:p-8 space-y-5">
+      <div className="rounded-2xl bg-gradient-to-br from-[#0A1628] via-[#0F1B33] to-[#0A1628] border border-[#C8A661]/35 p-8 sm:p-12 space-y-10">
         <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
           <div className="space-y-2 max-w-3xl">
             <div className="inline-flex items-center gap-2 text-xs font-mono uppercase tracking-wider text-[#2BB5B2] font-bold">
@@ -68,7 +70,7 @@ export default function ExcelVaultSection() {
               12 Live-Formula Spreadsheets Built for Every Stage of Ownership
             </h2>
             <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-              The paid workbooks are built for Microsoft Excel and Google Sheets with unlocked formulas, print-ready lender summaries, and direct benchmarks from <em className="not-italic font-semibold text-white">The Laundromat Doctrine</em> — and the CLEANBI™ Location Scorecard is a free printable PDF. Buy individual models from $19 or save $57 with a Role Pack — or $259 with the Full Vault.
+              The paid workbooks are built for Microsoft Excel and Google Sheets with unlocked formulas, print-ready lender summaries, and direct benchmarks from <em className="not-italic font-semibold text-white">The Laundromat Doctrine</em> — and the CLEANBI™ Location Scorecard is a free printable PDF. Buy individual models from $19 or save $57 with a Role Pack — or $159 with the Full Vault.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-4 text-xs font-mono shrink-0 border-t lg:border-t-0 border-slate-800 pt-3 lg:pt-0">
@@ -92,12 +94,12 @@ export default function ExcelVaultSection() {
         </div>
 
         {/* 4 Role Bundles Strip */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 pt-2">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-5 pt-2">
           {EXCEL_VAULT_BUNDLES.map((bundle) => (
             <article
               key={bundle.sku}
               data-testid={`excel-bundle-${bundle.sku}`}
-              className={`rounded-xl p-4 flex flex-col justify-between gap-4 border transition-colors ${
+              className={`rounded-xl p-6 sm:p-7 flex flex-col justify-between gap-6 border transition-colors ${
                 bundle.featured
                   ? 'bg-[#07101F] border-2 border-[#C8A661] shadow-lg'
                   : 'bg-[#07101F]/90 border-slate-800 hover:border-[#C8A661]/55'
@@ -130,11 +132,28 @@ export default function ExcelVaultSection() {
                 </div>
                 <p className="text-[11px] font-semibold text-slate-200">{bundle.who}</p>
                 <p className="text-xs text-slate-400 leading-relaxed">{bundle.pitch}</p>
-                <div className="text-[10px] font-mono text-slate-400 pt-1 border-t border-slate-800/80">
-                  Includes:{' '}
-                  {bundle.sku === 'full-vault'
-                    ? 'XLS-01 through XLS-13 (All 13)'
-                    : bundle.codes.join(', ')}
+                <div className="pt-3 border-t border-slate-800/80 space-y-1.5">
+                  <div className="text-[10px] font-mono uppercase tracking-wider text-slate-500">
+                    Includes
+                  </div>
+                  <ul className="space-y-1">
+                    {(bundle.sku === 'full-vault'
+                      ? EXCEL_VAULT_WORKBOOKS
+                      : bundle.codes
+                          .map((code) => getExcelWorkbookByCode(code))
+                          .filter((wb): wb is ExcelVaultWorkbook => Boolean(wb))
+                    ).map((wb) => (
+                      <li
+                        key={wb.code}
+                        className="flex items-start gap-1.5 text-[11px] text-slate-300 leading-snug"
+                      >
+                        <Check className="w-3 h-3 text-[#2BB5B2] shrink-0 mt-0.5" aria-hidden="true" />
+                        <span>
+                          <span className="font-mono text-slate-500">{wb.code}</span> · {wb.title}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
                 </div>
               </div>
 
@@ -199,7 +218,7 @@ export default function ExcelVaultSection() {
       {/* 13 Individual Excel Workbooks Grid */}
       <div
         data-testid="excel-workbooks-grid"
-        className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5"
+        className="grid grid-cols-1 md:grid-cols-2 gap-6"
       >
         {visibleWorkbooks.map((wb) => (
           <article
@@ -207,7 +226,7 @@ export default function ExcelVaultSection() {
             data-testid={`excel-card-${wb.sku}`}
             className="rounded-xl bg-[#0F172A] border border-slate-800 hover:border-[#C8A661]/55 flex flex-col justify-between overflow-hidden transition-colors"
           >
-            <div className="p-5 space-y-3.5">
+            <div className="p-7 space-y-4">
               <div className="flex items-center justify-between gap-2 text-[11px] font-mono">
                 <span className="text-[#C8A661] font-bold tracking-wider">
                   {wb.code} · {wb.stripePaymentLinkUrl ? '.XLSX' : 'PDF'}
@@ -220,7 +239,7 @@ export default function ExcelVaultSection() {
               </div>
 
               <div className="flex items-start justify-between gap-3">
-                <h3 className="text-base font-extrabold text-white leading-snug">
+                <h3 className="text-lg font-extrabold text-white leading-snug">
                   {wb.title}
                 </h3>
                 <span
@@ -246,7 +265,7 @@ export default function ExcelVaultSection() {
               </div>
             </div>
 
-            <div className="px-5 pb-5 pt-3 border-t border-slate-800/80 grid grid-cols-2 gap-2.5">
+            <div className="px-7 pb-7 pt-4 border-t border-slate-800/80 grid grid-cols-2 gap-3">
               <button
                 type="button"
                 data-testid={`excel-inspect-${wb.sku}`}
@@ -280,6 +299,20 @@ export default function ExcelVaultSection() {
                 </a>
               )}
             </div>
+
+            {wb.sku === EXCEL_VAULT_FREE_SKU && (
+              <div className="px-7 pb-7 -mt-3">
+                <a
+                  href={`/api/excel-vault/download/${EXCEL_VAULT_FREE_SKU}`}
+                  download={EXCEL_VAULT_DELIVERY_FILENAMES[EXCEL_VAULT_FREE_SKU]}
+                  data-testid="excel-free-xlsx"
+                  className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#2BB5B2] hover:text-white transition-colors"
+                >
+                  <FileSpreadsheet className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span>Prefer to score in a spreadsheet? The Excel version is free too (.xlsx)</span>
+                </a>
+              </div>
+            )}
           </article>
         ))}
       </div>
@@ -404,7 +437,7 @@ export default function ExcelVaultSection() {
             <div className="shrink-0 bg-[#07101F] border-t border-slate-800 px-6 py-3.5 flex flex-wrap items-center justify-between gap-3">
               <div className="text-xs text-slate-400">
                 {inspectingWorkbook.stripePaymentLinkUrl
-                  ? 'Works in Excel & Google Sheets · Instant Stripe delivery'
+                  ? 'Works in Excel & Google Sheets · Download on this page right after checkout, or recover anytime with your checkout email'
                   : 'Free printable PDF · No checkout required'}
               </div>
               {inspectingWorkbook.stripePaymentLinkUrl ? (

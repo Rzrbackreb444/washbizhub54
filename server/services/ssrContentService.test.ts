@@ -30,7 +30,9 @@ test('Templates SSR body includes both PDF workbooks and all 13 Excel Vault mode
   assert.ok(html.includes('The Full Vault'));
   assert.ok(html.includes('2,690'));
   assert.ok(html.includes('$99'));
-  assert.ok(!html.includes('$199'));
+  // Full Vault displays $199 — the price its Stripe link actually charges
+  // (Nick's ruling, Dec 24, 2026; the site previously showed $99).
+  assert.ok(html.includes('$199'));
 });
 
 test('Blog article SSR body renders full markdown content safely with zero XSS', () => {

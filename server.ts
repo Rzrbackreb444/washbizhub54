@@ -137,6 +137,7 @@ import {
   createPaidPdfGuardMiddleware,
   createTemplatesRouter,
 } from './server/routes/templates.ts';
+import { createExcelVaultRouter } from './server/routes/excelVault.ts';
 import { createAmazonPartsRouter } from './server/routes/amazonParts.ts';
 import { createBovEnrichmentRouter } from './server/routes/bovEnrichment.ts';
 import { createValuationAccessRouter } from './server/routes/valuationAccess.ts';
@@ -3924,6 +3925,48 @@ async function startServer() {
           text,
           replyTo: 'nick@washbizhub.com',
           metadataSummary: `Template recovery links (${downloads.length} file${downloads.length === 1 ? '' : 's'})`,
+        });
+        await recordEmailLogInFirestore(emailLog);
+      },
+    })
+  );
+
+  // Excel Vault (.XLSX workbooks sold via Stripe Payment Links: return-to-site
+  // session verification, email-only purchase recovery, HMAC-signed downloads)
+  app.use(
+    '/api/excel-vault',
+    createExcelVaultRouter({
+      verifyOptionalAdmin: resolveOptionalVerifiedAdmin,
+      resolveAppBaseUrl,
+      workspaceRootDir: __dirname,
+      sendRecoveryEmail: async ({ to, downloads, expiresMinutes, appBaseUrl }) => {
+        const listHtml = downloads
+          .map(
+            (d) =>
+              `<li style="margin:10px 0;"><a href="${escapeHtmlAttr(d.downloadUrl)}" style="color:#b45309;font-weight:700;text-decoration:underline;">${escapeHtmlAttr(d.title)} (Excel)</a></li>`
+          )
+          .join('');
+        const listText = downloads
+          .map((d) => `- ${d.title}: ${d.downloadUrl}`)
+          .join('\n');
+        const html = `
+          <div style="font-family:Inter,Arial,sans-serif;max-width:600px;margin:0 auto;padding:24px;color:#0f172a;">
+            <p style="font-size:12px;letter-spacing:0.12em;text-transform:uppercase;color:#b45309;font-weight:700;">WashBizHub Excel Vault</p>
+            <h1 style="font-size:22px;margin:8px 0 12px;">Your Secure Excel Workbook Download Links</h1>
+            <p style="font-size:14px;line-height:1.6;color:#334155;">Use the signed links below to download your WashBizHub Excel workbooks. For your security, each link expires in <strong>${expiresMinutes} minutes</strong>.</p>
+            <ul style="padding-left:18px;margin:16px 0;">${listHtml}</ul>
+            <p style="font-size:12px;color:#64748b;margin-top:24px;">Need a fresh link later? Visit <a href="${escapeHtmlAttr(appBaseUrl)}/templates" style="color:#b45309;">${escapeHtmlAttr(appBaseUrl)}/templates</a>. If you did not request this email, you can safely ignore it.</p>
+          </div>
+        `;
+        const text = `WashBizHub Excel Vault — Your Secure Download Links (valid for ${expiresMinutes} minutes):\n\n${listText}\n\nRecover fresh links anytime at ${appBaseUrl}/templates`;
+        const emailLog = await dispatchViaResend({
+          templateKey: 'purchase_receipt',
+          to,
+          subject: 'Your WashBizHub Excel Workbook Download Links (30-Min Access)',
+          html,
+          text,
+          replyTo: 'nick@washbizhub.com',
+          metadataSummary: `Excel Vault recovery links (${downloads.length} file${downloads.length === 1 ? '' : 's'})`,
         });
         await recordEmailLogInFirestore(emailLog);
       },

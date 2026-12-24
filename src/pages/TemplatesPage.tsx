@@ -8,6 +8,7 @@ import {
   CheckCircle2,
   Download,
   Eye,
+  FileSpreadsheet,
   KeyRound,
   Landmark,
   Loader2,
@@ -53,6 +54,13 @@ interface SignedDownloadItem {
   downloadUrl: string;
 }
 
+interface SignedExcelDownloadItem {
+  sku: string;
+  title: string;
+  filename: string;
+  downloadUrl: string;
+}
+
 const WORKBOOK_VISUAL_SPEC: Record<
   PublicOperatorWorkbookId,
   { code: string; accent: string; secondaryStat: string }
@@ -89,6 +97,12 @@ export default function TemplatesPage({
   const [unlockedDownloads, setUnlockedDownloads] = useState<SignedDownloadItem[]>([]);
   const [accessSourceLabel, setAccessSourceLabel] = useState<string | null>(null);
   const [verifyingSession, setVerifyingSession] = useState(false);
+
+  // Excel Vault downloads state (Stripe Payment Link return or Admin auth;
+  // email recovery for Excel arrives by email only, like the PDF flow)
+  const [excelDownloads, setExcelDownloads] = useState<SignedExcelDownloadItem[]>([]);
+  const [excelAccessLabel, setExcelAccessLabel] = useState<string | null>(null);
+  const [verifyingExcelSession, setVerifyingExcelSession] = useState(false);
   const [bannerMessage, setBannerMessage] = useState<{
     tone: 'success' | 'info' | 'warning';
     text: string;
@@ -190,6 +204,55 @@ export default function TemplatesPage({
     }
   }, [workbooks]);
 
+  // 1b. Excel Vault Payment Link return: the after-payment redirect lands
+  //     on /templates with the Stripe session id in the URL. Verify it
+  //     against the Excel Vault endpoint (independent of the PDF flow —
+  //     a session is one or the other) and unlock the buyer's .xlsx files
+  //     right on this page, bundles included.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const sessionId = params.get('session_id');
+    if (!sessionId || !sessionId.startsWith('cs_')) return;
+
+    let cancelled = false;
+    setVerifyingExcelSession(true);
+    fetch(`/api/excel-vault/verify-session?session_id=${encodeURIComponent(sessionId)}`)
+      .then(async (resp) => {
+        const data = (await resp.json().catch(() => ({}))) as {
+          ok?: boolean;
+          orderId?: string;
+          downloads?: SignedExcelDownloadItem[];
+          error?: string;
+        };
+        if (cancelled) return;
+        const excelDownloads = data.downloads;
+        if (resp.ok && data.ok && Array.isArray(excelDownloads) && excelDownloads.length > 0) {
+          setExcelDownloads(excelDownloads);
+          setExcelAccessLabel(`Verified Stripe Order (${data.orderId || 'Confirmed'})`);
+          setBannerMessage((prev) =>
+            prev?.tone === 'success'
+              ? prev
+              : {
+                  tone: 'success',
+                  text: `Payment confirmed! Your ${excelDownloads.length} Excel workbook${
+                    excelDownloads.length === 1 ? ' is' : 's are'
+                  } unlocked below. You can also recover them anytime with your checkout email.`,
+                }
+          );
+        }
+      })
+      .catch(() => {
+        // Non-blocking: the PDF flow and the email recovery bar still apply.
+      })
+      .finally(() => {
+        if (!cancelled) setVerifyingExcelSession(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   // 2. Auto-unlock all 3 workbooks for verified Admin sessions
   useEffect(() => {
     if (!isAdmin || !getIdToken) return;
@@ -197,6 +260,34 @@ export default function TemplatesPage({
     getIdToken()
       .then((token) => {
         if (!token || cancelled) return null;
+        // Excel Vault admin unlock runs alongside the PDF unlock.
+        fetch('/api/excel-vault/check-access', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({}),
+        })
+          .then((resp) => (resp && resp.ok ? resp.json() : null))
+          .then(
+            (
+              data: {
+                ok?: boolean;
+                hasAccess?: boolean;
+                downloads?: SignedExcelDownloadItem[];
+              } | null
+            ) => {
+              if (cancelled || !data?.ok || !data.hasAccess || !data.downloads?.length) return;
+              setExcelDownloads((prev) =>
+                prev.length >= data.downloads!.length ? prev : data.downloads!
+              );
+              setExcelAccessLabel((prev) => prev || 'Admin / Broker Full Vault Access');
+            }
+          )
+          .catch(() => {
+            // Non-blocking admin auto-unlock
+          });
         return fetch('/api/templates/check-access', {
           method: 'POST',
           headers: {
@@ -250,6 +341,16 @@ export default function TemplatesPage({
     }
 
     setRecoveryLoading(true);
+    // Excel Vault recovery runs on the same email: if the buyer owns any
+    // Excel workbooks, fresh signed links are emailed alongside the PDF
+    // ones. The response is generic by design, so nothing is awaited here.
+    void fetch('/api/excel-vault/check-access', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: trimmed }),
+    }).catch(() => {
+      // Non-blocking: the PDF recovery response below is what the buyer sees.
+    });
     try {
       const resp = await fetch('/api/templates/check-access', {
         method: 'POST',
@@ -314,12 +415,12 @@ export default function TemplatesPage({
 
       <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 py-8 sm:py-12 space-y-12">
         {/* Status / Redirect / Verification Banner */}
-        {(verifyingSession || bannerMessage) && (
+        {(verifyingSession || verifyingExcelSession || bannerMessage) && (
           <section
             role="status"
             data-testid="templates-status-banner"
             className={`rounded-xl px-4 sm:px-5 py-3.5 border text-xs sm:text-sm flex items-start gap-3 ${
-              verifyingSession
+              verifyingSession || verifyingExcelSession
                 ? 'bg-[#0A1628] border-[#C8A661]/50 text-slate-200'
                 : bannerMessage?.tone === 'success'
                   ? 'bg-emerald-950/50 border-emerald-500/45 text-emerald-100'
@@ -328,7 +429,7 @@ export default function TemplatesPage({
                     : 'bg-[#0F172A] border-slate-700 text-slate-200'
             }`}
           >
-            {verifyingSession ? (
+            {verifyingSession || verifyingExcelSession ? (
               <Loader2 className="w-4 h-4 text-[#C8A661] animate-spin shrink-0 mt-0.5" aria-hidden="true" />
             ) : bannerMessage?.tone === 'success' ? (
               <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" aria-hidden="true" />
@@ -338,7 +439,9 @@ export default function TemplatesPage({
             <span>
               {verifyingSession
                 ? 'Verifying your Stripe checkout session and generating signed PDF download links...'
-                : bannerMessage?.text}
+                : verifyingExcelSession
+                  ? 'Verifying your Stripe checkout session and generating signed Excel download links...'
+                  : bannerMessage?.text}
             </span>
           </section>
         )}
@@ -377,6 +480,51 @@ export default function TemplatesPage({
                     <div className="text-xs font-bold text-white truncate">{item.title}</div>
                     <div className="text-[11px] font-mono text-slate-400 mt-0.5">
                       {item.pageCount} pages · PDF
+                    </div>
+                  </div>
+                  <span className="w-9 h-9 rounded-md bg-[#C8A661] text-[#0A1628] flex items-center justify-center shrink-0 group-hover:bg-[#d8b873] transition-colors">
+                    <Download className="w-4 h-4" aria-hidden="true" />
+                  </span>
+                </a>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {/* Unlocked Excel Vault Downloads (Stripe Payment Link purchases) */}
+        {excelDownloads.length > 0 && (
+          <section
+            aria-label="Unlocked Excel Downloads"
+            data-testid="templates-excel-unlocked-bar"
+            className="rounded-xl bg-[#0A1628] border border-emerald-500/50 p-5 sm:p-6 space-y-4 shadow-xl"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
+              <div className="space-y-0.5">
+                <div className="inline-flex items-center gap-1.5 text-[11px] font-mono uppercase tracking-wider text-emerald-400 font-bold">
+                  <FileSpreadsheet className="w-4 h-4" aria-hidden="true" />
+                  <span>{excelAccessLabel || 'Unlocked Excel Downloads Active'}</span>
+                </div>
+                <h2 className="text-base sm:text-lg font-extrabold text-white">
+                  Your Ready-to-Download Excel Workbooks ({excelDownloads.length})
+                </h2>
+              </div>
+              <span className="text-[11px] font-mono text-slate-400">
+                Signed private links · Works in Excel &amp; Google Sheets
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+              {excelDownloads.map((item) => (
+                <a
+                  key={item.sku}
+                  href={item.downloadUrl}
+                  download={item.filename}
+                  className="rounded-lg bg-[#0F172A] hover:bg-[#162542] border border-slate-700 hover:border-[#C8A661] p-4 flex items-center justify-between gap-3 transition-colors group"
+                >
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold text-white truncate">{item.title}</div>
+                    <div className="text-[11px] font-mono text-slate-400 mt-0.5 truncate">
+                      {item.filename} · XLSX
                     </div>
                   </div>
                   <span className="w-9 h-9 rounded-md bg-[#C8A661] text-[#0A1628] flex items-center justify-center shrink-0 group-hover:bg-[#d8b873] transition-colors">
@@ -772,7 +920,7 @@ export default function TemplatesPage({
                 Already Purchased a Workbook, Buyer Bundle, or WashBizHub Pro?
               </h2>
               <p className="text-xs text-slate-400">
-                Enter the email address used at Stripe checkout and we will email fresh 30-minute PDF download links directly to your inbox.
+                Enter the email address used at Stripe checkout and we will email fresh 30-minute download links (PDF workbooks and Excel Vault workbooks) directly to your inbox.
               </p>
             </div>
 
