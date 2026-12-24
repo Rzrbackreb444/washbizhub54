@@ -11,7 +11,7 @@ import ErrorBoundary from './components/ErrorBoundary';
 import OfflineIndicator from './components/OfflineIndicator';
 import WasherLoader from './components/WasherLoader';
 import SeoHead from './components/SeoHead';
-import { getRouteSeoMetadataByPath, SEO_METADATA } from './config/seoMetadata';
+import { BROKER_LANDING_SEO, getRouteSeoMetadataByPath, SEO_METADATA } from './config/seoMetadata';
 import { buildBuyerIntakeJsonLd, buildSuperstoreJsonLd } from './lib/seo-schemas';
 import {
   extractBlogSlug,
@@ -822,9 +822,10 @@ export default function App() {
           return (
             <>
               <SeoHead
-                title="Grand Stage Exits · Commercial Laundry Advisory | Nick Kremers"
-                description="Confidential laundromat valuation, pre-listing exit positioning, and discreet execution to funded SBA and cash buyers with Nick Kremers at Grand Stage Exits."
+                title={BROKER_LANDING_SEO.title}
+                description={BROKER_LANDING_SEO.description}
                 canonicalPath={SEO_METADATA.sellers.canonicalPath}
+                ogImage={SEO_METADATA.sellers.ogImage}
                 jsonLd={buildBrokeragePageJsonLd('sellers')}
               />
               <GrandStageExitsAdvisoryView

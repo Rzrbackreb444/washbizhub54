@@ -457,7 +457,7 @@ test('resolveServerRouteSeo and injectRouteSeoIntoHtml emit exact crawler metada
       '<link rel="canonical" href="https://washbizhub.com/laundromat-valuation-calculator" />'
     )
   );
-  assert.ok(calcHtml.includes('<meta property="og:image" content="https://washbizhub.com/og-default.png" />'));
+  assert.ok(calcHtml.includes('<meta property="og:image" content="https://washbizhub.com/og-calculator.png" />'));
   assert.ok(calcHtml.includes('<meta property="og:locale" content="en_US" />'));
   assert.ok(calcHtml.includes('<meta property="og:image:width" content="1200" />'));
   assert.ok(calcHtml.includes('<meta property="og:image:height" content="630" />'));
@@ -499,9 +499,35 @@ test('resolveServerRouteSeo and injectRouteSeoIntoHtml emit exact crawler metada
   const contactHtml = injectRouteSeoIntoHtml(baseHtml, contactSeo);
   assert.ok(contactHtml.includes('"@type":"ContactPage"'));
 
+  // /broker with no tab is the public Grand Stage Exits seller-advisory landing:
+  // the server declares the same title/description as the client, canonical
+  // /sell-your-laundromat, and stays indexable.
   const brokerSeo = resolveServerRouteSeo('/broker', SEEDED_BLOG_POSTS);
   const brokerHtml = injectRouteSeoIntoHtml(baseHtml, brokerSeo);
-  assert.ok(brokerHtml.includes('<meta name="robots" content="noindex, nofollow" />'));
+  assert.equal(brokerSeo.title, 'Grand Stage Exits · Commercial Laundry Advisory | Nick Kremers');
+  assert.equal(brokerSeo.canonicalUrl, 'https://washbizhub.com/sell-your-laundromat');
+  assert.ok(!/noindex/i.test(brokerSeo.robots), '/broker landing must be indexable');
+  assert.ok(
+    brokerHtml.includes('<link rel="canonical" href="https://washbizhub.com/sell-your-laundromat" />')
+  );
+
+  // /broker?tab=* and /broker/* are the private workspace: noindex Broker Desk metadata.
+  for (const workspacePath of ['/broker?tab=crm', '/broker/crm', '/broker/deals/123']) {
+    const wsSeo = resolveServerRouteSeo(workspacePath, SEEDED_BLOG_POSTS);
+    assert.equal(wsSeo.title, 'Broker Desk | WashBizHub', workspacePath);
+    assert.ok(/noindex/i.test(wsSeo.robots), `${workspacePath} must be noindex`);
+    const wsHtml = injectRouteSeoIntoHtml(baseHtml, wsSeo);
+    assert.ok(wsHtml.includes('<meta name="robots" content="noindex, nofollow" />'));
+  }
+
+  // 404 payloads carry no canonical: neither the payload nor the injected HTML
+  // may point a canonical at the homepage or any other page.
+  const notFoundSeo = resolveServerRouteSeo('/definitely-not-a-real-page', SEEDED_BLOG_POSTS);
+  assert.equal(notFoundSeo.isNotFound, true);
+  assert.equal(notFoundSeo.canonicalUrl, '');
+  const notFoundHtml = injectRouteSeoIntoHtml(baseHtml, notFoundSeo);
+  assert.ok(!notFoundHtml.includes('rel="canonical"'), '404 HTML must emit no canonical link');
+  assert.ok(notFoundHtml.includes('<meta name="robots" content="noindex, nofollow" />'));
 
   const post = SEEDED_BLOG_POSTS[0];
   const postCanonicalPath = getArticleCanonicalPath(post.slug);
@@ -683,9 +709,11 @@ test('Exhaustive Bing & Google Site Scan compliance: every route emits non-empty
     const h1Text = h1Matches[0].replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
     assert.ok(h1Text.length >= 5 && h1Text.length <= 150, `Invalid <h1> length (${h1Text.length}) on ${routePath}: "${h1Text}"`);
 
-    // Exactly 1 <title> and 1 <link rel="canonical">
+    // Exactly 1 <title>; exactly 1 <link rel="canonical"> on real pages, and
+    // zero on 404 payloads (a 404 must not canonicalize to any other page).
     assert.equal((html.match(/<title>[\s\S]*?<\/title>/gi) ?? []).length, 1, `Expected 1 <title> on ${routePath}`);
-    assert.equal((html.match(/<link\b[^>]*\brel="canonical"[^>]*>/gi) ?? []).length, 1, `Expected 1 canonical on ${routePath}`);
+    const expectedCanonicals = seo.isNotFound ? 0 : 1;
+    assert.equal((html.match(/<link\b[^>]*\brel="canonical"[^>]*>/gi) ?? []).length, expectedCanonicals, `Expected ${expectedCanonicals} canonical on ${routePath}`);
   }
 
   // Empty description input must still emit non-empty fallback <meta name="description">

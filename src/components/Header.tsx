@@ -313,7 +313,7 @@ export default function Header({
         {
           label: 'Operator Superstore & About',
           desc: 'Parts kits, tools & Grand Stage Exits bio',
-          path: '/store',
+          path: '/superstore',
           active: isSuperstoreActive || isAboutActive,
         },
       ],
@@ -469,7 +469,7 @@ export default function Header({
             <button
               type="button"
               data-testid="nav-sell-bov-link"
-              onClick={() => handleNav('/sell')}
+              onClick={() => handleNav('/sell-your-laundromat')}
               className={navItemClass(isSellAdvisoryActive)}
             >
               Sell
@@ -853,7 +853,7 @@ export default function Header({
                 {[
                   { label: 'Value a Store', path: '/laundromat-valuation-calculator', active: isValuationActive },
                   { label: 'Buy a Laundromat', path: '/buy', active: isBuyIntakeActive },
-                  { label: 'Sell a Laundromat', path: '/sell', active: isSellAdvisoryActive },
+                  { label: 'Sell a Laundromat', path: '/sell-your-laundromat', active: isSellAdvisoryActive },
                   { label: 'Funding & SBA Loans', path: '/funding', active: isFundingActive },
                   { label: 'Pricing & Plans', path: '/pricing', active: isPricingActive },
                 ].map((navItem) => (

@@ -198,8 +198,11 @@ export function getCanonicalComplianceRedirect(pathname: string): string | null 
   ) {
     return '/laundromat-valuation-calculator';
   }
-  if (clean === '/buyers') return '/buy-a-laundromat';
-  if (clean === '/sellers') return '/sell-your-laundromat';
+  // Canonical marketplace URL is /marketplace (seoMetadata + sitemap); both the
+  // /buyers alias and the legacy /buy-a-laundromat slug land there directly.
+  if (clean === '/buyers' || clean === '/buy-a-laundromat') return '/marketplace';
+  if (clean === '/sellers' || clean === '/sell') return '/sell-your-laundromat';
+  if (clean === '/store') return '/superstore';
   if (clean === '/machinescanner' || clean === '/machine-value-scanner') return '/machine-scanner';
   if (clean === '/blog/laundromat-pricing-strategy-guide-2026') return '/pricing';
   if (clean === '/blog/15000-sq-ft-laundromat-startup-guide') return '/templates';

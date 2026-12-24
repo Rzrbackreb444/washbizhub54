@@ -170,6 +170,14 @@ test('operator tools sit together in their own sitemap, ready to move to washbiz
   }
 });
 
+test('PUBLIC_INDEXABLE_SEO_ROUTES is exactly the sitemap static route set', async () => {
+  const { STATIC_SITEMAP_ROUTES } = await import('../server/services/seoService.ts');
+  const { PUBLIC_INDEXABLE_SEO_ROUTES } = await import('../src/config/seoMetadata.ts');
+  const indexable = PUBLIC_INDEXABLE_SEO_ROUTES.map((route) => route.canonicalPath).sort();
+  const sitemapStatic = STATIC_SITEMAP_ROUTES.map((route) => route.path).sort();
+  assert.deepEqual(indexable, sitemapStatic);
+});
+
 test('sitemap lastmod is a real content date, never stamped with the request date', () => {
   const fakeNow = '2031-01-01T00:00:00.000Z';
   const xml = buildSitemapXml(published, fakeNow);

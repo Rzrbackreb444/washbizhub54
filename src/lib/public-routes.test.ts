@@ -26,13 +26,17 @@ test('maps legacy aliases canonically while leaving canonical paths untouched', 
   assert.equal(getCanonicalComplianceRedirect('/terms/'), '/tos');
   assert.equal(getCanonicalComplianceRedirect('/calculators'), '/laundromat-valuation-calculator');
   assert.equal(getCanonicalComplianceRedirect('/simulator'), '/laundromat-valuation-calculator');
-  assert.equal(getCanonicalComplianceRedirect('/buyers'), '/buy-a-laundromat');
+  assert.equal(getCanonicalComplianceRedirect('/buyers'), '/marketplace');
+  assert.equal(getCanonicalComplianceRedirect('/buy-a-laundromat'), '/marketplace');
+  assert.equal(getCanonicalComplianceRedirect('/store'), '/superstore');
+  assert.equal(getCanonicalComplianceRedirect('/sell'), '/sell-your-laundromat');
   assert.equal(getCanonicalComplianceRedirect('/sellers'), '/sell-your-laundromat');
   assert.equal(getCanonicalComplianceRedirect('/tos'), null);
   assert.equal(getCanonicalComplianceRedirect('/privacy'), null);
   assert.equal(getCanonicalComplianceRedirect('/laundromat-valuation-calculator'), null);
-  assert.equal(getCanonicalComplianceRedirect('/buy-a-laundromat'), null);
   assert.equal(getCanonicalComplianceRedirect('/sell-your-laundromat'), null);
+  assert.equal(getCanonicalComplianceRedirect('/marketplace'), null);
+  assert.equal(getCanonicalComplianceRedirect('/superstore'), null);
 });
 
 test('resolves /blog/:slug and /insights/:slug publicly and extracts normalized slugs', () => {
