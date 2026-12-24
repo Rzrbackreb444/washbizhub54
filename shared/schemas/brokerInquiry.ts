@@ -23,6 +23,7 @@ export const brokerInquiryBovSnapshotSchema = z
     cleanbiGrade: z.string().trim().max(10),
     cleanbiScore: z.number().min(0).max(100),
     leaseTermBand: z.string().trim().max(32),
+    assumptionsDisclosure: z.string().trim().max(300).optional(),
     verifiedSignalsSummary: z.string().trim().max(260).optional(),
     redFlags: z.array(z.string().trim().max(180)).max(8).optional(),
     topMoves: z.array(z.string().trim().max(180)).max(3).optional(),

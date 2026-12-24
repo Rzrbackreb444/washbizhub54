@@ -37,6 +37,9 @@ import { extractCityAndStateFromAddress } from '../engines/broker-underwriting';
 import { readBovHandoffSession, saveBovHandoffSession } from './BovValuationCalculatorView';
 import {
   buildBrokerInquiryBovSnapshot,
+  buildSellPageBovInput,
+  hasSellerEnteredBovFinancials,
+  PARTIAL_BOV_SNAPSHOT_DISCLOSURE,
   readBovEnrichmentSession,
   saveBovEnrichmentSession,
 } from '../lib/bovBrokerSnapshot';
@@ -50,7 +53,6 @@ import {
 import { downloadBovDossierPdf } from '../lib/bovPdfExport';
 import { downloadBovCsvLazy, downloadBovExcelWorkbookLazy } from '../lib/bovExportsLazy';
 import {
-  DEFAULT_BOV_VALUATION_INPUT,
   evaluateBovValuation,
   type BovValuationInput,
 } from '../engines/bov-valuation-engine';
@@ -242,22 +244,29 @@ export default function GrandStageExitsAdvisoryView({
     };
   }, [resolvedDemandMarket.state, resolvedDemandMarket.city]);
 
-  // Compute live BOV snapshot from current form + synced BOV & 10-API enrichment session
+  // Compute live BOV snapshot from current form + synced BOV & 10-API enrichment session.
+  // The base is a BLANK input (buildSellPageBovInput) — never the Dallas example
+  // the Dallas example default input — so no invented address, rent, utilities, payroll,
+  // machine count, or pre-confirmed flags can attach to a real seller.
   const liveBovEvaluation = useMemo(() => {
-    const merged: BovValuationInput = {
-      ...DEFAULT_BOV_VALUATION_INPUT,
-      ...(syncedBov ?? {}),
-      locationQuery: storeLocation.trim() || syncedBov?.locationQuery || DEFAULT_BOV_VALUATION_INPUT.locationQuery,
-      annualGrossRevenue: annualGross,
-      sellerReportedSde: annualCashFlow,
-      dealStructure:
-        propertyType === 'store_plus_real_estate' ? 'business_and_real_estate' : 'business_only',
-    };
+    const merged = buildSellPageBovInput({
+      syncedBov,
+      storeLocation,
+      annualGross,
+      annualCashFlow,
+      propertyType,
+    });
     return {
       input: merged,
       result: evaluateBovValuation(merged, syncedEnrichment),
     };
   }, [syncedBov, syncedEnrichment, storeLocation, annualGross, annualCashFlow, propertyType]);
+
+  // A BOV snapshot card / attachment is only meaningful once the seller has
+  // entered gross/SDE themselves or a real (non-example) BOV session is synced.
+  const hasRealBovSession = Boolean(syncedBov) && syncedBov?.isExample !== true;
+  const showBovSnapshotCard = hasSellerEnteredBovFinancials(liveBovEvaluation.input) || hasRealBovSession;
+  const bovInputsArePartial = !hasSellerEnteredBovFinancials(liveBovEvaluation.input);
 
   const crmBovParams = useMemo(
     () =>
@@ -413,11 +422,14 @@ export default function GrandStageExitsAdvisoryView({
     setSubmitting(true);
     const inquiryId = `gse_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 
-    const bovSnapshot = buildBrokerInquiryBovSnapshot(
-      liveBovEvaluation.input,
-      liveBovEvaluation.result,
-      syncedEnrichment
-    );
+    // With only contact fields filled in, no BOV snapshot is attached at all —
+    // a snapshot computed from blank/partial inputs would present invented
+    // example figures as this seller's own valuation.
+    const bovSnapshot = showBovSnapshotCard
+      ? buildBrokerInquiryBovSnapshot(liveBovEvaluation.input, liveBovEvaluation.result, syncedEnrichment, {
+          partialInputs: bovInputsArePartial,
+        })
+      : null;
 
     try {
       // 1. Persist confidential inquiry directly to Firestore `broker_inquiries`
@@ -471,7 +483,7 @@ export default function GrandStageExitsAdvisoryView({
         sourceRoute: activePath || '/sell',
         propertyType,
         exitTimeline,
-        asIsTarget: bovSnapshot.asIsTarget,
+        asIsTarget: bovSnapshot?.asIsTarget ?? 0,
       });
 
       setConfirmation({
@@ -1140,11 +1152,12 @@ export default function GrandStageExitsAdvisoryView({
                   </p>
                 </div>
 
-                {/* Live BOV Telemetry Preview Card (Auto-Attached to Submission) */}
+                {/* BOV Snapshot Preview Card (Auto-Attached to Submission only once the seller has entered figures or synced a real BOV session) */}
+                {showBovSnapshotCard ? (
                 <div className="rounded-xl bg-[#0F1E36] text-white border border-[#C59B5F]/50 p-5 space-y-3.5 shadow-md">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-[11px] font-bold uppercase tracking-wider text-[#C59B5F]">
-                      {syncedBov ? 'Auto-Synced BOV Snapshot' : 'Live BOV Estimate Attached'}
+                      {syncedBov ? 'Auto-Synced BOV Snapshot' : 'Your BOV Estimate — Attached When Submitted'}
                     </span>
                     <button
                       type="button"
@@ -1193,9 +1206,22 @@ export default function GrandStageExitsAdvisoryView({
                       </span>
                     </div>
                   </div>
+                  {bovInputsArePartial && (
+                    <p className="text-[10px] text-amber-200/90 leading-snug">{PARTIAL_BOV_SNAPSHOT_DISCLOSURE}</p>
+                  )}
                 </div>
+                ) : (
+                <div className="rounded-xl bg-[#0F1E36] text-white border border-slate-700 p-5 space-y-2 shadow-md">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-[#C59B5F]">
+                    No BOV Estimate Attached Yet
+                  </span>
+                  <p className="text-[11px] text-slate-300 leading-relaxed">
+                    Enter your annual gross and cash flow (SDE) in the form, or run the BOV calculator first — your estimate attaches to your inquiry only from figures you actually enter. We never attach sample-store numbers to your store.
+                  </p>
+                </div>
+                )}
 
-                {/* LIVE STATE & METRO BUYER-DEMAND TELEMETRY (WashBizHub Underwriting Activity) */}
+                {/* STATE & METRO BUYER-DEMAND BENCHMARKS (modeled — not live buyer counts) */}
                 <div
                   data-testid="gse-live-demand-telemetry"
                   className="rounded-xl bg-white border border-slate-200 shadow-sm p-5 space-y-3.5"
@@ -1203,10 +1229,10 @@ export default function GrandStageExitsAdvisoryView({
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#9E7C38]">
                       <Activity className="w-3.5 h-3.5 text-[#C59B5F]" aria-hidden="true" />
-                      <span>Live Buyer-Demand Telemetry</span>
+                      <span>Buyer-Demand Benchmarks (Model)</span>
                     </div>
                     <select
-                      aria-label="Select state market demand telemetry"
+                      aria-label="Select state market demand benchmarks"
                       value={demandTelemetry?.stateCode || resolvedDemandMarket.state}
                       onChange={(e) => setManualDemandState(e.target.value)}
                       className="h-7 px-2 rounded border border-slate-300 bg-[#F8FAFC] text-xs font-mono font-bold text-[#0A1628] cursor-pointer"
@@ -1235,7 +1261,7 @@ export default function GrandStageExitsAdvisoryView({
                       </span>
                     </div>
                     <p className="text-[11px] text-slate-600 leading-snug">
-                      State market model built from typical closed-sale ranges and SBA lending patterns. These are benchmarks, not a live count of buyers.
+                      State market model built from typical closed-sale ranges and SBA lending patterns. These are benchmarks, not a live count of buyers. Where no state model has loaded, the figures shown are national model defaults, not your market's live data.
                     </p>
                   </div>
 
@@ -1245,7 +1271,7 @@ export default function GrandStageExitsAdvisoryView({
                         Typical Clearing Multiple (model)
                       </div>
                       <div className="font-mono font-extrabold text-base text-[#0A1628] tabular-nums mt-0.5">
-                        {demandTelemetry?.medianMultipleRange ?? '3.6x – 4.6x SDE'}
+                        {demandTelemetry?.medianMultipleRange ?? '3.6x – 4.6x SDE (national model default)'}
                       </div>
                     </div>
 
@@ -1254,7 +1280,7 @@ export default function GrandStageExitsAdvisoryView({
                         SBA-Financed Share (model)
                       </div>
                       <div className="font-mono font-extrabold text-base text-emerald-700 tabular-nums mt-0.5">
-                        {demandTelemetry?.sbaEligibleDemandSharePct ?? 84}%
+                        {demandTelemetry?.sbaEligibleDemandSharePct ?? 84}%{demandTelemetry ? '' : ' (national model default)'}
                       </div>
                     </div>
 
@@ -1263,7 +1289,7 @@ export default function GrandStageExitsAdvisoryView({
                         Avg Days to LOI (model)
                       </div>
                       <div className="font-mono font-extrabold text-base text-[#0A1628] tabular-nums mt-0.5">
-                        {demandTelemetry?.avgDaysToLoi ?? 34} days
+                        {demandTelemetry?.avgDaysToLoi ?? 34} days{demandTelemetry ? '' : ' (national model default)'}
                       </div>
                     </div>
                   </div>
@@ -1272,7 +1298,7 @@ export default function GrandStageExitsAdvisoryView({
                     <div className="flex items-center justify-between">
                       <span className="text-slate-500">Active Metro Corridors</span>
                       <span className="font-semibold text-[#1D3461] text-right truncate max-w-[60%]">
-                        {(demandTelemetry?.hotMetros ?? ['Dallas–Fort Worth', 'Houston', 'Austin']).slice(0, 3).join(' · ')}
+                        {(demandTelemetry?.hotMetros ?? ['Dallas–Fort Worth', 'Houston', 'Austin']).slice(0, 3).join(' · ')}{demandTelemetry ? '' : ' (national model default)'}
                       </span>
                     </div>
                     {platformAuditsCount !== null && (

@@ -43,7 +43,7 @@ service cloud.firestore {
       return data.keys().hasAll([
         'id', 'workspaceScope', 'codeName', 'city', 'state', 'archetype', 'stage',
         'crmSyncStatus', 'gseDealId', 'askingPrice', 'annualGross', 'annualSde',
-        'monthlyRent', 'leaseYearsRemaining', 'machineCount', 'sqFt', 'cleanbiScore',
+        'monthlyRent', 'leaseYearsRemaining', 'machineCount', 'cleanbiScore',
         'coBrokerName', 'notes', 'createdAt', 'updatedAt'
       ]) && data.keys().hasOnly([
         'id', 'workspaceScope', 'codeName', 'city', 'state', 'archetype', 'stage',
@@ -70,7 +70,7 @@ service cloud.firestore {
       data.monthlyRent is number && data.monthlyRent >= 0 && data.monthlyRent <= 1000000 &&
       data.leaseYearsRemaining is number && data.leaseYearsRemaining >= 0 && data.leaseYearsRemaining <= 99 &&
       data.machineCount is number && data.machineCount >= 0 && data.machineCount <= 1000 &&
-      data.sqFt is number && data.sqFt >= 0 && data.sqFt <= 200000 &&
+      (!('sqFt' in data) || data.sqFt == null || (data.sqFt is number && data.sqFt >= 0 && data.sqFt <= 200000)) &&
       data.cleanbiScore is number && data.cleanbiScore >= 0 && data.cleanbiScore <= 100 &&
       data.coBrokerName is string && data.coBrokerName.size() <= 120 &&
       data.notes is string && data.notes.size() <= 2000 &&
