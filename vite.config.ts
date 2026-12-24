@@ -232,10 +232,30 @@ export default defineConfig(({ mode }) => {
               return 'vendor-react';
             }
             if (
+              id.includes('/node_modules/firebase/firestore') ||
+              id.includes('/node_modules/@firebase/firestore') ||
+              id.includes('/node_modules/@firebase/webchannel-wrapper')
+            ) {
+              return 'vendor-firebase-firestore';
+            }
+            if (
+              id.includes('/node_modules/firebase/auth') ||
+              id.includes('/node_modules/@firebase/auth')
+            ) {
+              return 'vendor-firebase-auth';
+            }
+            if (
+              id.includes('/node_modules/firebase/analytics') ||
+              id.includes('/node_modules/@firebase/analytics') ||
+              id.includes('/node_modules/@firebase/installations')
+            ) {
+              return 'vendor-firebase-analytics';
+            }
+            if (
               id.includes('/node_modules/@firebase/') ||
               id.includes('/node_modules/firebase/')
             ) {
-              return 'vendor-firebase';
+              return 'vendor-firebase-core';
             }
             if (id.includes('/node_modules/recharts') || id.includes('/node_modules/d3-')) {
               return 'vendor-charts';

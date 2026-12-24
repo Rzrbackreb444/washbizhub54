@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { useFocusTrap } from '../lib/useFocusTrap';
 import {
   ArrowRight,
   Check,
@@ -59,14 +60,7 @@ export default function CreditPackModal({
     qrPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }, [showQrPay]);
 
-  useEffect(() => {
-    if (!open) return;
-    const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', handleKey);
-    return () => window.removeEventListener('keydown', handleKey);
-  }, [open, onClose]);
+  const dialogRef = useFocusTrap<HTMLDivElement>(open, onClose);
 
   if (!open) return null;
 
@@ -87,6 +81,7 @@ export default function CreditPackModal({
 
   return (
     <div
+      ref={dialogRef}
       className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-950/75 backdrop-blur-sm"
       role="dialog"
       aria-modal="true"

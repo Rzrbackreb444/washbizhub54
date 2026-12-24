@@ -10,6 +10,14 @@
  *    loading="lazy" plus explicit dimensions; heroes stay eager.
  * 4. ProPaywallModal and PdfPacketUnlockModal use the shared
  *    useFocusTrap hook (focus trap + Escape + focus restore).
+ * 5. Every remaining modal family uses the same shared useFocusTrap
+ *    hook (leftovers round): the BOV/teaser/dossier PDF modals, the
+ *    marketplace modals, the QR scanner modals, the template checkout /
+ *    preview modals, and the Excel Vault inspect modal.
+ * 6. FacilityEngineeringSuite labels its pre-filled defaults ASSUMED
+ *    (per-panel badges driven by equality with the shipped defaults).
+ * 7. The journey billingNotice computed by useJourneyEntitlements is
+ *    rendered via BillingNoticeBanner on the gated tool surfaces.
  */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
@@ -132,5 +140,88 @@ describe('a11y — modal focus management', () => {
     const src = read('src/lib/useFocusTrap.ts');
     assert.match(src, /previouslyFocused/);
     assert.match(src, /Escape/);
+  });
+
+  it('every remaining modal family uses the shared focus trap', () => {
+    const modalFiles = [
+      'src/components/AnalysisExportModal.tsx',
+      'src/components/BlindTeaserPdfModal.tsx',
+      'src/components/BulkLocationImportModal.tsx',
+      'src/components/CleanbiMethodologyModal.tsx',
+      'src/components/CleanbiVideoModal.tsx',
+      'src/components/ConfidentialBovModal.tsx',
+      'src/components/CreditPackModal.tsx',
+      'src/components/DossierPdfPreviewModal.tsx',
+      'src/components/GrandStageExitsModal.tsx',
+      'src/components/MachineQrCodeModal.tsx',
+      'src/components/SendBovEmailModal.tsx',
+      'src/components/SideBySideStoreComparisonModal.tsx',
+      'src/components/TeamOtpAuthModal.tsx',
+      'src/components/TemplateCheckoutModal.tsx',
+      'src/components/TemplatePreviewModal.tsx',
+      'src/components/UnderwritingSheetPdfModal.tsx',
+      'src/components/WebhookSettingsModal.tsx',
+      'src/components/WorkspaceConfirmModal.tsx',
+      'src/components/ExcelVaultSection.tsx',
+      'src/components/marketplace/NdaSignatureModal.tsx',
+      'src/components/marketplace/PublishListingModal.tsx',
+      'src/components/marketplace/SmartMatchMandateModal.tsx',
+      'src/components/diagnostics/LiveQrScannerModal.tsx',
+    ];
+    for (const rel of modalFiles) {
+      const src = read(rel);
+      assert.match(src, /useFocusTrap/, `${rel} should use the shared focus trap`);
+      assert.match(src, /ref=\{dialogRef\}/, `${rel} should attach dialogRef to its dialog`);
+    }
+  });
+});
+
+describe('leftovers — FacilityEngineeringSuite ASSUMED defaults', () => {
+  const suite = read('src/components/FacilityEngineeringSuite.tsx');
+
+  it('labels pre-filled defaults ASSUMED with the shared badge styling', () => {
+    assert.match(suite, /AssumedBadge/);
+    assert.match(suite, />\s*ASSUMED\s*<\/span>/);
+    assert.match(suite, /bg-amber-100 border border-amber-300/);
+  });
+
+  it('drives the badges from equality with the shipped defaults + deal-sync state', () => {
+    assert.match(suite, /washerFleetAssumed/);
+    assert.match(suite, /dryerFleetAssumed/);
+    assert.match(suite, /waterParamsAssumed/);
+    assert.match(suite, /dryerParamsAssumed/);
+    assert.match(suite, /agitatorAssumed/);
+    assert.match(suite, /fleetCountsEqual\(washerFleet, DEFAULT_WASHER_FLEET\)/);
+    assert.match(suite, /fleetCountsEqual\(dryerFleet, DEFAULT_DRYER_FLEET\)/);
+    assert.match(suite, /setFleetFromDeal\(true\)/);
+    assert.match(suite, /setFleetFromDeal\(false\)/);
+  });
+});
+
+describe('leftovers — billingNotice is rendered', () => {
+  it('BillingNoticeBanner renders the notice with dismiss + urgent alert role', () => {
+    const banner = read('src/components/BillingNoticeBanner.tsx');
+    assert.match(banner, /data-testid="billing-notice-banner"/);
+    assert.match(banner, /notice\.message/);
+    assert.match(banner, /past_due/);
+    assert.match(banner, /Dismiss billing notification/);
+  });
+
+  it('the gated tool surfaces destructure and render billingNotice', () => {
+    for (const rel of [
+      'src/components/CalculatorsView.tsx',
+      'src/components/CleanbiView.tsx',
+      'src/pages/DueDiligencePage.tsx',
+      'src/pages/FaultCodesHubPage.tsx',
+      'src/pages/StoreCommandPage.tsx',
+    ]) {
+      const src = read(rel);
+      assert.match(src, /billingNotice/, `${rel} should destructure billingNotice`);
+      assert.match(
+        src,
+        /<BillingNoticeBanner notice=\{billingNotice\} \/>/,
+        `${rel} should render BillingNoticeBanner`
+      );
+    }
   });
 });

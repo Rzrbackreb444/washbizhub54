@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useFocusTrap } from '../lib/useFocusTrap';
 import {
   Check,
   Copy,
@@ -112,25 +113,22 @@ export default function MachineQrCodeModal({
     [isClosing, onClose]
   );
 
-  // Trigger smooth scale + fade enter animation on next frame & support Escape dismissal
+  // Focus trap + Escape (routed through the animated close, like every
+  // other dismissal path in this modal)
+  const dialogRef = useFocusTrap<HTMLDivElement>(true, handleRequestClose);
+
+  // Trigger smooth scale + fade enter animation on next frame
   useEffect(() => {
     const rafId = window.requestAnimationFrame(() => {
       setIsEntered(true);
     });
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        handleRequestClose();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
     return () => {
       window.cancelAnimationFrame(rafId);
-      window.removeEventListener('keydown', onKeyDown);
       if (closeTimerRef.current !== null) {
         window.clearTimeout(closeTimerRef.current);
       }
     };
-  }, [handleRequestClose]);
+  }, []);
 
   const effectiveSingleMachine: MachineQrDescriptor | null = useMemo(() => {
     if (!isSingle || !primaryMachine) return null;
@@ -281,6 +279,7 @@ export default function MachineQrCodeModal({
 
   return (
     <div
+      ref={dialogRef}
       onClick={(e) => {
         if (e.target === e.currentTarget) handleRequestClose();
       }}

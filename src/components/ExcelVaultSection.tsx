@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   ArrowUpRight,
   BookOpen,
@@ -27,21 +27,15 @@ import {
   CLEANBI_SCORECARD_FREE_PDF_URL,
 } from '../config/laundromat-doctrine';
 import { BrandedPrice } from './BrandedPrice';
+import { useFocusTrap } from '../lib/useFocusTrap';
 
 export default function ExcelVaultSection() {
   const [selectedRole, setSelectedRole] = useState<ExcelVaultRole | 'all'>('all');
   const [inspectingWorkbook, setInspectingWorkbook] = useState<ExcelVaultWorkbook | null>(null);
 
-  useEffect(() => {
-    if (!inspectingWorkbook) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setInspectingWorkbook(null);
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [inspectingWorkbook]);
+  const dialogRef = useFocusTrap<HTMLDivElement>(Boolean(inspectingWorkbook), () =>
+    setInspectingWorkbook(null)
+  );
 
   const visibleWorkbooks = useMemo(
     () => filterExcelVaultByRole(selectedRole),
@@ -320,6 +314,7 @@ export default function ExcelVaultSection() {
       {/* Inspect Workbook Modal */}
       {inspectingWorkbook && (
         <div
+          ref={dialogRef}
           role="dialog"
           aria-modal="true"
           aria-labelledby="excel-inspect-modal-title"

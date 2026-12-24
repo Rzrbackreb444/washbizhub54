@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useFocusTrap } from '../lib/useFocusTrap';
 import { createPortal } from 'react-dom';
 import { AlertCircle, Loader2, PlayCircle, RefreshCw, X } from 'lucide-react';
 import { auth } from '../lib/firebase';
@@ -115,25 +116,18 @@ export default function CleanbiVideoModal({ open, onClose }: CleanbiVideoModalPr
     }
   }, []);
 
+  const dialogRef = useFocusTrap<HTMLDivElement>(open, onClose);
+
   useEffect(() => {
     if (!open) return;
     void checkVideoStatus();
     const rafId = window.requestAnimationFrame(() => {
       closeButtonRef.current?.focus();
     });
-
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.stopPropagation();
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
     return () => {
       window.cancelAnimationFrame(rafId);
-      window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [open, checkVideoStatus, onClose]);
+  }, [open, checkVideoStatus]);
 
   if (!open || typeof document === 'undefined') {
     return null;
@@ -143,6 +137,7 @@ export default function CleanbiVideoModal({ open, onClose }: CleanbiVideoModalPr
 
   return createPortal(
     <div
+      ref={dialogRef}
       role="dialog"
       aria-modal="true"
       aria-labelledby="cleanbi-video-modal-title"

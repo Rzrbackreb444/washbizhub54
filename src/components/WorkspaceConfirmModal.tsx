@@ -1,4 +1,5 @@
 import { AlertTriangle, ShieldCheck, X } from 'lucide-react';
+import { useFocusTrap } from '../lib/useFocusTrap';
 
 export interface WorkspaceConfirmPayload {
   title: string;
@@ -20,12 +21,15 @@ export default function WorkspaceConfirmModal({
   busy = false,
   onCancel,
 }: WorkspaceConfirmModalProps) {
+  const dialogRef = useFocusTrap<HTMLDivElement>(Boolean(pending), onCancel);
+
   if (!pending) return null;
 
   const isDanger = pending.tone === 'danger';
 
   return (
     <div
+      ref={dialogRef}
       role="dialog"
       aria-modal="true"
       aria-labelledby="workspace-confirm-title"

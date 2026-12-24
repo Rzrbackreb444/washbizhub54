@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useFocusTrap } from '../lib/useFocusTrap';
 import {
   Check,
   FileCode2,
@@ -64,18 +65,13 @@ export default function AnalysisExportModal({
   document: doc,
 }: AnalysisExportModalProps) {
   const [exportStatus, setExportStatus] = useState<string | null>(null);
+  const dialogRef = useFocusTrap<HTMLDivElement>(open, onClose);
 
   useEffect(() => {
     if (!open) {
       setExportStatus(null);
-      return;
     }
-    const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', handleKey);
-    return () => window.removeEventListener('keydown', handleKey);
-  }, [open, onClose]);
+  }, [open ]);
 
   if (!open || !doc) return null;
 
@@ -110,6 +106,7 @@ export default function AnalysisExportModal({
 
   return (
     <div
+      ref={dialogRef}
       role="dialog"
       aria-modal="true"
       aria-labelledby="analysis-export-modal-title"

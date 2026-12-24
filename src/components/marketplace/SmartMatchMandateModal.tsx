@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react';
+import { useFocusTrap } from '../../lib/useFocusTrap';
 import {
   AlertCircle,
   BellRing,
@@ -181,8 +182,11 @@ export default function SmartMatchMandateModal({
     }
   }
 
+  const dialogRef = useFocusTrap<HTMLDivElement>(true, onClose);
+
   return (
     <div
+      ref={dialogRef}
       role="dialog"
       aria-modal="true"
       aria-labelledby="smart-match-title"

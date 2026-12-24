@@ -1,4 +1,5 @@
-import { useEffect, useId } from 'react';
+import { useId } from 'react';
+import { useFocusTrap } from '../lib/useFocusTrap';
 import { createPortal } from 'react-dom';
 import { ChevronDown, ChevronUp, RotateCcw, X } from 'lucide-react';
 import { useState } from 'react';
@@ -381,16 +382,7 @@ export default function CleanbiMethodologyModal({
 }: CleanbiMethodologyModalProps) {
   const titleId = useId();
 
-  useEffect(() => {
-    if (!open) return;
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [open, onClose]);
+  const dialogRef = useFocusTrap<HTMLDivElement>(open, onClose);
 
   if (!open || typeof document === 'undefined') return null;
 
@@ -404,6 +396,7 @@ export default function CleanbiMethodologyModal({
       }}
     >
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}

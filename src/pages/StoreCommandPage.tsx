@@ -27,6 +27,7 @@ import CompetitorIntelligencePanel from '../components/CompetitorIntelligencePan
 import { PlainEnglishMetricGrid } from '../components/PlainEnglishCallout';
 import { useActiveDeal } from '../context/ActiveDealContext';
 import { useJourneyEntitlements } from '../hooks/useJourneyEntitlements';
+import BillingNoticeBanner from '../components/BillingNoticeBanner';
 import { translateStoreCommandModule } from '../engines/plain-english-translator';
 import {
   CLA_TOP_QUARTILE_REV_PER_SQFT,
@@ -65,6 +66,7 @@ export default function StoreCommandPage({
     hasDealDeliverables,
     isAdmin: isJourneyAdmin,
     refresh: refreshEntitlements,
+    billingNotice,
   } = useJourneyEntitlements();
   const operatorUnlocked = Boolean(isAdmin || isJourneyAdmin || hasOperatorPro);
   const competitorIntelUnlocked = Boolean(operatorUnlocked || hasDealDeliverables);
@@ -178,6 +180,7 @@ export default function StoreCommandPage({
         isAdmin={isAdmin}
         userEmail={userEmail}
       />
+      <BillingNoticeBanner notice={billingNotice} />
 
       <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-8 sm:py-10 space-y-8">
         {/* Header Band */}

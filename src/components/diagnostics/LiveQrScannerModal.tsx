@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useFocusTrap } from '../../lib/useFocusTrap';
 import { ChevronDown, ChevronUp, FlaskConical, Play, QrCode, X } from 'lucide-react';
 import LiveQrScannerPanel, { type SimulatedQrScanRequest } from './LiveQrScannerPanel';
 import {
@@ -46,18 +47,17 @@ export default function LiveQrScannerModal({
     [isClosing, onClose]
   );
 
+  // Focus trap + Escape (routed through the animated close, like every
+  // other dismissal path in this modal)
+  const dialogRef = useFocusTrap<HTMLDivElement>(true, handleRequestClose);
+
   useEffect(() => {
     const rafId = window.requestAnimationFrame(() => setIsEntered(true));
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') handleRequestClose();
-    };
-    window.addEventListener('keydown', onKeyDown);
     return () => {
       window.cancelAnimationFrame(rafId);
-      window.removeEventListener('keydown', onKeyDown);
       if (closeTimerRef.current !== null) window.clearTimeout(closeTimerRef.current);
     };
-  }, [handleRequestClose]);
+  }, []);
 
   const triggerSimulatedScan = useCallback((rawPayload: string, presetId: string | null) => {
     const trimmed = rawPayload.trim();
@@ -91,6 +91,7 @@ export default function LiveQrScannerModal({
 
   return (
     <div
+      ref={dialogRef}
       onClick={(e) => {
         if (e.target === e.currentTarget) handleRequestClose();
       }}

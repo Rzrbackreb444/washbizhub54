@@ -1,4 +1,5 @@
 import { Download, Printer, X } from 'lucide-react';
+import { useFocusTrap } from '../lib/useFocusTrap';
 import {
   BRAND_NAME,
   LEGAL_COPY,
@@ -353,6 +354,8 @@ export default function UnderwritingSheetPdfModal({
   levers,
   pricing,
 }: UnderwritingSheetPdfModalProps) {
+  const dialogRef = useFocusTrap<HTMLDivElement>(open, onClose);
+
   if (!open) return null;
 
   const title =
@@ -392,6 +395,7 @@ export default function UnderwritingSheetPdfModal({
 
   return (
     <div
+      ref={dialogRef}
       role="dialog"
       aria-modal="true"
       aria-labelledby="underwriting-pdf-title"

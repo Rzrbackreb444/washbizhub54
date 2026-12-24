@@ -3600,8 +3600,14 @@ async function startServer() {
     }
   });
 
-  app.get('/og-default.png', (_req, res) => {
+  // Default social card: now a 1200x630 JPEG (190 KB) — the photographic
+  // PNG was 441 KB and palette PNG could not go below ~240 KB without
+  // visible posterization. The legacy /og-default.png path stays as an
+  // alias so already-shared links keep resolving.
+  const serveOgDefault = (_req: express.Request, res: express.Response) => {
     const candidates = [
+      path.resolve(__dirname, 'dist/og-default.jpg'),
+      path.resolve(__dirname, 'public/og-default.jpg'),
       path.resolve(__dirname, 'dist/og-default.png'),
       path.resolve(__dirname, 'public/og-default.png'),
       path.resolve(__dirname, 'dist/assets/aistudio/Untitled_design__2__4be4e9ff.png'),
@@ -3611,12 +3617,14 @@ async function startServer() {
     const imagePath = candidates.find((candidate) => fs.existsSync(candidate));
     if (imagePath) {
       res.setHeader('Cache-Control', 'public, max-age=86400');
-      res.type('image/png');
+      res.type(imagePath.endsWith('.jpg') ? 'image/jpeg' : 'image/png');
       res.sendFile(imagePath);
       return;
     }
     res.status(404).end();
-  });
+  };
+  app.get('/og-default.jpg', serveOgDefault);
+  app.get('/og-default.png', serveOgDefault);
 
   // Public Published Blog Posts API (merged seed + Firestore published)
   app.get('/api/blog', async (_req, res) => {

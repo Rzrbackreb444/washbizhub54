@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useFocusTrap } from '../lib/useFocusTrap';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -31,6 +32,8 @@ export default function WebhookSettingsModal({
     kind: 'ok' | 'err';
     text: string;
   } | null>(null);
+
+  const dialogRef = useFocusTrap<HTMLDivElement>(open, onClose);
 
   useEffect(() => {
     if (!open) return;
@@ -228,6 +231,7 @@ export default function WebhookSettingsModal({
 
   return (
     <div
+      ref={dialogRef}
       role="dialog"
       aria-modal="true"
       aria-labelledby="webhook-settings-title"

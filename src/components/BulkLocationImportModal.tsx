@@ -1,4 +1,5 @@
 import { useMemo, useState, type ChangeEvent } from 'react';
+import { useFocusTrap } from '../lib/useFocusTrap';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -114,6 +115,8 @@ export default function BulkLocationImportModal({
   const [importing, setImporting] = useState<boolean>(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
 
+  const dialogRef = useFocusTrap<HTMLDivElement>(true, onClose);
+
   const mappingValidation = useMemo(
     () => validateColumnMapping(columnMapping, headers.length),
     [columnMapping, headers.length]
@@ -201,6 +204,7 @@ export default function BulkLocationImportModal({
 
   return (
     <div
+      ref={dialogRef}
       className="fixed inset-0 z-50 bg-[#0A1628]/50 flex items-center justify-center p-4"
       role="dialog"
       aria-modal="true"
