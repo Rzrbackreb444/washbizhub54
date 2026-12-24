@@ -1278,7 +1278,7 @@ export function buildDealPopulatedLoiText(
       ? conf.whatWouldMakeThisStronger
           .map((m) => `  - [+${m.impactPct}%] ${m.label}: ${m.plainEnglishWhy}`)
           .join('\n')
-      : '  - All optional verification boxes provided (100% confidence).';
+      : '  - All optional verification boxes provided (96% confidence — the digital maximum; 100% requires a physical site inspection and a certified bank appraisal).';
   const cleanExitNote =
     result.underwritingMode === 'business_and_building_clean_exit'
       ? `CLEAN EXIT ALLOCATION: Business Bucket ${fmtMoney(result.businessValueTarget)} + Building Bucket ${result.realEstateValue > 0 ? fmtMoney(result.realEstateValue) : 'Not provided (MAI appraisal owed)'}${result.sellerMinimumPrice ? ` | Seller Min ${fmtMoney(result.sellerMinimumPrice)}` : ''}${result.noSellerFinancing ? ' | No Seller Financing' : ''}\n`
@@ -1421,7 +1421,7 @@ export function buildSbaBankPackageBriefText(
       ? conf.whatWouldMakeThisStronger
           .map((m) => `  - [+${m.impactPct}%] ${m.label}: ${m.plainEnglishWhy}`)
           .join('\n')
-      : '  - All optional verification boxes provided (100% confidence).';
+      : '  - All optional verification boxes provided (96% confidence — the digital maximum; 100% requires a physical site inspection and a certified bank appraisal).';
 
   return `${exampleHeader}SBA 7(a) ACQUISITION UNDERWRITING EXECUTIVE BRIEF
 Applicant / Borrowing Entity: ${buyer}

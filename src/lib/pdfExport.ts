@@ -31,6 +31,7 @@ import type {
   UtilityRatesResult,
   WaterBillAuditResult,
 } from '../../shared/schemas/underwritingIntel';
+import { DATA_CONFIDENCE_MAX_PCT } from '../../shared/utils/confidenceMeter';
 
 export interface UnderwritingPdfAccessInput {
   isAdmin?: boolean;
@@ -434,7 +435,10 @@ function buildStandaloneConfidence(args: {
   });
 
   missing.sort((a, b) => b.impactPct - a.impactPct);
-  const scorePct = Math.max(0, Math.min(100, basePts + optPts));
+  // Canonical ceiling: this standalone fallback obeys the same 96% digital cap
+  // as the valuation engine (DATA_CONFIDENCE_MAX_PCT) — 100% is reserved for a
+  // physical site inspection and a certified bank appraisal.
+  const scorePct = Math.max(0, Math.min(DATA_CONFIDENCE_MAX_PCT, basePts + optPts));
   const tierLabel: BovExplainableConfidence['tierLabel'] =
     scorePct >= 75 ? 'High' : scorePct >= 50 ? 'Medium' : 'Low';
 
@@ -449,7 +453,7 @@ function buildStandaloneConfidence(args: {
 
   return {
     scorePct,
-    maxReachablePct: 100,
+    maxReachablePct: DATA_CONFIDENCE_MAX_PCT,
     tierLabel,
     plainEnglishSummary,
     whatWeUsed: usedItems,
@@ -1821,7 +1825,7 @@ function buildPage2(payload: UnderwritingPdfPayload): string {
   p.rect(312, 392, 264, 18, AMBER_DARK);
   p.text(320, 398, '2. WHAT WOULD MAKE THIS STRONGER (+% IMPACT)', { font: 'F2', size: 7.4, rgb: WHITE });
   if (payload.explainableConfidence.whatWouldMakeThisStronger.length === 0) {
-    p.text(320, 372, 'All optional verification boxes provided (100% confidence).', {
+    p.text(320, 372, 'All optional verification boxes provided (96% confidence — the digital maximum; 100% requires a physical site inspection and a certified bank appraisal).', {
       font: 'F2',
       size: 7.8,
       rgb: EMERALD,
