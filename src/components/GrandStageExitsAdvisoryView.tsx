@@ -525,7 +525,7 @@ export default function GrandStageExitsAdvisoryView({
               width={1600}
               height={900}
               loading="eager"
-              fetchPriority="high"
+              {...({ fetchpriority: 'high' } as Record<string, string>)}
               decoding="async"
               referrerPolicy="no-referrer"
               className="w-full h-full object-cover object-center opacity-35"

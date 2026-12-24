@@ -1291,7 +1291,7 @@ export default function BovValuationCalculatorView({
         currentInput={input}
         currentResult={result}
         currentEnrichment={matchedEnrichment}
-        enrichmentLoading={enrichmentLoading}
+        enrichmentLoading={enrichmentPending}
         activePerspective={activePerspective}
         onChangePerspective={(view) => {
           setActivePerspective(view);
@@ -3182,7 +3182,7 @@ export default function BovValuationCalculatorView({
                   >
                     Confidence {result.explainableConfidence.scorePct}% ({result.explainableConfidence.tierLabel})
                   </span>
-                  {result.valuationReady && (
+                  {figuresSettled && result.valuationReady && (
                     <>
                       <span aria-hidden="true" className="text-slate-600">
                         ·
@@ -3214,9 +3214,13 @@ export default function BovValuationCalculatorView({
                   <span>
                     Multiple Band:{' '}
                     <strong className="font-mono text-[#E5C989] tabular-nums">
-                      {!result.valuationReady || result.canonicalMarket.multipleBandLabel === '—'
+                      {!result.valuationReady
                         ? `— (enter ${formatMissingCoreInputsPrompt(result.readiness.missingFields)})`
-                        : result.canonicalMarket.multipleBandLabel}
+                        : enrichmentPending
+                          ? 'Settling...'
+                          : result.canonicalMarket.multipleBandLabel === '—'
+                            ? `— (enter ${formatMissingCoreInputsPrompt(result.readiness.missingFields)})`
+                            : result.canonicalMarket.multipleBandLabel}
                     </strong>
                   </span>
                 </div>
@@ -3252,8 +3256,9 @@ export default function BovValuationCalculatorView({
                 </div>
               )}
 
-              {(result.canonicalMarket.sourceCoverageNote ||
-                result.canonicalMarket.sourceDisagreementNote) && (
+              {figuresSettled &&
+                (result.canonicalMarket.sourceCoverageNote ||
+                  result.canonicalMarket.sourceDisagreementNote) && (
                 <div className="text-[11px] text-slate-300/90 leading-relaxed">
                   {result.canonicalMarket.sourceCoverageNote}
                   {result.canonicalMarket.sourceDisagreementNote &&

@@ -232,26 +232,29 @@ export default function BovSavedScenariosBar({
     seller: {
       label: 'Seller View',
       headline: 'Focus: Defensible Exit Value, Net Walk-Away & Blind Teaser',
-      focus:
-        currentResult.readiness.ready
-          ? `Midpoint ${fmtUsd(currentResult.asIsTarget)} (${fmtUsd(currentResult.asIsLow)}–${fmtUsd(currentResult.asIsHigh)}) · Confidence ${currentResult.explainableConfidence.scorePct}% · Upload water bills & lease paper to defend top-of-range pricing.`
-          : 'Enter your store financials to calculate net walk-away cash, Seller Valuation Packet PDF, and an anonymized Blind Buyer Teaser.',
+      focus: !currentResult.readiness.ready
+        ? 'Enter your store financials to calculate net walk-away cash, Seller Valuation Packet PDF, and an anonymized Blind Buyer Teaser.'
+        : enrichmentLoading
+          ? 'Pulling live Census, HUD & competitor data for this store — settled valuation range appears in a moment.'
+          : `Midpoint ${fmtUsd(currentResult.asIsTarget)} (${fmtUsd(currentResult.asIsLow)}–${fmtUsd(currentResult.asIsHigh)}) · Confidence ${currentResult.explainableConfidence.scorePct}% · Upload water bills & lease paper to defend top-of-range pricing.`,
     },
     buyer: {
       label: 'Buyer View',
       headline: 'Focus: 3-Tier Offer Ladder, Cash-on-Cash Return & Red Flags',
-      focus:
-        currentResult.readiness.ready
-          ? `${currentResult.dscrMathAudit.downPaymentPct}% Down ${fmtUsd(currentResult.dscrMathAudit.downPaymentUsd)} · Est. SBA Payment ${fmtUsd(currentResult.dscrMathAudit.monthlyPaymentUsd)}/mo (${currentResult.dscrMathAudit.dscr.toFixed(2)}x DSCR) · ${(currentResult.inputSanityChecks ?? []).filter((c) => c.severity !== 'info').length} underwriting warning(s) flagged.`
-          : 'Enter listing gross, SDE, rent, and asking price to stress-test DSCR, overpricing spread, and lease/fleet traps.',
+      focus: !currentResult.readiness.ready
+        ? 'Enter listing gross, SDE, rent, and asking price to stress-test DSCR, overpricing spread, and lease/fleet traps.'
+        : enrichmentLoading
+          ? 'Pulling live Census, HUD & competitor data for this store — settled DSCR and offer ladder appear in a moment.'
+          : `${currentResult.dscrMathAudit.downPaymentPct}% Down ${fmtUsd(currentResult.dscrMathAudit.downPaymentUsd)} · Est. SBA Payment ${fmtUsd(currentResult.dscrMathAudit.monthlyPaymentUsd)}/mo (${currentResult.dscrMathAudit.dscr.toFixed(2)}x DSCR) · ${(currentResult.inputSanityChecks ?? []).filter((c) => c.severity !== 'info').length} underwriting warning(s) flagged.`,
     },
     lender: {
       label: 'Lender View',
       headline: 'Focus: Value-Capped LTV, Lease Assignability & Proof Verification',
-      focus:
-        currentResult.readiness.ready
-          ? `Max SBA Loan ${fmtUsd(currentResult.dscrMathAudit.loanAmountUsd)} (${Math.max(0, Math.round(100 - currentResult.dscrMathAudit.downPaymentPct))}% LTV${currentResult.dscrMathAudit.sbaStatutoryCapApplied ? ' · $5M SBA 7(a) Cap' : ' · value-capped'}) · SBA Score ${currentResult.sbaBankabilityScore}/100 (${currentResult.sbaBankabilityStatus}) · ${currentResult.explainableConfidence.whatWouldMakeThisStronger.length} proof item(s) still outstanding.`
-          : 'Review single-source DSCR math, 4-part lease compliance, and export the SBA Lender Dossier once store numbers are entered.',
+      focus: !currentResult.readiness.ready
+        ? 'Review single-source DSCR math, 4-part lease compliance, and export the SBA Lender Dossier once store numbers are entered.'
+        : enrichmentLoading
+          ? 'Pulling live Census, HUD & competitor data for this store — settled SBA LTV and proof breakdown appear in a moment.'
+          : `Max SBA Loan ${fmtUsd(currentResult.dscrMathAudit.loanAmountUsd)} (${Math.max(0, Math.round(100 - currentResult.dscrMathAudit.downPaymentPct))}% LTV${currentResult.dscrMathAudit.sbaStatutoryCapApplied ? ' · $5M SBA 7(a) Cap' : ' · value-capped'}) · SBA Score ${currentResult.sbaBankabilityScore}/100 (${currentResult.sbaBankabilityStatus}) · ${currentResult.explainableConfidence.whatWouldMakeThisStronger.length} proof item(s) still outstanding.`,
     },
   };
 

@@ -417,7 +417,7 @@ export default function ResourcesBlogView({
                           width={1600}
                           height={900}
                           loading="eager"
-                          fetchPriority="high"
+                          {...({ fetchpriority: 'high' } as Record<string, string>)}
                           referrerPolicy="no-referrer"
                           className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.02]"
                         />

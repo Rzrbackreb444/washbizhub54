@@ -66,6 +66,16 @@ describe('bov settle gate — view wiring', () => {
     const badge = view.slice(view.indexOf('bov-benchmark-estimate-badge') - 400, view.indexOf('bov-benchmark-estimate-badge'));
     assert.match(badge, /figuresSettled/);
   });
+
+  it('active-perspective-banner and Multiple Band never leak provisional figures pre-settle', () => {
+    assert.match(view, /enrichmentLoading=\{enrichmentPending\}/);
+    assert.match(view, /Multiple Band:\{' '\}[\s\S]*?enrichmentPending\s*\?\s*'Settling\.\.\.'/);
+    const scenariosBar = fs.readFileSync(
+      path.join(repoRoot, 'src/components/BovSavedScenariosBar.tsx'),
+      'utf8'
+    );
+    assert.match(scenariosBar, /enrichmentLoading\s*\?\s*'Pulling live Census/);
+  });
 });
 
 describe('bov confidence attribution — view wiring', () => {
