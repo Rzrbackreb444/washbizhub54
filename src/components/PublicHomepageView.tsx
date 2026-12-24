@@ -17,6 +17,7 @@ import {
   X,
 } from 'lucide-react';
 import PlacesAddressInput from './PlacesAddressInput';
+import WasherLoader from './WasherLoader';
 import ThreeDoorSelectorBand from './ThreeDoorSelectorBand';
 import HeroUnderwritingWorkbench, {
   HERO_OFFER_REDUCER_FLAGS,
@@ -1969,8 +1970,9 @@ export default function PublicHomepageView({
 
                           <Suspense
                             fallback={
-                              <div className="rounded-xl border border-slate-200 bg-slate-50 p-6 text-xs text-slate-500">
-                                Loading interactive competitor map...
+                              <div className="rounded-xl border border-slate-200 bg-slate-50 p-6 text-xs text-slate-500 flex flex-col items-center gap-2 text-center">
+                                <WasherLoader size="medium" announce={false} />
+                                <span>Loading interactive competitor map...</span>
                               </div>
                             }
                           >

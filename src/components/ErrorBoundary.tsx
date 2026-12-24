@@ -1,4 +1,5 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
+import WasherLoader from './WasherLoader';
 
 const RELOAD_STORAGE_KEY = 'wbh_chunk_reload_ts';
 const RELOAD_COOLDOWN_MS = 15_000;
@@ -95,7 +96,7 @@ export default class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBo
       return (
         <div className="min-h-screen bg-[#07101F] text-white flex items-center justify-center p-6">
           <div className="max-w-md w-full bg-[#0F172A] border border-slate-700 rounded-xl p-6 text-center space-y-3 shadow-2xl">
-            <div className="w-8 h-8 mx-auto border-2 border-[#C8A661] border-t-transparent rounded-full animate-spin" />
+            <WasherLoader size="medium" announce={false} className="wbh2-on-dark" />
             <h1 className="text-base font-bold text-white">Refreshing updated workspace…</h1>
             <p className="text-xs text-slate-400">
               Syncing the latest application modules automatically.
