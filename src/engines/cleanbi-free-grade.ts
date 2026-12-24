@@ -155,8 +155,12 @@ export function calculateDealSimulator(input: DealSimulatorInput): DealSimulator
     downPaymentDollars > 0
       ? Number(((yearOneNetCashFlow / downPaymentDollars) * 100).toFixed(1))
       : 0;
+  // Local pctOfBase-equivalent guard (this module is imported by the BOV
+  // engine, so it cannot import pctOfBase back): 0 on zero gross, cap 999.9.
   const rentToRevenuePercent =
-    annualGross > 0 ? Number(((annualRent / annualGross) * 100).toFixed(1)) : 0;
+    annualGross > 0
+      ? Number(Math.min((annualRent / annualGross) * 100, 999.9).toFixed(1))
+      : 0;
   const askingMultiple =
     estimatedAnnualSde > 0 ? Number((askingPrice / estimatedAnnualSde).toFixed(2)) : 0;
 

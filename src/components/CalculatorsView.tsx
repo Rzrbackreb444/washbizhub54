@@ -1889,7 +1889,7 @@ export default function CalculatorsView({
                         Math.max(0, proInput.monthlyGasElectricBill);
                       const utilityToRevPct =
                         proInput.monthlyGrossRevenue > 0
-                          ? (monthlyUtilities / proInput.monthlyGrossRevenue) * 100
+                          ? pctOfBase(monthlyUtilities, proInput.monthlyGrossRevenue)
                           : 19.5;
                       const leaseYrs =
                         levers.leaseTerm === '10_plus' ? 12 : levers.leaseTerm === '5_9' ? 7 : 3;

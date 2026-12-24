@@ -85,6 +85,7 @@ import {
   type DemolitionClauseRisk,
 } from '../engines/lease-scorer';
 import type { ExpenseWaterfallSegment } from '../engines/deal-simulator-pro';
+import { pctOfBase } from '../engines/bov-valuation-engine';
 import { useActiveDeal } from '../context/ActiveDealContext';
 import {
   EQUIPMENT_AGE_META,
@@ -414,8 +415,7 @@ export default function LiveDealDossierView({
     const monthlyMaint = Math.max(0, monthlyGross - monthlyRent - monthlyUtil - monthlyPayroll - monthlySde);
     const monthlyDebt = Math.round(underwriting.annualDebtService / 12);
     const monthlyNet = monthlySde - monthlyDebt;
-    const pct = (val: number) =>
-      monthlyGross > 0 ? Number(((Math.max(0, val) / monthlyGross) * 100).toFixed(1)) : 0;
+    const pct = (val: number) => Number(pctOfBase(Math.max(0, val), monthlyGross).toFixed(1));
     return [
       { id: 'rent', label: 'Base + NNN Rent', monthlyAmount: monthlyRent, percentOfGross: pct(monthlyRent), color: '#1B365D' },
       { id: 'utilities', label: 'Utilities', monthlyAmount: monthlyUtil, percentOfGross: pct(monthlyUtil), color: '#2E5B9A' },
@@ -426,7 +426,7 @@ export default function LiveDealDossierView({
         id: 'net_cash_flow',
         label: 'Net Cash Flow',
         monthlyAmount: monthlyNet,
-        percentOfGross: monthlyGross > 0 ? Number(((monthlyNet / monthlyGross) * 100).toFixed(1)) : 0,
+        percentOfGross: Number(Math.max(-999.9, pctOfBase(monthlyNet, monthlyGross)).toFixed(1)),
         color: monthlyNet >= 0 ? '#2BB3A3' : '#DC2626',
       },
     ];

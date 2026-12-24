@@ -25,6 +25,7 @@ import {
   type RecastPaybackTestResult,
   type SbaSop501081ComplianceResult,
 } from './doctrine-underwriting.ts';
+import { pctOfBase } from './bov-valuation-engine';
 
 export type RentGuardrailStatus =
   | 'owner_occupied'
@@ -121,7 +122,7 @@ export function evaluateRentToRevenueGuardrail(params: {
 
   const rent = Math.max(0, params.monthlyRent);
   const gross = Math.max(0, params.monthlyGrossRevenue);
-  const ratioPercent = gross > 0 ? Number(((rent / gross) * 100).toFixed(1)) : 0;
+  const ratioPercent = Number(pctOfBase(rent, gross).toFixed(1));
 
   if (ratioPercent <= 20) {
     return {
@@ -187,12 +188,12 @@ export function evaluateUtilityRealityGuardrail(params: {
   }
 
   const utilityToRevenuePercent = Number(
-    ((monthlyUtilitiesTotal / reportedMonthlyGross) * 100).toFixed(1)
+    pctOfBase(monthlyUtilitiesTotal, reportedMonthlyGross).toFixed(1)
   );
   const impliedMonthlyGross = Math.round(monthlyUtilitiesTotal / (benchmarkPercent / 100));
   const impliedRevenueVarianceDollars = impliedMonthlyGross - reportedMonthlyGross;
   const impliedRevenueVariancePercent = Number(
-    ((impliedRevenueVarianceDollars / reportedMonthlyGross) * 100).toFixed(1)
+    Math.max(-999.9, pctOfBase(impliedRevenueVarianceDollars, reportedMonthlyGross)).toFixed(1)
   );
 
   if (utilityToRevenuePercent < UTILITY_LOW_FLAG_PERCENT) {

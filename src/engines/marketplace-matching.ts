@@ -259,7 +259,9 @@ export function computeRentToRevenuePct(monthlyRent: number, annualGross: number
   if (!Number.isFinite(monthlyRent) || !Number.isFinite(annualGross) || annualGross <= 0) {
     return 0;
   }
-  return Math.round(((monthlyRent * 12) / annualGross) * 1000) / 10;
+  // Capped at the pctOfBase display ceiling (999.9) so a near-zero gross
+  // can never produce a five-figure rent percent.
+  return Math.min(999.9, Math.round(((monthlyRent * 12) / annualGross) * 1000) / 10);
 }
 
 /**
