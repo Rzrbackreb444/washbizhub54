@@ -27,10 +27,12 @@ function isTier1EquipmentBrand(brand: string): boolean {
 function computeValuationBand(input: ParsedDealAdvisorInput): ValuationBand {
   // CANONICAL SINGLE SOURCE OF TRUTH: when the BOV valuation engine has produced a
   // canonical result for this deal, the advisor band is pinned to canonical figures
-  // only — Low = lower of (ask, canonical value), Mid = canonical value,
-  // High = canonical SBA supportable ceiling. No multiple is re-applied, no SDE is
-  // re-derived, and no Open/Target/Walk figure may appear that is not literally the
-  // ask, the canonical value, or the canonical SBA support.
+  // only — Mid = canonical value; Low/High = the nearest DISTINCT canonical anchor
+  // below/above value chosen from {ask, SBA support}. No multiple is re-applied, no
+  // SDE is re-derived, and no Open/Target/Walk figure may appear that is not
+  // literally the ask, the canonical value, or the canonical SBA support. When no
+  // distinct anchor exists on a side, that side coincides with Mid and the
+  // rationale says so — the same figure is never dressed up as two anchors.
   if (input.canonicalValue && input.canonicalValue > 0) {
     const value = roundDealPrice(input.canonicalValue);
     const support =
@@ -38,24 +40,55 @@ function computeValuationBand(input: ParsedDealAdvisorInput): ValuationBand {
         ? roundDealPrice(input.canonicalSbaSupport)
         : 0;
     const ask = input.askingPrice > 0 ? roundDealPrice(input.askingPrice) : 0;
-    const low = ask > 0 ? Math.min(ask, value) : value;
+
+    // Mid is always the canonical BOV value.
     const mid = value;
-    const high = support > value ? support : value;
+
+    // Low: the lowest DISTINCT canonical anchor below value — the ask when the
+    // seller already asks below value, else SBA support when support itself
+    // sits below value. When neither exists, the floor genuinely coincides
+    // with the target; the rationale says so plainly instead of presenting
+    // the same figure as two different anchors.
+    let low = value;
+    let lowRationale: string;
+    if (ask > 0 && ask < value) {
+      low = ask;
+      lowRationale = `Canonical floor: the ${fmtUsd(ask)} asking price sits below the canonical BOV value — the ask itself is the floor.`;
+    } else if (support > 0 && support < value) {
+      low = support;
+      lowRationale = `Canonical floor: SBA support (${fmtUsd(support)}) is the lowest canonical anchor below the BOV value (${fmtUsd(value)}) — financing, not value, is the binding constraint at the bottom of the band.`;
+    } else {
+      lowRationale = `Canonical floor coincides with the target: no lower canonical anchor exists — the ask (${fmtUsd(ask)}) and SBA support (${fmtUsd(support)}) both sit at or above the canonical BOV value (${fmtUsd(value)}), so the floor and the target are the same number, not two separate anchors.`;
+    }
+
+    // High: the highest DISTINCT canonical anchor above value — SBA support
+    // when it exceeds value, else the ask when the ask exceeds value. When the
+    // ask sits above SBA support, the rationale warns plainly that the ask is
+    // not bankable at ask instead of letting the band imply that it is.
+    let high = value;
+    let highRationale: string;
+    if (support > value) {
+      high = support;
+      highRationale =
+        ask > support
+          ? `Canonical SBA 1.25x DSCR supportable ceiling (${fmtUsd(support)}) from the valuation engine — the most a financed buyer can pay. The ${fmtUsd(ask)} ask sits above that ceiling, so the ask is NOT bankable at ask.`
+          : `Canonical SBA 1.25x DSCR supportable ceiling (${fmtUsd(support)}) from the valuation engine — the most a financed buyer can pay.`;
+    } else if (ask > value) {
+      high = ask;
+      highRationale = `Canonical ceiling: the ${fmtUsd(ask)} ask is the only anchor above the canonical BOV value, but it exceeds SBA support (${fmtUsd(support)}) — the ask is NOT bankable at ask; treat it as the seller's number, not a financeable price.`;
+    } else {
+      highRationale = `Canonical ceiling coincides with the target: neither SBA support (${fmtUsd(support)}) nor the ask (${fmtUsd(ask)}) exceeds the canonical BOV value (${fmtUsd(value)}), so the ceiling and the target are the same number, not two separate anchors.`;
+    }
+
     return {
       low,
       mid,
       high,
       assetFloorApplied: false,
       sbaCapApplied: false,
-      lowRationale:
-        ask > 0 && ask < value
-          ? `Canonical floor: the ${fmtUsd(ask)} asking price sits below the canonical BOV value — the ask itself is the floor.`
-          : `Canonical floor: the canonical BOV value is the lowest defensible anchor for this deal.`,
+      lowRationale,
       midRationale: `Canonical BOV target value (${input.adjustedMultiple.toFixed(2)}x verified SDE of ${fmtUsd(input.annualSde)}/yr) — single source of truth from the valuation engine.`,
-      highRationale:
-        support > value
-          ? `Canonical SBA 1.25x DSCR supportable ceiling (${fmtUsd(support)}) from the valuation engine — the most a financed buyer can pay.`
-          : `Canonical BOV target value — no higher canonical figure exists for this deal.`,
+      highRationale,
     };
   }
 
@@ -210,12 +243,25 @@ function computeAskingPriceVerdict(
 
   const exceedsSbaCeiling =
     input.maxSbaBankableOffer > 0 && input.askingPrice > input.maxSbaBankableOffer * 1.005;
+  // Canonical ceiling: when the valuation engine published a canonical SBA
+  // support figure, the ask is compared against THAT figure directly, with no
+  // tolerance — the 0.5% grace on maxSbaBankableOffer (a separately-derived
+  // simulator figure) previously let an ask above the canonical ceiling
+  // (e.g. $750,000 ask vs $749,000 support) slip through as "fairly priced"
+  // whenever DSCR happened to pass.
+  const exceedsCanonicalCeiling =
+    typeof input.canonicalSbaSupport === 'number' &&
+    input.canonicalSbaSupport > 0 &&
+    input.askingPrice > input.canonicalSbaSupport;
   const failsDscr = input.effectiveDscr > 0 && input.effectiveDscr < 1.25;
 
-  if (exceedsSbaCeiling || failsDscr) {
+  if (exceedsSbaCeiling || exceedsCanonicalCeiling || failsDscr) {
+    const ceiling = exceedsCanonicalCeiling
+      ? input.canonicalSbaSupport!
+      : input.maxSbaBankableOffer;
     const overSba =
-      input.maxSbaBankableOffer > 0
-        ? Math.max(0, Math.round(input.askingPrice - input.maxSbaBankableOffer))
+      ceiling > 0
+        ? Math.max(0, Math.round(input.askingPrice - ceiling))
         : Math.max(0, varianceDollars);
     return {
       status: 'sba_unbankable',
@@ -223,7 +269,7 @@ function computeAskingPriceVerdict(
       varianceDollars,
       variancePct,
       tone: 'red',
-      summary: `Asking ${fmtUsd(input.askingPrice)} sits ${fmtUsd(overSba)} above the ${fmtUsd(input.maxSbaBankableOffer)} SBA 1.25x DSCR ceiling (live DSCR ${input.effectiveDscr.toFixed(2)}x). Requires a price cut or seller standby note to finance.`,
+      summary: `Asking ${fmtUsd(input.askingPrice)} sits ${fmtUsd(overSba)} above the ${fmtUsd(ceiling)} SBA 1.25x DSCR ceiling (live DSCR ${input.effectiveDscr.toFixed(2)}x). Requires a price cut or seller standby note to finance.`,
     };
   }
 
@@ -677,6 +723,30 @@ function buildSellerObjections(
  * Computes Low/Mid/High valuation bands, Asking Price verdict, Buyer & Seller playbooks,
  * and clipboard-ready executive briefs strictly from real ActiveDealContext numbers.
  */
+/**
+ * Headline anchor formatting with honest dedupe: when two (or all three)
+ * anchors genuinely coincide, they are printed ONCE with a combined label —
+ * never as the same figure repeated as if they were different anchors
+ * (e.g. "Open at $704,000, Target $704,000" when the floor and the target are
+ * the same canonical number).
+ */
+function formatBuyerAnchorTrio(open: number, target: number, walk: number): string {
+  if (open === target && target === walk)
+    return `Single anchor ${fmtUsd(open)} — Open, Target, and Walk-Away all coincide`;
+  if (open === target) return `Open/Target ${fmtUsd(open)}, Walk at ${fmtUsd(walk)}`;
+  if (target === walk) return `Open at ${fmtUsd(open)}, Target/Walk ${fmtUsd(target)}`;
+  return `Open at ${fmtUsd(open)}, Target ${fmtUsd(target)}, Walk at ${fmtUsd(walk)}`;
+}
+
+function formatSellerAnchorTrio(list: number, close: number, floor: number): string {
+  if (list === close && close === floor)
+    return `Single anchor ${fmtUsd(list)} — List, Expected Close, and Walk-Away Floor all coincide`;
+  if (close === floor)
+    return `List at ${fmtUsd(list)} — Expect ${fmtUsd(close)} Close, which is also the Walk-Away Floor`;
+  if (list === close) return `List/Expect Close ${fmtUsd(list)}, Hold Firm at ${fmtUsd(floor)}`;
+  return `List at ${fmtUsd(list)} — Expect ${fmtUsd(close)} Close, Hold Firm at ${fmtUsd(floor)}`;
+}
+
 export function generateDealAdvisory(rawInput: DealAdvisorInput): DealAdvisoryResult {
   const parsedInput = dealAdvisorInputSchema.parse(rawInput);
   const input: ParsedDealAdvisorInput = parsedInput.realEstateIncluded
@@ -712,15 +782,15 @@ export function generateDealAdvisory(rawInput: DealAdvisorInput): DealAdvisoryRe
       input.maxSbaBankableOffer > 0
         ? Math.max(0, Math.round(input.askingPrice - input.maxSbaBankableOffer))
         : Math.max(0, askingVerdict.varianceDollars);
-    buyerHeadline = `SBA Unbankable by ${fmtUsd(overSba)} (${input.effectiveDscr.toFixed(2)}x DSCR) — Open at ${fmtUsd(buyerOpeningOffer)}, Target ${fmtUsd(buyerTargetClose)}, Walk at ${fmtUsd(buyerHardWalkAway)}`;
+    buyerHeadline = `SBA Unbankable by ${fmtUsd(overSba)} (${input.effectiveDscr.toFixed(2)}x DSCR) — ${formatBuyerAnchorTrio(buyerOpeningOffer, buyerTargetClose, buyerHardWalkAway)}`;
   } else if (askingVerdict.status === 'overpriced') {
-    buyerHeadline = `Overpriced by ${fmtUsd(askingVerdict.varianceDollars)} — Open at ${fmtUsd(buyerOpeningOffer)}, Target ${fmtUsd(buyerTargetClose)}, Walk at ${fmtUsd(buyerHardWalkAway)}`;
+    buyerHeadline = `Overpriced by ${fmtUsd(askingVerdict.varianceDollars)} — ${formatBuyerAnchorTrio(buyerOpeningOffer, buyerTargetClose, buyerHardWalkAway)}`;
   } else if (askingVerdict.status === 'underpriced') {
-    buyerHeadline = `Underpriced by ${fmtUsd(Math.abs(askingVerdict.varianceDollars))} (Strong Buy) — Open at ${fmtUsd(buyerOpeningOffer)}, Target ${fmtUsd(buyerTargetClose)}, Walk at ${fmtUsd(buyerHardWalkAway)}`;
+    buyerHeadline = `Underpriced by ${fmtUsd(Math.abs(askingVerdict.varianceDollars))} (Strong Buy) — ${formatBuyerAnchorTrio(buyerOpeningOffer, buyerTargetClose, buyerHardWalkAway)}`;
   } else if (askingVerdict.status === 'fairly_priced') {
-    buyerHeadline = `Fairly Priced Near Market Target — Open at ${fmtUsd(buyerOpeningOffer)}, Target ${fmtUsd(buyerTargetClose)}, Walk at ${fmtUsd(buyerHardWalkAway)}`;
+    buyerHeadline = `Fairly Priced Near Market Target — ${formatBuyerAnchorTrio(buyerOpeningOffer, buyerTargetClose, buyerHardWalkAway)}`;
   } else {
-    buyerHeadline = `Target Acquisition Range — Open at ${fmtUsd(buyerOpeningOffer)}, Target ${fmtUsd(buyerTargetClose)}, Walk at ${fmtUsd(buyerHardWalkAway)}`;
+    buyerHeadline = `Target Acquisition Range — ${formatBuyerAnchorTrio(buyerOpeningOffer, buyerTargetClose, buyerHardWalkAway)}`;
   }
 
   const buyerLeveragePoints = buildBuyerLeveragePoints(input, band, rentRatioPct, utilityRatioPct);
@@ -738,7 +808,11 @@ export function generateDealAdvisory(rawInput: DealAdvisorInput): DealAdvisoryRe
   const sellerListPrice = band.high;
   const sellerExpectedClose = band.mid;
   const sellerWalkAwayFloor = band.low;
-  const sellerHeadline = `List at ${fmtUsd(sellerListPrice)} — Expect ${fmtUsd(sellerExpectedClose)} Close, Hold Firm at ${fmtUsd(sellerWalkAwayFloor)}`;
+  const sellerHeadline = formatSellerAnchorTrio(
+    sellerListPrice,
+    sellerExpectedClose,
+    sellerWalkAwayFloor
+  );
   const sellerValueBoosters = buildSellerValueBoosters(input, band);
   const sellerObjections = buildSellerObjections(input, rentRatioPct);
 

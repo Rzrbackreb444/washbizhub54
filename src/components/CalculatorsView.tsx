@@ -93,7 +93,7 @@ import {
 } from '../lib/funnel-handoff';
 import BovValuationCalculatorView from './BovValuationCalculatorView';
 import BovExplainableConfidenceCard from './BovExplainableConfidenceCard';
-import { formatBovUnderwritingModeLabel } from '../engines/bov-valuation-engine';
+import { formatBovUnderwritingModeLabel, pctOfBase } from '../engines/bov-valuation-engine';
 import DealPacketDropzone from './DealPacketDropzone';
 import { readDealPacketSession, saveDealPacketSession } from '../lib/dealPacketSession';
 import type { ParsedDealPacket } from '../../shared/schemas/dealPacket';
@@ -472,10 +472,7 @@ export default function CalculatorsView({
     const label =
       (syncedLocation?.address || proInput.propertyLabel || '').trim() ||
       `Deal Scenario #${comparedStores.length + 1}`;
-    const rentToRev =
-      proInput.monthlyGrossRevenue > 0
-        ? (effectiveMonthlyRent / proInput.monthlyGrossRevenue) * 100
-        : 0;
+    const rentToRev = pctOfBase(effectiveMonthlyRent, proInput.monthlyGrossRevenue);
 
     const valuationMid = Math.max(0, Math.round(pricing.recommendedAskingPrice || proInput.askingPrice));
     const valuationLow = Math.max(
@@ -1374,9 +1371,7 @@ export default function CalculatorsView({
                               : 'red';
                         const rentToRevPct = isRealEstateIncluded
                           ? 0
-                          : proInput.monthlyGrossRevenue > 0
-                            ? (effectiveMonthlyRent / proInput.monthlyGrossRevenue) * 100
-                            : 0;
+                          : pctOfBase(effectiveMonthlyRent, proInput.monthlyGrossRevenue);
                         const rentTone: PrecisionSliderTone = isRealEstateIncluded
                           ? 'teal'
                           : rentToRevPct <= 20

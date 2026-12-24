@@ -20,7 +20,7 @@ import {
 } from 'lucide-react';
 import { useActiveDeal } from '../context/ActiveDealContext';
 import type { DealViewPerspective } from '../engines/active-deal-pricing';
-import { normalizeBovAddressKey } from '../engines/bov-valuation-engine';
+import { normalizeBovAddressKey, pctOfBase } from '../engines/bov-valuation-engine';
 import {
   buildMetricSnapshot,
   canShowBrokerTalkTrack,
@@ -147,7 +147,7 @@ export function MetricInspectorProvider({
     const monthlyRent = Math.round(annualRent / 12);
     const rentToRevenuePercent =
       annualGrossTotal > 0
-        ? Number(((annualRent / annualGrossTotal) * 100).toFixed(1))
+        ? Number(pctOfBase(annualRent, annualGrossTotal).toFixed(1))
         : baseSnapshot.rentToRevenuePercent;
     const rentTone: 'green' | 'yellow' | 'red' =
       rentToRevenuePercent > 25 ? 'red' : rentToRevenuePercent > 20 ? 'yellow' : 'green';
