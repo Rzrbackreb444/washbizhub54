@@ -238,7 +238,20 @@ test('persistent server security collections (rate limits, CLEANBI quotas, Strip
 
   const webhookBlock = extractMatchBlock(RULES_TEXT, 'match /stripe_webhook_events/{eventId}');
   assert.match(webhookBlock, /allow list:\s*if\s*false;/);
-  assert.match(webhookBlock, /allow update, delete:\s*if\s*false;/);
+  assert.match(webhookBlock, /allow delete:\s*if\s*false;/);
+  // Shipped webhook rule (commit 259d209): updates are no longer blanket-denied —
+  // they are restricted to enumerated monotonic status transitions so the webhook
+  // can release/retry claims. Assert the invariant, not the old blanket deny:
+  // creates are born 'processing' (or statusless), 'fulfilled' is terminal, and
+  // the only permitted transitions are processing→fulfilled/failed,
+  // failed→processing (retry), and a time-gated processing→processing claim
+  // refresh (processedAtMs must advance by at least 300000ms).
+  assert.match(webhookBlock, /!\('status' in incoming\(\)\) \|\| incoming\(\)\.status == 'processing'/);
+  assert.match(webhookBlock, /incoming\(\)\.id\s*==\s*existing\(\)\.id/);
+  assert.match(webhookBlock, /existing\(\)\.status\s*!=\s*'fulfilled'/);
+  assert.match(webhookBlock, /existing\(\)\.status\s*==\s*'processing' && incoming\(\)\.status in \['fulfilled', 'failed'\]/);
+  assert.match(webhookBlock, /existing\(\)\.status\s*==\s*'failed' && incoming\(\)\.status\s*==\s*'processing'/);
+  assert.match(webhookBlock, /incoming\(\)\.processedAtMs\s*>=\s*existing\(\)\.processedAtMs \+ 300000/);
 });
 
 test('analytics, checkout_carts, and activity_alerts enforce append-only visits, terminal cart state locking, and admin-only read/acknowledge', () => {
