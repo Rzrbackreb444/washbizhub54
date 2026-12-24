@@ -287,7 +287,7 @@ function renderHomepageSsr(publishedPosts: readonly BlogPostRecord[]): string {
     '    <li><a href="/buy">Buy a Laundromat — Buyer Advisory &amp; NDA Intake</a> — Get matched with vetted off-market laundromats across the U.S.</li>',
     '    <li><a href="/sell-your-laundromat">Sell Your Laundromat</a> — Request a free confidential Broker Opinion of Value (BOV), walk through our 4-step exit timeline with Nick Kremers, and reach NDA + proof-of-funds buyers.</li>',
     '    <li><a href="/funding">Commercial Funding &amp; SBA 7(a) Lending Hub</a> — Connect with SBA 7(a) acquisition lenders, working capital partners, and nationwide Dexter / Continental equipment distributors.</li>',
-    '    <li><a href="/templates">Lender-Ready PDF Workbooks &amp; 13-Workbook Excel Vault</a> — Download fillable SBA business plan workbooks and 13 live-formula spreadsheets (2,738 formulas).</li>',
+    '    <li><a href="/templates">Lender-Ready PDF Workbooks &amp; 13-Workbook Excel Vault</a> — Download fillable SBA business plan workbooks and 12 live-formula spreadsheets (2,690 formulas) plus a free PDF location scorecard.</li>',
     '    <li><a href="/store-command">Store Command Operations Suite</a> — Track weekly turns per day, utility ratios, machine downtime, and wash-dry-fold margins.</li>',
     '    <li><a href="/utility-bill-scanner">Utility Bill Revenue Audit Scanner</a> — Cross-check seller-claimed gross revenue against municipal water, sewer, gas, and electric bills.</li>',
     '    <li><a href="/machine-scanner">Commercial Machine Depreciation Scanner</a> — Identify equipment fleet age, residual Asset Floor value, and retool CapEx across 11 commercial brands.</li>',
@@ -375,7 +375,7 @@ function renderTemplatesSsr(): string {
         `    <li><strong>${escapeHtml(b.name)} — ${escapeHtml(b.priceDisplay)} (Save $${b.savingsDollars}):</strong> ${escapeHtml(b.who)}. ${escapeHtml(b.pitch)} Includes ${escapeHtml(b.codes.join(', '))}.</li>`
     ),
     '  </ul>',
-    '  <h3>All 13 Individual Excel Workbooks (WBH-01 to WBH-13)</h3>',
+    '  <h3>All 13 Individual Vault Workbooks (XLS-01 to XLS-13)</h3>',
     '  <ul>',
     ...EXCEL_VAULT_WORKBOOKS.map(
       (wb) =>
@@ -493,7 +493,7 @@ function renderSellersSsr(): string {
     `  <p><strong>${escapeHtml(GSE_CONTACT.brokerName)}</strong> (${escapeHtml(GSE_CONTACT.brokerRoleLine)}) is a third-generation laundromat operator, founder of WashBizHub, and co-author of <em>The Laundromat Doctrine</em> with Laundromat Larry Larsen. Direct Grand Stage Exits Desk: <strong>${escapeHtml(GSE_CONTACT.deskPhoneDisplay)}</strong> | <a href="mailto:${escapeHtml(SUPPORT_EMAIL)}">${escapeHtml(SUPPORT_EMAIL)}</a>.</p>`,
     '  <h3>Straight Answer: Broker Relationship &amp; Commission Disclosure</h3>',
     '  <p>WashBizHub is independently owned by Nick Kremers, who is also an independently contracted business broker with Grand Stage Exits. Your BOV and valuation math are free and follow the exact same published rules on every deal; Nick only earns a brokerage commission if you choose to list and close through Grand Stage Exits.</p>',
-    '  <p>Want to test your own numbers first? Run the <a href="/laundromat-valuation-calculator">Laundromat Valuation Calculator</a> or review <a href="/templates#excel-vault">WBH-08 Exit Readiness &amp; Seller Recast</a>.</p>',
+    '  <p>Want to test your own numbers first? Run the <a href="/laundromat-valuation-calculator">Laundromat Valuation Calculator</a> or review <a href="/templates#excel-vault">XLS-08 Exit Readiness &amp; Seller Recast</a>.</p>',
     '</section>',
   ].join('\n');
 }

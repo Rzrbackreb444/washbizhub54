@@ -59,10 +59,10 @@ describe('branded price — shared component', () => {
 const SURFACES: Record<string, number> = {
   // file -> minimum BrandedPrice usages (import line + renders)
   'src/components/PricingPageView.tsx': 5, // pack card, tier card, compare table, checkout title
-  'src/components/ZeroParalysisPricingSection.tsx': 2, // homepage/pricing tier cards
+  'src/components/ZeroParalysisPricingSection.tsx': 5, // tier cards + Service Guy strip prices
   'src/components/ProPaywallModal.tsx': 2, // plan option price
   'src/components/PublicHomepageView.tsx': 4, // conversion card, checkout title, paywall tiers
-  'src/pages/TemplatesPage.tsx': 3, // vault hero price, workbook card price
+  'src/pages/TemplatesPage.tsx': 10, // vault hero + workbook cards + value ladder prices
   'src/components/ExcelVaultSection.tsx': 3, // bundle card, workbook card
   'src/components/CreditPackModal.tsx': 2, // pack card price
   'src/components/TemplateCheckoutModal.tsx': 2, // checkout title price
@@ -83,6 +83,47 @@ describe('branded price — every product price surface uses the shared mark', (
       );
     });
   }
+});
+
+describe('branded price — no raw price literals on the scanned product surfaces', () => {
+  // Savings figures ("Save $28") are not product prices — they are the
+  // difference between two branded prices — so they are stripped alongside
+  // BrandedPrice blocks before scanning for raw price literals.
+  const stripBranded = (src: string) =>
+    src
+      .replace(/<BrandedPrice[^>]*>[\s\S]*?<\/BrandedPrice>/g, '')
+      .replace(/Save \$\d+/g, '');
+
+  it('TemplatesPage value ladder renders every price through BrandedPrice', () => {
+    const src = read('src/pages/TemplatesPage.tsx');
+    const start = src.indexOf('{/* 3-Way Value Ladder');
+    const end = src.indexOf('{/* Already Purchased');
+    assert.ok(start >= 0 && end > start, 'value ladder section markers not found');
+    const ladder = stripBranded(src.slice(start, end));
+    assert.doesNotMatch(
+      ladder,
+      /\$\d/,
+      'value ladder must not contain a product price outside BrandedPrice'
+    );
+  });
+
+  it('ZeroParalysis standalone Service Guy strip renders every price through BrandedPrice', () => {
+    const src = read('src/components/ZeroParalysisPricingSection.tsx');
+    const start = src.indexOf('standalone-tech-pass-strip');
+    assert.ok(start >= 0, 'standalone tech pass strip marker not found');
+    const strip = stripBranded(src.slice(start));
+    assert.doesNotMatch(
+      strip,
+      /\$\d/,
+      'Service Guy strip must not contain a product price outside BrandedPrice'
+    );
+  });
+
+  it('TemplatesPage hero CTAs render their prices through BrandedPrice', () => {
+    const src = read('src/pages/TemplatesPage.tsx');
+    assert.match(src, /Get Complete Vault — <BrandedPrice>\$99<\/BrandedPrice>/);
+    assert.match(src, /WashBizHub Pro \(<BrandedPrice>\$149\/mo<\/BrandedPrice>\)/);
+  });
 });
 
 describe('branded price — deal numbers are NOT product prices', () => {

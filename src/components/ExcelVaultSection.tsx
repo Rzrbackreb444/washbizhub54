@@ -59,16 +59,16 @@ export default function ExcelVaultSection() {
           <div className="space-y-2 max-w-3xl">
             <div className="inline-flex items-center gap-2 text-xs font-mono uppercase tracking-wider text-[#2BB5B2] font-bold">
               <FileSpreadsheet className="w-4 h-4 shrink-0" aria-hidden="true" />
-              <span>WashBizHub Excel Financial Model Vault · .XLSX Workbooks</span>
+              <span>WashBizHub Excel Financial Model Vault · .XLSX Workbooks + Free PDF Scorecard</span>
             </div>
             <h2
               id="excel-vault-heading"
               className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight"
             >
-              13 Live-Formula Spreadsheets Built for Every Stage of Ownership
+              12 Live-Formula Spreadsheets Built for Every Stage of Ownership
             </h2>
             <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-              Every single workbook is built for Microsoft Excel and Google Sheets with unlocked formulas, print-ready lender summaries, and direct benchmarks from <em className="not-italic font-semibold text-white">The Laundromat Doctrine</em>. Buy individual models from $19 or save up to $159 with a Role Pack.
+              The paid workbooks are built for Microsoft Excel and Google Sheets with unlocked formulas, print-ready lender summaries, and direct benchmarks from <em className="not-italic font-semibold text-white">The Laundromat Doctrine</em> — and the CLEANBI™ Location Scorecard is a free printable PDF. Buy individual models from $19 or save $57 with a Role Pack — or $259 with the Full Vault.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-4 text-xs font-mono shrink-0 border-t lg:border-t-0 border-slate-800 pt-3 lg:pt-0">
@@ -133,7 +133,7 @@ export default function ExcelVaultSection() {
                 <div className="text-[10px] font-mono text-slate-400 pt-1 border-t border-slate-800/80">
                   Includes:{' '}
                   {bundle.sku === 'full-vault'
-                    ? 'WBH-01 through WBH-13 (All 13)'
+                    ? 'XLS-01 through XLS-13 (All 13)'
                     : bundle.codes.join(', ')}
                 </div>
               </div>
@@ -210,10 +210,12 @@ export default function ExcelVaultSection() {
             <div className="p-5 space-y-3.5">
               <div className="flex items-center justify-between gap-2 text-[11px] font-mono">
                 <span className="text-[#C8A661] font-bold tracking-wider">
-                  {wb.code} · .XLSX
+                  {wb.code} · {wb.stripePaymentLinkUrl ? '.XLSX' : 'PDF'}
                 </span>
                 <span className="text-slate-400 tabular-nums">
-                  {wb.tabs.length} tabs · {wb.formulas} formulas
+                  {wb.stripePaymentLinkUrl
+                    ? `${wb.tabs.length} tabs · ${wb.formulas} formulas`
+                    : '1-page printable PDF'}
                 </span>
               </div>
 
@@ -299,7 +301,9 @@ export default function ExcelVaultSection() {
             <div className="shrink-0 bg-[#0A1628] border-b border-slate-800 px-6 py-4 flex items-start justify-between gap-4">
               <div className="space-y-1">
                 <div className="text-[11px] font-mono uppercase tracking-wider text-[#C8A661] font-bold">
-                  {inspectingWorkbook.code} · {inspectingWorkbook.tabs.length} Tabs · {inspectingWorkbook.formulas} Live Formulas
+                  {inspectingWorkbook.stripePaymentLinkUrl
+                    ? `${inspectingWorkbook.code} · ${inspectingWorkbook.tabs.length} Tabs · ${inspectingWorkbook.formulas} Live Formulas`
+                    : `${inspectingWorkbook.code} · Free Printable PDF Scorecard`}
                 </div>
                 <h3 id="excel-inspect-modal-title" className="text-xl font-extrabold text-white">
                   {inspectingWorkbook.title}
@@ -327,7 +331,11 @@ export default function ExcelVaultSection() {
               <div className="space-y-2.5">
                 <div className="inline-flex items-center gap-1.5 text-xs font-mono uppercase tracking-wider text-[#2BB5B2] font-bold">
                   <Layers className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Tabs Inside {inspectingWorkbook.filename}</span>
+                  <span>
+                    {inspectingWorkbook.stripePaymentLinkUrl
+                      ? `Tabs Inside ${inspectingWorkbook.filename}`
+                      : `Inside ${inspectingWorkbook.filename}`}
+                  </span>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   {inspectingWorkbook.tabs.map((tab) => (
@@ -395,7 +403,9 @@ export default function ExcelVaultSection() {
             {/* Sticky Primary CTA Footer */}
             <div className="shrink-0 bg-[#07101F] border-t border-slate-800 px-6 py-3.5 flex flex-wrap items-center justify-between gap-3">
               <div className="text-xs text-slate-400">
-                Works in Excel &amp; Google Sheets · Instant Stripe delivery
+                {inspectingWorkbook.stripePaymentLinkUrl
+                  ? 'Works in Excel & Google Sheets · Instant Stripe delivery'
+                  : 'Free printable PDF · No checkout required'}
               </div>
               {inspectingWorkbook.stripePaymentLinkUrl ? (
                 <a

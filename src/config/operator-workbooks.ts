@@ -376,7 +376,9 @@ export function resolveUnlockedWorkbookIdsForTier(tierId: string): PublicOperato
     case 'template_operator_vault':
     case 'buyer_bundle':
     case 'pro_monthly':
+    case 'pro_annual':
     case 'broker_elite':
+    case 'broker_elite_annual':
       return [...PUBLIC_WORKBOOK_IDS];
     default:
       return [];

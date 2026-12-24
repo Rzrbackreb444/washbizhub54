@@ -24,6 +24,7 @@ import {
   type PricingTierId,
 } from '../src/config/pricing.ts';
 import { resolveCreditPackFromPaymentLinkAmount } from './services/creditLedgerService.ts';
+import { resolveExcelVaultPurchaseFromPaymentLinkId } from '../src/config/excel-vault-catalog.ts';
 
 export type PaidPricingTierId = Exclude<PricingTierId, 'free_grade'>;
 
@@ -1157,6 +1158,9 @@ export async function createProtectedCheckoutOrPortal(
     address?: string;
     existingStripeCustomerId?: string;
     clientRequestId?: string;
+    /** Buyer started checkout on /templates (e.g. Pro or Buyer Bundle from the
+     * Templates page) — send them back to /templates, not the homepage. */
+    returnToTemplates?: boolean;
     appBaseUrl: string;
   }
 ): Promise<ProtectedCheckoutOutcome> {
@@ -1221,7 +1225,7 @@ export async function createProtectedCheckoutOrPortal(
     clientRequestId: params.clientRequestId,
   });
 
-  const isTemplate = isTemplateTierId(tier.id);
+  const isTemplate = isTemplateTierId(tier.id) || params.returnToTemplates === true;
   const refundPolicyUrl = `${baseUrl}/refund-policy`;
   const submitMessage = upgradeCredit.eligible
     ? `${upgradeCredit.reason} Cancel anytime. 30-day money-back guarantee: ${refundPolicyUrl}`
@@ -1794,6 +1798,27 @@ export async function verifyAndProcessStripeWebhook(
     }
 
     const meta = session.metadata ?? {};
+
+    // Excel Vault Payment Link purchases: the session's payment_link ID is the
+    // only SKU signal (Payment Links carry no WashBizHub tier metadata). These
+    // must NEVER fall into the amount-based credit-pack resolver (a $49 Excel
+    // workbook would otherwise grant 5 CLEANBI™ credits) or the default-tier
+    // fulfillment below. There is no server-side Excel delivery/recovery yet —
+    // the .xlsx files are not in the repo and Payment Link after-payment
+    // redirects are Stripe-dashboard configuration — so the purchase is
+    // acknowledged and skipped explicitly instead of mis-fulfilled.
+    const excelPurchase = resolveExcelVaultPurchaseFromPaymentLinkId(
+      typeof session.payment_link === 'string' ? session.payment_link : null
+    );
+    if (excelPurchase) {
+      emitStage('skipped', session.id, 'excel_vault_payment_link_no_server_delivery');
+      return {
+        received: true,
+        eventId,
+        eventType: event.type,
+        skippedReason: 'excel_vault_payment_link_no_server_delivery',
+      };
+    }
 
     // CLEANBI™ Credit Pack one-time checkout fulfillment (API Checkout Session OR live Stripe Payment Link)
     const isExplicitCreditPack = meta.kind === 'cleanbi_credit_pack';

@@ -103,6 +103,24 @@ export function CreditsProvider({ children }: { children: ReactNode }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.uid]);
 
+  // Cancelled Stripe Credit Pack return (`?credits_checkout=cancelled`): surface a
+  // notice instead of landing silently, and clean the params so reloads don't
+  // re-trigger. Runs without waiting for auth — a cancelled checkout may return
+  // before the Firebase session resolves.
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('credits_checkout') !== 'cancelled') return;
+    setCreditSyncNotice(
+      'Credit pack checkout was cancelled and no charge was made. Your credit balance is unchanged — pick a pack whenever you are ready.'
+    );
+    const cleaned = new URL(window.location.href);
+    cleaned.searchParams.delete('credits_checkout');
+    cleaned.searchParams.delete('session_id');
+    cleaned.searchParams.delete('pack');
+    window.history.replaceState({}, '', `${cleaned.pathname}${cleaned.search}${cleaned.hash}`);
+  }, []);
+
   // Auto-sync Stripe Credit Pack return URL (`?credits_checkout=success&session_id=cs_...`)
   useEffect(() => {
     if (!user || typeof window === 'undefined') return;

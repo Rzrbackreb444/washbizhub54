@@ -121,6 +121,17 @@ export default function TemplatesPage({
       return;
     }
 
+    if (checkoutState === 'success' && !(sessionId && sessionId.startsWith('cs_'))) {
+      // A success return without a verifiable Stripe session must not fall
+      // through silently (the homepage shows an "unverified" banner for the
+      // same case) — nothing is unlocked until a session verifies.
+      setBannerMessage({
+        tone: 'warning',
+        text: 'We could not verify this checkout return — it arrived without a valid Stripe session reference, so nothing has been unlocked. If you completed a payment, enter your checkout email in the recovery bar below to retrieve your download links.',
+      });
+      return;
+    }
+
     if (lockedId) {
       const matched = workbooks.find((w) => w.id === lockedId);
       setBannerMessage({
@@ -452,7 +463,7 @@ export default function TemplatesPage({
                     onClick={() => setCheckoutTierId('template_operator_vault')}
                     className="w-full min-h-[46px] px-5 py-3 rounded-lg bg-[#C8A661] hover:bg-[#d8b873] text-[#0A1628] text-sm font-extrabold inline-flex items-center justify-center gap-2 transition-colors shadow-md"
                   >
-                    <span>Get Complete Vault — $99</span>
+                    <span>Get Complete Vault — <BrandedPrice>$99</BrandedPrice></span>
                     <ArrowRight className="w-4 h-4" aria-hidden="true" />
                   </button>
                   <button
@@ -460,7 +471,7 @@ export default function TemplatesPage({
                     onClick={() => setCheckoutTierId('pro_monthly')}
                     className="w-full min-h-[40px] px-4 py-2 rounded-lg bg-[#0F172A] hover:bg-[#162542] border border-slate-700 text-slate-200 hover:text-white text-xs font-semibold transition-colors"
                   >
-                    Or unlock FREE inside WashBizHub Pro ($149/mo)
+                    Or unlock FREE inside WashBizHub Pro (<BrandedPrice>$149/mo</BrandedPrice>)
                   </button>
                 </div>
 
@@ -605,7 +616,7 @@ export default function TemplatesPage({
           </div>
         </section>
 
-        {/* 13-Workbook Excel Financial Model Vault (WBH-01 – WBH-13 + 4 Role Packs) */}
+        {/* 13-Workbook Excel Financial Model Vault (XLS-01 – XLS-13 + 4 Role Packs) */}
         <ExcelVaultSection />
 
         {/* Free Field Companion from The Laundromat Doctrine (Ch. 4) */}
@@ -667,10 +678,10 @@ export default function TemplatesPage({
               <div className="space-y-2">
                 <div className="text-xs font-mono uppercase text-slate-400">Single Workbook</div>
                 <div className="text-2xl font-extrabold font-mono tabular-nums text-white">
-                  $39 – $49
+                  <BrandedPrice>$39 – $49</BrandedPrice>
                 </div>
                 <p className="text-xs text-slate-300 leading-relaxed">
-                  Buy only the exact workbook you need right now—SBA Business Plan ($49), Startup Budget ($39), or Equipment Planner ($39).
+                  Buy only the exact workbook you need right now—SBA Business Plan (<BrandedPrice>$49</BrandedPrice>), Startup Budget (<BrandedPrice>$39</BrandedPrice>), or Equipment Planner (<BrandedPrice>$39</BrandedPrice>).
                 </p>
               </div>
               <button
@@ -678,7 +689,7 @@ export default function TemplatesPage({
                 onClick={() => setCheckoutTierId('template_business_plan')}
                 className="min-h-[40px] px-4 py-2 rounded-lg border border-slate-700 hover:border-[#C8A661] text-xs font-bold text-white transition-colors"
               >
-                Start with Business Plan — $49
+                Start with Business Plan — <BrandedPrice>$49</BrandedPrice>
               </button>
             </div>
 
@@ -688,7 +699,8 @@ export default function TemplatesPage({
                   Complete Vault · Save $28
                 </div>
                 <div className="text-2xl font-extrabold font-mono tabular-nums text-[#C8A661]">
-                  $99 <span className="text-xs font-normal text-slate-400">one-time</span>
+                  <BrandedPrice>$99</BrandedPrice>{' '}
+                  <span className="text-xs font-normal text-slate-400">one-time</span>
                 </div>
                 <p className="text-xs text-slate-200 leading-relaxed">
                   All 3 workbooks (53 pages · 37 sections) delivered immediately with emailed backup links and lifetime edition updates.
@@ -699,7 +711,7 @@ export default function TemplatesPage({
                 onClick={() => setCheckoutTierId('template_operator_vault')}
                 className="min-h-[40px] px-4 py-2 rounded-lg bg-[#C8A661] hover:bg-[#d8b873] text-[#0A1628] text-xs font-extrabold transition-colors"
               >
-                Get Complete Vault — $99
+                Get Complete Vault — <BrandedPrice>$99</BrandedPrice>
               </button>
             </div>
 
@@ -709,7 +721,10 @@ export default function TemplatesPage({
                   Included Free With Pro &amp; Bundle
                 </div>
                 <div className="text-2xl font-extrabold font-mono tabular-nums text-white">
-                  $149/mo <span className="text-xs font-normal text-slate-400">or $249 bundle</span>
+                  <BrandedPrice>$149/mo</BrandedPrice>{' '}
+                  <span className="text-xs font-normal text-slate-400">or</span>{' '}
+                  <BrandedPrice>$249</BrandedPrice>{' '}
+                  <span className="text-xs font-normal text-slate-400">bundle</span>
                 </div>
                 <p className="text-xs text-slate-300 leading-relaxed">
                   {PRICING_TIERS.pro_monthly.summary}
@@ -721,14 +736,14 @@ export default function TemplatesPage({
                   onClick={() => setCheckoutTierId('pro_monthly')}
                   className="min-h-[40px] px-3 py-2 rounded-lg bg-[#2BB5B2] hover:bg-[#239a97] text-[#0A1628] text-xs font-extrabold transition-colors"
                 >
-                  Pro $149/mo
+                  Pro <BrandedPrice>$149/mo</BrandedPrice>
                 </button>
                 <button
                   type="button"
                   onClick={() => setCheckoutTierId('buyer_bundle')}
                   className="min-h-[40px] px-3 py-2 rounded-lg border border-slate-700 hover:border-[#C8A661] text-white text-xs font-bold transition-colors"
                 >
-                  Bundle $249
+                  Bundle <BrandedPrice>$249</BrandedPrice>
                 </button>
               </div>
             </div>
@@ -907,6 +922,7 @@ export default function TemplatesPage({
         defaultEmail={userEmail}
         onClose={() => setCheckoutTierId(null)}
         onNavigate={onNavigate}
+        returnContext="templates"
       />
     </div>
   );

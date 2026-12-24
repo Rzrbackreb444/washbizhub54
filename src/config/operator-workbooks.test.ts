@@ -125,7 +125,11 @@ test('resolveUnlockedWorkbookIdsForTier maps single SKUs, Vault, Buyer Bundle, a
   ]);
   assert.deepEqual(resolveUnlockedWorkbookIdsForTier('buyer_bundle'), [...PUBLIC_WORKBOOK_IDS]);
   assert.deepEqual(resolveUnlockedWorkbookIdsForTier('pro_monthly'), [...PUBLIC_WORKBOOK_IDS]);
+  assert.deepEqual(resolveUnlockedWorkbookIdsForTier('pro_annual'), [...PUBLIC_WORKBOOK_IDS]);
   assert.deepEqual(resolveUnlockedWorkbookIdsForTier('broker_elite'), [...PUBLIC_WORKBOOK_IDS]);
+  assert.deepEqual(resolveUnlockedWorkbookIdsForTier('broker_elite_annual'), [
+    ...PUBLIC_WORKBOOK_IDS,
+  ]);
   assert.deepEqual(resolveUnlockedWorkbookIdsForTier('free_grade'), []);
   assert.deepEqual(resolveUnlockedWorkbookIdsForTier('full_cleanbi'), []);
   assert.deepEqual(resolveUnlockedWorkbookIdsForTier('unknown_tier'), []);
