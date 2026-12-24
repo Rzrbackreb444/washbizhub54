@@ -196,6 +196,34 @@ describe('Canonical single source of truth', () => {
     assert.ok(src.includes('canonicalSbaSupport'), 'strip is driven by the canonical figure');
   });
 
+  it('(b2) advisor headline SBA ceiling is the canonical support, never a second source', () => {
+    const src = fs.readFileSync(
+      path.join(repoRoot, 'src/components/DealAdvisorPanel.tsx'),
+      'utf8'
+    );
+    // The canonical support derivation must not silently fall back between two
+    // different support figures (dscr audit || maxSbaSupportablePurchasePrice).
+    assert.ok(
+      !/dscrSupportablePurchasePriceUsd\s*\|\|/.test(src),
+      'canonicalSbaSupport must not OR the DSCR figure with another support figure'
+    );
+    assert.ok(
+      !/canonicalBovResult\.maxSbaSupportablePurchasePrice/.test(src),
+      'DealAdvisorPanel must not read the analyzer second-source maxSbaSupportablePurchasePrice for the canonical path'
+    );
+    // The headline ceiling, when canonical is active, displays canonicalSbaSupport
+    // and fails to an em dash — not to maxSbaBankableOffer.
+    const headline = src.slice(src.indexOf('SBA Ceiling'));
+    assert.ok(
+      headline.slice(0, 600).includes('canonicalActive'),
+      'headline ceiling branches on canonicalActive'
+    );
+    assert.ok(
+      headline.slice(0, 600).includes('advisorInput.canonicalSbaSupport'),
+      'headline ceiling displays canonicalSbaSupport when canonical is active'
+    );
+  });
+
   it('(c) explainable-confidence engine tolerates undefined/null sanity input', () => {
     const input = {
       ...createBlankBovInputForAddress('1306 Ocean Ave, San Francisco, CA'),

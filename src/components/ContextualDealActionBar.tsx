@@ -87,7 +87,7 @@ export default function ContextualDealActionBar({
     Number.isFinite(estimatedRetoolCapex) &&
     estimatedRetoolCapex >= 5_000
       ? Math.round(estimatedRetoolCapex)
-      : 150_000;
+      : null;
 
   const acquisitionFundingUrl = buildFundingDeepLink({
     address: safeAddress,
