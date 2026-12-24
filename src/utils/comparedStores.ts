@@ -13,10 +13,11 @@ export interface ComparedStoreRecord {
   isPrimarySubject: boolean;
   analyzedAt: number;
   coordinates: LatLngPoint | null;
-  cleanbiScore: number;
-  cleanbiGrade: string;
-  renterDensityPercent: number;
-  medianHouseholdIncome: number;
+  /** null when no live CLEANBI lookup has graded this store — never defaulted */
+  cleanbiScore: number | null;
+  cleanbiGrade: string | null;
+  renterDensityPercent: number | null;
+  medianHouseholdIncome: number | null;
   /** null when no live competitor scan has run for this store */
   competitorsWithin1_5Miles: number | null;
   googleRating: number | null;
@@ -28,10 +29,10 @@ export interface ComparedStoreRecord {
   utilityStateCode: string | null;
   /** Estimated monthly water + utility benchmark ($) */
   monthlyUtilityBenchmark: number | null;
-  /** Implied valuation band ($) */
-  valuationLow: number;
+  /** Implied valuation band ($) — low/high are null unless a canonical BOV band is bound */
+  valuationLow: number | null;
   valuationMid: number;
-  valuationHigh: number;
+  valuationHigh: number | null;
   /** Optional Deal Simulator Pro underwriting financials for side-by-side deal comparison */
   askingPrice?: number | null;
   monthlyGrossRevenue?: number | null;
@@ -49,10 +50,10 @@ export interface ComparedStoreUpsertInput {
   storeName?: string | null;
   isPrimarySubject?: boolean;
   coordinates?: LatLngPoint | null;
-  cleanbiScore: number;
-  cleanbiGrade: string;
-  renterDensityPercent: number;
-  medianHouseholdIncome: number;
+  cleanbiScore: number | null;
+  cleanbiGrade: string | null;
+  renterDensityPercent: number | null;
+  medianHouseholdIncome: number | null;
   competitorsWithin1_5Miles: number | null;
   googleRating?: number | null;
   googleReviewCount?: number | null;
@@ -60,9 +61,9 @@ export interface ComparedStoreUpsertInput {
   gasRateDollarsMcf?: number | null;
   utilityStateCode?: string | null;
   monthlyUtilityBenchmark?: number | null;
-  valuationLow: number;
+  valuationLow: number | null;
   valuationMid: number;
-  valuationHigh: number;
+  valuationHigh: number | null;
   askingPrice?: number | null;
   monthlyGrossRevenue?: number | null;
   annualSde?: number | null;
@@ -190,13 +191,23 @@ export function upsertComparedStore(
     isPrimarySubject: isPrimary,
     analyzedAt: now,
     coordinates: incoming.coordinates ?? existing?.coordinates ?? null,
-    cleanbiScore: Math.max(0, Math.min(100, Math.round(safeFinite(incoming.cleanbiScore, 0)))),
-    cleanbiGrade: (incoming.cleanbiGrade || existing?.cleanbiGrade || 'B').trim(),
-    renterDensityPercent: Math.max(
-      0,
-      Math.min(100, Math.round(safeFinite(incoming.renterDensityPercent, 0)))
-    ),
-    medianHouseholdIncome: Math.max(0, Math.round(safeFinite(incoming.medianHouseholdIncome, 0))),
+    cleanbiScore:
+      typeof incoming.cleanbiScore === 'number' && Number.isFinite(incoming.cleanbiScore)
+        ? Math.max(0, Math.min(100, Math.round(incoming.cleanbiScore)))
+        : existing?.cleanbiScore ?? null,
+    cleanbiGrade: incoming.cleanbiGrade?.trim()
+      ? incoming.cleanbiGrade.trim()
+      : existing?.cleanbiGrade ?? null,
+    renterDensityPercent:
+      typeof incoming.renterDensityPercent === 'number' &&
+      Number.isFinite(incoming.renterDensityPercent)
+        ? Math.max(0, Math.min(100, Math.round(incoming.renterDensityPercent)))
+        : existing?.renterDensityPercent ?? null,
+    medianHouseholdIncome:
+      typeof incoming.medianHouseholdIncome === 'number' &&
+      Number.isFinite(incoming.medianHouseholdIncome)
+        ? Math.max(0, Math.round(incoming.medianHouseholdIncome))
+        : existing?.medianHouseholdIncome ?? null,
     competitorsWithin1_5Miles:
       typeof incoming.competitorsWithin1_5Miles === 'number' && Number.isFinite(incoming.competitorsWithin1_5Miles)
         ? Math.max(0, Math.round(incoming.competitorsWithin1_5Miles))
@@ -226,13 +237,19 @@ export function upsertComparedStore(
         ? safeNullableFinite(incoming.monthlyUtilityBenchmark)
         : existing?.monthlyUtilityBenchmark ??
           estimateMonthlyUtilityBenchmark({
-            cleanbiScore: incoming.cleanbiScore,
+            cleanbiScore: incoming.cleanbiScore ?? 0,
             electricRateCentsKwh: incoming.electricRateCentsKwh ?? existing?.electricRateCentsKwh,
             gasRateDollarsMcf: incoming.gasRateDollarsMcf ?? existing?.gasRateDollarsMcf,
           }),
-    valuationLow: Math.max(0, Math.round(safeFinite(incoming.valuationLow, 0))),
+    valuationLow:
+      typeof incoming.valuationLow === 'number' && Number.isFinite(incoming.valuationLow)
+        ? Math.max(0, Math.round(incoming.valuationLow))
+        : existing?.valuationLow ?? null,
     valuationMid: Math.max(0, Math.round(safeFinite(incoming.valuationMid, 0))),
-    valuationHigh: Math.max(0, Math.round(safeFinite(incoming.valuationHigh, 0))),
+    valuationHigh:
+      typeof incoming.valuationHigh === 'number' && Number.isFinite(incoming.valuationHigh)
+        ? Math.max(0, Math.round(incoming.valuationHigh))
+        : existing?.valuationHigh ?? null,
     askingPrice:
       incoming.askingPrice !== undefined
         ? safeNullableFinite(incoming.askingPrice)
@@ -354,16 +371,20 @@ export function updateComparedStoreMetrics(
           ? safeNullableFinite(patch.monthlyUtilityBenchmark)
           : store.monthlyUtilityBenchmark,
       valuationLow:
-        typeof patch.valuationLow === 'number' && Number.isFinite(patch.valuationLow)
-          ? Math.max(0, Math.round(patch.valuationLow))
+        patch.valuationLow !== undefined
+          ? typeof patch.valuationLow === 'number' && Number.isFinite(patch.valuationLow)
+            ? Math.max(0, Math.round(patch.valuationLow))
+            : null
           : store.valuationLow,
       valuationMid:
         typeof patch.valuationMid === 'number' && Number.isFinite(patch.valuationMid)
           ? Math.max(0, Math.round(patch.valuationMid))
           : store.valuationMid,
       valuationHigh:
-        typeof patch.valuationHigh === 'number' && Number.isFinite(patch.valuationHigh)
-          ? Math.max(0, Math.round(patch.valuationHigh))
+        patch.valuationHigh !== undefined
+          ? typeof patch.valuationHigh === 'number' && Number.isFinite(patch.valuationHigh)
+            ? Math.max(0, Math.round(patch.valuationHigh))
+            : null
           : store.valuationHigh,
       googleRating:
         patch.googleRating !== undefined ? safeNullableFinite(patch.googleRating) : store.googleRating,

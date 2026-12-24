@@ -62,21 +62,31 @@ const ADDRESS_TYPE_OPTIONS: { value: AddressType; label: string }[] = [
 ];
 
 export default function CleanbiView() {
-  const [siteAddressInput, setSiteAddressInput] = useState<string>('2100 Ross Ave, Dallas, TX 75201');
-  const [activeSiteAddress, setActiveSiteAddress] = useState<string>('2100 Ross Ave, Dallas, TX 75201');
+  // NO INVENTED FIGURES: this view starts BLANK. The old build seeded a Dallas
+  // address, score 82, 2,400 sq ft, $64,000 income, 48 machines and a $420,000
+  // property value and rendered a grade/projections from them on first paint.
+  // Now the grade and projections stay gated until a live lookup returns or
+  // the user enters values / sets a score themselves (tagged Manual override).
+  // The Dallas address survives ONLY as the explicit sample-recon action in
+  // the empty state below, which runs a real lookup when clicked.
+  const [siteAddressInput, setSiteAddressInput] = useState<string>('');
+  const [activeSiteAddress, setActiveSiteAddress] = useState<string>('');
   const [activeSiteLocation, setActiveSiteLocation] = useState<LatLngPoint | null>(null);
   const [selectedSitePlace, setSelectedSitePlace] = useState<ResolvedPlaceSelection | null>(null);
   const [siteLookup, setSiteLookup] = useState<CleanbiLiveLookupResponse | null>(null);
   const [lookupLoading, setLookupLoading] = useState<boolean>(false);
   const [lookupCompleting, setLookupCompleting] = useState<boolean>(false);
   const [addressType, setAddressType] = useState<AddressType>('operating_laundromat');
-  const [cleanbiScore, setCleanbiScore] = useState<number>(82);
+  const [cleanbiScore, setCleanbiScore] = useState<number | null>(null);
+  const [scoreManualOverride, setScoreManualOverride] = useState<boolean>(false);
+  const [lookupError, setLookupError] = useState<string | null>(null);
+  const [lastLookupAddress, setLastLookupAddress] = useState<string>('');
   const [isAdjustingScore, setIsAdjustingScore] = useState<boolean>(false);
-  const [sqFt, setSqFt] = useState<number>(2400);
-  const [medianIncome, setMedianIncome] = useState<number>(64000);
-  const [existingMachines, setExistingMachines] = useState<string>('48');
+  const [sqFt, setSqFt] = useState<number>(0);
+  const [medianIncome, setMedianIncome] = useState<number>(0);
+  const [existingMachines, setExistingMachines] = useState<string>('');
   const [existingRevenue, setExistingRevenue] = useState<string>('');
-  const [propertyValue, setPropertyValue] = useState<string>('420000');
+  const [propertyValue, setPropertyValue] = useState<string>('');
   const [originalSubjectStore, setOriginalSubjectStore] = useState<{
     address: string;
     location: LatLngPoint | null;
@@ -224,6 +234,8 @@ export default function CleanbiView() {
   ) {
     const trimmed = address.trim();
     if (!trimmed) return;
+    setLastLookupAddress(trimmed);
+    setLookupError(null);
     if (options?.competitorId) {
       setAnalyzingCompetitorId(options.competitorId);
     }
@@ -235,6 +247,7 @@ export default function CleanbiView() {
     let resolvedCoords: LatLngPoint | null = explicitLocation ?? null;
     let syncedViaGrade = false;
     let succeeded = false;
+    let gatedByCredits = false;
     try {
       const headers: Record<string, string> = { 'Content-Type': 'application/json' };
       if (auth.currentUser) {
@@ -265,6 +278,7 @@ export default function CleanbiView() {
           setLastCreditRunActive(true);
         }
         if (data.gated) {
+          gatedByCredits = true;
           openCreditPackModal(
             `Unlock a CLEANBI™ Credit Pack to grade "${trimmed}" without losing your current deal.`
           );
@@ -294,7 +308,8 @@ export default function CleanbiView() {
         }
       }
     } catch {
-      // Keep interactive parameters usable even if lookup fails
+      // Surfaced below via lookupError — a failed lookup must never silently
+      // leave a stale or default grade standing (Fix: silent lookup failure).
     } finally {
       setLookupLoading(false);
       setAnalyzingCompetitorId(null);
@@ -302,6 +317,15 @@ export default function CleanbiView() {
         setLookupCompleting(true);
         window.setTimeout(() => setLookupCompleting(false), 400);
       }
+    }
+
+    if (succeeded) {
+      setLookupError(null);
+      setScoreManualOverride(false);
+    } else if (!gatedByCredits) {
+      setLookupError(
+        `Live lookup failed for "${trimmed}". No grade was updated — check the address and retry.`
+      );
     }
 
     if (succeeded && !syncedViaGrade) {
@@ -345,7 +369,10 @@ export default function CleanbiView() {
     setSiteAddressInput(store.address);
     setActiveSiteLocation(store.coordinates);
     setCleanbiScore(store.cleanbiScore);
-    setMedianIncome(store.medianHouseholdIncome);
+    setScoreManualOverride(false);
+    if (store.medianHouseholdIncome !== null) {
+      setMedianIncome(store.medianHouseholdIncome);
+    }
     if (store.gradeResultSnapshot) {
       syncCleanbiResult(store.gradeResultSnapshot, store.liveLookupSnapshot ?? null, store.coordinates, {
         isCompetitor: !store.isPrimarySubject,
@@ -360,7 +387,9 @@ export default function CleanbiView() {
     }
   }
 
-  const gradeInfo = useMemo(() => getGradeInfo(cleanbiScore), [cleanbiScore]);
+  const hasScoreData = cleanbiScore !== null;
+  const cleanbiScoreValue = cleanbiScore ?? 0;
+  const gradeInfo = useMemo(() => getGradeInfo(cleanbiScoreValue), [cleanbiScoreValue]);
   const marketTier = useMemo(() => getMarketTierFromIncome(medianIncome), [medianIncome]);
   const inferredSize = useMemo(
     () => inferStoreSize(sqFt, existingMachines ? Number(existingMachines) : undefined),
@@ -370,7 +399,7 @@ export default function CleanbiView() {
   const scoreBreakdown = useMemo(
     () =>
       computeCleanbiScoreBreakdown({
-        displayedScore: cleanbiScore,
+        displayedScore: cleanbiScoreValue,
         renterDensityPercent:
           siteLookup?.gradeResult?.renterDensityPercent ??
           (typeof censusDemographics?.renterOccupiedPct === 'number'
@@ -393,7 +422,7 @@ export default function CleanbiView() {
         },
         hasLiveLookup: Boolean(siteLookup),
       }),
-    [cleanbiScore, siteLookup, censusDemographics, medianIncome]
+    [cleanbiScoreValue, siteLookup, censusDemographics, medianIncome]
   );
 
   const projection = useMemo(() => {
@@ -403,7 +432,7 @@ export default function CleanbiView() {
 
     return calculateProjections({
       addressType,
-      confidenceScore: cleanbiScore,
+      confidenceScore: cleanbiScoreValue,
       medianIncome,
       isOperatingLaundromat: addressType === 'operating_laundromat',
       existingMachineCount: parsedMachines && parsedMachines > 0 ? parsedMachines : undefined,
@@ -411,7 +440,7 @@ export default function CleanbiView() {
       sqFt: sqFt > 0 ? sqFt : undefined,
       propertyValue: parsedPropVal && parsedPropVal > 0 ? parsedPropVal : undefined,
     });
-  }, [addressType, cleanbiScore, medianIncome, existingMachines, existingRevenue, sqFt, propertyValue]);
+  }, [addressType, cleanbiScoreValue, medianIncome, existingMachines, existingRevenue, sqFt, propertyValue]);
 
   const tierPricing = VEND_PRICING_BY_TIER[marketTier];
   const isLaundry = projection.isBusinessProjection;
@@ -516,6 +545,28 @@ export default function CleanbiView() {
             {lookupLoading ? 'Running CLEANBI™...' : 'Map Site & Competitors'}
           </button>
         </form>
+
+        {lookupError && !lookupLoading && (
+          <div
+            role="alert"
+            data-testid="cleanbi-lookup-error"
+            className="rounded-lg bg-red-50 border border-red-200 px-4 py-3 flex flex-wrap items-center justify-between gap-3"
+          >
+            <p className="text-xs font-semibold text-red-900">{lookupError}</p>
+            <button
+              type="button"
+              data-testid="cleanbi-lookup-retry-btn"
+              onClick={() => {
+                if (lastLookupAddress) {
+                  void runServerCleanbiLookup(lastLookupAddress, null);
+                }
+              }}
+              className="min-h-[34px] px-3.5 py-1.5 rounded-md bg-red-700 hover:bg-red-800 text-white text-xs font-bold whitespace-nowrap shrink-0 transition-colors"
+            >
+              Retry Lookup
+            </button>
+          </div>
+        )}
 
         {(lookupLoading || lookupCompleting) && (
           <UnderwritingProgressDeck
@@ -641,9 +692,10 @@ export default function CleanbiView() {
       {/* Input & Grade Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-6 items-start">
         {/* Mobile-Only Sticky Live CLEANBI Dial Dock right above the Composite Score Slider */}
+        {hasScoreData && (
         <div className="lg:hidden sticky top-[56px] z-20 border border-[#2BB5B2]/30 rounded-lg bg-[#1B365D]/95 backdrop-blur-sm text-white px-4 py-3 shadow-md flex items-center justify-between gap-2">
           <CleanbiRadialDial
-            score={cleanbiScore}
+            score={cleanbiScoreValue}
             grade={gradeInfo.grade}
             label={gradeInfo.label}
             color={gradeInfo.color}
@@ -651,13 +703,14 @@ export default function CleanbiView() {
           />
           <CleanbiScoreInfoTooltip
             variant="site_score"
-            score={cleanbiScore}
+            score={cleanbiScoreValue}
             siteBreakdown={scoreBreakdown}
             surfaceTone="dark"
             onOpenMethodologyModal={() => setMethodologyModalOpen(true)}
             testId="cleanbi-mobile-score-info-trigger"
           />
         </div>
+        )}
 
         {/* Controls Panel */}
         <section className="lg:col-span-5 lg:sticky lg:top-20 border border-slate-200 rounded-lg bg-white p-6 space-y-5">
@@ -683,49 +736,66 @@ export default function CleanbiView() {
 
           {(() => {
             const scoreTone: PrecisionSliderTone =
-              cleanbiScore >= 85
+              cleanbiScoreValue >= 85
                 ? 'emerald'
-                : cleanbiScore >= 70
+                : cleanbiScoreValue >= 70
                   ? 'teal'
-                  : cleanbiScore >= 55
+                  : cleanbiScoreValue >= 55
                     ? 'amber'
                     : 'red';
+            const applyManualScore = (v: number) => {
+              setCleanbiScore(v);
+              setScoreManualOverride(true);
+            };
             return (
+              <>
               <PrecisionSlider
                 id="cb-score"
                 label="CLEANBI Composite Score"
-                value={cleanbiScore}
+                value={cleanbiScoreValue}
                 min={15}
                 max={100}
                 step={1}
                 accentTone={scoreTone}
-                formatValue={(v) => `${v} / 100`}
+                formatValue={(v) =>
+                  cleanbiScore === null ? 'Not set — run a lookup' : `${v} / 100`
+                }
                 formatTooltip={(v) => `${v}/100 · Grade ${gradeInfo.grade}`}
                 onDragStateChange={setIsAdjustingScore}
-                onChange={(v) => setCleanbiScore(v)}
+                onChange={applyManualScore}
                 markers={[
                   {
                     value: 55,
                     label: '55 · C',
                     tone: 'amber',
-                    onClick: () => setCleanbiScore(55),
+                    onClick: () => applyManualScore(55),
                   },
                   {
                     value: 70,
                     label: '70 · B',
                     tone: 'teal',
-                    onClick: () => setCleanbiScore(70),
+                    onClick: () => applyManualScore(70),
                   },
                   {
                     value: 85,
                     label: '85 · A',
                     tone: 'emerald',
-                    onClick: () => setCleanbiScore(85),
+                    onClick: () => applyManualScore(85),
                   },
                 ]}
                 helperLeft="Needs Work (<55)"
                 helperRight="Top Tier (85–100)"
               />
+              {scoreManualOverride && cleanbiScore !== null && (
+                <p
+                  data-testid="cleanbi-score-manual-override"
+                  className="text-[11px] font-semibold text-amber-700"
+                >
+                  Manual override — this score was set by you, not returned by a live
+                  CLEANBI™ lookup.
+                </p>
+              )}
+              </>
             );
           })()}
 
@@ -740,7 +810,8 @@ export default function CleanbiView() {
                 min={500}
                 max={12000}
                 step={100}
-                value={sqFt}
+                value={sqFt || ''}
+                placeholder="e.g. 2400"
                 onChange={(e) => setSqFt(Number(e.target.value) || 0)}
                 className="w-full min-h-[40px] px-3 py-2 text-sm font-mono tabular-nums border border-slate-200 rounded-md focus:outline-none focus:ring-2 focus:ring-[#C8A661]"
               />
@@ -756,7 +827,8 @@ export default function CleanbiView() {
                 min={20000}
                 max={200000}
                 step={2500}
-                value={medianIncome}
+                value={medianIncome || ''}
+                placeholder="e.g. 64000"
                 onChange={(e) => setMedianIncome(Number(e.target.value) || 0)}
                 className="w-full min-h-[40px] px-3 py-2 text-sm font-mono tabular-nums border border-slate-200 rounded-md focus:outline-none focus:ring-2 focus:ring-[#C8A661]"
               />
@@ -840,18 +912,34 @@ export default function CleanbiView() {
             <span aria-hidden="true">·</span>
             <span>Market Tier: {marketTier}</span>
             <span aria-hidden="true">·</span>
-            <span>Confidence: {projection.confidenceLevel.replace('_', ' ')}</span>
+            <span>
+              Confidence:{' '}
+              {hasScoreData ? projection.confidenceLevel.replace('_', ' ') : '—'}
+            </span>
           </div>
         </section>
 
-        {/* Results Column */}
+        {/* Results Column — gated: no grade, projections or valuation render
+            until a live lookup returns or the user sets a score themselves. */}
         <section className="lg:col-span-7 space-y-6">
+          {!hasScoreData ? (
+            <InstitutionalEmptyState
+              schematic="radar"
+              layout="horizontal"
+              compact
+              eyebrow="No CLEANBI™ Grade Yet"
+              title="Run a live lookup to grade this site"
+              description="Enter an address above and run the lookup, or set a score with the slider to model a site manually (it will be tagged as a manual override). No grade or projection is shown until real data exists."
+              testId="cleanbi-no-data-empty-state"
+            />
+          ) : (
+          <>
           {/* Grade Summary Bar with Radial Score Dial (Dial visible here on desktop beside slider; mobile uses sticky dock above) */}
           <div className="border border-slate-200 rounded-lg bg-[#1B365D] text-white p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-5">
             <div className="space-y-2">
               <div className="hidden lg:flex lg:items-start lg:gap-2">
                 <CleanbiRadialDial
-                  score={cleanbiScore}
+                  score={cleanbiScoreValue}
                   grade={gradeInfo.grade}
                   label={gradeInfo.label}
                   color={gradeInfo.color}
@@ -860,7 +948,7 @@ export default function CleanbiView() {
                 <div className="pt-0.5">
                   <CleanbiScoreInfoTooltip
                     variant="site_score"
-                    score={cleanbiScore}
+                    score={cleanbiScoreValue}
                     siteBreakdown={scoreBreakdown}
                     surfaceTone="dark"
                     onOpenMethodologyModal={() => setMethodologyModalOpen(true)}
@@ -888,6 +976,14 @@ export default function CleanbiView() {
                   <span>Export Analysis</span>
                 </button>
               </div>
+              {scoreManualOverride && (
+                <div
+                  data-testid="cleanbi-grade-manual-override"
+                  className="inline-block rounded bg-amber-300 px-1.5 py-0.5 text-[10px] font-extrabold text-[#0A1628]"
+                >
+                  MANUAL OVERRIDE
+                </div>
+              )}
               <div>
                 <div className="text-xs text-white/60">Opportunity Rating</div>
                 <div className="text-sm font-bold text-[#C8A661] mt-0.5">
@@ -930,7 +1026,10 @@ export default function CleanbiView() {
               <CleanbiCalculationBreakdown
                 breakdown={scoreBreakdown}
                 addressLabel={activeSiteAddress}
-                onResetToComputedScore={() => setCleanbiScore(scoreBreakdown.computedScore)}
+                onResetToComputedScore={() => {
+                  setCleanbiScore(scoreBreakdown.computedScore);
+                  setScoreManualOverride(false);
+                }}
               />
             </div>
           </section>
@@ -957,7 +1056,7 @@ export default function CleanbiView() {
               canonicalMarket &&
               canonicalMarket.address.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim() ===
                 activeSiteAddress.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
-            const canonicalScoreVal = matchesCanonical ? canonicalMarket.cleanbiScore : cleanbiScore;
+            const canonicalScoreVal = matchesCanonical ? canonicalMarket.cleanbiScore : cleanbiScoreValue;
             const canonicalGradeVal = matchesCanonical ? canonicalMarket.cleanbiGrade : gradeInfo.grade;
             const canonicalRivalVal =
               matchesCanonical && canonicalMarket.competitorsWithin1_5Miles !== null
@@ -1048,7 +1147,7 @@ export default function CleanbiView() {
           <DealAdvisorPanel
             overrides={{
               propertyLabel: activeSiteAddress,
-              cleanbiScore,
+              cleanbiScore: cleanbiScoreValue,
               cleanbiGrade: gradeInfo.grade,
             }}
           />
@@ -1172,23 +1271,26 @@ export default function CleanbiView() {
           )}
 
           <p className="text-xs text-slate-500">{projection.disclaimer}</p>
+          </>
+          )}
         </section>
       </div>
 
-      {/* Unit 10: Contextual 3-Card Next Move Action Bar */}
-      <ContextualDealActionBar
-        address={activeSiteAddress}
-        cleanbiGrade={gradeInfo.grade}
-        cleanbiScore={cleanbiScore}
-        askingPrice={
-          laundryProj?.valuation.avg || simProInput.askingPrice || 385_000
-        }
-        estimatedRetoolCapex={
-          pricing.equipmentValuation.fiveYearRetoolCapexLiability || 150_000
-        }
-        userEmail={creditsUserEmail}
-        onNavigate={navigateAppPath}
-      />
+      {/* Unit 10: Contextual 3-Card Next Move Action Bar — rendered only when a
+          real asking price or projection exists (no invented $385,000 ask). */}
+      {(laundryProj?.valuation.avg || simProInput.askingPrice) ? (
+        <ContextualDealActionBar
+          address={activeSiteAddress}
+          cleanbiGrade={gradeInfo.grade}
+          cleanbiScore={cleanbiScore}
+          askingPrice={laundryProj?.valuation.avg || simProInput.askingPrice}
+          estimatedRetoolCapex={
+            pricing.equipmentValuation.fiveYearRetoolCapexLiability || null
+          }
+          userEmail={creditsUserEmail}
+          onNavigate={navigateAppPath}
+        />
+      ) : null}
 
       {/* Side-by-Side Subject vs. Competitor Comparison Drawer */}
       <StoreComparisonDrawer
@@ -1224,7 +1326,10 @@ export default function CleanbiView() {
         onClose={() => setMethodologyModalOpen(false)}
         breakdown={scoreBreakdown}
         addressLabel={activeSiteAddress}
-        onResetToComputedScore={() => setCleanbiScore(scoreBreakdown.computedScore)}
+        onResetToComputedScore={() => {
+                  setCleanbiScore(scoreBreakdown.computedScore);
+                  setScoreManualOverride(false);
+                }}
       />
 
       {/* Branded Analysis Export Studio Modal — Synced to Canonical Engine (Zero Invented Financials) */}
@@ -1253,7 +1358,7 @@ export default function CleanbiView() {
             : null;
           const syncedScore = syncedBov
             ? syncedBov.canonicalMarket.cleanbiScore
-            : canonicalMarket?.cleanbiScore ?? cleanbiScore;
+            : canonicalMarket?.cleanbiScore ?? cleanbiScoreValue;
           const syncedGrade = syncedBov
             ? syncedBov.canonicalMarket.cleanbiGrade
             : canonicalMarket?.cleanbiGrade ?? gradeInfo.grade;
