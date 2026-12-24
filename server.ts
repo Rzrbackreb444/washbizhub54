@@ -1206,6 +1206,7 @@ async function startServer() {
           rawBody,
           signature,
           webhookSecret,
+          webhookSecretTest: process.env.STRIPE_WEBHOOK_SECRET_TEST?.trim() || undefined,
           appBaseUrl,
           fulfilledSessionIds: fulfilledStripeSessionIds,
           claimEventKey: (dedupKey, eventType) =>
@@ -2533,6 +2534,15 @@ async function startServer() {
             'Signature verification on /api/stripe/webhook before fulfilling orders and receipts.',
         },
         {
+          key: 'STRIPE_WEBHOOK_SECRET_TEST',
+          label: 'Stripe Test-Mode Webhook Signing',
+          configured: Boolean(process.env.STRIPE_WEBHOOK_SECRET_TEST?.trim()),
+          scope: 'Server',
+          group: 'core',
+          purpose:
+            'Signature verification for Stripe test-mode deliveries on /api/stripe/webhook (livemode=false events only); live deliveries always use STRIPE_WEBHOOK_SECRET.',
+        },
+        {
           key: 'GOOGLE_MAPS_API_KEY',
           label: 'Google Maps Geocoding, Places & Street View',
           configured: mapsBaseConfigured,
@@ -2675,6 +2685,7 @@ async function startServer() {
       ok: true,
       stripeConfigured: Boolean(secretKey),
       webhookSecretConfigured: Boolean(webhookSecret),
+      webhookTestSecretConfigured: Boolean(process.env.STRIPE_WEBHOOK_SECRET_TEST?.trim()),
       mode: snapshot.mode,
       webhookEndpointUrl: `${appBaseUrl}/api/stripe/webhook`,
       canonicalWebhookEndpointUrl: 'https://washbizhub.com/api/stripe/webhook',
@@ -2717,6 +2728,7 @@ async function startServer() {
         ok: true,
         stripeConfigured: true,
         webhookSecretConfigured: Boolean(process.env.STRIPE_WEBHOOK_SECRET?.trim()),
+        webhookTestSecretConfigured: Boolean(process.env.STRIPE_WEBHOOK_SECRET_TEST?.trim()),
         mode: snapshot.mode,
         webhookEndpointUrl: `${appBaseUrl}/api/stripe/webhook`,
         canonicalWebhookEndpointUrl: 'https://washbizhub.com/api/stripe/webhook',

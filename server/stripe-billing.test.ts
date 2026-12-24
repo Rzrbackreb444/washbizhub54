@@ -7,6 +7,7 @@ import {
   createProtectedCheckoutOrPortal,
   getStatementDescriptor,
   resolveServerPricing,
+  selectStripeWebhookVerificationSecret,
   ServerEntitlementStore,
   StripeWebhookSignatureError,
   verifyAndProcessStripeWebhook,
@@ -470,6 +471,194 @@ test('verifyAndProcessStripeWebhook rejects stale replayed Stripe-Signature time
       }),
     /replay tolerance/i
   );
+});
+
+const DUAL_LIVE_SECRET = 'whsec_live_mode_secret';
+const DUAL_TEST_SECRET = 'whsec_test_mode_secret';
+
+/**
+ * Mock whose constructEvent models real Stripe verification: a signature only
+ * verifies under the secret that produced it (`valid_for:<secret>`), and every
+ * call's secret is recorded so tests can prove WHICH secret the handler chose.
+ */
+function makeModeAwareStripe() {
+  const { client } = makeMockStripe();
+  const constructCalls: Array<{ secret: string }> = [];
+  client.webhooks.constructEvent = (payload, sig, secret) => {
+    constructCalls.push({ secret });
+    if (sig !== `valid_for:${secret}`) {
+      throw new Error('Invalid Stripe signature');
+    }
+    return JSON.parse(String(payload));
+  };
+  return { client, constructCalls };
+}
+
+function dualSecretCheckoutPayload(livemode: boolean, suffix: string) {
+  return JSON.stringify({
+    id: `evt_dual_${suffix}`,
+    type: 'checkout.session.completed',
+    livemode,
+    data: {
+      object: {
+        id: `cs_dual_${suffix}`,
+        customer: `cus_dual_${suffix}`,
+        amount_total: 4900,
+        client_reference_id: `WBH-DUAL-${suffix}`,
+        metadata: {
+          orderId: `WBH-DUAL-${suffix}`,
+          tierId: 'full_cleanbi',
+          buyerEmail: 'dual@example.com',
+          buyerName: 'Dual Mode Buyer',
+          address: '1 Mode Way, Dallas, TX',
+        },
+      },
+    },
+  });
+}
+
+test('selectStripeWebhookVerificationSecret picks by livemode and defaults to live', () => {
+  const liveBody = JSON.stringify({ livemode: true, type: 'checkout.session.completed' });
+  const testBody = JSON.stringify({ livemode: false, type: 'checkout.session.completed' });
+  const noFlagBody = JSON.stringify({ type: 'checkout.session.completed' });
+
+  assert.equal(
+    selectStripeWebhookVerificationSecret(liveBody, {
+      liveSecret: DUAL_LIVE_SECRET,
+      testSecret: DUAL_TEST_SECRET,
+    }),
+    DUAL_LIVE_SECRET
+  );
+  assert.equal(
+    selectStripeWebhookVerificationSecret(Buffer.from(testBody), {
+      liveSecret: DUAL_LIVE_SECRET,
+      testSecret: DUAL_TEST_SECRET,
+    }),
+    DUAL_TEST_SECRET
+  );
+  // Missing flag or unreadable body keeps the historical live-secret behavior.
+  assert.equal(
+    selectStripeWebhookVerificationSecret(noFlagBody, {
+      liveSecret: DUAL_LIVE_SECRET,
+      testSecret: DUAL_TEST_SECRET,
+    }),
+    DUAL_LIVE_SECRET
+  );
+  assert.equal(
+    selectStripeWebhookVerificationSecret('not json at all', {
+      liveSecret: DUAL_LIVE_SECRET,
+      testSecret: DUAL_TEST_SECRET,
+    }),
+    DUAL_LIVE_SECRET
+  );
+  // Test-mode with no test secret configured is a hard rejection.
+  assert.throws(
+    () =>
+      selectStripeWebhookVerificationSecret(testBody, { liveSecret: DUAL_LIVE_SECRET }),
+    (err: unknown) =>
+      err instanceof StripeWebhookSignatureError && /STRIPE_WEBHOOK_SECRET_TEST/.test(err.message)
+  );
+});
+
+test('verifyAndProcessStripeWebhook verifies test-mode events with the test secret and fulfills', async () => {
+  const { client, constructCalls } = makeModeAwareStripe();
+  const fulfilled: string[] = [];
+
+  const result = await verifyAndProcessStripeWebhook(client, {
+    rawBody: dualSecretCheckoutPayload(false, 'testok'),
+    signature: `valid_for:${DUAL_TEST_SECRET}`,
+    webhookSecret: DUAL_LIVE_SECRET,
+    webhookSecretTest: DUAL_TEST_SECRET,
+    appBaseUrl: 'https://washbizhub.com',
+    fulfilledSessionIds: new Set<string>(),
+    onFulfill: async (order) => {
+      fulfilled.push(order.orderId);
+    },
+  });
+
+  assert.equal(result.fulfilledOrderId, 'WBH-DUAL-testok');
+  assert.deepEqual(fulfilled, ['WBH-DUAL-testok']);
+  // Verification ran against the TEST secret, never the live one.
+  assert.deepEqual(constructCalls, [{ secret: DUAL_TEST_SECRET }]);
+});
+
+test('verifyAndProcessStripeWebhook rejects a test-mode event signed with the live secret', async () => {
+  const { client, constructCalls } = makeModeAwareStripe();
+
+  await assert.rejects(
+    () =>
+      verifyAndProcessStripeWebhook(client, {
+        rawBody: dualSecretCheckoutPayload(false, 'wrongsig'),
+        signature: `valid_for:${DUAL_LIVE_SECRET}`,
+        webhookSecret: DUAL_LIVE_SECRET,
+        webhookSecretTest: DUAL_TEST_SECRET,
+        appBaseUrl: 'https://washbizhub.com',
+        fulfilledSessionIds: new Set<string>(),
+        onFulfill: async () => {},
+      }),
+    (err: unknown) => err instanceof StripeWebhookSignatureError
+  );
+  // It tried the test secret (mode-selected) and did NOT fall back to live.
+  assert.deepEqual(constructCalls, [{ secret: DUAL_TEST_SECRET }]);
+});
+
+test('verifyAndProcessStripeWebhook verifies live events with the live secret only', async () => {
+  const { client, constructCalls } = makeModeAwareStripe();
+  const fulfilled: string[] = [];
+
+  const result = await verifyAndProcessStripeWebhook(client, {
+    rawBody: dualSecretCheckoutPayload(true, 'liveok'),
+    signature: `valid_for:${DUAL_LIVE_SECRET}`,
+    webhookSecret: DUAL_LIVE_SECRET,
+    webhookSecretTest: DUAL_TEST_SECRET,
+    appBaseUrl: 'https://washbizhub.com',
+    fulfilledSessionIds: new Set<string>(),
+    onFulfill: async (order) => {
+      fulfilled.push(order.orderId);
+    },
+  });
+
+  assert.equal(result.fulfilledOrderId, 'WBH-DUAL-liveok');
+  assert.deepEqual(fulfilled, ['WBH-DUAL-liveok']);
+  assert.deepEqual(constructCalls, [{ secret: DUAL_LIVE_SECRET }]);
+
+  // A live event signed with the TEST secret must not verify.
+  const second = makeModeAwareStripe();
+  await assert.rejects(
+    () =>
+      verifyAndProcessStripeWebhook(second.client, {
+        rawBody: dualSecretCheckoutPayload(true, 'livetestsig'),
+        signature: `valid_for:${DUAL_TEST_SECRET}`,
+        webhookSecret: DUAL_LIVE_SECRET,
+        webhookSecretTest: DUAL_TEST_SECRET,
+        appBaseUrl: 'https://washbizhub.com',
+        fulfilledSessionIds: new Set<string>(),
+        onFulfill: async () => {},
+      }),
+    (err: unknown) => err instanceof StripeWebhookSignatureError
+  );
+  assert.deepEqual(second.constructCalls, [{ secret: DUAL_LIVE_SECRET }]);
+});
+
+test('verifyAndProcessStripeWebhook rejects test-mode events when the test secret is unset', async () => {
+  const { client, constructCalls } = makeModeAwareStripe();
+
+  await assert.rejects(
+    () =>
+      verifyAndProcessStripeWebhook(client, {
+        rawBody: dualSecretCheckoutPayload(false, 'nosecret'),
+        signature: `valid_for:${DUAL_TEST_SECRET}`,
+        webhookSecret: DUAL_LIVE_SECRET,
+        // webhookSecretTest intentionally omitted — production default today.
+        appBaseUrl: 'https://washbizhub.com',
+        fulfilledSessionIds: new Set<string>(),
+        onFulfill: async () => {},
+      }),
+    (err: unknown) =>
+      err instanceof StripeWebhookSignatureError && /STRIPE_WEBHOOK_SECRET_TEST/.test(err.message)
+  );
+  // Rejected before any verification attempt — no secret exists to verify with.
+  assert.deepEqual(constructCalls, []);
 });
 
 test('verifyAndProcessStripeWebhook prevents duplicate fulfillment across server restarts using persistent claimEventKey', async () => {
