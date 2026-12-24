@@ -1,5 +1,6 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
 import WasherLoader from './WasherLoader';
+import { resolveErrorDisplay } from '../lib/errorDisplay';
 
 const RELOAD_STORAGE_KEY = 'wbh_chunk_reload_ts';
 const RELOAD_COOLDOWN_MS = 15_000;
@@ -52,34 +53,31 @@ interface ErrorBoundaryProps {
 interface ErrorBoundaryState {
   hasError: boolean;
   message: string;
+  errorReference: string | null;
   recovering: boolean;
 }
 
 export default class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
   constructor(props: ErrorBoundaryProps) {
     super(props);
-    this.state = { hasError: false, message: '', recovering: false };
+    this.state = { hasError: false, message: '', errorReference: null, recovering: false };
   }
 
   static getDerivedStateFromError(error: Error): ErrorBoundaryState {
-    let readable = error.message || 'An unexpected application error occurred.';
-    try {
-      const parsed = JSON.parse(error.message) as { error?: string; operationType?: string; path?: string };
-      if (parsed && parsed.error) {
-        readable = `Database ${parsed.operationType ?? 'operation'} failed${
-          parsed.path ? ` on ${parsed.path}` : ''
-        }: ${parsed.error}`;
-      }
-    } catch {
-      // Plain error message
+    // Production renders only a generic, customer-safe message plus a
+    // short reference code; the raw error (including any Firestore
+    // operation/path details) goes to the console in componentDidCatch.
+    const display = resolveErrorDisplay(error);
+    if (display.reference) {
+      console.error(`Application error (ref ${display.reference}):`, error);
     }
     const recovering = isStaleChunkOrReactMismatchError(error) && canAttemptGuardedReload();
-    return { hasError: true, message: readable, recovering };
+    return { hasError: true, message: display.message, errorReference: display.reference, recovering };
   }
 
   componentDidUpdate(prevProps: ErrorBoundaryProps): void {
     if (this.state.hasError && prevProps.resetKey !== this.props.resetKey) {
-      this.setState({ hasError: false, message: '', recovering: false });
+      this.setState({ hasError: false, message: '', errorReference: null, recovering: false });
     }
   }
 
@@ -112,11 +110,16 @@ export default class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBo
           <div className="max-w-lg w-full bg-[#0F172A] border border-slate-700 rounded-xl p-6 space-y-4 shadow-2xl">
             <h1 className="text-lg font-bold text-white">Something went wrong loading this view</h1>
             <p className="text-sm text-slate-300 break-words">{this.state.message}</p>
+            {this.state.errorReference && (
+              <p className="text-xs text-slate-400">
+                Reference: <span className="font-mono font-semibold text-slate-200">{this.state.errorReference}</span>
+              </p>
+            )}
             <div className="flex flex-wrap items-center gap-3">
               <button
                 type="button"
                 onClick={() => {
-                  this.setState({ hasError: false, message: '', recovering: false });
+                  this.setState({ hasError: false, message: '', errorReference: null, recovering: false });
                   window.location.reload();
                 }}
                 className="min-h-[40px] px-4 py-2 rounded-lg bg-[#C8A661] text-[#0A1628] text-sm font-extrabold hover:bg-[#d8b873]"
