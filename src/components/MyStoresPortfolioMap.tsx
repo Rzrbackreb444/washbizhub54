@@ -9,7 +9,7 @@ import {
 } from '@vis.gl/react-google-maps';
 import { MarkerClusterer, type Marker, type Renderer } from '@googlemaps/markerclusterer';
 import { ExternalLink, FileDown, LocateFixed, Map as MapIcon, MapPin, Mountain, Satellite } from 'lucide-react';
-import { useMapsAvailability } from './GoogleMapsProvider';
+import GoogleMapsProvider, { useMapsAvailability } from './GoogleMapsProvider';
 import { InstitutionalEmptyState, MapPanelSkeleton } from './InstitutionalStates';
 import {
   DEFAULT_US_CENTER,
@@ -723,7 +723,7 @@ function MyStoresPortfolioMapInner({
   );
 }
 
-export default function MyStoresPortfolioMap(props: MyStoresPortfolioMapProps) {
+function MyStoresPortfolioMapGate(props: MyStoresPortfolioMapProps) {
   const { isConfigured, configResolved } = useMapsAvailability();
 
   if (props.locations.length === 0) {
@@ -778,4 +778,15 @@ export default function MyStoresPortfolioMap(props: MyStoresPortfolioMapProps) {
   }
 
   return <MyStoresPortfolioMapInner {...props} />;
+}
+
+export default function MyStoresPortfolioMap(props: MyStoresPortfolioMapProps) {
+  // Maps provider is scoped to this map component (not app-wide): pages
+  // without a portfolio map must not load the Maps JS API or fire the
+  // /api/maps-config fetch.
+  return (
+    <GoogleMapsProvider>
+      <MyStoresPortfolioMapGate {...props} />
+    </GoogleMapsProvider>
+  );
 }
