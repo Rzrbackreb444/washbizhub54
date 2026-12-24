@@ -193,7 +193,7 @@ export default function ResourcesBlogView({
         {/* Editorial Masthead */}
         <header className="flex flex-col lg:flex-row lg:items-end justify-between gap-5 border-b border-slate-200 pb-5">
           <div className="max-w-3xl space-y-2">
-            <div className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.14em] text-[#1D8F8C]">
+            <div className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.14em] text-[#1B7A78]">
               <BookOpen className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
               <span>WashBizHub Editorial &amp; Institutional Underwriting Desk</span>
             </div>
@@ -414,6 +414,8 @@ export default function ResourcesBlogView({
                         <img
                           src={leadImage.src}
                           alt={leadImage.alt}
+                          width={1600}
+                          height={900}
                           loading="eager"
                           referrerPolicy="no-referrer"
                           className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.02]"
@@ -423,7 +425,7 @@ export default function ResourcesBlogView({
                       <div className="lg:col-span-5 p-6 sm:p-8 flex flex-col justify-between gap-5">
                         <div className="space-y-3.5">
                           <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                            <span className="text-[#1D8F8C] font-bold">Featured Playbook</span>
+                            <span className="text-[#1B7A78] font-bold">Featured Playbook</span>
                             <span aria-hidden="true">·</span>
                             <span className="text-[#0A1628]">{leadPost.category}</span>
                             <span aria-hidden="true">·</span>
@@ -470,7 +472,7 @@ export default function ResourcesBlogView({
                               {formatShortDate(leadPost.updatedAt || leadPost.publishedAt)}
                             </time>
                           </div>
-                          <span className="font-bold text-[#0A1628] group-hover:text-[#C8A661] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors">
+                          <span className="font-bold text-[#0A1628] group-hover:text-[#1B7A78] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors">
                             <span>Read Full Playbook</span>
                             <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
                           </span>
@@ -502,6 +504,8 @@ export default function ResourcesBlogView({
                             <img
                               src={imgMeta.src}
                               alt={imgMeta.alt}
+                              width={1200}
+                              height={675}
                               loading="lazy"
                               referrerPolicy="no-referrer"
                               className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
@@ -511,7 +515,7 @@ export default function ResourcesBlogView({
                           <div className="p-6 flex-1 flex flex-col justify-between gap-4">
                             <div className="space-y-2.5">
                               <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                                <span className="text-[#1D8F8C] font-bold">{post.category}</span>
+                                <span className="text-[#1B7A78] font-bold">{post.category}</span>
                                 <span aria-hidden="true">·</span>
                                 <span className="font-mono tabular-nums">
                                   {post.readTimeMinutes} min read
@@ -536,7 +540,7 @@ export default function ResourcesBlogView({
                                 By <strong className="font-semibold text-[#0A1628]">{post.authorName}</strong>
                                 {post.faqs.length > 0 ? ` · ${post.faqs.length} FAQs` : ''}
                               </span>
-                              <span className="font-bold text-[#1D3461] group-hover:text-[#C8A661] inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors">
+                              <span className="font-bold text-[#1D3461] group-hover:text-[#1B7A78] inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors">
                                 <span>Read Guide</span>
                                 <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
                               </span>
@@ -556,7 +560,7 @@ export default function ResourcesBlogView({
         <section aria-labelledby="workbooks-heading" className="space-y-5 pt-6 border-t border-slate-200">
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
             <div>
-              <div className="text-xs font-semibold uppercase tracking-wide text-[#C8A661]">
+              <div className="text-xs font-semibold uppercase tracking-wide text-[#1d3f63]">
                 WashBizHub Professional Series · Instant PDF Downloads
               </div>
               <h2 id="workbooks-heading" className="mt-1 text-xl font-extrabold text-[#0A1628]">
@@ -595,7 +599,7 @@ export default function ResourcesBlogView({
                 >
                   <div className="space-y-3">
                     <div className="flex items-center justify-between gap-2 text-[11px] font-semibold">
-                      <span className="text-[#1D8F8C] uppercase tracking-wide">
+                      <span className="text-[#1B7A78] uppercase tracking-wide">
                         {workbook.category}
                       </span>
                       <span className="font-mono text-slate-500 tabular-nums">

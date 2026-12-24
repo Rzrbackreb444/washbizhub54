@@ -170,7 +170,7 @@ export default function PerformanceScoreInfoTooltip() {
               <div>
                 <div className="flex items-baseline justify-between gap-2">
                   <span className="font-semibold text-[#0A1628]">1. CLEANBI™ Location Weight</span>
-                  <span className="font-mono tabular-nums font-semibold text-[#1D8F8C]">
+                  <span className="font-mono tabular-nums font-semibold text-[#1B7A78]">
                     50% · 0–50 pts
                   </span>
                 </div>
@@ -222,7 +222,7 @@ export default function PerformanceScoreInfoTooltip() {
 
             <div className="mt-3 pt-2.5 border-t border-slate-100 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[11px]">
               <span className="font-semibold text-emerald-700">82+ Top</span>
-              <span className="font-semibold text-[#1D8F8C]">68–81 Strong</span>
+              <span className="font-semibold text-[#1B7A78]">68–81 Strong</span>
               <span className="font-semibold text-amber-700">52–67 Watch</span>
               <span className="font-semibold text-red-700">&lt;52 At Risk</span>
             </div>
@@ -246,7 +246,7 @@ export default function PerformanceScoreInfoTooltip() {
                   setOpen(false);
                   setVideoModalOpen(true);
                 }}
-                className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#0A1628] hover:text-[#1D8F8C] underline underline-offset-4 decoration-[#C8A661] transition-colors whitespace-nowrap shrink-0 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C8A661]"
+                className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#0A1628] hover:text-[#1B7A78] underline underline-offset-4 decoration-[#C8A661] transition-colors whitespace-nowrap shrink-0 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C8A661]"
               >
                 <span>Learn More</span>
                 <ArrowRight className="w-3 h-3" aria-hidden="true" />

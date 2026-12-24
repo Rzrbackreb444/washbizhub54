@@ -116,7 +116,7 @@ export function CleanbiCalculationBreakdown({
               <button
                 type="button"
                 onClick={onResetToComputedScore}
-                className="inline-flex items-center gap-1 font-semibold text-[#0A1628] underline underline-offset-4 hover:text-[#1D8F8C] whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-1 font-semibold text-[#0A1628] underline underline-offset-4 hover:text-[#1B7A78] whitespace-nowrap shrink-0"
               >
                 <RotateCcw className="w-3 h-3" aria-hidden="true" />
                 <span>Reset to {breakdown.computedScore}</span>
@@ -215,7 +215,7 @@ export function CleanbiCalculationBreakdown({
                         </span>
                       </div>
                       <div className="mt-0.5 text-[11px] text-slate-500 flex flex-wrap items-center gap-x-1.5">
-                        <span className={factor.isLiveSource ? 'text-[#1D8F8C] font-medium' : ''}>
+                        <span className={factor.isLiveSource ? 'text-[#1B7A78] font-medium' : ''}>
                           {factor.dataSourceLabel}
                         </span>
                         <span aria-hidden="true">·</span>
