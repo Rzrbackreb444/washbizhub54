@@ -200,6 +200,38 @@ test('Test B with verified P&L/tax proof: margin check cannot fire, confidence i
   assert.equal(proven.explainableConfidence.scorePct, 70);
 });
 
+test('Test B margin cut fires for a naturally typed address without a state token (production path)', () => {
+  // Regression (Dec 24, 2026 live defect): the production calculator builds
+  // its input from the user's RAW typed address. Typed as
+  // "1306 Ocean Ave, San Francisco" (no ", CA", no ZIP), the sanity check's
+  // string-only tariff derivation fell back to Moderate (floor 29%), the
+  // margin check silently never fired, and live Test B settled at 60% while
+  // the enrichment-driven range penalty (High Tariff, floor 34%) still fired.
+  // The sanity check must use the same enrichment-resolved tier as the rest
+  // of the engine, so the settled live result matches the canonical fixture.
+  const typedInput = {
+    ...testBInput,
+    locationQuery: '1306 Ocean Ave, San Francisco',
+  };
+  const res = evaluateBovValuation(typedInput, sfLiveEnrichment);
+  assert.equal(res.asIsTarget, 220_000);
+  assert.equal(res.impliedMultiple, 4.4);
+  assert.ok(
+    res.inputSanityChecks.some((c) => c.id === 'margin_unrealistic_for_market'),
+    'margin sanity check must fire from the enrichment tariff tier even when the typed address has no state token'
+  );
+  assert.equal(res.explainableConfidence.scorePct, 50);
+  assert.match(res.explainableConfidence.plainEnglishSummary, /cut by 10%/);
+
+  const resA = evaluateBovValuation(
+    { ...baseV5Sf, locationQuery: '1306 Ocean Ave, San Francisco' },
+    sfLiveEnrichment
+  );
+  assert.equal(resA.asIsTarget, 103_000);
+  assert.equal(resA.impliedMultiple, 4.3);
+  assert.equal(resA.explainableConfidence.scorePct, 56);
+});
+
 test('Test A stays at its locked 56% in every source state', () => {
   for (const enrichment of [
     sfLiveEnrichment,
