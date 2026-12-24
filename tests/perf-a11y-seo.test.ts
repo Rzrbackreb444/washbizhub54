@@ -21,7 +21,7 @@ test('index.html keeps zoom enabled, noscript fallback, and resource hints', () 
   assert.match(html, /rel="dns-prefetch" href="https:\/\/maps\.googleapis\.com"/);
   assert.match(html, /rel="alternate" type="application\/rss\+xml"/);
   assert.match(html, /rel="apple-touch-icon" sizes="180x180"/);
-  assert.match(html, /property="og:image:type" content="image\/png"/);
+  assert.match(html, /property="og:image:type" content="image\/jpeg"/);
 });
 
 test('PWA precaches the shell + field tools, not the whole app', () => {
@@ -43,6 +43,30 @@ test('PWA precaches the shell + field tools, not the whole app', () => {
   // Visited route chunks persist for offline field use via runtime caching.
   assert.match(vite, /cacheName: 'wbh-lazy-scripts'/);
   assert.match(vite, /maxEntries: 160/);
+});
+
+test('vendor chunks: firebase is split per product, CSV export carries no ExcelJS', () => {
+  const vite = read('vite.config.ts');
+  // The old single vendor-firebase chunk was ~758 KB of initial load.
+  for (const chunk of [
+    'vendor-firebase-firestore',
+    'vendor-firebase-auth',
+    'vendor-firebase-analytics',
+    'vendor-firebase-core',
+  ]) {
+    assert.ok(vite.includes(`return '${chunk}'`), `manualChunks missing ${chunk}`);
+  }
+  // The precache glob still covers every firebase chunk by prefix.
+  assert.ok(vite.includes("'assets/vendor-firebase-*.js'"));
+  // CSV export is its own ExcelJS-free module behind a lazy wrapper, so a
+  // CSV download no longer pulls the ~950 KB spreadsheet bundle.
+  const csvModule = read('src/lib/bovCsvExport.ts');
+  assert.doesNotMatch(csvModule, /from\s+['"]exceljs['"]/);
+  assert.match(csvModule, /export function buildBovCsvContent/);
+  assert.match(csvModule, /export function downloadBovCsv/);
+  const lazy = read('src/lib/bovExportsLazy.ts');
+  assert.match(lazy, /await import\('\.\/bovCsvExport'\)/);
+  assert.match(lazy, /await import\('\.\/bovSpreadsheetExport'\)/);
 });
 
 test('Google Maps loads only on map routes, lazily', () => {
@@ -92,7 +116,12 @@ test('LCP hero images are prioritized and sized; footer targets are 44px', () =>
     'src/components/ResourcesBlogView.tsx',
     'src/components/GrandStageExitsAdvisoryView.tsx',
   ]) {
-    assert.match(read(file), /fetchPriority="high"/, `${file} missing fetchPriority`);
+    // Either the React prop or the lowercase attribute spread (9bfdd9d).
+    assert.match(
+      read(file),
+      /fetchPriority="high"|fetchpriority: 'high'/,
+      `${file} missing fetchPriority`
+    );
   }
   const footer = read('src/components/GlobalPublicFooter.tsx');
   assert.doesNotMatch(footer, /min-h-\[36px\]/);

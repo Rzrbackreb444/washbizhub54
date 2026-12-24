@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 export const SITE_ORIGIN = 'https://washbizhub.com';
-export const DEFAULT_OG_IMAGE_URL = `${SITE_ORIGIN}/og-default.png`;
+export const DEFAULT_OG_IMAGE_URL = `${SITE_ORIGIN}/og-default.jpg`;
 
 /**
  * Per-route Open Graph images (1200x630) generated from the WashBizHub brand assets.

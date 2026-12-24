@@ -35,6 +35,7 @@ import {
 import { translateDueDiligenceSummary } from '../engines/plain-english-translator';
 import { useActiveDeal } from '../context/ActiveDealContext';
 import { useJourneyEntitlements } from '../hooks/useJourneyEntitlements';
+import BillingNoticeBanner from '../components/BillingNoticeBanner';
 import {
   AUDIT_CATEGORIES,
   AUDIT_CHECKLIST_ITEMS,
@@ -182,6 +183,7 @@ export default function DueDiligencePage({
     hasDealDeliverables,
     isAdmin: isJourneyAdmin,
     refresh: refreshEntitlements,
+    billingNotice,
   } = useJourneyEntitlements();
   const dealDeliverablesUnlocked = Boolean(isAdmin || isJourneyAdmin || hasDealDeliverables);
 
@@ -536,6 +538,9 @@ export default function DueDiligencePage({
           userEmail={userEmail}
           isAdmin={isAdmin}
         />
+      </div>
+      <div className="no-print">
+        <BillingNoticeBanner notice={billingNotice} />
       </div>
 
       {/* Main printable root */}

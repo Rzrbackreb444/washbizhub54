@@ -1,4 +1,5 @@
 import { useMemo, useState, type FormEvent } from 'react';
+import { useFocusTrap } from '../../lib/useFocusTrap';
 import {
   AlertCircle,
   CheckCircle2,
@@ -157,8 +158,11 @@ export default function NdaSignatureModal({
     }
   }
 
+  const dialogRef = useFocusTrap<HTMLDivElement>(true, onClose);
+
   return (
     <div
+      ref={dialogRef}
       role="dialog"
       aria-modal="true"
       aria-labelledby="nda-modal-title"

@@ -149,10 +149,10 @@ export default function SeoHead({
       removeMetaTag('property', 'og:url');
     }
     upsertMetaTag('property', 'og:image', resolvedImage);
-    // Only the default social card is known to be 1200x630 PNG. Claiming those
+    // Only the default social card is known to be 1200x630 JPEG. Claiming those
     // dimensions for article/hero images makes some scrapers crop or reject them.
     if (resolvedImage === DEFAULT_OG_IMAGE_URL) {
-      upsertMetaTag('property', 'og:image:type', 'image/png');
+      upsertMetaTag('property', 'og:image:type', 'image/jpeg');
       upsertMetaTag('property', 'og:image:width', '1200');
       upsertMetaTag('property', 'og:image:height', '630');
     } else {

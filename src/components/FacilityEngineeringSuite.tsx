@@ -64,6 +64,25 @@ function fmtMillionsBtu(btu: number): string {
   return `${fmtInt(btu)} BTU/hr`;
 }
 
+/**
+ * ASSUMED label — same badge styling the BOV calculator uses for values
+ * that are still the shipped default rather than the operator's own
+ * figures. Shown next to each input panel while every value in that
+ * panel still equals its pre-filled default (and the fleet did not come
+ * from the user's Active Deal sync).
+ */
+function AssumedBadge() {
+  return (
+    <span className="px-1.5 py-0.5 rounded bg-amber-100 border border-amber-300 text-[9px] font-mono font-bold text-amber-950 uppercase">
+      ASSUMED
+    </span>
+  );
+}
+
+function fleetCountsEqual<T extends Record<string, number>>(a: T, b: T): boolean {
+  return Object.keys(b).every((key) => a[key] === b[key]);
+}
+
 export default function FacilityEngineeringSuite({
   onNavigate,
   onRequestEquipmentQuote,
@@ -79,6 +98,7 @@ export default function FacilityEngineeringSuite({
   const [washerFleet, setWasherFleet] = useState<WasherFleetCounts>({ ...DEFAULT_WASHER_FLEET });
   const [dryerFleet, setDryerFleet] = useState<DryerFleetCounts>({ ...DEFAULT_DRYER_FLEET });
   const [syncNotice, setSyncNotice] = useState<string | null>(null);
+  const [fleetFromDeal, setFleetFromDeal] = useState(false);
 
   // Pro Paywall & live Stripe entitlement verification
   const [verifiedSub, setVerifiedSub] = useState<VerifiedSubscriptionPayload | null>(null);
@@ -158,6 +178,27 @@ export default function FacilityEngineeringSuite({
   );
   const [agitatorVendPrice, setAgitatorVendPrice] = useState<number>(3.25);
   const [frontLoadVendPrice, setFrontLoadVendPrice] = useState<number>(5.0);
+
+  // ASSUMED-default tracking: a panel keeps its ASSUMED label while every
+  // value in it is still the pre-filled default. Editing any value in the
+  // panel clears that panel's label; syncing the fleet from the Active
+  // Deal clears the fleet labels (those are the user's own figures).
+  const washerFleetAssumed = !fleetFromDeal && fleetCountsEqual(washerFleet, DEFAULT_WASHER_FLEET);
+  const dryerFleetAssumed = !fleetFromDeal && fleetCountsEqual(dryerFleet, DEFAULT_DRYER_FLEET);
+  const waterParamsAssumed =
+    hotWaterRatio === 0.35 &&
+    cyclesPerHour === 1.5 &&
+    incomingWaterTempF === 65 &&
+    targetWaterTempF === 125 &&
+    thermalEfficiency === 0.84;
+  const dryerParamsAssumed =
+    !isMakeupAirDucted && hasLouversOrScreens && exhaustRunLengthFt === 14 && gasMainRunLengthFt === 75;
+  const agitatorAssumed =
+    agitatorCount === 8 &&
+    agitatorTurnsPerDay === 3.5 &&
+    waterCostPerKGal === 14 &&
+    agitatorVendPrice === 3.25 &&
+    frontLoadVendPrice === 5.0;
 
   const waterResult = useMemo(
     () =>
@@ -263,6 +304,7 @@ export default function FacilityEngineeringSuite({
     const mapped = mapActiveDealTiersToFleet(equipmentInput.tiers);
     setWasherFleet(mapped.washers);
     setDryerFleet(mapped.dryers);
+    setFleetFromDeal(true);
     if (simProInput.waterSewerCostPerKGal > 0) {
       setWaterCostPerKGal(simProInput.waterSewerCostPerKGal);
     }
@@ -286,6 +328,7 @@ export default function FacilityEngineeringSuite({
   function handleReset() {
     setWasherFleet({ ...DEFAULT_WASHER_FLEET });
     setDryerFleet({ ...DEFAULT_DRYER_FLEET });
+    setFleetFromDeal(false);
     setHotWaterRatio(0.35);
     setCyclesPerHour(1.5);
     setIncomingWaterTempF(65);
@@ -624,8 +667,9 @@ export default function FacilityEngineeringSuite({
             <div className="lg:col-span-5 space-y-5">
               <div className="rounded-xl bg-[#0F172A] border border-slate-800 overflow-hidden">
                 <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between">
-                  <h3 className="text-xs font-mono uppercase tracking-wider text-[#C8A661] font-bold">
+                  <h3 className="text-xs font-mono uppercase tracking-wider text-[#C8A661] font-bold inline-flex items-center gap-2">
                     Washer Fleet Mix
+                    {washerFleetAssumed && <AssumedBadge />}
                   </h3>
                   <span className="text-xs font-mono tabular-nums text-slate-300">
                     Total: <strong className="text-white">{waterResult.totalWashers}</strong> washers
@@ -665,8 +709,9 @@ export default function FacilityEngineeringSuite({
 
               {/* Climate & Thermal Parameters */}
               <div className="rounded-xl bg-[#0F172A] border border-slate-800 p-4 space-y-4">
-                <h3 className="text-xs font-mono uppercase tracking-wider text-[#C8A661] font-bold">
+                <h3 className="text-xs font-mono uppercase tracking-wider text-[#C8A661] font-bold inline-flex items-center gap-2">
                   Groundwater Climate &amp; Thermal Specs
+                  {waterParamsAssumed && <AssumedBadge />}
                 </h3>
 
                 <div className="space-y-2">
@@ -993,8 +1038,9 @@ export default function FacilityEngineeringSuite({
               <div className="lg:col-span-5 space-y-5">
                 <div className="rounded-xl bg-[#0F172A] border border-slate-800 overflow-hidden">
                   <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between">
-                    <h3 className="text-xs font-mono uppercase tracking-wider text-[#C8A661] font-bold">
+                    <h3 className="text-xs font-mono uppercase tracking-wider text-[#C8A661] font-bold inline-flex items-center gap-2">
                       Commercial Dryer Fleet
+                      {dryerFleetAssumed && <AssumedBadge />}
                     </h3>
                     <span className="text-xs font-mono tabular-nums text-slate-300">
                       <strong className="text-white">{dryerResult.totalDryerUnits}</strong> cabinets ·{' '}
@@ -1034,8 +1080,9 @@ export default function FacilityEngineeringSuite({
                 </div>
 
                 <div className="rounded-xl bg-[#0F172A] border border-slate-800 p-4 space-y-4">
-                  <h3 className="text-xs font-mono uppercase tracking-wider text-[#C8A661] font-bold">
+                  <h3 className="text-xs font-mono uppercase tracking-wider text-[#C8A661] font-bold inline-flex items-center gap-2">
                     Make-Up Air &amp; Piping Modifiers
+                    {dryerParamsAssumed && <AssumedBadge />}
                   </h3>
 
                   <label className="flex items-start gap-2.5 cursor-pointer text-xs text-slate-200">
@@ -1325,8 +1372,9 @@ export default function FacilityEngineeringSuite({
                 {/* Agitator (Top-Loader) Replacement ROI Calculator */}
                 <div className="rounded-xl bg-[#0F172A] border border-slate-800 p-5 space-y-4">
                   <div className="space-y-1 pb-2 border-b border-slate-800">
-                    <h3 className="text-xs font-mono uppercase tracking-wider text-[#C8A661] font-bold">
+                    <h3 className="text-xs font-mono uppercase tracking-wider text-[#C8A661] font-bold inline-flex items-center gap-2">
                       Legacy Agitator Replacement ROI Calculator
+                      {agitatorAssumed && <AssumedBadge />}
                     </h3>
                     <p className="text-xs text-slate-400">
                       Quantify water savings, dryer gas reduction, and equity uplift from replacing high-water top-loaders with 200G front-loaders.

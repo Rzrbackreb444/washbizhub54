@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { useFocusTrap } from '../lib/useFocusTrap';
 import {
   AlertTriangle,
   ArrowRight,
@@ -86,6 +87,8 @@ export default function GrandStageExitsModal({
     () => BUYER_TIMELINE_PILLS.find((t) => t.value === timeline)?.label ?? '1–3 Months',
     [timeline]
   );
+
+  const dialogRef = useFocusTrap<HTMLDivElement>(open, onClose);
 
   if (!open) return null;
 
@@ -246,6 +249,7 @@ export default function GrandStageExitsModal({
 
   return (
     <div
+      ref={dialogRef}
       className="fixed inset-0 z-50 flex items-center justify-center bg-[#0A1628]/75 p-4 backdrop-blur-sm no-print"
       role="dialog"
       aria-modal="true"

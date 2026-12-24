@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useFocusTrap } from '../lib/useFocusTrap';
 import {
   AlertCircle,
   CheckCircle2,
@@ -97,14 +98,7 @@ export default function SendBovEmailModal({
     setSentInfo(null);
   }, [open, propertyLabel, bovResult.asIsLow, bovResult.asIsHigh, bovResult.isExample]);
 
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
+  const dialogRef = useFocusTrap<HTMLDivElement>(open, onClose);
 
   if (!open) return null;
 
@@ -223,6 +217,7 @@ export default function SendBovEmailModal({
 
   return (
     <div
+      ref={dialogRef}
       role="dialog"
       aria-modal="true"
       aria-labelledby="send-bov-modal-title"

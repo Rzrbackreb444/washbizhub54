@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react';
+import { useFocusTrap } from '../../lib/useFocusTrap';
 import { AlertCircle, CheckCircle2, Loader2, PlusCircle, ShieldCheck, X } from 'lucide-react';
 import {
   ARCHETYPE_LABELS,
@@ -212,8 +213,11 @@ export default function PublishListingModal({
     }
   }
 
+  const dialogRef = useFocusTrap<HTMLDivElement>(true, onClose);
+
   return (
     <div
+      ref={dialogRef}
       role="dialog"
       aria-modal="true"
       aria-labelledby="publish-listing-title"

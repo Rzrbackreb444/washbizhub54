@@ -46,6 +46,7 @@ import { buildErrorCodeSeo, SEO_METADATA } from '../config/seoMetadata';
 import type { EquipmentBrandId } from '../engines/equipmentValuation';
 import type { FixOrReplaceMachineType } from '../engines/fixOrReplace';
 import { useJourneyEntitlements } from '../hooks/useJourneyEntitlements';
+import BillingNoticeBanner from '../components/BillingNoticeBanner';
 import {
   evaluateFaultCodeProcedureAccess,
   getMonthlyFaultLookupState,
@@ -109,6 +110,7 @@ export default function FaultCodesHubPage({
     hasServiceGuyPro,
     isAdmin: isJourneyAdmin,
     refresh: refreshEntitlements,
+    billingNotice,
   } = useJourneyEntitlements();
   const serviceGuyUnlocked = Boolean(isAdmin || isJourneyAdmin || hasServiceGuyPro);
 
@@ -714,6 +716,7 @@ export default function FaultCodesHubPage({
         isAdmin={isAdmin}
         userEmail={userEmail}
       />
+      <BillingNoticeBanner notice={billingNotice} />
 
       <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-8 sm:py-12 space-y-8">
         <section className="rounded-2xl bg-gradient-to-br from-[#0A1628] via-[#0F1B33] to-[#0A1628] border border-[#C8A661]/35 p-6 sm:p-8 space-y-5">

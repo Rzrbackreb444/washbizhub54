@@ -72,6 +72,7 @@ import {
   PlainEnglishVerdictBox,
 } from './PlainEnglishCallout';
 import { useJourneyEntitlements } from '../hooks/useJourneyEntitlements';
+import BillingNoticeBanner from './BillingNoticeBanner';
 import { translateDealMetrics } from '../engines/plain-english-translator';
 import GrandStageIntakeLink from './GrandStageIntakeLink';
 import { shouldShowDealAnalyzerIntake } from '../lib/buildGrandStageIntakeUrl';
@@ -209,6 +210,7 @@ export default function CalculatorsView({
     hasDealDeliverables: hasJourneyDealDeliverables,
     hasOperatorPro: hasJourneyOperatorPro,
     isAdmin: isJourneyAdmin,
+    billingNotice,
   } = useJourneyEntitlements();
 
   const proAccess = useMemo(
@@ -906,6 +908,7 @@ export default function CalculatorsView({
 
   return (
     <div className="w-full min-w-0 space-y-5">
+      <BillingNoticeBanner notice={billingNotice} />
       {/* Responsive Page Header — Title Row + Dedicated Toolbar Row (prevents horizontal squeeze on all viewports) */}
       <div className="space-y-4 border-b border-slate-200 pb-4">
         <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 sm:gap-4">

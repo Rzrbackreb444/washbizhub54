@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useFocusTrap } from '../lib/useFocusTrap';
 import {
   AlertCircle,
   CheckCircle2,
@@ -49,14 +50,7 @@ export default function TeamOtpAuthModal({
     setCooldownSec(0);
   }, [open, prefillEmail]);
 
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
+  const dialogRef = useFocusTrap<HTMLDivElement>(open, onClose);
 
   useEffect(() => {
     if (cooldownSec <= 0) return;
@@ -139,6 +133,7 @@ export default function TeamOtpAuthModal({
 
   return (
     <div
+      ref={dialogRef}
       role="dialog"
       aria-modal="true"
       aria-labelledby="otp-auth-modal-title"

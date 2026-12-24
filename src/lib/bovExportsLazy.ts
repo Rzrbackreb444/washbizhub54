@@ -27,6 +27,8 @@ export async function downloadBovCsvLazy(
   enrichment?: BovEnrichmentResponse | null,
   packet?: ParsedDealPacket | null
 ): Promise<string> {
-  const mod = await import('./bovSpreadsheetExport');
+  // CSV lives in its own ExcelJS-free module — this loads a tiny chunk,
+  // not the ~950 KB spreadsheet bundle.
+  const mod = await import('./bovCsvExport');
   return mod.downloadBovCsv(input, result, enrichment, packet);
 }

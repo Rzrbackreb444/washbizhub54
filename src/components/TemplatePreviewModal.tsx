@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useFocusTrap } from '../lib/useFocusTrap';
 import {
   ArrowRight,
   BookOpen,
@@ -29,14 +29,7 @@ export default function TemplatePreviewModal({
   onBuyTier,
   unlockedDownloadUrl = null,
 }: TemplatePreviewModalProps) {
-  useEffect(() => {
-    if (!workbook) return;
-    function handleKeyDown(e: KeyboardEvent) {
-      if (e.key === 'Escape') onClose();
-    }
-    document.addEventListener('keydown', handleKeyDown);
-    return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [workbook, onClose]);
+  const dialogRef = useFocusTrap<HTMLDivElement>(Boolean(workbook), onClose);
 
   if (!workbook) return null;
 
@@ -45,6 +38,7 @@ export default function TemplatePreviewModal({
 
   return (
     <div
+      ref={dialogRef}
       role="dialog"
       aria-modal="true"
       aria-labelledby="template-preview-title"

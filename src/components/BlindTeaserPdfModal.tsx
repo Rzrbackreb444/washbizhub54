@@ -1,4 +1,5 @@
 import { Download, Printer, ShieldCheck, X } from 'lucide-react';
+import { useFocusTrap } from '../lib/useFocusTrap';
 import {
   ADMIN_ALERT_EMAIL,
   BRAND_NAME,
@@ -214,6 +215,8 @@ export default function BlindTeaserPdfModal({
   deal,
   onClose,
 }: BlindTeaserPdfModalProps) {
+  const dialogRef = useFocusTrap<HTMLDivElement>(Boolean(deal), onClose);
+
   if (!deal) return null;
 
   const marketLabel = getBlindMarketLabel(deal);
@@ -248,6 +251,7 @@ export default function BlindTeaserPdfModal({
 
   return (
     <div
+      ref={dialogRef}
       role="dialog"
       aria-modal="true"
       aria-labelledby="blind-teaser-pdf-title"

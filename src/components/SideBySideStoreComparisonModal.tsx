@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useFocusTrap } from '../lib/useFocusTrap';
 import {
   ArrowLeftRight,
   ArrowRight,
@@ -140,14 +141,7 @@ export default function SideBySideStoreComparisonModal({
     setRightId(defaultRightId);
   }, [open, defaultLeftId, defaultRightId]);
 
-  useEffect(() => {
-    if (!open) return;
-    function onKeyDown(e: KeyboardEvent) {
-      if (e.key === 'Escape') onClose();
-    }
-    document.addEventListener('keydown', onKeyDown);
-    return () => document.removeEventListener('keydown', onKeyDown);
-  }, [open, onClose]);
+  const dialogRef = useFocusTrap<HTMLDivElement>(open, onClose);
 
   const storeA = useMemo(
     () => allOptions.find((o) => o.id === leftId) ?? allOptions[0] ?? null,
@@ -210,6 +204,7 @@ export default function SideBySideStoreComparisonModal({
 
   return (
     <div
+      ref={dialogRef}
       role="dialog"
       aria-modal="true"
       aria-labelledby="side-by-side-store-comparison-title"

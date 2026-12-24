@@ -37,6 +37,7 @@ import {
 } from './PlainEnglishCallout';
 import CompetitorIntelligencePanel from './CompetitorIntelligencePanel';
 import { useJourneyEntitlements } from '../hooks/useJourneyEntitlements';
+import BillingNoticeBanner from './BillingNoticeBanner';
 import { translateCleanbiResult } from '../engines/plain-english-translator';
 import { analyzeCompetitorIntelligence } from '../engines/competitor-intelligence';
 import { computeCleanbiScoreBreakdown } from '../engines/cleanbi-scoring-breakdown';
@@ -146,6 +147,7 @@ export default function CleanbiView() {
     hasDealDeliverables,
     hasOperatorPro,
     isAdmin: isJourneyAdmin,
+    billingNotice,
   } = useJourneyEntitlements();
 
   const competitorMatrixUnlocked = Boolean(
@@ -449,6 +451,7 @@ export default function CleanbiView() {
 
   return (
     <div className="space-y-8">
+      <BillingNoticeBanner notice={billingNotice} />
       <div className="border-b border-slate-200 pb-6 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-[#0A1628]">

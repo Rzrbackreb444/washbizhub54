@@ -1,4 +1,5 @@
 import { Download, Printer, X } from 'lucide-react';
+import { useFocusTrap } from '../lib/useFocusTrap';
 import {
   BRAND_NAME,
   LEGAL_COPY,
@@ -420,6 +421,8 @@ export default function DossierPdfPreviewModal(props: DossierPdfPreviewModalProp
     notes,
   } = props;
 
+  const dialogRef = useFocusTrap<HTMLDivElement>(open, onClose);
+
   if (!open) return null;
 
   const mapPreview =
@@ -457,6 +460,7 @@ export default function DossierPdfPreviewModal(props: DossierPdfPreviewModalProp
 
   return (
     <div
+      ref={dialogRef}
       role="dialog"
       aria-modal="true"
       aria-labelledby="pdf-dossier-modal-title"

@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import { useFocusTrap } from '../lib/useFocusTrap';
 import {
   AlertCircle,
   ArrowRight,
@@ -54,14 +55,7 @@ export default function TemplateCheckoutModal({
     }
   }, [tierId, defaultEmail]);
 
-  useEffect(() => {
-    if (!tierId) return;
-    function handleKeyDown(e: KeyboardEvent) {
-      if (e.key === 'Escape') onClose();
-    }
-    document.addEventListener('keydown', handleKeyDown);
-    return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [tierId, onClose]);
+  const dialogRef = useFocusTrap<HTMLDivElement>(Boolean(tierId), onClose);
 
   if (!tierId) return null;
   const tier = PRICING_TIERS[tierId];
@@ -160,6 +154,7 @@ export default function TemplateCheckoutModal({
 
   return (
     <div
+      ref={dialogRef}
       role="dialog"
       aria-modal="true"
       aria-labelledby="template-checkout-modal-title"
