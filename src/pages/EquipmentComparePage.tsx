@@ -159,7 +159,7 @@ export default function EquipmentComparePage({
         jsonLd={buildEquipmentComparisonJsonLd()}
       />
       <Header
-        activePath="/funding"
+        activePath="/equipment"
         onNavigate={onNavigate}
         isAdmin={isAdmin}
         userEmail={userEmail}

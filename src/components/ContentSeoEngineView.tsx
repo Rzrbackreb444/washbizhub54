@@ -548,7 +548,7 @@ export default function ContentSeoEngineView({
             Draft a Search &amp; AI-Citation Ready Laundromat Article
           </h2>
           <p className="text-xs text-slate-300">
-            Enforces SEO title (&le;70 chars), meta description (&le;160 chars), 3–6 word stop-word-free slug, 40–60 word AEO Direct Answer, 4+ FAQPage Q&amp;As, and internal links to <span className="font-mono">/laundromat-valuation-calculator</span>, <span className="font-mono">/buy-a-laundromat</span>, and <span className="font-mono">/sell-your-laundromat</span>.
+            Enforces SEO title (&le;60 chars), meta description (&le;160 chars), 3–6 word stop-word-free slug, 40–60 word AEO Direct Answer, 4+ FAQPage Q&amp;As, and internal links to <span className="font-mono">/laundromat-valuation-calculator</span>, <span className="font-mono">/buy-a-laundromat</span>, and <span className="font-mono">/sell-your-laundromat</span>.
           </p>
         </div>
 

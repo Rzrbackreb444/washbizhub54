@@ -2,6 +2,21 @@ import { z } from 'zod';
 
 export const SITE_ORIGIN = 'https://washbizhub.com';
 export const DEFAULT_OG_IMAGE_URL = `${SITE_ORIGIN}/og-default.png`;
+
+/**
+ * Per-route Open Graph images (1200x630) generated from the WashBizHub brand assets.
+ * Route metadata may only point at the default image or one of these approved files.
+ */
+export const APPROVED_ROUTE_OG_IMAGES: Readonly<Record<string, string>> = {
+  calculator: `${SITE_ORIGIN}/og-calculator.png`,
+  funding: `${SITE_ORIGIN}/og-funding.png`,
+  templates: `${SITE_ORIGIN}/og-templates.png`,
+  pricing: `${SITE_ORIGIN}/og-pricing.png`,
+  sellers: `${SITE_ORIGIN}/og-sell-your-laundromat.png`,
+  buy: `${SITE_ORIGIN}/og-buy.png`,
+  buyers: `${SITE_ORIGIN}/og-marketplace.png`,
+  doctrine: `${SITE_ORIGIN}/og-doctrine.png`,
+};
 export const SITE_NAME = 'WashBizHub';
 
 export const SEO_TITLE_MAX_LENGTH = 60;
@@ -114,7 +129,7 @@ export const SEO_METADATA: Record<SeoRouteKey, RouteSeoMetadata> = {
     description:
       'Free laundromat valuation & profit calculator: model SDE multiples, cap rate, 1.25x SBA 7(a) DSCR, 11-brand equipment depreciation, and Asset Floor value.',
     ogType: 'website',
-    ogImage: DEFAULT_OG_IMAGE_URL,
+    ogImage: APPROVED_ROUTE_OG_IMAGES.calculator,
     directAnswerHeading: 'Direct Answer: How to Value a Laundromat for SBA 7(a) Financing',
     directAnswer:
       "Use WashBizHub's Laundromat Valuation Calculator to compute your maximum SBA 7(a) bankable offer at a 1.25x DSCR threshold, verify 11-brand equipment residual value, and screen all four SBA underwriting guardrails—rent-to-revenue under 20%, utility ratios, 10-year lease control, and Asset Floor valuation—before signing a letter of intent.",
@@ -180,7 +195,7 @@ export const SEO_METADATA: Record<SeoRouteKey, RouteSeoMetadata> = {
     description:
       'Submit your laundromat acquisition criteria directly to Nick Kremers at Grand Stage Exits for off-market store auto-matching, blind teasers, and NDA access.',
     ogType: 'website',
-    ogImage: DEFAULT_OG_IMAGE_URL,
+    ogImage: APPROVED_ROUTE_OG_IMAGES.buy,
   },
   buyers: {
     key: 'buyers',
@@ -189,7 +204,7 @@ export const SEO_METADATA: Record<SeoRouteKey, RouteSeoMetadata> = {
     description:
       'Browse laundromats for sale, coin laundries & confidential off-market NDA deals nationwide. Register your city & budget, and run 1.25x SBA DSCR live.',
     ogType: 'website',
-    ogImage: DEFAULT_OG_IMAGE_URL,
+    ogImage: APPROVED_ROUTE_OG_IMAGES.buyers,
     directAnswerHeading: 'Key Takeaway: Off-Market Alerts & Live Laundromat Underwriting',
     directAnswer:
       'Most laundromats we handle trade privately under Mutual NDA before reaching a public board. Register your target state, asking-price range, store type, and SBA 7(a) or cash financing criteria for direct off-market alerts, or inspect active public listings and run live 1.25x DSCR and SDE-to-EBITDA underwriting in Deal Simulator Pro.',
@@ -201,7 +216,7 @@ export const SEO_METADATA: Record<SeoRouteKey, RouteSeoMetadata> = {
     description:
       'Get a free confidential laundromat BOV, line-item SDE or EBITDA recast with Nick Kremers, and Mutual NDA plus proof-of-funds buyer screening.',
     ogType: 'website',
-    ogImage: DEFAULT_OG_IMAGE_URL,
+    ogImage: APPROVED_ROUTE_OG_IMAGES.sellers,
     directAnswerHeading: 'Key Takeaway: Defending Your Laundromat Asking Price',
     directAnswer:
       'Defending your laundromat sale price starts with checkable math: tax-verified SDE (switching to EBITDA above $1M), <=20% rent-to-revenue, 18%-25% utility verification, 10-year transferable lease control, and SBA 7(a) 1.25x DSCR coverage. Submit confidentially for a free BOV call with Nick Kremers and Mutual NDA plus proof-of-funds buyer screening.',
@@ -213,7 +228,7 @@ export const SEO_METADATA: Record<SeoRouteKey, RouteSeoMetadata> = {
     description:
       'Compare SBA 7(a) laundromat loans, commercial laundry equipment financing (24–84 mo), and working capital partners built for store acquisitions & retools.',
     ogType: 'website',
-    ogImage: DEFAULT_OG_IMAGE_URL,
+    ogImage: APPROVED_ROUTE_OG_IMAGES.funding,
     directAnswerHeading: 'Direct Answer: Financing a Laundromat Acquisition or Retool',
     directAnswer:
       'Finance a laundromat acquisition or store retool with SBA 7(a) 10-year business loans, 25-year real-estate-included financing, working capital lines, or dedicated 24–84 month commercial equipment loans. Confirm 1.25x DSCR debt coverage, verify 10-year transferable lease control, and size your mechanical buildout before submitting lender underwriting packages.',
@@ -234,7 +249,7 @@ export const SEO_METADATA: Record<SeoRouteKey, RouteSeoMetadata> = {
     description:
       'Download lender-ready laundromat business plan, startup budget calculator, and equipment planning PDF workbooks ($39–$99 bundle) built for SBA approval.',
     ogType: 'website',
-    ogImage: DEFAULT_OG_IMAGE_URL,
+    ogImage: APPROVED_ROUTE_OG_IMAGES.templates,
     directAnswerHeading: 'Direct Answer: Lender-Ready Laundromat Business Plan & Buildout Workbooks',
     directAnswer:
       "Prepare an SBA-ready laundromat acquisition or startup package with WashBizHub's three fillable PDF workbooks—Business Plan and Loan Proposal Master ($49), Startup Budget Calculator ($39), and Equipment Planning Worksheet ($39)—or save $28 with the Complete Operator Template Vault ($99) backed by instant secure download and our 30-day guarantee.",
@@ -258,7 +273,7 @@ export const SEO_METADATA: Record<SeoRouteKey, RouteSeoMetadata> = {
     description:
       'Explore the 25-chapter Laundromat Doctrine field manual: interactive CLEANBI™ rubric, lease red-flag checker, 12 Commandments, and 100-day launch plan.',
     ogType: 'website',
-    ogImage: DEFAULT_OG_IMAGE_URL,
+    ogImage: APPROVED_ROUTE_OG_IMAGES.doctrine,
   },
   equipment: {
     key: 'equipment',
@@ -285,7 +300,7 @@ export const SEO_METADATA: Record<SeoRouteKey, RouteSeoMetadata> = {
     description:
       'Start with a free CLEANBI™ laundromat grade. Upgrade to $49 Full Reports, $129 Acquisition Memos, $149/mo Pro, or $399/mo Broker/Elite underwriting.',
     ogType: 'website',
-    ogImage: DEFAULT_OG_IMAGE_URL,
+    ogImage: APPROVED_ROUTE_OG_IMAGES.pricing,
   },
   blog: {
     key: 'blog',
@@ -368,7 +383,7 @@ export const SEO_METADATA: Record<SeoRouteKey, RouteSeoMetadata> = {
   broker: {
     key: 'broker',
     canonicalPath: '/broker',
-    title: 'Broker Desk | WashBizHub Admin Underwriting',
+    title: 'Broker Desk | WashBizHub',
     description:
       'Private WashBizHub Broker Desk for deal underwriting, brokerage lead management, and editorial publishing.',
     ogType: 'website',
@@ -404,7 +419,9 @@ export const SEO_METADATA: Record<SeoRouteKey, RouteSeoMetadata> = {
   },
   notFound: {
     key: 'notFound',
-    canonicalPath: '/',
+    // No canonical for 404 payloads: SeoHead and the server injector special-case an
+    // empty canonicalPath and emit no <link rel="canonical"> for not-found pages.
+    canonicalPath: '',
     title: 'Page Not Found (404) | WashBizHub',
     description:
       'The requested WashBizHub page could not be found. Return to the CLEANBI™ laundromat grader or SBA valuation calculator.',
@@ -414,12 +431,34 @@ export const SEO_METADATA: Record<SeoRouteKey, RouteSeoMetadata> = {
   },
 };
 
+/**
+ * Every indexable static route, mirroring STATIC_SITEMAP_ROUTES in
+ * server/services/seoService.ts (the sitemap's static route set). A test asserts
+ * set equality between this list's canonical paths and the sitemap static routes,
+ * so keep the two in sync when a route is added or retired.
+ */
+/**
+ * The public seller-advisory landing rendered at /broker with no tab/subpath
+ * (Grand Stage Exits). Shared by the client (App.tsx) and the server SEO
+ * resolver so both declare identical title/description; its canonical is the
+ * sellers route (/sell-your-laundromat). /broker?tab=* and /broker/* are the
+ * private Broker Desk workspace and use SEO_METADATA.broker (noindex) instead.
+ */
+export const BROKER_LANDING_SEO = {
+  title: 'Grand Stage Exits · Commercial Laundry Advisory | Nick Kremers',
+  description:
+    'Confidential laundromat valuation, pre-listing exit positioning, and discreet execution to funded SBA and cash buyers with Nick Kremers at Grand Stage Exits.',
+} as const;
+
 export const PUBLIC_INDEXABLE_SEO_ROUTES: readonly RouteSeoMetadata[] = [
   SEO_METADATA.home,
   SEO_METADATA.calculator,
   SEO_METADATA.dealAnalyzer,
   SEO_METADATA.dueDiligence,
+  SEO_METADATA.storeCommand,
+  SEO_METADATA.utilityBillScanner,
   SEO_METADATA.buildout,
+  SEO_METADATA.buy,
   SEO_METADATA.buyers,
   SEO_METADATA.sellers,
   SEO_METADATA.funding,
@@ -431,8 +470,11 @@ export const PUBLIC_INDEXABLE_SEO_ROUTES: readonly RouteSeoMetadata[] = [
   SEO_METADATA.about,
   SEO_METADATA.pricing,
   SEO_METADATA.blog,
+  SEO_METADATA.insights,
   SEO_METADATA.errorCodes,
   SEO_METADATA.markets,
+  SEO_METADATA.machineScanner,
+  SEO_METADATA.equipmentCompare,
   SEO_METADATA.privacy,
   SEO_METADATA.tos,
   SEO_METADATA.refundPolicy,

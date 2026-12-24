@@ -4041,7 +4041,7 @@ async function startServer() {
         const rawTemplate = fs.readFileSync(templatePath, 'utf8');
         const transformed = await vite.transformIndexHtml(req.originalUrl, rawTemplate);
         const publishedPosts = await getMergedPublishedPosts();
-        const routeSeo = resolveServerRouteSeo(req.path, publishedPosts);
+        const routeSeo = resolveServerRouteSeo(req.originalUrl, publishedPosts);
         const ssrBodyHtml = buildSsrBodyHtml(req.path, publishedPosts, routeSeo.isNotFound);
         const finalHtml = injectRouteSeoIntoHtml(transformed, routeSeo, ssrBodyHtml);
         if (routeSeo.isNotFound || routeSeo.robots.includes('noindex')) {
@@ -4096,7 +4096,7 @@ async function startServer() {
       try {
         const rawHtml = fs.readFileSync(indexHtmlPath, 'utf8');
         const publishedPosts = await getMergedPublishedPosts();
-        const routeSeo = resolveServerRouteSeo(req.path, publishedPosts);
+        const routeSeo = resolveServerRouteSeo(req.originalUrl, publishedPosts);
         const ssrBodyHtml = buildSsrBodyHtml(req.path, publishedPosts, routeSeo.isNotFound);
         const finalHtml = injectRouteSeoIntoHtml(rawHtml, routeSeo, ssrBodyHtml);
         if (routeSeo.isNotFound || routeSeo.robots.includes('noindex')) {

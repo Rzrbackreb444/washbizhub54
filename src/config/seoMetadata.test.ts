@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  APPROVED_ROUTE_OG_IMAGES,
   BLOG_FAQ_MIN_COUNT,
   BLOG_SLUG_MAX_WORDS,
   BLOG_SLUG_MIN_WORDS,
@@ -20,7 +21,7 @@ import {
 } from './seoMetadata.ts';
 import { SEEDED_BLOG_POSTS } from './blog-seed.ts';
 
-test('every route in SEO_METADATA obeys strict title <= 70, description <= 160, and canonical slug rules', () => {
+test('every route in SEO_METADATA obeys strict title <= 60, description <= 160, and canonical slug rules', () => {
   for (const [key, meta] of Object.entries(SEO_METADATA)) {
     assert.ok(
       meta.title.length <= SEO_TITLE_MAX_LENGTH,
@@ -30,12 +31,21 @@ test('every route in SEO_METADATA obeys strict title <= 70, description <= 160, 
       meta.description.length <= SEO_DESCRIPTION_MAX_LENGTH,
       `${key} description exceeds ${SEO_DESCRIPTION_MAX_LENGTH} chars (${meta.description.length}): "${meta.description}"`
     );
-    assert.match(
-      meta.canonicalPath,
-      CANONICAL_PATH_REGEX,
-      `${key} canonicalPath is not lowercase hyphenated: "${meta.canonicalPath}"`
+    if (key === 'notFound') {
+      // 404 payloads carry no canonical at all (SeoHead/server injector omit the tag).
+      assert.equal(meta.canonicalPath, '', 'notFound must not declare a canonical path');
+    } else {
+      assert.match(
+        meta.canonicalPath,
+        CANONICAL_PATH_REGEX,
+        `${key} canonicalPath is not lowercase hyphenated: "${meta.canonicalPath}"`
+      );
+    }
+    assert.ok(
+      meta.ogImage === DEFAULT_OG_IMAGE_URL ||
+        Object.values(APPROVED_ROUTE_OG_IMAGES).includes(meta.ogImage),
+      `${key} ogImage must be the default or an approved per-route OG image: ${meta.ogImage}`
     );
-    assert.equal(meta.ogImage, DEFAULT_OG_IMAGE_URL, `${key} must use og-default.png`);
 
     if (meta.directAnswer) {
       const words = countWords(meta.directAnswer);
@@ -48,7 +58,16 @@ test('every route in SEO_METADATA obeys strict title <= 70, description <= 160, 
 
   assert.equal(SEO_METADATA.broker.noIndex, true);
   assert.equal(SEO_METADATA.unsubscribe.noIndex, true);
-  assert.equal(PUBLIC_INDEXABLE_SEO_ROUTES.length, 22);
+  // Set equality against the sitemap static routes is asserted in
+  // tests/seo-every-page.test.ts; here we pin that the list holds only indexable
+  // routes and includes the routes the sitemap gained after the original 22.
+  assert.ok(PUBLIC_INDEXABLE_SEO_ROUTES.every((route) => !route.noIndex));
+  for (const key of ['buy', 'insights', 'storeCommand', 'utilityBillScanner', 'machineScanner', 'equipmentCompare'] as const) {
+    assert.ok(
+      PUBLIC_INDEXABLE_SEO_ROUTES.includes(SEO_METADATA[key]),
+      `PUBLIC_INDEXABLE_SEO_ROUTES must include ${key}`
+    );
+  }
   assert.equal(SEO_METADATA.doctrine.canonicalPath, '/doctrine');
   assert.equal(SEO_METADATA.equipment.canonicalPath, '/equipment');
   assert.equal(SEO_METADATA.about.canonicalPath, '/about');
@@ -87,12 +106,12 @@ test('every route in SEO_METADATA obeys strict title <= 70, description <= 160, 
   assert.ok(SEO_METADATA.markets.directAnswer);
 });
 
-test('every seeded blog post meets SEO title <= 70, meta <= 160, 40-60 word directAnswer, and >= 4 FAQs', () => {
+test('every seeded blog post meets SEO title <= 60, meta <= 160, 40-60 word directAnswer, and >= 4 FAQs', () => {
   for (const post of SEEDED_BLOG_POSTS) {
     assert.ok(post.seoTitle, `${post.id} missing seoTitle`);
     assert.ok(
       (post.seoTitle?.length ?? 0) <= SEO_TITLE_MAX_LENGTH,
-      `${post.id} seoTitle exceeds 70 chars (${post.seoTitle?.length})`
+      `${post.id} seoTitle exceeds 60 chars (${post.seoTitle?.length})`
     );
     assert.ok(
       post.metaDescription.length <= SEO_DESCRIPTION_MAX_LENGTH,

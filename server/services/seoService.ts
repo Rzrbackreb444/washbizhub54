@@ -18,6 +18,7 @@ import {
 } from '../../src/config/blog-seed.ts';
 import { EXIT_STRATEGY_GUIDE_SLUGS, getArticleCanonicalPath } from '../../src/config/grand-stage-exits.ts';
 import {
+  BROKER_LANDING_SEO,
   buildErrorCodeSeo,
   buildMetroMarketSeo,
   buildStateMarketSeo,
@@ -1469,6 +1470,9 @@ export function resolveServerRouteSeo(
 ): ServerRouteSeoPayload {
   const clean = pathname.split('?')[0].replace(/\/+$/, '') || '/';
   const normalizedLower = clean.toLowerCase();
+  // Callers may pass a full URL (path + query); /broker?tab=* is the workspace.
+  const queryString = pathname.includes('?') ? pathname.slice(pathname.indexOf('?') + 1) : '';
+  const hasBrokerTabQuery = new URLSearchParams(queryString).has('tab');
 
   // Dynamic `/bov/shared/:token` private read-only BOV dossiers (HTTP 200 + strict noindex)
   if (normalizedLower.startsWith('/bov/shared/') && clean.length > '/bov/shared/'.length) {
@@ -1535,7 +1539,7 @@ export function resolveServerRouteSeo(
       title: 'Page Not Found (404) | WashBizHub',
       description:
         'The requested WashBizHub article could not be found. Browse our published laundromat valuation and SBA due-diligence guides.',
-      canonicalUrl: `${CANONICAL_ORIGIN}${articlePrefix === '/insights/' ? '/insights' : '/blog'}`,
+      canonicalUrl: '', // 404 payloads carry no canonical
       ogType: 'website',
       ogImage: DEFAULT_OG_IMAGE_URL,
       robots: 'noindex, nofollow',
@@ -1573,7 +1577,7 @@ export function resolveServerRouteSeo(
       title: 'Error Code Not Found (404) | WashBizHub',
       description:
         'The requested commercial laundry error code could not be found. Browse all 39 verified fault codes in the WashBizHub Error Code Directory.',
-      canonicalUrl: `${CANONICAL_ORIGIN}/error-codes`,
+      canonicalUrl: '', // 404 payloads carry no canonical
       ogType: 'website',
       ogImage: DEFAULT_OG_IMAGE_URL,
       robots: 'noindex, nofollow',
@@ -1629,7 +1633,7 @@ export function resolveServerRouteSeo(
       title: 'Market Guide Not Found (404) | WashBizHub',
       description:
         'The requested U.S. laundromat market guide could not be found. Browse all major metro underwriting guides on WashBizHub.',
-      canonicalUrl: `${CANONICAL_ORIGIN}/markets`,
+      canonicalUrl: '', // 404 payloads carry no canonical
       ogType: 'website',
       ogImage: DEFAULT_OG_IMAGE_URL,
       robots: 'noindex, nofollow',
@@ -1643,12 +1647,28 @@ export function resolveServerRouteSeo(
       title: 'Page Not Found (404) | WashBizHub',
       description:
         'The requested WashBizHub page could not be found. Return to the CLEANBI™ laundromat grader or SBA valuation calculator.',
-      canonicalUrl: `${CANONICAL_ORIGIN}/`,
+      canonicalUrl: '', // 404 payloads carry no canonical
       ogType: 'website',
       ogImage: DEFAULT_OG_IMAGE_URL,
       robots: 'noindex, nofollow',
       isNotFound: true,
       jsonLd: null,
+    };
+  }
+
+  // /broker with no tab is the public Grand Stage Exits seller-advisory landing:
+  // same title/description the client declares, canonical /sell-your-laundromat.
+  // /broker?tab=* and /broker/* fall through to the noindex Broker Desk metadata.
+  if (normalizedLower === '/broker' && !hasBrokerTabQuery) {
+    return {
+      title: BROKER_LANDING_SEO.title,
+      description: BROKER_LANDING_SEO.description,
+      canonicalUrl: `${CANONICAL_ORIGIN}${SEO_METADATA.sellers.canonicalPath}`,
+      ogType: 'website',
+      ogImage: SEO_METADATA.sellers.ogImage,
+      robots: 'index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1',
+      isNotFound: false,
+      jsonLd: buildBrokeragePageJsonLd('sellers'),
     };
   }
 
@@ -1825,14 +1845,19 @@ export function injectRouteSeoIntoHtml(
     `<title>${safeTitle}</title>`,
     `<meta name="description" content="${safeDesc}" />`,
     `<meta name="robots" content="${safeRobots}" />`,
-    `<link rel="canonical" href="${safeCanonical}" />`,
+    // 404 payloads carry no canonical: emit neither the canonical link nor og:url.
+    ...(seo.canonicalUrl
+      ? [`<link rel="canonical" href="${safeCanonical}" />`]
+      : []),
     `<link rel="alternate" type="application/rss+xml" title="WashBizHub Underwriting Guides" href="${CANONICAL_ORIGIN}/rss.xml" />`,
     `<meta property="og:site_name" content="${safeSiteName}" />`,
     `<meta property="og:locale" content="en_US" />`,
     `<meta property="og:type" content="${safeOgType}" />`,
     `<meta property="og:title" content="${safeTitle}" />`,
     `<meta property="og:description" content="${safeDesc}" />`,
-    `<meta property="og:url" content="${safeCanonical}" />`,
+    ...(seo.canonicalUrl
+      ? [`<meta property="og:url" content="${safeCanonical}" />`]
+      : []),
     `<meta property="og:image" content="${safeImage}" />`,
     `<meta property="og:image:width" content="${seo.ogImageWidth ?? 1200}" />`,
     `<meta property="og:image:height" content="${seo.ogImageHeight ?? 630}" />`,

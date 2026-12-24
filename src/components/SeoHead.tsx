@@ -47,6 +47,13 @@ function removeMetaTag(selectorAttr: 'name' | 'property', attrValue: string): vo
     .forEach((node) => node.remove());
 }
 
+function removeCanonicalLink(): void {
+  if (typeof document === 'undefined') return;
+  document.head
+    .querySelectorAll<HTMLLinkElement>('link[rel="canonical"]')
+    .forEach((node) => node.remove());
+}
+
 function upsertCanonicalLink(href: string): void {
   if (typeof document === 'undefined') return;
   let link = document.head.querySelector<HTMLLinkElement>('link[rel="canonical"]');
@@ -99,10 +106,17 @@ export default function SeoHead({
 
     const safeTitle = (title || '').trim() || SEO_METADATA.home.title;
     const safeDescription = (description || '').trim() || SEO_METADATA.home.description;
-    const normalizedPath = canonicalPath.startsWith('/')
-      ? canonicalPath
-      : `/${canonicalPath}`;
-    const canonicalUrl = `${SITE_ORIGIN}${normalizedPath === '/' ? '/' : normalizedPath.replace(/\/+$/, '')}`;
+    // An empty canonicalPath means "no canonical" (404 payloads): never emit a
+    // <link rel="canonical"> or og:url pointing at another page.
+    const hasCanonical = Boolean(canonicalPath && canonicalPath.trim());
+    const normalizedPath = hasCanonical
+      ? canonicalPath.startsWith('/')
+        ? canonicalPath
+        : `/${canonicalPath}`
+      : '';
+    const canonicalUrl = hasCanonical
+      ? `${SITE_ORIGIN}${normalizedPath === '/' ? '/' : normalizedPath.replace(/\/+$/, '')}`
+      : '';
     const resolvedImage = ogImage.startsWith('http')
       ? ogImage
       : `${SITE_ORIGIN}${ogImage.startsWith('/') ? ogImage : `/${ogImage}`}`;
@@ -117,7 +131,11 @@ export default function SeoHead({
         ? 'noindex, nofollow'
         : 'index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1'
     );
-    upsertCanonicalLink(canonicalUrl);
+    if (hasCanonical) {
+      upsertCanonicalLink(canonicalUrl);
+    } else {
+      removeCanonicalLink();
+    }
 
     // Open Graph
     upsertMetaTag('property', 'og:site_name', SITE_NAME);
@@ -125,7 +143,11 @@ export default function SeoHead({
     upsertMetaTag('property', 'og:type', ogType);
     upsertMetaTag('property', 'og:title', safeTitle);
     upsertMetaTag('property', 'og:description', safeDescription);
-    upsertMetaTag('property', 'og:url', canonicalUrl);
+    if (hasCanonical) {
+      upsertMetaTag('property', 'og:url', canonicalUrl);
+    } else {
+      removeMetaTag('property', 'og:url');
+    }
     upsertMetaTag('property', 'og:image', resolvedImage);
     upsertMetaTag('property', 'og:image:width', '1200');
     upsertMetaTag('property', 'og:image:height', '630');
