@@ -91,7 +91,7 @@ export default function BuyerIntakeForm({
   const [storeExperience, setStoreExperience] =
     useState<NativeBuyerExperience>('First laundromat');
   const [notes, setNotes] = useState('');
-  const [confidentialityAck, setConfidentialityAck] = useState(true);
+  const [confidentialityAck, setConfidentialityAck] = useState(false);
   const [website, setWebsite] = useState('');
 
   const [fieldErrors, setFieldErrors] = useState<FormFieldErrors>({});
@@ -124,7 +124,7 @@ export default function BuyerIntakeForm({
       timeline,
       storeExperience,
       notes: notes.trim(),
-      confidentialityAck: confidentialityAck ? (true as const) : (false as unknown as true),
+      confidentialityAck,
       sourceRoute: resolvedSourceRoute,
       website,
     };
