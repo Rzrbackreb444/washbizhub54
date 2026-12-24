@@ -1915,6 +1915,554 @@ In 2026, U.S. laundromat attendant pay averages **$14–$17/hour** in Midwest/So
       { question: 'How can I lower my laundromat utility bills quickly?', answer: 'Check for silent leaking dump valves, clean dryer lint compartments and roof exhaust ducts weekly, calibrate water-heater loop temps to 120°F–130°F, and replace aging 100G washers with 200G high-spin extractors.' },
     ],
   },
+  {
+    id: 'seed-sde-explainer-2026',
+    slug: 'what-is-sde-laundromat-sellers-discretionary-earnings-add-backs',
+    title:
+      'What Is SDE in a Laundromat Sale? Seller’s Discretionary Earnings and Add-Backs, Explained Plainly',
+    seoTitle: 'What Is SDE? Laundromat Seller’s Discretionary Earnings',
+    metaDescription:
+      'SDE explained for laundromat sellers: what Seller’s Discretionary Earnings means, which add-backs count, which get rejected, and how buyers price your store.',
+    directAnswer:
+      'SDE — Seller’s Discretionary Earnings — is the total cash benefit a laundromat produces for one full-time owner-operator: net profit plus the owner’s salary, interest, depreciation, and documented one-time or personal expenses run through the business. Buyers multiply verified SDE by a market multiple to set price, and lenders recast it before they lend against it.',
+    category: 'Valuation',
+    cityState: 'United States',
+    targetKeyword: 'what is sde laundromat',
+    excerpt:
+      'SDE is the number your laundromat actually sells on. Here is what it means, how it differs from EBITDA and net income, which add-backs survive a buyer’s recast, and which ones get thrown out.',
+    featuredImage: CATEGORY_FEATURED_IMAGE_MAP.Valuation.src,
+    featuredImageAlt: CATEGORY_FEATURED_IMAGE_MAP.Valuation.alt,
+    featuredImageCaption: CATEGORY_FEATURED_IMAGE_MAP.Valuation.caption,
+    keyTakeaways: [
+      'SDE is net profit plus one full-time owner’s salary, interest, depreciation, and documented one-time or personal expenses run through the store.',
+      'Stabilized laundromats trade at 3.5x–4.5x verified SDE; BizBuySell closed sales show a 4.12x average SDE multiple.',
+      'An add-back only counts if you can document it — receipts, payroll records, canceled checks, or a line on the tax return.',
+      'Above $1,000,000 in value, buyers switch to EBITDA and deduct a $65,000–$95,000 replacement manager salary.',
+      'Buyers and SBA lenders recast every seller’s SDE against tax returns and water bills before they trust it.',
+    ],
+    authorName: 'Nicholas Kremers',
+    authorRole: 'Founder & 3rd-Generation Laundromat Operator',
+    reviewedBy: 'WashBizHub Underwriting Desk',
+    recommendedTool: {
+      label: 'Free Laundromat Valuation & Profit Calculator',
+      href: '/laundromat-valuation-calculator',
+      summary:
+        'Enter your net income and add-backs to calculate verified SDE, apply live market multiples, and check your price against the SBA 1.25x DSCR ceiling.',
+      ctaLabel: 'Calculate My SDE & Value',
+    },
+    readTimeMinutes: 6,
+    status: 'published',
+    publishedAt: '2026-12-24T14:00:00.000Z',
+    updatedAt: '2026-12-24T14:00:00.000Z',
+    source: 'seed',
+    markdownBody: `## SDE, in Plain English
+
+If you sell your laundromat, the buyer is not really buying your washers. The buyer is buying the cash the store puts in one owner's pocket every year. That number has a name: **SDE, or Seller's Discretionary Earnings**.
+
+SDE starts with the net profit on your tax return, then adds back the expenses that benefited you personally as the owner but would not necessarily carry over to a buyer in the same way. The result is the total economic benefit of owning the store for **one full-time owner-operator**: the profit, plus the salary you paid yourself, plus the personal and non-cash items you ran through the business.
+
+That is why SDE — not the net income line on your return — is the number laundromat prices are built on. A store that shows $46,500 of net profit on paper might deliver $112,000 of real owner benefit once legitimate add-backs are restored. Price it off the $46,500 and you leave money on the table. Price it off add-backs you cannot prove and the deal dies in underwriting. Both mistakes happen every week.
+
+> Your tax return is written to minimize what you owe the IRS. Your SDE statement is written to show a buyer what the store actually earns. You need both, and they are not the same document.
+
+## SDE vs. EBITDA vs. Net Income
+
+These three numbers get used interchangeably in listing ads. They should not be. Each one answers a different question:
+
+| Measure | What It Represents | Who Uses It |
+| --- | --- | --- |
+| **Net Income** | Bottom line after every expense, including owner pay, interest, and depreciation | The IRS — and nobody pricing a store |
+| **SDE** | Net income plus all discretionary owner benefits for one full-time owner-operator | Buyers and brokers pricing stores under $1,000,000 |
+| **EBITDA** | Earnings before interest, taxes, depreciation, and amortization — with a paid manager's salary deducted | Institutional buyers and lenders on $1,000,000+ or multi-store deals |
+
+The practical dividing line: for leased single-store deals trading below **$1,000,000**, the market prices off **SDE**, because the buyer usually plans to work in the store and keep the owner benefit. Once a deal crosses $1,000,000 or runs semi-absentee, buyers deduct a realistic **$65,000 to $95,000 replacement manager salary** and underwrite on EBITDA instead. Our full pricing framework in [How to Value a Laundromat in 2026](/blog/how-to-value-a-laundromat-2026-sde-dscr-asset-floor) walks through how the two measures interact with SBA debt coverage and the Asset Floor rule.
+
+## The Add-Backs That Count
+
+An add-back is an expense on your books that a buyer would not have to repeat, or that exists only because of how you chose to own the store. The standard, defensible add-backs in a laundromat sale are:
+
+- **Owner salary and payroll taxes** — the full compensation of one full-time owner-operator. If two owners both draw salaries and both work full-time, expect the buyer to add back one and treat the second as a real labor cost.
+- **Interest expense** — the buyer brings a new capital structure, so your loan interest comes out. The principal you paid is not an expense and is never added back.
+- **Depreciation and amortization** — non-cash charges on your return. Real machine wear is a separate conversation (a buyer will ask about fleet age), but the accounting charge itself is added back.
+- **One-time, non-recurring expenses** — a roof repair, a one-off legal bill to form an entity, or a single plumbing excavation. It must be genuinely one-time, and you need the invoice.
+- **Personal expenses run through the store** — your vehicle, phone, health insurance, or a family member on payroll who does not actually work in the business. Every dollar needs a paper trail.
+
+Here is what that math looks like on a real-shaped example. Say a store's tax return shows the following:
+
+| SDE Build-Up (Illustrative Example) | Amount |
+| --- | --- |
+| **Net income per tax return** | $46,500 |
+| + Owner salary (one full-time operator) | $38,000 |
+| + Interest expense | $7,200 |
+| + Depreciation | $11,300 |
+| + One-time roof repair (invoice on file) | $6,000 |
+| + Personal vehicle & phone run through store | $3,000 |
+| **= Seller's Discretionary Earnings (SDE)** | **$112,000** |
+
+At the **4.12x average SDE multiple** in BizBuySell closed-sale data, that store prices around **$461,000** — a very different conversation from the $46,500 net income line. Stabilized stores with clean books and 10+ years of lease control generally trade between **3.5x and 4.5x verified SDE**; the [Cap Rate vs. SDE Multiples guide](/blog/laundromat-cap-rate-sde-valuation-multiples-guide) shows how that range moves with fleet age and lease health.
+
+## Add-Backs That Do Not Count
+
+This is where seller SDE statements fall apart. The following get rejected in almost every serious recast:
+
+- **"Cash that never hit the books."** If revenue is not on the tax return or in verifiable card/app records, buyers discount it and SBA lenders ignore it entirely.
+- **Recurring repairs relabeled as one-time.** A store that "one-time" replaces drain valves every year has a maintenance cost, not an add-back.
+- **A second working owner's full salary.** One operator's benefit is the standard. Two full-time salaries means one of them is labor the buyer must replace.
+- **Rent you do not actually pay.** If you own the building and charge the store below-market rent — or no rent — the recast charges fair-market rent against SDE before pricing.
+- **Future savings and pro-forma revenue.** "The buyer can raise vend prices 25 cents" is a pitch, not an add-back. SDE is built on trailing, documented results only.
+- **Personal expenses with no documentation.** No receipt, no canceled check, no line on the return — no add-back.
+
+## Why Buyers and Lenders Recast Your SDE
+
+Recasting is not an insult. It is the buyer rebuilding your SDE from source documents — tax returns, payroll reports, utility bills, and bank or card-processor statements — to confirm every add-back is real. Expect a serious buyer to cross-check coin revenue against **12 months of municipal water bills**, because water usage cannot be faked the way a spreadsheet can.
+
+SBA lenders go one step further. Under SBA rules, lenders underwrite to **IRS Form 4506-C tax transcripts** and require the store's verified cash flow to cover annual debt service at **1.25x DSCR**. Your SDE can be honest and still fail the bank if the add-backs live in your notebook instead of your filings. The cleaner your documentation, the more of your SDE survives — and the higher the price a financed buyer can actually pay.
+
+## How the WashBizHub Valuation Calculator Uses SDE
+
+WashBizHub is a laundromat valuation and deal-analysis platform founded by Nicholas Kremers, a third-generation laundromat operator. Its free [Laundromat Valuation Calculator](/laundromat-valuation-calculator) starts where this article does: you enter net income and your add-backs, the calculator builds SDE, applies market multiples, and then stress-tests the result against the SBA 1.25x DSCR ceiling and the Asset Floor so you see a price a buyer can actually finance — not just a number a broker hopes for.
+
+Run your store through it before you talk to any buyer. If your add-backs do not survive your own honest recast, they will not survive theirs either — and it is far better to find that out at your desk than 45 days into escrow.`,
+    faqs: [
+      {
+        question: 'What does SDE stand for in a laundromat sale?',
+        answer:
+          'SDE stands for Seller’s Discretionary Earnings. It is the total cash benefit a laundromat produces for one full-time owner-operator: net profit plus the owner’s salary, interest, depreciation, and documented one-time or personal expenses run through the business.',
+      },
+      {
+        question: 'How do I calculate my laundromat’s SDE?',
+        answer:
+          'Start with net income from your tax return, then add back one full-time owner’s salary and payroll taxes, interest expense, depreciation and amortization, documented one-time non-recurring expenses, and personal expenses run through the store. Only add back items you can document with invoices, payroll records, or the return itself.',
+      },
+      {
+        question: 'What multiple of SDE do laundromats sell for?',
+        answer:
+          'Stabilized U.S. laundromats typically sell for 3.5x to 4.5x verified annual SDE, and BizBuySell closed-sale data shows a 4.12x average SDE multiple. Older fleets with short leases clear lower, while modern high-spin stores with card/app payment systems and long leases command the top of the range.',
+      },
+      {
+        question: 'Is SDE the same as EBITDA?',
+        answer:
+          'No. SDE adds back the full benefit of one working owner, including their salary. EBITDA deducts a replacement manager salary (typically $65,000–$95,000) so the business stands on its own without the owner. Buyers use SDE for most single-store deals under $1,000,000 and EBITDA above that line.',
+      },
+      {
+        question: 'Which add-backs do buyers and SBA lenders reject?',
+        answer:
+          'The most commonly rejected add-backs are unreported cash revenue, recurring repairs relabeled as one-time expenses, a second full-time owner’s salary, below-market or unpaid rent on a seller-owned building, and any personal expense with no receipt, canceled check, or tax-return documentation.',
+      },
+      {
+        question: 'Why does my SDE differ from the profit on my tax return?',
+        answer:
+          'Because the two documents have opposite jobs. Your tax return is prepared to legally minimize taxable income, so it buries owner salary, depreciation, and personal items inside expenses. SDE restates the same store to show a buyer the full cash benefit of ownership, which is why a store showing $46,500 of net profit can legitimately carry $112,000 of SDE.',
+      },
+    ],
+  },
+  {
+    id: 'seed-seller-financing-terms-2026',
+    slug: 'seller-financing-laundromat-terms-down-payment-guide',
+    title:
+      'Seller Financing a Laundromat: Terms, Down Payments, and Protections Every Seller Should Know',
+    seoTitle: 'Seller Financing a Laundromat: Terms Sellers Should Know',
+    metaDescription:
+      'Selling your laundromat? Seller financing terms that work: down payment ranges, note terms, standby rules next to an SBA loan, and the protections sellers need.',
+    directAnswer:
+      'Seller financing means you, the seller, carry part of the purchase price as a note the buyer pays off over time — typically 25% to 35% down, 7% to 9% interest, and a five-to-seven-year term. Done with a UCC lien and personal guarantee, it widens your buyer pool and can support a stronger price.',
+    category: 'SBA Financing',
+    cityState: 'United States',
+    targetKeyword: 'seller financing laundromat',
+    excerpt:
+      'Carrying a note can get your laundromat sold faster, to more buyers, at a stronger price — if the terms protect you. The seller-side playbook: structures, standby rules, and the paperwork that keeps you safe.',
+    featuredImage: CATEGORY_FEATURED_IMAGE_MAP['SBA Financing'].src,
+    featuredImageAlt: CATEGORY_FEATURED_IMAGE_MAP['SBA Financing'].alt,
+    featuredImageCaption: CATEGORY_FEATURED_IMAGE_MAP['SBA Financing'].caption,
+    keyTakeaways: [
+      'Typical seller-financed laundromat deals run 25%–35% down, 7%–9% interest, and a 5-to-7-year note term.',
+      'Seller financing opens your store to buyers a bank will not approve yet — especially on coin-heavy stores with messy tax returns.',
+      'When an SBA loan sits senior, your note goes on full standby: no payments until the lender’s standby period ends.',
+      'Never carry paper unsecured: file a UCC lien, take a personal guarantee, and write in clear default remedies.',
+      'A seller note can support a stronger price because the buyer’s monthly payment, not the sticker, is what they negotiate against.',
+    ],
+    authorName: 'Nicholas Kremers',
+    authorRole: 'Founder & 3rd-Generation Laundromat Operator',
+    reviewedBy: 'WashBizHub Underwriting Desk',
+    recommendedTool: {
+      label: 'Commercial Funding & SBA 7(a) Lender Hub',
+      href: '/funding',
+      summary:
+        'Compare vetted SBA 7(a) laundromat lenders and see how a seller note can sit behind senior bank debt to get your deal closed.',
+      ctaLabel: 'Explore Funding Partners',
+    },
+    readTimeMinutes: 6,
+    status: 'published',
+    publishedAt: '2026-12-24T15:00:00.000Z',
+    updatedAt: '2026-12-24T15:00:00.000Z',
+    source: 'seed',
+    markdownBody: `## The Seller's Side of Seller Financing
+
+Most seller financing advice is written for buyers. This is the other side of the table: you own the store, you are leaving, and a buyer is asking you to become their bank.
+
+Here is the honest trade. When you carry a note, you accept monthly payments — and monthly risk — instead of a full cash-out at closing. In exchange, you get three things a waiting seller often never gets: **a bigger buyer pool, a faster closing, and frequently a better price.** Whether that trade is worth it depends entirely on how the note is structured and secured.
+
+> A seller note is not a favor you do a buyer. It is a loan you underwrite, price, and secure — or it is a gift you may never collect.
+
+WashBizHub is a laundromat valuation and deal-analysis platform founded by Nicholas Kremers, a third-generation laundromat operator. Its [Commercial Funding Hub](/funding) tracks how SBA lenders and seller notes fit together on real deals, and the structures below reflect the terms that actually close in this industry.
+
+## When Carrying a Note Beats Waiting for a Bank Buyer
+
+Seller financing is not right for every store. It earns its keep in specific situations:
+
+- **Your books are honest but hard to bank.** Coin-heavy stores with thin tax returns are classic cases. SBA lenders underwrite to IRS Form 4506-C tax transcripts, so a store that genuinely earns well but files lean can sit unsold waiting for a cash buyer who may never come. A seller note lets a buyer in now, clean up the books for 24 months, and refinance you out.
+- **Your buyer is strong but short on bank approval.** Operators with real experience, decent credit, and a real down payment still get declined over one weak line item. Your note bridges the gap a committee will not.
+- **You want income, not a lump sum.** A note converts your exit into a monthly check with interest — often more total dollars over the term than a discounted all-cash offer today.
+- **Speed matters.** Cash and seller-financed closings typically take **30–45 days**, versus 60–90 days for an SBA-financed acquisition. If you have a health, family, or relocation deadline, that difference is real.
+
+The buyer-side mechanics — how a purchaser combines a note with their own cash and an eventual refinance — are covered in [How to Buy a Laundromat: SBA 7(a) & Seller Financing](/blog/how-to-buy-a-laundromat-sba-7a-seller-financing-guide). Read it. Knowing how your buyer is being advised tells you exactly where they will push.
+
+## Typical Seller Note Structures
+
+Every deal is negotiated, but laundromat seller notes cluster in a consistent range:
+
+| Term | Typical Seller-Financed Structure |
+| --- | --- |
+| **Down payment** | 25%–35% of purchase price, in cash, at closing |
+| **Note size** | The remaining 65%–75% of price |
+| **Interest rate** | 7%–9% — priced above SBA 7(a) money to reflect your risk |
+| **Term / amortization** | 5–7 years; many notes amortize on the term with a balloon payoff at maturity |
+| **Balloon** | A lump-sum payoff at the end of the term, usually covered by the buyer's refinance or accumulated cash flow |
+| **Collateral** | UCC lien on the business assets and equipment, plus the buyer's personal guarantee |
+
+What does that look like in dollars? Say you sell at **$400,000** with **30% down**. The buyer brings **$120,000** cash to closing and you carry a **$280,000 note at 8% over 7 years**. That note pays you about **$4,364 per month**, roughly **$366,600 over the full term** — about **$86,600 of interest income** on top of your principal. That is the math that makes a note worth considering, and it is also why the protections in the next sections are non-negotiable: $4,364 a month is only real if the paperwork makes it collectible.
+
+Position your rate deliberately. SBA 7(a) acquisition loans currently price around Prime + 2.25%–3.00%. Your note is riskier than the bank's money — you have no diversified loan portfolio behind you — so pricing at or slightly inside that range, not below it, is how experienced sellers think about it.
+
+## When an SBA Loan Sits Senior: Standby Periods
+
+Sometimes your note is not the whole financing. In a blended deal, the buyer gets an SBA 7(a) loan and your note fills part of the equity requirement. When that happens, the SBA lender will usually require your note to go on **full standby**: you receive **no principal or interest payments** for a standby period the lender sets, and your claim sits behind the bank's until that period ends.
+
+Under current SBA SOP rules, a structure of **5% buyer cash plus a 5% seller note on full standby** can satisfy the buyer's equity injection on qualifying deals. That can be the difference between a closed deal and a dead one — but go in clear-eyed:
+
+- During standby, your return is zero. Price that delay into the rate or the price.
+- Your note is junior. If the deal fails early, the bank gets paid first from the collateral.
+- Get the standby terms in writing inside the loan documents, not as a side understanding.
+
+## Risks and the Protections That Answer Them
+
+Carrying paper on a business you no longer control is a real risk. These are the protections experienced sellers write in before closing, every time:
+
+- **UCC-1 lien on the business and equipment.** File it. Your lien on the washers, dryers, and business assets is what lets you reclaim the store if the buyer stops paying.
+- **Personal guarantee.** The buyer signs personally, not just through a fresh LLC with nothing in it. If the entity fails, the guarantee follows the person.
+- **Cross-default with the lease.** Tie note default to lease default, and make sure the lease assignment lets you step back in. A store you cannot re-enter is collateral you cannot recover.
+- **Financial reporting rights.** Require quarterly or annual financial statements and proof of insurance while your note is outstanding. You should never learn about trouble from a collections call.
+- **Insurance assignment.** The buyer keeps the equipment and business insured with you named as loss payee on the note's collateral.
+- **Clear default remedies.** Define late fees, a short cure period, and exactly what happens at 30, 60, and 90 days — including your right to accelerate the note and take the store back. Vague remedies get litigated; specific ones get obeyed.
+- **A real down payment.** The 25%–35% cash down is not just economics. A buyer with six figures of their own money in the store fights to save it. A buyer with almost nothing in walks away easily.
+
+## How a Note Supports Your Price
+
+Buyers negotiate against a monthly payment as much as a sticker price. A buyer who cannot get bank financing at any price can often service your note at a price a bank-dependent buyer cannot reach — and a store offered with financing attracts buyers who never call on cash-only listings at all. That wider pool is leverage: more qualified buyers asking about your store is how a seller defends a full multiple of SDE instead of discounting for a thin market.
+
+If you are weighing an exit, start with what your store is actually worth on verified numbers — the valuation framework and confidential sale process are laid out on [Sell Your Laundromat](/sell-your-laundromat). Then decide whether carrying paper gets you to that number faster, safer, or richer than waiting. Sometimes it does. When it does not, a clean SBA-financed buyer at a slightly lower price beats a fragile note at a higher one. The structure, not the headline, decides.`,
+    faqs: [
+      {
+        question: 'How much down payment should I require on a seller-financed laundromat?',
+        answer:
+          'Typical seller-financed laundromat deals run 25% to 35% down in cash at closing. Below that range, the buyer has too little of their own money at risk, and your note behaves like an unsecured loan. Stronger buyers and cleaner stores can justify the lower end; thin books or older equipment argue for more cash up front.',
+      },
+      {
+        question: 'What interest rate should a seller charge on a laundromat note?',
+        answer:
+          'Seller notes on laundromats commonly price at 7% to 9%. That sits at or slightly above SBA 7(a) pricing (Prime + 2.25%–3.00%) because your note carries more risk than a bank’s diversified portfolio. Pricing well below bank rates underprices the risk you are taking.',
+      },
+      {
+        question: 'What is a standby period on a seller note?',
+        answer:
+          'When an SBA loan sits senior to your note, the lender can require your note to be on full standby — meaning you receive no principal or interest payments for a standby period the lender sets, and your claim is junior to the bank’s. Under current SBA rules, a 5% buyer cash injection plus a 5% full-standby seller note can satisfy the buyer’s equity requirement on qualifying deals.',
+      },
+      {
+        question: 'What happens if the buyer defaults on my seller note?',
+        answer:
+          'That depends on the paperwork you signed at closing — which is why it matters. With a filed UCC-1 lien on the equipment and business assets, a personal guarantee, and written default remedies with a cure period, you can accelerate the note and move to reclaim the store. Without those protections, you are an unsecured creditor in line behind everyone else.',
+      },
+      {
+        question: 'Does offering seller financing help me get a better price?',
+        answer:
+          'It can. Seller financing widens your buyer pool to operators a bank will not approve yet, and buyers negotiate against a monthly payment as much as a headline price. More qualified buyers competing for the store is how sellers defend a full multiple of verified SDE instead of discounting into a thin cash-buyer market.',
+      },
+      {
+        question: 'How long does a seller-financed laundromat sale take to close?',
+        answer:
+          'Cash and seller-financed closings typically take 30 to 45 days, compared with 60 to 90 days for an SBA-financed acquisition. There is no bank credit committee in the path — but do not trade that speed for skipped protections. The lien, guarantee, and default terms should be drafted before the closing date is set.',
+      },
+    ],
+  },
+  {
+    id: 'seed-laundromat-business-plan-sba-2026',
+    slug: 'laundromat-business-plan-sba-loan-template-guide',
+    title: 'How to Write a Laundromat Business Plan an SBA Lender Will Actually Fund',
+    seoTitle: 'Laundromat Business Plan for an SBA Loan: Lender Guide',
+    metaDescription:
+      'What SBA lenders read in a laundromat business plan: executive summary, market data, equipment plan, 3-year projections, and the exhibits that get funded.',
+    directAnswer:
+      'An SBA lender reads a laundromat business plan for one thing: proof the store’s verified cash flow covers the loan at 1.25x DSCR with room to spare. The plan needs an executive summary, local market and demographic data, an equipment plan, three-year projections tied to real numbers, the owner’s resume, and a clear use of funds.',
+    category: 'SBA Financing',
+    cityState: 'United States',
+    targetKeyword: 'laundromat business plan sba loan',
+    excerpt:
+      'Your business plan is not a school assignment — it is the document a credit committee uses to say yes or no. What SBA underwriters actually read in a laundromat plan, section by section, and the mistakes that get plans bounced.',
+    featuredImage: CATEGORY_FEATURED_IMAGE_MAP['SBA Financing'].src,
+    featuredImageAlt: CATEGORY_FEATURED_IMAGE_MAP['SBA Financing'].alt,
+    featuredImageCaption: CATEGORY_FEATURED_IMAGE_MAP['SBA Financing'].caption,
+    keyTakeaways: [
+      'Underwriters read your plan for one proof: tax-verified cash flow covering debt service at 1.25x DSCR or better.',
+      'Projections must tie to the seller’s filed tax returns — a plan that outruns the returns gets bounced, not debated.',
+      'The plan must show 10+ years of transferable lease control, matching the 10-year SBA loan term.',
+      'Your resume is an underwriting document: relevant operating or management experience is a scored factor, not a formality.',
+      'Vague use-of-funds sections and missing financial exhibits are the two fastest ways to stall a loan package.',
+    ],
+    authorName: 'Nicholas Kremers',
+    authorRole: 'Founder & 3rd-Generation Laundromat Operator',
+    reviewedBy: 'WashBizHub Underwriting Desk',
+    recommendedTool: {
+      label: 'Business Plan & Loan Proposal Master',
+      href: '/templates',
+      summary:
+        'Interactive fillable SBA 7(a) / 504 laundromat business plan, 30-point location scorecard, 3-year projections, and DSCR loan proposal.',
+      ctaLabel: 'Buy Business Plan — $49',
+    },
+    readTimeMinutes: 6,
+    status: 'published',
+    publishedAt: '2026-12-24T16:00:00.000Z',
+    updatedAt: '2026-12-24T16:00:00.000Z',
+    source: 'seed',
+    markdownBody: `## What the Business Plan Is Really For
+
+Nobody at the bank is grading your writing. An SBA business plan has one job: **convince a credit committee that the store's verified cash flow will cover the loan payment at 1.25x DSCR, in a location that supports the business, run by an owner who can operate it.**
+
+Every section either builds that case or it is decoration. Underwriters read dozens of these packages. They can tell in two pages whether the numbers came from the seller's tax returns or from optimism, and the plans built on optimism do not get debated — they get declined. The full approval checklist your plan has to satisfy is in [SBA 7(a) Laundromat Loan Requirements](/blog/sba-7a-laundromat-loan-requirements-equipment-financing); this article is about the document itself.
+
+> A lender does not fund your vision. A lender funds verified cash flow, a defensible location, and an operator — your plan is simply where you prove all three.
+
+WashBizHub is a laundromat valuation and deal-analysis platform founded by Nicholas Kremers, a third-generation laundromat operator. The structure below is the one its underwriting desk uses when reviewing buyer packages before they go to lenders on the [Commercial Funding Hub](/funding).
+
+## Section by Section: What the Lender Actually Reads
+
+### 1. Executive Summary
+
+One page. The deal, the store, the price, the loan request, the down payment, and the headline cash flow — with the DSCR stated plainly. If the summary cannot say "verified SDE of $X covers annual debt service of $Y at Zx," the rest of the plan is uphill. Write this section last, after every number in the plan is final, and make sure it matches the exhibits exactly. A summary that disagrees with its own financials is the first credibility leak in the package.
+
+### 2. The Business and the Deal
+
+What the store is, how long it has operated, the services it sells (self-serve, wash-dry-fold, commercial accounts), and exactly what you are buying — assets, equipment, and the lease assignment. State the lease plainly: remaining base term plus guaranteed, transferable renewal options must total **10 years or more** to match the 10-year SBA loan term. If the lease is short, say how it gets extended before closing. Underwriters check this early because a short lease ends the review regardless of cash flow.
+
+### 3. Market and Demographics
+
+Lenders lend against locations, not just stores. This section shows the trade area can support the revenue you are projecting: renter density, household income fit, population within the drive radius, and the competitive picture — how many stores compete for the same customers and what condition they are in. WashBizHub's CLEANBI grade scores a laundromat address on exactly these location factors, and citing graded, sourced demographic data carries more weight in committee than adjectives like "growing area." Every claim here should trace to data, not to the seller's brochure.
+
+### 4. Equipment Plan
+
+List the fleet: machine counts, capacities, ages, and condition, plus what you intend to replace, repair, or add in year one and what it costs. Lenders care because the equipment is both the revenue engine and a large part of their collateral. A plan that budgets a realistic first-year repair and replacement reserve reads as competent. A plan that assumes a 14-year-old fleet runs flawlessly for a decade reads as a future problem loan.
+
+### 5. Three-Year Projections
+
+The heart of the plan, and where most plans fail. Project revenue, expenses, and cash flow for three years, month by month for year one. The rules that keep projections credible:
+
+- **Year one starts from the seller's tax-verified numbers**, not the seller's asking narrative. Growth is layered on top with named drivers — a vend price increase, a WDF launch, extended hours — each with its own line.
+- **Expenses use real ratios.** Rent, utilities, insurance, payroll, repairs, and supplies should look like a laundromat's actual cost structure, because the underwriter has seen hundreds and knows the ranges.
+- **Debt service appears in the projection**, and the resulting DSCR is shown, year by year. If your own projection dips below 1.25x in any year, the committee will find it — better that you find it first and restructure.
+
+### 6. Owner Resume and Management Plan
+
+Your resume is an underwriting document. SBA lenders score borrower experience, and a laundromat plan should show operating or management history honestly: businesses run, people managed, budgets owned. First-time operators should address the gap head-on — relevant transferable experience, training completed, and who advises them. For a semi-absentee plan, name the manager and their pay; a store that supposedly runs itself with no labor cost is a red flag, not a strength.
+
+### 7. Use of Funds
+
+A table, to the dollar: purchase price, equipment purchases, leasehold improvements, working capital, closing costs, and fees, matched against sources — your equity injection, the SBA loan, and any seller note. The sources must equal the uses, and your equity should be visible at the standard **10% to 15% down** for an existing-store acquisition. Vague lines like "miscellaneous — $40,000" invite questions that slow the file for weeks.
+
+## The Mistakes That Get Plans Bounced
+
+- **Projections that outrun the tax returns.** The seller filed $64,000 of cash flow and your plan projects $140,000 in year one with no named driver. Declined.
+- **No DSCR anywhere in the document.** If the plan never computes debt coverage, the underwriter assumes you did not either.
+- **A lease shorter than the loan.** Under 10 years of transferable control is a structural decline no narrative fixes.
+- **Missing owner experience.** A thin resume section on a first-time buyer, with no management plan, reads as unexamined risk.
+- **Use of funds that does not foot.** Sources and uses that do not match signal the whole package was assembled carelessly.
+- **Boilerplate market sections.** Demographics copied from a city Wikipedia page, with no competitor count and no trade-area logic, tell the lender the location was never actually studied.
+
+## The Financial Exhibits That Go Behind the Plan
+
+The plan is the narrative; the exhibits are the proof. A complete SBA package attaches:
+
+| Exhibit | What the Lender Does With It |
+| --- | --- |
+| **3 years of business tax returns** | Verifies SDE against IRS Form 4506-C transcripts |
+| **Seller's year-to-date financials** | Confirms the store is performing at the filed level now |
+| **Personal financial statement** | Verifies your equity injection and post-closing liquidity |
+| **Personal tax returns (3 years)** | Confirms borrower income history and global cash flow |
+| **Projections with DSCR schedule** | Tests the loan against your own numbers before committee does |
+| **Lease (with options) and draft assignment** | Proves 10+ years of transferable control |
+| **Equipment list with ages** | Supports collateral value and the year-one CapEx plan |
+
+## Build It on a Lender-Shaped Template
+
+You can assemble all of this from a blank document, but the structure matters as much as the content — committees process familiar formats faster. The [Business Plan & Loan Proposal Master](/templates) on WashBizHub's template shelf is a 17-page fillable workbook built for exactly this package: 12 lender-ready sections, a 30-point location scorecard, 3-year projections, and a 1.25x DSCR loan proposal sheet, for $49. Whichever route you take, build the exhibits first and write the narrative second. A plan whose numbers were true before the first paragraph was written is the kind that gets funded.`,
+    faqs: [
+      {
+        question: 'What should a laundromat business plan include for an SBA loan?',
+        answer:
+          'Seven pieces: a one-page executive summary with the DSCR stated plainly, a description of the business and the deal, market and demographic data for the trade area, an equipment plan with first-year replacement budgeting, three-year projections tied to the seller’s tax returns, the owner’s resume and management plan, and a use-of-funds table where sources equal uses.',
+      },
+      {
+        question: 'How many years of projections does an SBA lender want?',
+        answer:
+          'Three years is the standard expectation, with year one broken out month by month. Year one should start from the seller’s tax-verified cash flow, with growth layered on through named, costed drivers — not a flat percentage increase with no explanation.',
+      },
+      {
+        question: 'What is the most common reason SBA business plans get rejected?',
+        answer:
+          'Projections that outrun the seller’s filed tax returns. SBA lenders underwrite to IRS Form 4506-C transcripts, so a plan projecting far more cash flow than the returns show — with no documented driver — gets declined rather than debated. Missing DSCR math and a lease shorter than the 10-year loan term are close seconds.',
+      },
+      {
+        question: 'Does my resume really matter in an SBA loan application?',
+        answer:
+          'Yes. Lenders score borrower experience as part of underwriting, so your resume is a credit document, not a formality. Show operating and management history honestly, and if you are a first-time operator, address the gap directly with transferable experience, training, and the advisors or manager you will rely on.',
+      },
+      {
+        question: 'What financial exhibits go with the business plan?',
+        answer:
+          'Three years of business and personal tax returns, the seller’s year-to-date financials, a personal financial statement proving your equity injection and post-closing liquidity, your projections with a DSCR schedule, the lease with renewal options and draft assignment, and an equipment list with ages.',
+      },
+      {
+        question: 'How much does a laundromat business plan template cost?',
+        answer:
+          'The Business Plan & Loan Proposal Master on WashBizHub’s template shelf is $49 — a 17-page fillable SBA 7(a) / 504 workbook with 12 lender-ready sections, a 30-point location scorecard, 3-year projections, and a 1.25x DSCR loan proposal sheet.',
+      },
+    ],
+  },
+  {
+    id: 'seed-how-much-borrow-sba-2026',
+    slug: 'how-much-can-you-borrow-laundromat-sba-down-payment-dscr',
+    title: 'How Much Can You Borrow to Buy a Laundromat? SBA Down Payment and 1.25x DSCR Math',
+    seoTitle: 'How Much Can You Borrow for a Laundromat? SBA DSCR Math',
+    metaDescription:
+      'How much can you borrow to buy a laundromat? Work the SBA math end to end: 1.25x DSCR, 10%–15% down, the 10-year lease rule, and what really caps your loan.',
+    directAnswer:
+      'How much you can borrow for a laundromat is set by debt service coverage, not the asking price. SBA 7(a) lenders require verified cash flow of at least 1.25x the annual loan payment, expect 10% to 15% down, and cap the loan at whatever the store’s tax-return SDE supports after your other debts and living costs.',
+    category: 'SBA Financing',
+    cityState: 'United States',
+    targetKeyword: 'how much can i borrow laundromat sba',
+    excerpt:
+      'Your borrowing limit is a math problem with a definite answer. Run the 1.25x DSCR calculation end to end, see what down payment really does to the number, and learn the four things that cap an SBA laundromat loan.',
+    featuredImage: CATEGORY_FEATURED_IMAGE_MAP['SBA Financing'].src,
+    featuredImageAlt: CATEGORY_FEATURED_IMAGE_MAP['SBA Financing'].alt,
+    featuredImageCaption: CATEGORY_FEATURED_IMAGE_MAP['SBA Financing'].caption,
+    keyTakeaways: [
+      'Maximum annual debt service equals verified SDE divided by 1.25 — that single line sets your borrowing ceiling.',
+      'On a 10-year SBA 7(a) loan at 10.25%, every $100,000 borrowed costs about $16,020 per year in principal and interest.',
+      'A store with $120,000 of verified SDE supports roughly a $599,000 loan — about a $700,000 purchase at 15% down.',
+      'Down payment expectations run 10%–15% on existing stores, plus $20,000–$35,000 of post-closing liquidity.',
+      'SDE, the 10-year lease rule, and your global cash flow cap the loan long before the asking price does.',
+    ],
+    authorName: 'Nicholas Kremers',
+    authorRole: 'Founder & 3rd-Generation Laundromat Operator',
+    reviewedBy: 'WashBizHub Underwriting Desk',
+    recommendedTool: {
+      label: 'Deal Simulator Pro · SBA Deal Analyzer',
+      href: '/deal-analyzer',
+      summary:
+        'Enter a store’s SDE, rent, and lease term to calculate its maximum SBA-bankable loan, DSCR at any asking price, and the equity you need to close.',
+      ctaLabel: 'Analyze My Deal',
+    },
+    readTimeMinutes: 5,
+    status: 'published',
+    publishedAt: '2026-12-24T17:00:00.000Z',
+    updatedAt: '2026-12-24T17:00:00.000Z',
+    source: 'seed',
+    markdownBody: `## The Answer Is a Formula, Not a Negotiation
+
+Ask a room of buyers how much they can borrow and most will point at the asking price, their credit score, or how much cash they have saved. Lenders point at one ratio: **DSCR — Debt Service Coverage Ratio**. On SBA 7(a) laundromat loans, the standard is **1.25x**: the store's verified annual cash flow must be at least 1.25 times the annual loan payments it has to carry.
+
+That single rule turns "how much can I borrow?" into arithmetic you can do on one page, before a lender ever sees your file. This article works the math end to end with labeled example numbers, then covers the three other caps that cut the loan down further. Run your own store's figures through the same steps in WashBizHub's [Deal Analyzer](/deal-analyzer) before you write an offer — the best time to learn your ceiling is before escrow, not inside it.
+
+> The asking price is what the seller wants. The DSCR is what the bank allows. Your real budget is the smaller of the two.
+
+WashBizHub is a laundromat valuation and deal-analysis platform founded by Nicholas Kremers, a third-generation laundromat operator. Its underwriting desk uses the calculation below — the same one SBA credit committees use — on every acquisition it reviews.
+
+## Step 1: Start With Verified SDE, Not Asking Price
+
+Borrowing power starts with the store's **Seller's Discretionary Earnings (SDE)** as documented on filed tax returns — the number SBA lenders verify against IRS Form 4506-C transcripts. Pro-forma earnings, unreported cash, and year-two projections do not count. Say a store you are evaluating shows **$120,000 of tax-verified SDE**. That is the raw material for everything below.
+
+## Step 2: Divide by 1.25 to Get Maximum Debt Service
+
+The 1.25x standard means only part of that cash flow can go to loan payments — the lender keeps a 25% cushion for slow quarters, equipment failures, and utility spikes:
+
+**$120,000 SDE ÷ 1.25 = $96,000 maximum annual debt service** — about **$8,000 per month** across all loan payments the business carries.
+
+## Step 3: Convert Debt Service Into a Loan Amount
+
+Loan size depends on rate and term. On a standard business-only SBA 7(a) loan — **10-year term at an illustrative 10.25%** — every **$100,000 borrowed costs roughly $16,020 per year** in principal and interest. So:
+
+**$96,000 ÷ $16,020 × $100,000 ≈ $599,000 maximum loan.**
+
+Here is the same math at two store sizes, so you can see how the ceiling moves with SDE:
+
+| Worked Example (10-Yr SBA 7(a) at 10.25%) | Store A | Store B |
+| --- | --- | --- |
+| **Tax-verified annual SDE** | $80,000 | $120,000 |
+| **÷ 1.25 DSCR standard** | $64,000 max annual debt service | $96,000 max annual debt service |
+| **Maximum loan (at ~$16,020/yr per $100k)** | **≈ $399,000** | **≈ $599,000** |
+| **Purchase price supported at 15% down** | ≈ $470,000 | ≈ $705,000 |
+| **Purchase price supported at 10% down** | ≈ $443,000 | ≈ $665,000 |
+
+Read the table the way an underwriter does: the store's earnings set the loan, the loan plus your down payment sets the price you can pay. If the seller wants $800,000 for Store B, no SBA lender closes that gap — you renegotiate the price, bring a much larger down payment, add a full-standby seller note to cut bank debt service, or walk. Our breakdown of the [4 SBA 7(a) Deal Killers](/blog/4-sba-7a-deal-killers-laundromat-buyers-must-check-before-loi) covers what happens to buyers who sign first and learn this later.
+
+## What the Down Payment Actually Buys You
+
+Standard SBA 7(a) expectations for an existing, profitable laundromat run **10% to 15% down** (with 20%–25% more typical for a ground-up buildout). Note what the down payment does and does not do in the table: moving from 15% to 10% down raises the supported price only modestly, because the DSCR ceiling — not your cash — is the binding constraint. A bigger down payment mainly helps when the price exceeds what the loan supports and you are covering the difference in cash.
+
+Budget beyond the down payment, too. Plan on **$20,000–$35,000 in post-closing liquidity** for closing costs, the SBA guarantee fee, utility deposits, coin and card float, and the first repair you did not budget for. Lenders look for that cushion; a borrower who closes with empty accounts is a risk they price or decline.
+
+## The Other Three Caps on Your Loan
+
+DSCR is the first cap, not the only one:
+
+- **The lease rule.** For a business-only SBA loan, the store's lease — base term plus guaranteed, transferable renewal options — must equal or exceed the **10-year loan term**. A great store on a 6-year lease borrows $0 from the SBA until the landlord extends.
+- **Global cash flow.** The lender adds up every obligation you personally carry — other business loans, real estate debt, and a reasonable living draw — and tests the store's cash flow against the total. A second weak store or heavy personal debt shrinks what the new store can borrow, even when the store itself is strong.
+- **Credit and liquidity.** Most preferred SBA lenders look for a **680+ personal credit score**, clean recent history, and verifiable cash for the injection. Weakness in any one of these trims the approval or the amount.
+
+## Run Your Numbers Before a Lender Runs Them
+
+Every figure above is a template: swap in the SDE, rent, and lease term of the store you are actually chasing. The [Laundromat Valuation Calculator](/laundromat-valuation-calculator) builds the SDE and price side of the picture, and the [Deal Analyzer](/deal-analyzer) runs the borrowing side — maximum bankable loan, DSCR at any asking price, and the equity required to close — in a few minutes. Walk into a lender conversation already knowing your ceiling to the dollar, and you negotiate like an operator. Walk in guessing, and the credit committee sets your budget for you.`,
+    faqs: [
+      {
+        question: 'How much can I borrow to buy a laundromat with an SBA loan?',
+        answer:
+          'Work it from the store’s tax-verified SDE: divide by 1.25 to get maximum annual debt service, then convert at roughly $16,020 per year per $100,000 borrowed on a 10-year loan at 10.25%. A store with $120,000 of verified SDE supports about a $599,000 loan; a store with $80,000 supports about $399,000.',
+      },
+      {
+        question: 'What down payment do I need for an SBA laundromat loan?',
+        answer:
+          'Plan on 10% to 15% down for an existing profitable laundromat (20%–25% for a ground-up buildout), plus $20,000–$35,000 in post-closing liquidity for closing costs, the SBA guarantee fee, deposits, and working capital. On qualifying deals, a 5% cash injection plus a 5% full-standby seller note can meet the equity requirement.',
+      },
+      {
+        question: 'What DSCR do SBA lenders require for a laundromat?',
+        answer:
+          'Most SBA 7(a) lenders require at least 1.25x DSCR — verified annual cash flow equal to 1.25 times total annual debt service — calculated on IRS tax-transcript numbers. The SBA’s own floor is 1.15x, but 1.25x is the working standard most laundromat buyers should underwrite to.',
+      },
+      {
+        question: 'Why did my loan come in lower than the asking price?',
+        answer:
+          'Because the loan is capped by the store’s verified cash flow, not the seller’s price. If asking-price debt service pushes DSCR below 1.25x, the lender cuts the loan. Your options are a lower price, a larger down payment, a full-standby seller note reducing bank debt service, or a different store.',
+      },
+      {
+        question: 'What is global cash flow and how does it affect my loan?',
+        answer:
+          'Global cash flow is the lender’s combined test: the store’s cash flow measured against all of your obligations together — other business or real estate loans plus a reasonable personal living draw. Heavy outside debt shrinks the loan a strong store can support, because the same borrower has to service everything.',
+      },
+      {
+        question: 'Can a short lease stop me from borrowing at all?',
+        answer:
+          'Yes. For a business-only SBA 7(a) loan, the lease’s remaining base term plus guaranteed, transferable renewal options must equal or exceed the 10-year loan term. A store with six years of control left is not SBA-financeable until the landlord signs an extension — no matter how strong its cash flow is.',
+      },
+    ],
+  },
 ];
 
 export function mergePublishedBlogPosts(firestorePosts: BlogPostRecord[]): BlogPostRecord[] {
