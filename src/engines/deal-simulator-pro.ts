@@ -24,7 +24,7 @@ import {
   computeFleetGallonsPerLoad,
   gallonsToCcf,
 } from './utility-verifier';
-import { pctOfBase } from './bov-valuation-engine';
+import { pctOfBase } from './pct-of-base.ts';
 
 export const MAX_ASKING_PRICE = 3_500_000;
 export const MAX_ANNUAL_GROSS_REVENUE = 2_500_000;

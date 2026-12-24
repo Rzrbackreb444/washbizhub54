@@ -4,6 +4,7 @@
  */
 
 import { cleanbiLetterGrade } from '../../shared/utils/cleanbiComposite.ts';
+import { pctOfBase } from './pct-of-base.ts';
 import { getStateMarketCalibration } from '../../shared/data/usMarketCalibration.ts';
 
 export type FreeLetterGrade = 'A' | 'A-' | 'B+' | 'B' | 'B-' | 'C+' | 'C';
@@ -155,12 +156,7 @@ export function calculateDealSimulator(input: DealSimulatorInput): DealSimulator
     downPaymentDollars > 0
       ? Number(((yearOneNetCashFlow / downPaymentDollars) * 100).toFixed(1))
       : 0;
-  // Local pctOfBase-equivalent guard (this module is imported by the BOV
-  // engine, so it cannot import pctOfBase back): 0 on zero gross, cap 999.9.
-  const rentToRevenuePercent =
-    annualGross > 0
-      ? Number(Math.min((annualRent / annualGross) * 100, 999.9).toFixed(1))
-      : 0;
+  const rentToRevenuePercent = Number(pctOfBase(annualRent, annualGross).toFixed(1));
   const askingMultiple =
     estimatedAnnualSde > 0 ? Number((askingPrice / estimatedAnnualSde).toFixed(2)) : 0;
 

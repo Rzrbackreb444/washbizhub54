@@ -25,7 +25,7 @@ import {
   type RecastPaybackTestResult,
   type SbaSop501081ComplianceResult,
 } from './doctrine-underwriting.ts';
-import { pctOfBase } from './bov-valuation-engine';
+import { pctOfBase } from './pct-of-base.ts';
 
 export type RentGuardrailStatus =
   | 'owner_occupied'

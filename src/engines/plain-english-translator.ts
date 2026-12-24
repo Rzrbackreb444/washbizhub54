@@ -13,7 +13,7 @@
  */
 
 import { GRAND_STAGE_COMPLIANCE_NOTICE } from '../config/brand-constants';
-import { pctOfBase } from './bov-valuation-engine';
+import { pctOfBase } from './pct-of-base.ts';
 
 export type MetricSignalTone = 'strong' | 'caution' | 'risk';
 

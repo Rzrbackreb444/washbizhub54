@@ -9,7 +9,7 @@ import type {
   LiveDossierUnderwriting,
   WaterAuditVerdict,
 } from '../types/deal-dossier.ts';
-import { pctOfBase } from './bov-valuation-engine';
+import { pctOfBase } from './pct-of-base.ts';
 
 export const DEFAULT_LIVE_CALL_INPUTS: LiveCallBusinessInputs = {
   askingPrice: 425000,

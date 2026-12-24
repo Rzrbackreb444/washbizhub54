@@ -8,14 +8,14 @@
  * Engine AND detects 15+ classic broker traps & mathematical contradictions.
  */
 
-import {
-  pctOfBase,
-  type BovDealStructure,
-  type BovEquipmentAgeBand,
-  type BovLeaseTermBand,
-  type BovOwnerInvolvement,
-  type BovRevenueVerification,
-  type BovValuationInput,
+import { pctOfBase } from './pct-of-base.ts';
+import type {
+  BovDealStructure,
+  BovEquipmentAgeBand,
+  BovLeaseTermBand,
+  BovOwnerInvolvement,
+  BovRevenueVerification,
+  BovValuationInput,
 } from './bov-valuation-engine';
 
 export type ForensicFlagSeverity = 'critical' | 'warning' | 'info';
