@@ -426,7 +426,7 @@ export default function ContactSupportView({
                     id="contact-desk-name"
                     value={deskName}
                     onChange={(e) => setDeskName(e.target.value)}
-                    placeholder="Jordan Mercer"
+                    placeholder="Your full name"
                     className="w-full min-h-[42px] px-3 rounded-lg bg-[#0A1628] border border-[#1E3354] focus:border-[#C8A661] focus:outline-none text-sm text-white placeholder:text-slate-500"
                   />
                 </label>
@@ -465,7 +465,7 @@ export default function ContactSupportView({
                     id="contact-desk-address"
                     value={deskAddress}
                     onChange={(e) => setDeskAddress(e.target.value)}
-                    placeholder="2100 Ross Ave, Dallas, TX"
+                    placeholder="Street address, City, ST ZIP"
                     className="w-full min-h-[42px] px-3 rounded-lg bg-[#0A1628] border border-[#1E3354] focus:border-[#C8A661] focus:outline-none text-sm text-white placeholder:text-slate-500"
                   />
                 </label>

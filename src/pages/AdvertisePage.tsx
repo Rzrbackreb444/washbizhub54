@@ -1134,7 +1134,7 @@ export default function AdvertisePage({
                         required
                         value={contactName}
                         onChange={(e) => setContactName(e.target.value)}
-                        placeholder="e.g. Jordan Mercer"
+                        placeholder="Your full name"
                         className="w-full min-h-[42px] px-3 rounded-md bg-[#0A1628] border border-[#1E3354] focus:border-[#C8A661] focus:outline-none text-sm text-white placeholder:text-slate-500"
                       />
                     </label>

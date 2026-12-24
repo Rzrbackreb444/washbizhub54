@@ -2842,7 +2842,7 @@ export default function PublicHomepageView({
                     required
                     value={checkoutName}
                     onChange={(e) => setCheckoutName(e.target.value)}
-                    placeholder="Jordan Mercer"
+                    placeholder="Your full name"
                     className="w-full min-h-[40px] px-3 py-2 text-sm border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-[#2BB5B2]"
                   />
                 </div>
@@ -2878,7 +2878,7 @@ export default function PublicHomepageView({
                       type="text"
                       value={checkoutAddress}
                       onChange={(e) => setCheckoutAddress(e.target.value)}
-                      placeholder="2100 Ross Ave, Dallas, TX 75201"
+                      placeholder="Street address, City, ST ZIP"
                       className="w-full min-h-[40px] px-3 py-2 text-sm border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-[#2BB5B2]"
                     />
                   </div>
