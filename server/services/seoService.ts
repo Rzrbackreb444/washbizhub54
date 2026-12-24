@@ -91,7 +91,10 @@ export const STATIC_SITEMAP_ROUTES: readonly StaticSitemapRoute[] = [
   { path: '/laundromat-buildout-calculator', changefreq: 'weekly', priority: '0.95', lastmod: '2026-11-28' },
   { path: '/templates', changefreq: 'weekly', priority: '0.95', lastmod: '2026-12-01' },
   { path: '/superstore', changefreq: 'daily', priority: '0.92', lastmod: '2026-12-14' },
-  { path: '/buy-a-laundromat', changefreq: 'daily', priority: '0.95', lastmod: '2026-12-18' },
+  { path: '/doctrine', changefreq: 'weekly', priority: '0.92', lastmod: '2026-12-17' },
+  { path: '/equipment', changefreq: 'weekly', priority: '0.92', lastmod: '2026-12-17' },
+  { path: '/about', changefreq: 'monthly', priority: '0.85', lastmod: '2026-12-17' },
+  { path: '/marketplace', changefreq: 'daily', priority: '0.95', lastmod: '2026-12-01' },
   { path: '/buy', changefreq: 'weekly', priority: '0.95', lastmod: '2026-12-14' },
   { path: '/sell-your-laundromat', changefreq: 'weekly', priority: '0.9', lastmod: '2026-11-28' },
   { path: '/funding', changefreq: 'weekly', priority: '0.9', lastmod: '2026-12-14' },
@@ -195,7 +198,7 @@ export function sitemapSectionForPath(path: string): SitemapSectionId | null {
     return 'valuation';
   }
   if (p === '/sell-your-laundromat' || under('/insights') || under('/blog')) return 'selling';
-  if (['/buy', '/buy-a-laundromat', '/marketplace', '/due-diligence', '/deal-analyzer', '/funding', '/doctrine'].includes(p) || under('/markets')) {
+  if (['/buy', '/marketplace', '/due-diligence', '/deal-analyzer', '/funding', '/doctrine'].includes(p) || under('/markets')) {
     return 'buying';
   }
   if (
@@ -489,7 +492,7 @@ export function buildLlmsTxt(publishedPosts: readonly BlogPostRecord[]): string 
     `- [Laundromat Valuation Calculator & SBA 7(a) Deal Simulator](${CANONICAL_ORIGIN}/laundromat-valuation-calculator): Live Max SBA-Bankable Offer at 1.25x DSCR, 11-brand commercial equipment depreciation, Asset Floor valuation, and SBA SOP 50 10 8.1 guardrails.`,
     `- [Laundromat Mechanical & Buildout Sizing Suite](${CANONICAL_ORIGIN}/laundromat-buildout-calculator): Commercial 199,000 BTU tankless water heater sizing, dryer exhaust manifolds, make-up air free area, natural gas NPT piping, 200G concrete slab & Grade 5 anchor bolt specs, ADA clearances, and agitator replacement ROI.`,
     `- [Lender-Ready Laundromat Templates & PDF Workbooks](${CANONICAL_ORIGIN}/templates): Business Plan & Loan Proposal Master ($49), Startup Budget Calculator ($39), Equipment Planning Worksheet ($39), and Complete Operator Template Vault ($99 — Save $28).`,
-    `- [Buy a Laundromat (Off-Market Alerts & Buyer Intake)](${CANONICAL_ORIGIN}/buy-a-laundromat): Register state, budget, and financing criteria for off-market laundromat alerts, Mutual NDA deal rooms, and SBA 1.25x DSCR pre-underwriting.`,
+    `- [Buy a Laundromat (Off-Market Alerts & Buyer Intake)](${CANONICAL_ORIGIN}/buy): Register state, budget, and financing criteria for off-market laundromat alerts, Mutual NDA deal rooms, and SBA 1.25x DSCR pre-underwriting.`,
     `- [Sell Your Laundromat (Confidential BOV & 4-Step Exit)](${CANONICAL_ORIGIN}/sell-your-laundromat): Free confidential Broker Opinion of Value (BOV), line-item SDE/EBITDA recast with Nicholas Kremers, and Mutual NDA + proof-of-funds buyer screening across 84k/33k operator groups.`,
     `- [Commercial Funding & Equipment Hub](${CANONICAL_ORIGIN}/funding): SBA 7(a) acquisition lenders, working capital partners, multi-brand commercial equipment financing, and turnkey store upgrade capital.`,
     `- [Pricing & Underwriting Plans](${CANONICAL_ORIGIN}/pricing): $0 Free Grade, $49 Full CLEANBI™ Report, $129 Acquisition Memo, $249 Buyer Bundle, $149/mo Pro, and $399/mo Broker/Elite.`,
@@ -656,7 +659,7 @@ export function buildLlmsFullTxt(publishedPosts: readonly BlogPostRecord[]): str
     `- **Buyer Bundle ($249 one-time):** Acquisition Memo + SBA 7(a)/504 lender projection pack & CapEx schedule (${CANONICAL_ORIGIN}/pricing)`,
     `- **Pro Plan ($149/mo):** Unlimited CLEANBI™ grades, full Deal Simulator Pro up to $3.5M, full Mechanical & Buildout Sizing Suite, EBITDA mode, 25-yr RE SBA, 5 Acquisition Memos/mo (${CANONICAL_ORIGIN}/pricing)`,
     `- **Broker / Elite ($399/mo):** Unlimited Memos, white-label BOV PDFs, Broker Desk workflows (${CANONICAL_ORIGIN}/pricing)`,
-    `- **Buyer Acquisition Desk:** ${CANONICAL_ORIGIN}/buy-a-laundromat`,
+    `- **Buyer Acquisition Desk:** ${CANONICAL_ORIGIN}/buy`,
     `- **Seller Confidential Valuation Desk:** ${CANONICAL_ORIGIN}/sell-your-laundromat`,
     `- **Commercial Funding & Equipment Hub:** ${CANONICAL_ORIGIN}/funding`,
     `- **U.S. Metro Market Guides (${METRO_MARKET_GUIDES.length} Metros):** ${CANONICAL_ORIGIN}/markets`,
@@ -713,12 +716,12 @@ export const LEGACY_INDEXED_301_REDIRECTS: Readonly<Record<string, string>> = {
   '/buildout-calculator': '/laundromat-buildout-calculator',
   '/laundromat-mechanical-calculator': '/laundromat-buildout-calculator',
   '/laundromat-planner': '/laundromat-buildout-calculator',
-  '/buyers': '/buy-a-laundromat',
+  '/buyers': '/marketplace',
   '/buy-laundromat': '/buy',
-  '/listings': '/buy-a-laundromat',
+  '/listings': '/marketplace',
   '/laundromat-listings': '/marketplace',
   '/listings-hub': '/marketplace',
-  '/for-sale': '/buy-a-laundromat',
+  '/for-sale': '/marketplace',
   '/saved-listings': '/marketplace',
   '/deals': '/marketplace',
   '/sellers': '/sell-your-laundromat',
@@ -1096,7 +1099,7 @@ export function resolveLegacyRedirect(pathname: string): string | null {
     clean === '/atbdp_listing_types' ||
     clean.startsWith('/atbdp_listing_types/')
   ) {
-    return '/buy-a-laundromat';
+    return '/marketplace';
   }
   if (clean === '/sell-laundromat' || clean.startsWith('/sell-laundromat/')) {
     return '/sell-your-laundromat';

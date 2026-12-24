@@ -61,6 +61,7 @@ function post(baseUrl: string, body: unknown) {
 
 test('POST /api/broker/inquiry succeeds when the admin email is delivered, even if the seller receipt fails', async () => {
   const router = createBrokerInquiryRouter({
+    saveSellerInquiry: async ({ inquiryId }) => ({ ok: false, docId: inquiryId, error: 'stubbed persistence outage' }),
     sendAdminEmail: async () => emailLog('sent'),
     sendSellerReceiptEmail: async () => {
       throw new Error('receipt outage');
@@ -82,6 +83,7 @@ test('POST /api/broker/inquiry succeeds when the admin email is delivered, even 
 
 test('POST /api/broker/inquiry fails loud (502) when no channel reaches Nick', async () => {
   const router = createBrokerInquiryRouter({
+    saveSellerInquiry: async ({ inquiryId }) => ({ ok: false, docId: inquiryId, error: 'stubbed persistence outage' }),
     sendAdminEmail: async () => emailLog('failed'),
     sendSellerReceiptEmail: async () => emailLog('sent'),
     forwardToCrm: async () => ({
