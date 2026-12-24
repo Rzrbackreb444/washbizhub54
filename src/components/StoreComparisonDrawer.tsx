@@ -349,7 +349,9 @@ export default function StoreComparisonDrawer({
                         >
                           <div className="flex items-center justify-between gap-2">
                             <span className="text-sm font-extrabold">
-                              Grade {store.cleanbiGrade} ({store.cleanbiScore}/100)
+                              {store.cleanbiScore !== null && store.cleanbiGrade
+                                ? `Grade ${store.cleanbiGrade} (${store.cleanbiScore}/100)`
+                                : '—'}
                             </span>
                             {win && (
                               <span className="inline-flex items-center gap-0.5 text-[10px] font-sans font-bold uppercase tracking-wide text-emerald-700">
@@ -378,7 +380,11 @@ export default function StoreComparisonDrawer({
                           }`}
                         >
                           <div className="flex items-center justify-between gap-2">
-                            <span>{store.renterDensityPercent}%</span>
+                            <span>
+                              {store.renterDensityPercent !== null
+                                ? `${store.renterDensityPercent}%`
+                                : '—'}
+                            </span>
                             {win && (
                               <span className="inline-flex items-center gap-0.5 text-[10px] font-sans font-bold uppercase text-emerald-700">
                                 <Check className="w-3 h-3" aria-hidden="true" />
@@ -406,7 +412,11 @@ export default function StoreComparisonDrawer({
                           }`}
                         >
                           <div className="flex items-center justify-between gap-2">
-                            <span>{fmtUsd(store.medianHouseholdIncome)}</span>
+                            <span>
+                              {store.medianHouseholdIncome !== null
+                                ? fmtUsd(store.medianHouseholdIncome)
+                                : '—'}
+                            </span>
                             {win && (
                               <span className="inline-flex items-center gap-0.5 text-[10px] font-sans font-bold uppercase text-[#8A6928]">
                                 <Check className="w-3 h-3" aria-hidden="true" />
@@ -615,8 +625,14 @@ export default function StoreComparisonDrawer({
                               )}
                             </div>
                             <div className="text-[11px] text-slate-500">
-                              Low {fmtCompactUsd(store.valuationLow)} &middot; High{' '}
-                              {fmtCompactUsd(store.valuationHigh)}
+                              Low{' '}
+                              {store.valuationLow !== null
+                                ? fmtCompactUsd(store.valuationLow)
+                                : '—'}{' '}
+                              &middot; High{' '}
+                              {store.valuationHigh !== null
+                                ? fmtCompactUsd(store.valuationHigh)
+                                : '—'}
                             </div>
                           </div>
                         </td>

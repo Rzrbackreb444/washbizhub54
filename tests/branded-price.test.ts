@@ -69,6 +69,11 @@ const SURFACES: Record<string, number> = {
   'src/components/TemplatePreviewModal.tsx': 3, // buy-single + buy-vault CTA prices (only price renders there)
   'src/components/PdfPacketUnlockModal.tsx': 4, // $49 pack, $129 memo, $149/mo Pro options
   'src/components/ResourcesBlogView.tsx': 2, // workbook card price
+  // Funding cross-sell ONLY (round-2): the $49 / $99 / $39–$99 product prices in
+  // the templates cross-sell section carry the mark. FundingPage's DEAL figures
+  // (asking price, SBA support, retool CapEx, inquiry amounts) must never use
+  // BrandedPrice — guarded separately below.
+  'src/pages/FundingPage.tsx': 4, // import + 3 cross-sell product prices
 };
 
 describe('branded price — every product price surface uses the shared mark', () => {
@@ -89,11 +94,33 @@ describe('branded price — deal numbers are NOT product prices', () => {
   const DEAL_SURFACES = [
     'src/components/BovValuationCalculatorView.tsx',
     'src/components/DealAdvisorPanel.tsx',
-    'src/pages/FundingPage.tsx',
   ];
   for (const file of DEAL_SURFACES) {
     it(`${file} does not use BrandedPrice`, () => {
       assert.doesNotMatch(read(file), /BrandedPrice/);
     });
   }
+
+  it('FundingPage uses BrandedPrice ONLY inside the templates cross-sell section', () => {
+    const src = read('src/pages/FundingPage.tsx');
+    const crossSellStart = src.indexOf('funding-templates-cross-sell');
+    const crossSellEnd = src.indexOf('funding-faq-heading');
+    assert.ok(crossSellStart > 0 && crossSellEnd > crossSellStart, 'cross-sell section markers found');
+    const before = src.slice(0, crossSellStart);
+    const after = src.slice(crossSellEnd);
+    // The only BrandedPrice mention allowed before the cross-sell is the import.
+    assert.equal(
+      (before.match(/BrandedPrice/g) ?? []).length,
+      2,
+      'only the import line (named import + module path) may mention BrandedPrice before the cross-sell (deal strip stays unmarked)'
+    );
+    assert.doesNotMatch(after, /BrandedPrice/, 'no BrandedPrice after the cross-sell section');
+    const section = src.slice(crossSellStart, crossSellEnd);
+    assert.ok(
+      (section.match(/<BrandedPrice>/g) ?? []).length >= 3,
+      'cross-sell product prices ($49, $99, $39–$99) render through BrandedPrice'
+    );
+    // The deal-context strip testids must not sit inside a BrandedPrice render.
+    assert.doesNotMatch(src, /BrandedPrice>\s*\{?fmtUsd\(active/);
+  });
 });

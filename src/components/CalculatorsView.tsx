@@ -474,16 +474,20 @@ export default function CalculatorsView({
       `Deal Scenario #${comparedStores.length + 1}`;
     const rentToRev = pctOfBase(effectiveMonthlyRent, proInput.monthlyGrossRevenue);
 
-    const valuationMid = Math.max(0, Math.round(pricing.recommendedAskingPrice || proInput.askingPrice));
-    const valuationLow = Math.max(
-      0,
-      Math.round(
-        pricing.targetNegotiationPrice > 0
-          ? Math.min(pricing.targetNegotiationPrice, valuationMid)
-          : valuationMid * 0.9
-      )
-    );
-    const valuationHigh = Math.max(valuationMid, Math.round(valuationMid * 1.1));
+    // NO INVENTED FIGURES: the pinned low/high come ONLY from a bound canonical
+    // BOV result (asIsLow / asIsHigh). The old mid*0.9 / mid*1.1 spread fabricated
+    // a band; with no canonical result bound, low/high stay null and render "—".
+    const canonicalPin =
+      canonicalBovResult?.valuationReady &&
+      canonicalBovResult.asIsLow > 0 &&
+      canonicalBovResult.asIsHigh > 0
+        ? canonicalBovResult
+        : null;
+    const valuationMid = canonicalPin
+      ? Math.max(0, Math.round(canonicalPin.asIsTarget))
+      : Math.max(0, Math.round(pricing.recommendedAskingPrice || proInput.askingPrice));
+    const valuationLow = canonicalPin ? Math.round(canonicalPin.asIsLow) : null;
+    const valuationHigh = canonicalPin ? Math.round(canonicalPin.asIsHigh) : null;
 
     recordComparedStore({
       address: label,
@@ -492,12 +496,12 @@ export default function CalculatorsView({
         : null,
       isPrimarySubject: comparedStores.length === 0,
       coordinates: syncedLocation?.coordinates ?? null,
-      cleanbiScore: syncedLocation?.score ?? 78,
-      cleanbiGrade: syncedLocation?.grade ?? 'B',
+      cleanbiScore: syncedLocation?.score ?? null,
+      cleanbiGrade: syncedLocation?.grade ?? null,
       renterDensityPercent:
-        censusDemographics?.renterOccupiedPct ?? syncedLocation?.renterDensityPercent ?? 52,
+        censusDemographics?.renterOccupiedPct ?? syncedLocation?.renterDensityPercent ?? null,
       medianHouseholdIncome:
-        censusDemographics?.medianHouseholdIncome ?? syncedLocation?.medianHouseholdIncome ?? 58_000,
+        censusDemographics?.medianHouseholdIncome ?? syncedLocation?.medianHouseholdIncome ?? null,
       competitorsWithin1_5Miles:
         typeof syncedLocation?.competitorsWithin1_5Miles === 'number'
           ? syncedLocation.competitorsWithin1_5Miles
@@ -2541,7 +2545,7 @@ export default function CalculatorsView({
               cleanbiScore={syncedLocation?.score ?? null}
               askingPrice={proInput.askingPrice}
               estimatedRetoolCapex={
-                pricing.equipmentValuation.fiveYearRetoolCapexLiability || 150_000
+                pricing.equipmentValuation.fiveYearRetoolCapexLiability || null
               }
               userEmail={userEmail}
               onNavigate={navigateToPath}

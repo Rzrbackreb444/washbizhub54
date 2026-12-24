@@ -98,6 +98,12 @@ export const INTENT_ROUTER_ITEMS: readonly IntentRouterItem[] = [
 
 export interface ProvenCaseStudy {
   id: string;
+  /**
+   * Provenance: these are ILLUSTRATIVE examples built from anonymized deal
+   * patterns — they are not verified closed deals and carry no source record.
+   * The homepage must label the section and every card as EXAMPLE.
+   */
+  basis: 'illustrative_example';
   verdictBadge: string;
   tone: 'danger' | 'amber' | 'emerald';
   marketTitle: string;
@@ -121,6 +127,7 @@ export interface ProvenCaseStudy {
 export const PROVEN_CASE_STUDIES: readonly ProvenCaseStudy[] = [
   {
     id: 'houston-metro-pass',
+    basis: 'illustrative_example',
     verdictBadge: 'Walk away',
     tone: 'danger',
     marketTitle: 'Houston Metro Store',
@@ -143,6 +150,7 @@ export const PROVEN_CASE_STUDIES: readonly ProvenCaseStudy[] = [
   },
   {
     id: 'phoenix-suburb-retool',
+    basis: 'illustrative_example',
     verdictBadge: 'Retool for equity',
     tone: 'amber',
     marketTitle: 'Phoenix Suburb Store',
@@ -165,6 +173,7 @@ export const PROVEN_CASE_STUDIES: readonly ProvenCaseStudy[] = [
   },
   {
     id: 'dfw-sba-winner',
+    basis: 'illustrative_example',
     verdictBadge: 'Bank-ready',
     tone: 'emerald',
     marketTitle: 'Dallas-Fort Worth Store',

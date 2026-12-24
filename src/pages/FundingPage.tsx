@@ -17,6 +17,7 @@ import {
   X,
 } from 'lucide-react';
 import Header from '../components/Header';
+import { BrandedPrice } from '../components/BrandedPrice';
 import GlobalPublicFooter from '../components/GlobalPublicFooter';
 import DirectAnswerBox from '../components/DirectAnswerBox';
 import FacilityEngineeringSuite from '../components/FacilityEngineeringSuite';
@@ -314,22 +315,27 @@ export default function FundingPage({
     setSubmitError(null);
     setSubmittedRecord(null);
 
-    const prefillAmount =
+    // NO INVENTED FIGURES: the target amount is pre-filled ONLY from a real
+    // figure — an explicit override, the active deal's computed retool CapEx,
+    // its canonical SBA support, or 85% of its real asking price. When no such
+    // figure exists the field starts EMPTY; typical amounts live only in the
+    // input's placeholder/helper text (suggestedTargetAmount), never as a value.
+    const realPrefillAmount =
       overrideAmount && overrideAmount >= 5_000
         ? Math.round(overrideAmount)
         : defaultPurpose === 'Retool' || defaultPurpose === 'Equipment'
           ? activeRetoolCapex >= 5_000
             ? activeRetoolCapex
-            : 150_000
+            : null
           : defaultPurpose === 'Working Capital'
-            ? 75_000
+            ? null
             : activeMaxSbaLoan >= 5_000
               ? activeMaxSbaLoan
               : activeAskingPrice >= 5_000
                 ? Math.round(activeAskingPrice * 0.85)
-                : 350_000;
+                : null;
 
-    setTargetAmount(String(prefillAmount));
+    setTargetAmount(realPrefillAmount ? String(realPrefillAmount) : '');
     if (overrideNotes !== undefined) {
       setNotes(overrideNotes);
     }
@@ -548,6 +554,7 @@ export default function FundingPage({
               </div>
 
               <div className="grid grid-cols-3 gap-2 sm:gap-5 shrink-0">
+                {activeAskingPrice > 0 && (
                 <div className="min-w-0">
                   <div className="text-[10px] font-mono uppercase tracking-wider text-slate-400">
                     Asking Price
@@ -559,6 +566,8 @@ export default function FundingPage({
                     {fmtUsd(activeAskingPrice)}
                   </div>
                 </div>
+                )}
+                {activeMaxSbaLoan > 0 && (
                 <div className="min-w-0">
                   <div className="text-[10px] font-mono uppercase tracking-wider text-slate-400">
                     SBA 1.25x Support
@@ -570,6 +579,8 @@ export default function FundingPage({
                     {fmtUsd(activeMaxSbaLoan)}
                   </div>
                 </div>
+                )}
+                {activeRetoolCapex > 0 && (
                 <div className="min-w-0">
                   <div className="text-[10px] font-mono uppercase tracking-wider text-slate-400">
                     Est. Retool CapEx
@@ -578,6 +589,7 @@ export default function FundingPage({
                     {fmtUsd(activeRetoolCapex)}
                   </div>
                 </div>
+                )}
               </div>
 
               <button
@@ -587,7 +599,7 @@ export default function FundingPage({
                 className="min-h-[40px] px-3.5 py-2 rounded-lg border border-slate-700 hover:border-[#C8A661] bg-[#0F172A] hover:bg-[#16233B] text-xs font-bold text-white inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
               >
                 <ArrowLeft className="w-3.5 h-3.5 text-[#C8A661]" aria-hidden="true" />
-                <span>Deal Analyzer</span>
+                <span>Valuation Calculator</span>
               </button>
             </div>
           </section>
@@ -735,7 +747,7 @@ export default function FundingPage({
               Need an SBA 7(a) Business Plan, Startup Budget, or Equipment Floor Plan?
             </h2>
             <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-              Lenders approve clean packages faster. Download the fillable <strong className="text-white">Business Plan &amp; Loan Proposal Master ($49)</strong> or get all 3 operator workbooks (53 pages) inside the <strong className="text-[#E5C989]">Complete Operator Template Vault ($99 — Save $28)</strong>.
+              Lenders approve clean packages faster. Download the fillable <strong className="text-white">Business Plan &amp; Loan Proposal Master (<BrandedPrice>$49</BrandedPrice>)</strong> or get all 3 operator workbooks (53 pages) inside the <strong className="text-[#E5C989]">Complete Operator Template Vault (<BrandedPrice>$99</BrandedPrice> — Save $28)</strong>.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-3 shrink-0">
@@ -745,7 +757,7 @@ export default function FundingPage({
               onClick={() => onNavigate('/templates')}
               className="min-h-[44px] px-5 py-2.5 rounded-lg bg-[#C8A661] hover:bg-[#d8b873] text-[#0A1628] text-xs sm:text-sm font-extrabold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
             >
-              <span>Explore SBA Templates ($39–$99)</span>
+              <span>Explore SBA Templates (<BrandedPrice>$39–$99</BrandedPrice>)</span>
               <ArrowUpRight className="w-4 h-4 shrink-0" aria-hidden="true" />
             </button>
           </div>
@@ -861,9 +873,11 @@ export default function FundingPage({
                       <span className="truncate">
                         Deal Context: <strong className="text-white">{activePropertyLabel}</strong>
                       </span>
-                      <span className="font-mono text-[#E5C989] shrink-0">
-                        SBA Max {fmtUsd(activeMaxSbaLoan)}
-                      </span>
+                      {activeMaxSbaLoan > 0 && (
+                        <span className="font-mono text-[#E5C989] shrink-0">
+                          SBA Max {fmtUsd(activeMaxSbaLoan)}
+                        </span>
+                      )}
                     </div>
                   )}
 
