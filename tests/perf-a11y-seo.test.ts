@@ -116,7 +116,12 @@ test('LCP hero images are prioritized and sized; footer targets are 44px', () =>
     'src/components/ResourcesBlogView.tsx',
     'src/components/GrandStageExitsAdvisoryView.tsx',
   ]) {
-    assert.match(read(file), /fetchPriority="high"/, `${file} missing fetchPriority`);
+    // Either the React prop or the lowercase attribute spread (9bfdd9d).
+    assert.match(
+      read(file),
+      /fetchPriority="high"|fetchpriority: 'high'/,
+      `${file} missing fetchPriority`
+    );
   }
   const footer = read('src/components/GlobalPublicFooter.tsx');
   assert.doesNotMatch(footer, /min-h-\[36px\]/);
