@@ -331,6 +331,8 @@ export default function BovValuationCalculatorView({
   );
   const [examplesOpen, setExamplesOpen] = useState(false);
   const examplesMenuRef = useRef<HTMLDivElement | null>(null);
+  const [moreActionsOpen, setMoreActionsOpen] = useState(false);
+  const moreActionsMenuRef = useRef<HTMLDivElement | null>(null);
   const [telemetryOpen, setTelemetryOpen] = useState(false);
   const [advancedLeversOpen, setAdvancedLeversOpen] = useState(false);
   const [activeAnalysisTab, setActiveAnalysisTab] = useState<
@@ -365,6 +367,27 @@ export default function BovValuationCalculatorView({
       document.removeEventListener('keydown', onKeyDown);
     };
   }, [examplesOpen]);
+
+  useEffect(() => {
+    if (!moreActionsOpen) return;
+    function onPointerDown(event: MouseEvent) {
+      if (
+        moreActionsMenuRef.current &&
+        !moreActionsMenuRef.current.contains(event.target as Node)
+      ) {
+        setMoreActionsOpen(false);
+      }
+    }
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') setMoreActionsOpen(false);
+    }
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [moreActionsOpen]);
 
   function openDeepDueDiligence(tab?: 'consultant' | 'brief' | 'charts' | 'math') {
     setWorkspaceMode('deep');
@@ -3937,47 +3960,83 @@ export default function BovValuationCalculatorView({
                   </button>
                 </div>
 
-                <div
-                  role="group"
-                  aria-label="More ways to use this valuation"
-                  className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm"
-                >
+                {/* Monetization clarity: the results surface keeps ONE primary
+                    CTA (Review it with Nick) plus the dominant primary export
+                    (PDF packet) visible. Every other action lives in this
+                    More-actions menu — same handlers, same testids. */}
+                <div className="relative" ref={moreActionsMenuRef}>
                   <button
                     type="button"
+                    data-testid="bov-more-actions-btn"
+                    aria-expanded={moreActionsOpen}
+                    aria-haspopup="menu"
+                    onClick={() => setMoreActionsOpen((prev) => !prev)}
+                    className="min-h-[40px] px-3.5 py-2 rounded-lg border border-slate-300 bg-white hover:border-[#0A1628] text-sm font-semibold text-[#0A1628] inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                  >
+                    <span>More actions</span>
+                    <ChevronDown
+                      className={`w-4 h-4 text-slate-500 transition-transform ${
+                        moreActionsOpen ? 'rotate-180' : ''
+                      }`}
+                      aria-hidden="true"
+                    />
+                  </button>
+
+                  {moreActionsOpen && (
+                    <div
+                      role="menu"
+                      aria-label="More ways to use this valuation"
+                      className="absolute left-0 mt-2 w-80 max-w-[calc(100vw-2rem)] rounded-xl border border-slate-200 bg-white shadow-xl p-1.5 z-50 space-y-0.5"
+                    >
+                  <button
+                    type="button"
+                    role="menuitem"
                     data-testid="bov-export-xlsx-btn"
                     disabled={exportBlocked}
-                    onClick={handleDownloadExcel}
-                    className="inline-flex items-center gap-1.5 font-medium text-slate-600 hover:text-[#0A1628] cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                    onClick={() => {
+                      setMoreActionsOpen(false);
+                      handleDownloadExcel();
+                    }}
+                    className="w-full text-left px-2.5 py-2 rounded-lg hover:bg-slate-50 inline-flex items-center gap-2 text-sm font-medium text-[#0A1628] cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                   >
                     <FileSpreadsheet className="w-4 h-4 text-slate-400" aria-hidden="true" />
                     <span>Excel</span>
                   </button>
                   <button
                     type="button"
+                    role="menuitem"
                     data-testid="bov-export-csv-btn"
                     disabled={exportBlocked}
-                    onClick={handleDownloadCsv}
-                    className="inline-flex items-center gap-1.5 font-medium text-slate-600 hover:text-[#0A1628] cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                    onClick={() => {
+                      setMoreActionsOpen(false);
+                      handleDownloadCsv();
+                    }}
+                    className="w-full text-left px-2.5 py-2 rounded-lg hover:bg-slate-50 inline-flex items-center gap-2 text-sm font-medium text-[#0A1628] cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                   >
                     <Table2 className="w-4 h-4 text-slate-400" aria-hidden="true" />
                     <span>CSV</span>
                   </button>
                   <button
                     type="button"
+                    role="menuitem"
                     data-testid="bov-send-any-recipient-cta"
                     disabled={exportBlocked}
-                    onClick={() => setSendBovModalOpen(true)}
-                    className="inline-flex items-center gap-1.5 font-medium text-slate-600 hover:text-[#0A1628] cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                    onClick={() => {
+                      setMoreActionsOpen(false);
+                      setSendBovModalOpen(true);
+                    }}
+                    className="w-full text-left px-2.5 py-2 rounded-lg hover:bg-slate-50 inline-flex items-center gap-2 text-sm font-medium text-[#0A1628] cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                   >
                     <Mail className="w-4 h-4 text-slate-400" aria-hidden="true" />
                     <span>Email it</span>
                   </button>
                   <button
                     type="button"
+                    role="menuitem"
                     data-testid="bov-copy-shareable-link-btn"
                     disabled={sharingLink || exportBlocked}
                     onClick={handleCopyShareableBovLink}
-                    className="inline-flex items-center gap-1.5 font-medium text-slate-600 hover:text-[#0A1628] cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                    className="w-full text-left px-2.5 py-2 rounded-lg hover:bg-slate-50 inline-flex items-center gap-2 text-sm font-medium text-[#0A1628] cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                   >
                     {sharingLink ? (
                       <>
@@ -3998,10 +4057,11 @@ export default function BovValuationCalculatorView({
                   </button>
                   <button
                     type="button"
+                    role="menuitem"
                     data-testid="bov-copy-crm-summary-btn"
                     disabled={exportBlocked}
                     onClick={handleCopyCrmSummary}
-                    className="inline-flex items-center gap-1.5 font-medium text-slate-600 hover:text-[#0A1628] cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                    className="w-full text-left px-2.5 py-2 rounded-lg hover:bg-slate-50 inline-flex items-center gap-2 text-sm font-medium text-[#0A1628] cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                   >
                     {copiedCrmSummary ? (
                       <>
@@ -4017,13 +4077,32 @@ export default function BovValuationCalculatorView({
                   </button>
                   <button
                     type="button"
+                    role="menuitem"
                     data-testid="bov-load-deal-simulator"
-                    onClick={handleLoadIntoDealSimulator}
-                    className="inline-flex items-center gap-1.5 font-medium text-slate-600 hover:text-[#0A1628] cursor-pointer"
+                    onClick={() => {
+                      setMoreActionsOpen(false);
+                      handleLoadIntoDealSimulator();
+                    }}
+                    className="w-full text-left px-2.5 py-2 rounded-lg hover:bg-slate-50 inline-flex items-center gap-2 text-sm font-medium text-[#0A1628] cursor-pointer"
                   >
                     <ArrowRight className="w-4 h-4 text-slate-400" aria-hidden="true" />
                     <span>Open in Deal Simulator</span>
                   </button>
+                  <a
+                    role="menuitem"
+                    href={crmIntakeUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    data-testid="bov-gse-crm-intake-cta"
+                    className="w-full text-left px-2.5 py-2 rounded-lg hover:bg-slate-50 flex items-center gap-2 text-sm font-medium text-[#0A1628]"
+                  >
+                    <span>
+                      Ready to list? <span className="font-semibold underline decoration-[#C8A661] underline-offset-4">Start the Grand Stage Exits seller intake</span>
+                    </span>
+                    <ExternalLink className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  </a>
+                    </div>
+                  )}
                 </div>
 
                 {/* Live Shareable Link Preview / Error Notice */}
@@ -4064,30 +4143,18 @@ export default function BovValuationCalculatorView({
                   </div>
                 )}
 
-                {/* Listing intake + export confirmation */}
-                <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-slate-600 pt-1">
-                  <a
-                    href={crmIntakeUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    data-testid="bov-gse-crm-intake-cta"
-                    className="inline-flex items-center gap-1.5 hover:text-[#0A1628]"
-                  >
-                    <span>
-                      Ready to list? <span className="font-semibold text-[#0A1628] underline decoration-[#C8A661] underline-offset-4">Start the Grand Stage Exits seller intake</span>
-                    </span>
-                    <ExternalLink className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                  </a>
-
-                  {(lastExportMessage || pdfDownloadedName) && (
+                {/* Export confirmation (the GSE seller-intake link moved into
+                    the More-actions menu above — same href, same testid). */}
+                {(lastExportMessage || pdfDownloadedName) && (
+                  <div className="flex flex-wrap items-center gap-2 text-sm text-slate-600 pt-1">
                     <span className="inline-flex items-center gap-1 font-semibold text-emerald-700">
                       <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                       <span className="truncate max-w-xs">
                         {lastExportMessage || `Downloaded ${pdfDownloadedName}`}
                       </span>
                     </span>
-                  )}
-                </div>
+                  </div>
+                )}
 
                 {/* Exportable Audit Trail (Inputs, Sources, Timestamp, Tool Version & Arithmetic Self-Check) */}
                 <div className="pt-3 border-t border-slate-200/80">

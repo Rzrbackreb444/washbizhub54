@@ -900,7 +900,7 @@ export default function FundingPage({
                         required
                         value={name}
                         onChange={(e) => setName(e.target.value)}
-                        placeholder="Jordan Mercer"
+                        placeholder="Your full name"
                         className="w-full h-10 px-3 rounded-lg bg-[#0F172A] border border-slate-700 focus:border-[#C8A661] focus:outline-none text-sm text-white placeholder:text-slate-500"
                       />
                     </label>
