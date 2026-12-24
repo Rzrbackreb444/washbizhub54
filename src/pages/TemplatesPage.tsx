@@ -388,8 +388,14 @@ export default function TemplatesPage({
           </section>
         )}
 
-        {/* Storefront Hero: Complete Operator Template Vault */}
-        <section className="rounded-2xl bg-gradient-to-br from-[#0A1628] via-[#0F172A] to-[#0A1628] border border-slate-800 p-6 sm:p-8 lg:p-10 shadow-2xl">
+        {/* Storefront Hero: Complete Operator Template Vault.
+            Monetization clarity: this hero offer card is the ONE purchase
+            section for the Vault and Pro on this page — the value ladder
+            below anchors back here instead of repeating the CTAs. */}
+        <section
+          id="templates-offers"
+          className="rounded-2xl bg-gradient-to-br from-[#0A1628] via-[#0F172A] to-[#0A1628] border border-slate-800 p-6 sm:p-8 lg:p-10 shadow-2xl"
+        >
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
             <div className="lg:col-span-7 space-y-5">
               <div className="inline-flex items-center gap-2 text-xs font-mono uppercase tracking-wider text-[#C8A661] font-bold">
@@ -684,13 +690,12 @@ export default function TemplatesPage({
                   Buy only the exact workbook you need right now—SBA Business Plan (<BrandedPrice>$49</BrandedPrice>), Startup Budget (<BrandedPrice>$39</BrandedPrice>), or Equipment Planner (<BrandedPrice>$39</BrandedPrice>).
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => setCheckoutTierId('template_business_plan')}
-                className="min-h-[40px] px-4 py-2 rounded-lg border border-slate-700 hover:border-[#C8A661] text-xs font-bold text-white transition-colors"
+              <a
+                href="#templates-offers"
+                className="min-h-[40px] px-4 py-2 rounded-lg border border-slate-700 hover:border-[#C8A661] text-xs font-bold text-white transition-colors inline-flex items-center justify-center"
               >
-                Start with Business Plan — <BrandedPrice>$49</BrandedPrice>
-              </button>
+                See workbook options above — <BrandedPrice>$49</BrandedPrice>
+              </a>
             </div>
 
             <div className="rounded-xl bg-[#0A1628] border-2 border-[#C8A661] p-5 flex flex-col justify-between gap-4 shadow-lg">
@@ -706,13 +711,12 @@ export default function TemplatesPage({
                   All 3 workbooks (53 pages · 37 sections) delivered immediately with emailed backup links and lifetime edition updates.
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => setCheckoutTierId('template_operator_vault')}
-                className="min-h-[40px] px-4 py-2 rounded-lg bg-[#C8A661] hover:bg-[#d8b873] text-[#0A1628] text-xs font-extrabold transition-colors"
+              <a
+                href="#templates-offers"
+                className="min-h-[40px] px-4 py-2 rounded-lg bg-[#C8A661] hover:bg-[#d8b873] text-[#0A1628] text-xs font-extrabold transition-colors inline-flex items-center justify-center"
               >
-                Get Complete Vault — <BrandedPrice>$99</BrandedPrice>
-              </button>
+                Get the Vault in the offer above — <BrandedPrice>$99</BrandedPrice>
+              </a>
             </div>
 
             <div className="rounded-xl bg-[#0F172A] border border-[#2BB5B2]/45 p-5 flex flex-col justify-between gap-4">
@@ -731,13 +735,16 @@ export default function TemplatesPage({
                 </p>
               </div>
               <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => setCheckoutTierId('pro_monthly')}
-                  className="min-h-[40px] px-3 py-2 rounded-lg bg-[#2BB5B2] hover:bg-[#239a97] text-[#0A1628] text-xs font-extrabold transition-colors"
+                {/* Pro is purchasable from the hero offer card — anchor back to
+                    it instead of a second checkout CTA. The Buyer Bundle keeps
+                    its CTA here: this ladder card is its ONLY purchase path on
+                    this page, so it is never removed. */}
+                <a
+                  href="#templates-offers"
+                  className="min-h-[40px] px-3 py-2 rounded-lg bg-[#2BB5B2] hover:bg-[#239a97] text-[#0A1628] text-xs font-extrabold transition-colors inline-flex items-center justify-center"
                 >
                   Pro <BrandedPrice>$149/mo</BrandedPrice>
-                </button>
+                </a>
                 <button
                   type="button"
                   onClick={() => setCheckoutTierId('buyer_bundle')}

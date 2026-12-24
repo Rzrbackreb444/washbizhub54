@@ -107,4 +107,33 @@ describe('transaction feedback — neutral checkout placeholders (no fake people
     );
     assert.match(read('src/components/ProPaywallModal.tsx'), /placeholder="Your full name"/);
   });
+
+  // Monetization-clarity PR: the same neutral-placeholder cleanup extended to
+  // the remaining form surfaces that still carried the fake person/address.
+  const EXTRA_FILES = [
+    'src/components/PublicHomepageView.tsx',
+    'src/components/ContextualDealActionBar.tsx',
+    'src/pages/AdvertisePage.tsx',
+    'src/pages/FundingPage.tsx',
+    'src/components/ContactSupportView.tsx',
+  ];
+  for (const file of EXTRA_FILES) {
+    it(`${file} uses neutral placeholders`, () => {
+      const src = read(file);
+      assert.doesNotMatch(src, /placeholder="[^"]*Jordan/);
+      assert.doesNotMatch(src, /placeholder="[^"]*Ross Ave/);
+      assert.match(src, /placeholder="Your full name"/);
+    });
+  }
+
+  it('address fields in the extended surfaces use the neutral pattern', () => {
+    assert.match(
+      read('src/components/PublicHomepageView.tsx'),
+      /placeholder="Street address, City, ST ZIP"/
+    );
+    assert.match(
+      read('src/components/ContactSupportView.tsx'),
+      /placeholder="Street address, City, ST ZIP"/
+    );
+  });
 });

@@ -92,9 +92,15 @@ export default function PdfPacketUnlockModal({
             </ul>
           </div>
 
-          {/* 3 Clear Unlock Options */}
+          {/* 3 Clear Unlock Options.
+              Monetization clarity: exactly ONE visually primary action. The
+              context here is a single property's packet, so the Acquisition
+              Memo — the only option scoped to THIS deal — is the recommended
+              primary. The credit pack (future runs) and Pro (subscription)
+              stay available as secondary options; all three keep their
+              existing handoff into their own checkout modal. */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
-            {/* Option 1: Credit Pack $49 */}
+            {/* Option 1: Credit Pack $49 (secondary) */}
             <div className="rounded-lg bg-[#0F172A] border border-slate-700 p-4 flex flex-col justify-between gap-4">
               <div className="space-y-1.5">
                 <div className="inline-flex items-center gap-1 text-[11px] font-mono font-bold text-[#2BB5B2] uppercase">
@@ -116,19 +122,22 @@ export default function PdfPacketUnlockModal({
                   onClose();
                   onChooseCreditPack();
                 }}
-                className="w-full min-h-[42px] px-3 py-2 rounded-md bg-white/10 hover:bg-white/20 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors"
+                className="w-full min-h-[42px] px-3 py-2 rounded-md border border-slate-600 bg-transparent hover:bg-white/10 text-slate-200 text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors"
               >
                 <span>Buy 5-Grade Pack</span>
                 <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
               </button>
             </div>
 
-            {/* Option 2: Acquisition Memo $129 */}
-            <div className="rounded-lg bg-[#0F172A] border border-slate-700 p-4 flex flex-col justify-between gap-4">
+            {/* Option 2: Acquisition Memo $129 (RECOMMENDED primary — scoped to this deal) */}
+            <div
+              data-testid="pdf-unlock-recommended-option"
+              className="rounded-lg bg-[#132542] border-2 border-[#C8A661] p-4 flex flex-col justify-between gap-4"
+            >
               <div className="space-y-1.5">
                 <div className="inline-flex items-center gap-1 text-[11px] font-mono font-bold text-[#C8A661] uppercase">
                   <FileText className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Single Deal</span>
+                  <span>Single Deal · Recommended for this deal</span>
                 </div>
                 <div className="text-base font-extrabold text-white">Acquisition Memo</div>
                 <div className="text-2xl font-extrabold font-mono text-[#E5C989] tabular-nums">
@@ -145,19 +154,20 @@ export default function PdfPacketUnlockModal({
                   onClose();
                   onChooseAcquisitionMemo();
                 }}
-                className="w-full min-h-[42px] px-3 py-2 rounded-md bg-[#2BB5B2] hover:bg-[#239c99] text-[#0A1628] text-xs font-extrabold inline-flex items-center justify-center gap-1.5 transition-colors"
+                className="w-full min-h-[42px] px-3 py-2 rounded-md bg-[#C8A661] hover:bg-[#d8b873] text-[#0A1628] text-xs font-extrabold inline-flex items-center justify-center gap-1.5 transition-colors"
               >
                 <span>Order Memo ($129)</span>
                 <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
               </button>
             </div>
 
-            {/* Option 3: Pro $149/mo */}
-            <div className="rounded-lg bg-[#132542] border border-[#C8A661] p-4 flex flex-col justify-between gap-4">
+            {/* Option 3: Pro $149/mo (secondary — a subscription is a bigger
+                commitment than this one packet unlock) */}
+            <div className="rounded-lg bg-[#0F172A] border border-slate-700 p-4 flex flex-col justify-between gap-4">
               <div className="space-y-1.5">
                 <div className="inline-flex items-center gap-1 text-[11px] font-mono font-bold text-[#E5C989] uppercase">
                   <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Most Popular</span>
+                  <span>Subscription</span>
                 </div>
                 <div className="text-base font-extrabold text-white">WashBizHub Pro</div>
                 <div className="text-2xl font-extrabold font-mono text-[#E5C989] tabular-nums">
@@ -176,7 +186,7 @@ export default function PdfPacketUnlockModal({
                   onClose();
                   onChooseProPlan();
                 }}
-                className="w-full min-h-[42px] px-3 py-2 rounded-md bg-[#C8A661] hover:bg-[#d8b873] text-[#0A1628] text-xs font-extrabold inline-flex items-center justify-center gap-1.5 transition-colors"
+                className="w-full min-h-[42px] px-3 py-2 rounded-md border border-slate-600 bg-transparent hover:bg-white/10 text-slate-200 text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors"
               >
                 <span>Unlock Pro ($149/mo)</span>
                 <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
