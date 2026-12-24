@@ -1803,10 +1803,13 @@ export async function verifyAndProcessStripeWebhook(
     // only SKU signal (Payment Links carry no WashBizHub tier metadata). These
     // must NEVER fall into the amount-based credit-pack resolver (a $49 Excel
     // workbook would otherwise grant 5 CLEANBI™ credits) or the default-tier
-    // fulfillment below. There is no server-side Excel delivery/recovery yet —
-    // the .xlsx files are not in the repo and Payment Link after-payment
-    // redirects are Stripe-dashboard configuration — so the purchase is
-    // acknowledged and skipped explicitly instead of mis-fulfilled.
+    // fulfillment below. Delivery is handled at return/recovery time by
+    // server/routes/excelVault.ts (the .xlsx files live in private/workbooks/;
+    // the buyer verifies their session on /templates or recovers signed links
+    // by checkout email), so the webhook still grants nothing here — the
+    // purchase is acknowledged and skipped explicitly instead of
+    // mis-fulfilled. (The skippedReason string is kept for continuity with
+    // existing logs/tests even though server-side delivery now exists.)
     const excelPurchase = resolveExcelVaultPurchaseFromPaymentLinkId(
       typeof session.payment_link === 'string' ? session.payment_link : null
     );

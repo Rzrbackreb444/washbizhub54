@@ -5,7 +5,19 @@
  *
  * Display codes use the XLS- prefix on purpose: the PDF operator workbooks
  * on /templates already own WBH-01 / WBH-02 / WBH-03, and no Excel product
- * may ever reuse a WBH- code.
+ * may ever reuse a WBH- code as its DISPLAY code. The delivered .xlsx files
+ * themselves are named WBH-01…WBH-13 on disk (see each workbook's
+ * `filename` and EXCEL_VAULT_DELIVERY_FILENAMES below) — that is the naming
+ * in the commercial SKU map (washbizhub-vault-sku-map.csv) and in the vault
+ * archive the files were delivered in. Display code ≠ file name, on purpose.
+ *
+ * The real workbooks live in `private/workbooks/` (never statically served)
+ * and are delivered by server/routes/excelVault.ts via HMAC-signed download
+ * links after a verified Stripe Payment Link purchase (return-to-site
+ * session verification or email recovery). The free scorecard also exists
+ * as a real .xlsx (WBH-03) — it is the XLS-03 constituent delivered inside
+ * bundles and as a free no-purchase download; the /templates card keeps
+ * offering the free 1-page PDF as its primary free download.
  */
 
 export type ExcelVaultRole = 'buy' | 'build' | 'invest' | 'sell' | 'run';
@@ -91,7 +103,7 @@ export const EXCEL_VAULT_WORKBOOKS: readonly ExcelVaultWorkbook[] = [
     ],
     doctrineQuote:
       "A multiple treats an eight-year lease and a twenty-year lease the same. Your bank account won't. (Chapter 7)",
-    filename: 'XLS-01_Deal_Analyzer.xlsx',
+    filename: 'WBH-01_Deal_Analyzer.xlsx',
     stripePaymentLinkId: 'plink_1UhioPGL1nWJiIGormPUV9Pw',
     stripePaymentLinkUrl: 'https://buy.stripe.com/fZu14n3V900AfQD7l23sI0w',
   },
@@ -124,7 +136,7 @@ export const EXCEL_VAULT_WORKBOOKS: readonly ExcelVaultWorkbook[] = [
     ],
     doctrineQuote:
       'Water bills are a cross-check, not proof. But water use is hard to fake. (Chapter 8, Appendix B)',
-    filename: 'XLS-02_Due_Diligence_Tracker.xlsx',
+    filename: 'WBH-02_Due_Diligence_Tracker.xlsx',
     stripePaymentLinkId: 'plink_1UhioRGL1nWJiIGoiowIq8At',
     stripePaymentLinkUrl: 'https://buy.stripe.com/6oU6oH2R56oYdIv9ta3sI0x',
   },
@@ -183,7 +195,7 @@ export const EXCEL_VAULT_WORKBOOKS: readonly ExcelVaultWorkbook[] = [
     ],
     doctrineQuote:
       "The lease is the asset you're really buying. Your true rent includes CAM, taxes and insurance passed through by the landlord. (Chapter 9)",
-    filename: 'XLS-04_Lease_Analyzer.xlsx',
+    filename: 'WBH-04_Lease_Analyzer.xlsx',
     stripePaymentLinkId: 'plink_1UhioTGL1nWJiIGoikxpR1UT',
     stripePaymentLinkUrl: 'https://buy.stripe.com/dRmdR99ftcNmeMzgVC3sI0y',
   },
@@ -214,7 +226,7 @@ export const EXCEL_VAULT_WORKBOOKS: readonly ExcelVaultWorkbook[] = [
     ],
     doctrineQuote:
       'Rule 10: never spend your last dollar on the deal. Cash in the bank is what lets you make good decisions when something breaks. (Chapter 10)',
-    filename: 'XLS-05_Startup_Budget_and_Financing.xlsx',
+    filename: 'WBH-05_Startup_Budget_and_Financing.xlsx',
     stripePaymentLinkId: 'plink_1UhioVGL1nWJiIGoiWWz23ju',
     stripePaymentLinkUrl: 'https://buy.stripe.com/8x24gz9ftcNm33R8p63sI0z',
   },
@@ -244,7 +256,7 @@ export const EXCEL_VAULT_WORKBOOKS: readonly ExcelVaultWorkbook[] = [
     ],
     doctrineQuote:
       'Track turns by machine size. Your big washers and your small ones serve different customers. (Chapter 5)',
-    filename: 'XLS-06_Equipment_Mix_Planner.xlsx',
+    filename: 'WBH-06_Equipment_Mix_Planner.xlsx',
     stripePaymentLinkId: 'plink_1UhioYGL1nWJiIGoZYlu7vSl',
     stripePaymentLinkUrl: 'https://buy.stripe.com/14A9AT9ft14E33R8p63sI0A',
   },
@@ -274,7 +286,7 @@ export const EXCEL_VAULT_WORKBOOKS: readonly ExcelVaultWorkbook[] = [
     ],
     doctrineQuote:
       'If your plan shows a new store far above the industry numbers in Year 1, your lender will ask why, and you should have an answer you can prove. (Appendix H)',
-    filename: 'XLS-07_Pro_Forma_and_Investor_Returns.xlsx',
+    filename: 'WBH-07_Pro_Forma_and_Investor_Returns.xlsx',
     stripePaymentLinkId: 'plink_1UhiobGL1nWJiIGoYWspkwdo',
     stripePaymentLinkUrl: 'https://buy.stripe.com/8x29ATfDRdRqdIvfRy3sI0B',
   },
@@ -305,7 +317,7 @@ export const EXCEL_VAULT_WORKBOOKS: readonly ExcelVaultWorkbook[] = [
     ],
     doctrineQuote:
       'Give ready access to a full copy of your lease. Delays kill deals. Every dollar of net income a buyer can prove is worth several dollars of price. (Chapter 25)',
-    filename: 'XLS-08_Exit_Readiness_and_Seller_Recast.xlsx',
+    filename: 'WBH-08_Exit_Readiness_and_Seller_Recast.xlsx',
     stripePaymentLinkId: 'plink_1UhiodGL1nWJiIGoYezDkvNd',
     stripePaymentLinkUrl: 'https://buy.stripe.com/aFa7sLbnBeVucEraxe3sI0C',
   },
@@ -336,7 +348,7 @@ export const EXCEL_VAULT_WORKBOOKS: readonly ExcelVaultWorkbook[] = [
     ],
     doctrineQuote:
       "Collections counted with two people, deposited the same day. If you don't measure it, you're guessing. (Chapters 14 and 15)",
-    filename: 'XLS-09_Collections_and_Revenue_Tracker.xlsx',
+    filename: 'WBH-09_Collections_and_Revenue_Tracker.xlsx',
     stripePaymentLinkId: 'plink_1UhiogGL1nWJiIGoxsXPMvck',
     stripePaymentLinkUrl: 'https://buy.stripe.com/9B6cN58bp14E33R20I3sI0D',
   },
@@ -367,7 +379,7 @@ export const EXCEL_VAULT_WORKBOOKS: readonly ExcelVaultWorkbook[] = [
     ],
     doctrineQuote:
       'Uptime tracked weekly and above 95%. A two-year repair log is one of the first things a careful buyer asks for. (Chapters 11 and 14)',
-    filename: 'XLS-10_Maintenance_and_Repair_Log.xlsx',
+    filename: 'WBH-10_Maintenance_and_Repair_Log.xlsx',
     stripePaymentLinkId: 'plink_1UhioiGL1nWJiIGopeW6rVzG',
     stripePaymentLinkUrl: 'https://buy.stripe.com/4gM4gz77l5kUeMzfRy3sI0E',
   },
@@ -397,7 +409,7 @@ export const EXCEL_VAULT_WORKBOOKS: readonly ExcelVaultWorkbook[] = [
     ],
     doctrineQuote:
       'Utility bills compared with last year, every month. Utilities are about $20 of every $100 a self-service store takes in. (Chapters 3 and 12)',
-    filename: 'XLS-11_Utility_Tracker.xlsx',
+    filename: 'WBH-11_Utility_Tracker.xlsx',
     stripePaymentLinkId: 'plink_1UhiolGL1nWJiIGoZ11FOeWd',
     stripePaymentLinkUrl: 'https://buy.stripe.com/5kQdR9dvJ5kU0VJcFm3sI0F',
   },
@@ -426,7 +438,7 @@ export const EXCEL_VAULT_WORKBOOKS: readonly ExcelVaultWorkbook[] = [
     ],
     doctrineQuote:
       "Labor is expensive, and it runs every hour you're open whether the orders come in or not. Pick your staffing model on purpose. (Chapters 2 and 16)",
-    filename: 'XLS-12_Staffing_and_Labor_Planner.xlsx',
+    filename: 'WBH-12_Staffing_and_Labor_Planner.xlsx',
     stripePaymentLinkId: 'plink_1UhionGL1nWJiIGoyR6tQqZe',
     stripePaymentLinkUrl: 'https://buy.stripe.com/fZuaEXdvJ5kU1ZNdJq3sI0G',
   },
@@ -455,7 +467,7 @@ export const EXCEL_VAULT_WORKBOOKS: readonly ExcelVaultWorkbook[] = [
     ],
     doctrineQuote:
       'Wash-dry-fold can multiply a store, but only when the pounds pay the labor. (Chapter 24)',
-    filename: 'XLS-13_Wash_Dry_Fold_and_Delivery_Pricing.xlsx',
+    filename: 'WBH-13_Wash_Dry_Fold_and_Delivery_Pricing.xlsx',
     stripePaymentLinkId: 'plink_1UhiopGL1nWJiIGoii9meaIL',
     stripePaymentLinkUrl: 'https://buy.stripe.com/3cI3cv0IXbJi1ZNeNu3sI0H',
   },
@@ -544,6 +556,70 @@ export type ExcelVaultPaymentLinkPurchase =
  * signal server-side. Returns null for any non-Excel link (credit packs,
  * API checkout sessions, unknown links).
  */
+export function getExcelWorkbookBySku(sku: string): ExcelVaultWorkbook | undefined {
+  return EXCEL_VAULT_WORKBOOKS.find((wb) => wb.sku === sku);
+}
+
+export function getExcelBundleBySku(
+  sku: string
+): ExcelVaultBundle | undefined {
+  return EXCEL_VAULT_BUNDLES.find((b) => b.sku === sku);
+}
+
+/**
+ * Delivery manifest: the exact .xlsx file (in `private/workbooks/`) that a
+ * purchase of each SKU delivers. Keys are workbook SKU slugs; values are the
+ * file names from the commercial SKU map / vault archive. For the twelve
+ * paid workbooks this equals the workbook's `filename`. XLS-03 is the one
+ * deliberate exception: its catalog `filename` is the free 1-page PDF the
+ * /templates card hands out, while its delivered vault file is the real
+ * WBH-03 .xlsx scorecard below.
+ */
+export const EXCEL_VAULT_DELIVERY_FILENAMES: Readonly<Record<string, string>> = {
+  'deal-analyzer': 'WBH-01_Deal_Analyzer.xlsx',
+  'due-diligence-tracker': 'WBH-02_Due_Diligence_Tracker.xlsx',
+  'cleanbi-location-scorecard': 'WBH-03_CLEANBI_Location_Scorecard.xlsx',
+  'lease-analyzer': 'WBH-04_Lease_Analyzer.xlsx',
+  'startup-budget': 'WBH-05_Startup_Budget_and_Financing.xlsx',
+  'equipment-mix-planner': 'WBH-06_Equipment_Mix_Planner.xlsx',
+  'pro-forma-investor-returns': 'WBH-07_Pro_Forma_and_Investor_Returns.xlsx',
+  'exit-readiness': 'WBH-08_Exit_Readiness_and_Seller_Recast.xlsx',
+  'collections-tracker': 'WBH-09_Collections_and_Revenue_Tracker.xlsx',
+  'maintenance-log': 'WBH-10_Maintenance_and_Repair_Log.xlsx',
+  'utility-tracker': 'WBH-11_Utility_Tracker.xlsx',
+  'staffing-planner': 'WBH-12_Staffing_and_Labor_Planner.xlsx',
+  'wash-dry-fold-pricing': 'WBH-13_Wash_Dry_Fold_and_Delivery_Pricing.xlsx',
+};
+
+/** The one free Excel Vault SKU: downloadable with no purchase. */
+export const EXCEL_VAULT_FREE_SKU = 'cleanbi-location-scorecard';
+
+export function isExcelVaultWorkbookSku(sku: string): boolean {
+  return Object.prototype.hasOwnProperty.call(EXCEL_VAULT_DELIVERY_FILENAMES, sku);
+}
+
+export function getExcelDeliveryFilename(sku: string): string | null {
+  return EXCEL_VAULT_DELIVERY_FILENAMES[sku] ?? null;
+}
+
+/**
+ * Expands a verified Payment Link purchase into the workbook SKUs it
+ * delivers: a single workbook delivers itself; a bundle delivers every
+ * constituent workbook (including the free XLS-03 scorecard .xlsx).
+ */
+export function resolveExcelVaultDeliverySkus(
+  purchase: ExcelVaultPaymentLinkPurchase
+): string[] {
+  if (purchase.kind === 'workbook') {
+    return [purchase.sku];
+  }
+  const bundle = getExcelBundleBySku(purchase.sku);
+  if (!bundle) return [];
+  return bundle.codes
+    .map((code) => getExcelWorkbookByCode(code)?.sku)
+    .filter((sku): sku is string => Boolean(sku));
+}
+
 export function resolveExcelVaultPurchaseFromPaymentLinkId(
   paymentLinkId: string | null | undefined
 ): ExcelVaultPaymentLinkPurchase | null {

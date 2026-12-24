@@ -47,6 +47,14 @@ function getDownloadSecret(secretOverride?: string): string | null {
   return process.env.NODE_ENV === 'production' ? null : DEV_ONLY_FALLBACK_SECRET;
 }
 
+/**
+ * Shared with server/routes/excelVault.ts so Excel Vault download tokens
+ * resolve the signing secret exactly the same way template tokens do.
+ */
+export function resolveTemplateDownloadSecret(secretOverride?: string): string | null {
+  return getDownloadSecret(secretOverride);
+}
+
 export interface SignedTemplateDownloadPayload {
   workbookId: PublicOperatorWorkbookId;
   expiresAtEpochSec: number;
