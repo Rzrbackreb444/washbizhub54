@@ -28,6 +28,27 @@ interface GoogleMapsProviderProps {
   enabled?: boolean;
 }
 
+// Several scoped provider instances can mount on one page (the app shell
+// gates the provider by route, and each map-bearing component also wraps
+// itself), so share one in-flight /api/maps-config request across all
+// instances instead of firing one fetch per provider.
+let runtimeMapsKeyPromise: Promise<string> | null = null;
+function loadRuntimeMapsKeyOnce(): Promise<string> {
+  if (!runtimeMapsKeyPromise) {
+    runtimeMapsKeyPromise = (async () => {
+      try {
+        const resp = await fetch('/api/maps-config');
+        if (!resp.ok) return '';
+        const data = (await resp.json()) as { apiKey?: string };
+        return (data.apiKey ?? '').trim();
+      } catch {
+        return '';
+      }
+    })();
+  }
+  return runtimeMapsKeyPromise;
+}
+
 export default function GoogleMapsProvider({ children, enabled = true }: GoogleMapsProviderProps) {
   const initialKey = getGoogleMapsApiKey();
   const [apiKey, setApiKey] = useState<string>(initialKey);
@@ -53,20 +74,13 @@ export default function GoogleMapsProvider({ children, enabled = true }: GoogleM
     let cancelled = false;
 
     async function loadRuntimeMapsKey() {
-      try {
-        const resp = await fetch('/api/maps-config');
-        if (!resp.ok) return;
-        const data = (await resp.json()) as { apiKey?: string };
-        const runtimeKey = (data.apiKey ?? '').trim();
-        if (!cancelled && runtimeKey) {
-          setApiKey(runtimeKey);
-        }
-      } catch {
-        // Keep unconfigured fallback state if runtime config endpoint is unreachable
-      } finally {
-        if (!cancelled) {
-          setConfigResolved(true);
-        }
+      // Keep unconfigured fallback state if runtime config endpoint is unreachable
+      const runtimeKey = await loadRuntimeMapsKeyOnce();
+      if (!cancelled && runtimeKey) {
+        setApiKey(runtimeKey);
+      }
+      if (!cancelled) {
+        setConfigResolved(true);
       }
     }
 
