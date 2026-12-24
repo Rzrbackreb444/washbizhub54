@@ -12,7 +12,7 @@ import {
   Satellite,
   Star,
 } from 'lucide-react';
-import { useMapsAvailability } from './GoogleMapsProvider';
+import GoogleMapsProvider, { useMapsAvailability } from './GoogleMapsProvider';
 import LaundromatCompetitorMap from './LaundromatCompetitorMap';
 import { MAPS_ATTRIBUTION_ID, MAPS_MAP_ID } from '../lib/google-maps';
 import type {
@@ -62,7 +62,7 @@ export function SourceStatusBadge({
   );
 }
 
-export default function DossierReconVisualStrip({
+function DossierReconVisualStripGate({
   recon,
 }: DossierReconVisualStripProps) {
   const [activeTab, setActiveTab] = useState<VisualTab>('street_view');
@@ -369,5 +369,17 @@ export default function DossierReconVisualStrip({
         </div>
       )}
     </section>
+  );
+}
+
+export default function DossierReconVisualStrip(props: DossierReconVisualStripProps) {
+  // Maps provider is scoped to this map-bearing component (not app-wide):
+  // pages without a recon map must not load the Maps JS API or fire the
+  // /api/maps-config fetch. (The embedded LaundromatCompetitorMap mounts
+  // its own scoped provider as well; the Maps loader is a singleton.)
+  return (
+    <GoogleMapsProvider>
+      <DossierReconVisualStripGate {...props} />
+    </GoogleMapsProvider>
   );
 }
