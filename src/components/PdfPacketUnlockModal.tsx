@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { ArrowRight, Check, Coins, FileDown, FileText, Lock, Sparkles, X } from 'lucide-react';
+import { BrandedPrice } from './BrandedPrice';
 
 export interface PdfPacketUnlockModalProps {
   open: boolean;
@@ -103,7 +104,7 @@ export default function PdfPacketUnlockModal({
                 </div>
                 <div className="text-base font-extrabold text-white">5-Grade Credit Pack</div>
                 <div className="text-2xl font-extrabold font-mono text-[#E5C989] tabular-nums">
-                  $49
+                  <BrandedPrice>$49</BrandedPrice>
                 </div>
                 <p className="text-[11px] text-slate-300 leading-relaxed">
                   5 full CLEANBI™ address + competitor runs with instant 1-Click PDF exports. Credits never expire.
@@ -132,7 +133,7 @@ export default function PdfPacketUnlockModal({
                 </div>
                 <div className="text-base font-extrabold text-white">Acquisition Memo</div>
                 <div className="text-2xl font-extrabold font-mono text-[#E5C989] tabular-nums">
-                  $129
+                  <BrandedPrice>$129</BrandedPrice>
                 </div>
                 <p className="text-[11px] text-slate-300 leading-relaxed">
                   Complete pre-LOI buyer dossier, water-bill audit breakdown, and lender-ready PDF export for this deal.
@@ -161,7 +162,9 @@ export default function PdfPacketUnlockModal({
                 </div>
                 <div className="text-base font-extrabold text-white">WashBizHub Pro</div>
                 <div className="text-2xl font-extrabold font-mono text-[#E5C989] tabular-nums">
-                  $149<span className="text-xs font-sans font-normal text-slate-300">/mo</span>
+                  <BrandedPrice>
+                    $149<span className="text-xs font-sans font-normal text-slate-300">/mo</span>
+                  </BrandedPrice>
                 </div>
                 <p className="text-[11px] text-slate-200 leading-relaxed">
                   Unlimited CLEANBI™ grades, full Deal Simulator Pro ($3.5M), EBITDA mode, and unlimited PDF packets.

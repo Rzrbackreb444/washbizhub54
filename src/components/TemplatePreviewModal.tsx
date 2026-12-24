@@ -14,6 +14,7 @@ import {
   type OperatorWorkbook,
 } from '../config/operator-workbooks';
 import type { TemplatePricingTierId } from '../config/pricing';
+import { BrandedPrice } from './BrandedPrice';
 
 export interface TemplatePreviewModalProps {
   workbook: OperatorWorkbook | null;
@@ -198,7 +199,9 @@ export default function TemplatePreviewModal({
                   }}
                   className="min-h-[46px] px-4 py-2.5 rounded-lg bg-[#0F172A] hover:bg-[#162542] border border-[#C8A661]/70 text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors"
                 >
-                  <span>Buy This Workbook — {workbook.priceDisplay}</span>
+                  <span className="inline-flex items-center gap-2">
+                    Buy This Workbook — <BrandedPrice>{workbook.priceDisplay}</BrandedPrice>
+                  </span>
                   <ArrowRight className="w-4 h-4 text-[#C8A661]" aria-hidden="true" />
                 </button>
                 <button
@@ -210,8 +213,9 @@ export default function TemplatePreviewModal({
                   }}
                   className="min-h-[46px] px-4 py-2.5 rounded-lg bg-[#C8A661] hover:bg-[#d8b873] text-[#0A1628] text-xs sm:text-sm font-extrabold inline-flex items-center justify-center gap-2 transition-colors"
                 >
-                  <span>
-                    Get All 3 in Vault — {OPERATOR_VAULT_BUNDLE.priceDisplay} (Save $
+                  <span className="inline-flex flex-wrap items-center justify-center gap-x-2 gap-y-1">
+                    Get All 3 in Vault —{' '}
+                    <BrandedPrice>{OPERATOR_VAULT_BUNDLE.priceDisplay}</BrandedPrice> (Save $
                     {OPERATOR_VAULT_BUNDLE.savingsDollars})
                   </span>
                 </button>

@@ -18,6 +18,7 @@ import {
   type CreditPackId,
 } from '../config/pricing';
 import { signInWithGoogle } from '../lib/firebase';
+import { BrandedPrice } from './BrandedPrice';
 
 export interface CreditPackModalProps {
   open: boolean;
@@ -209,7 +210,7 @@ export default function CreditPackModal({
 
                     <div className="flex items-baseline justify-between gap-2">
                       <div className="text-3xl font-extrabold font-mono tabular-nums">
-                        {pack.priceDisplay}
+                        <BrandedPrice>{pack.priceDisplay}</BrandedPrice>
                       </div>
                       <div
                         className={`text-xs font-mono tabular-nums ${

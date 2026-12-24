@@ -19,6 +19,7 @@ import Header from '../components/Header';
 import GlobalPublicFooter from '../components/GlobalPublicFooter';
 import DirectAnswerBox from '../components/DirectAnswerBox';
 import TemplatePreviewModal from '../components/TemplatePreviewModal';
+import { BrandedPrice } from '../components/BrandedPrice';
 import TemplateCheckoutModal from '../components/TemplateCheckoutModal';
 import ExcelVaultSection from '../components/ExcelVaultSection';
 import { SEO_METADATA } from '../config/seoMetadata';
@@ -427,7 +428,7 @@ export default function TemplatesPage({
                       ${OPERATOR_VAULT_BUNDLE.individualTotalDollars}
                     </div>
                     <div className="text-3xl font-extrabold font-mono text-[#C8A661] tabular-nums leading-none">
-                      {OPERATOR_VAULT_BUNDLE.priceDisplay}
+                      <BrandedPrice>{OPERATOR_VAULT_BUNDLE.priceDisplay}</BrandedPrice>
                     </div>
                   </div>
                 </div>
@@ -531,7 +532,7 @@ export default function TemplatesPage({
                           {workbook.title}
                         </h3>
                         <span className="text-2xl font-extrabold font-mono tabular-nums text-[#C8A661] shrink-0">
-                          {workbook.priceDisplay}
+                          <BrandedPrice>{workbook.priceDisplay}</BrandedPrice>
                         </span>
                       </div>
 
