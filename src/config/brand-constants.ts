@@ -211,7 +211,7 @@ export const LEGAL_COPY = {
 export const LOGO_ASSETS = {
   horizontal: '/assets/aistudio/washbizhub_horizontal_trimmed.png',
   stacked: '/assets/aistudio/wbh_logo_cemoressed_940410d5.png',
-  transparent: '/assets/aistudio/logo_transparent_5bda2acb.png',
+  transparent: '/assets/aistudio/logo_transparent_5bda2acb.webp',
   icon: '/assets/aistudio/Untitled_design__7__b0a8918b.png',
 } as const;
 

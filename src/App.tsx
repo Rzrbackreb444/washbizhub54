@@ -12,7 +12,7 @@ import OfflineIndicator from './components/OfflineIndicator';
 import WasherLoader from './components/WasherLoader';
 import SeoHead from './components/SeoHead';
 import { BROKER_LANDING_SEO, getRouteSeoMetadataByPath, SEO_METADATA } from './config/seoMetadata';
-import { buildBuyerIntakeJsonLd, buildSuperstoreJsonLd } from './lib/seo-schemas';
+import RouteSeoHead from './components/RouteSeoHead';
 import {
   extractBlogSlug,
   extractErrorCodeSlug,
@@ -21,24 +21,12 @@ import {
   getCanonicalComplianceRedirect,
   resolvePublicRoute,
 } from './lib/public-routes';
-import { getErrorCodeBySlug } from './config/error-code-slugs';
-import { getMetroMarketBySlug } from './config/metro-markets';
-import { STATE_DATA } from './data/state-laundromat-data';
 import {
-  buildAboutJsonLd,
-  buildAdvertiseJsonLd,
-  buildBrokeragePageJsonLd,
-  buildBuildoutCalculatorJsonLd,
-  buildCalculatorJsonLd,
-  buildDoctrineJsonLd,
-  buildDueDiligenceJsonLd,
-  buildEquipmentRetoolJsonLd,
-  buildFundingJsonLd,
-  buildHomepageJsonLd,
-  buildPricingJsonLd,
-  buildTemplatesJsonLd,
-  buildTrustPageJsonLd,
-} from './lib/seo-schemas';
+  ERROR_CODE_HEADING_BY_SLUG,
+  isKnownErrorCodeSlug,
+  isKnownMarketSlug,
+  MARKET_HEADING_BY_SLUG,
+} from './config/route-slug-index';
 import {
   buildSimProPrefillFromListing,
   type MarketplaceListing,
@@ -98,20 +86,16 @@ function resolveRouteFallbackHeading(pathname: string): string {
   }
   const errorSlug = extractErrorCodeSlug(clean);
   if (errorSlug) {
-    const code = getErrorCodeBySlug(errorSlug);
-    if (code) {
-      return `${code.manufacturer} Error Code ${code.code} — ${code.title}`.slice(0, 120);
+    const heading = ERROR_CODE_HEADING_BY_SLUG[errorSlug];
+    if (heading) {
+      return heading.slice(0, 120);
     }
   }
   const marketSlug = extractMarketSlug(clean);
   if (marketSlug) {
-    const metro = getMetroMarketBySlug(marketSlug);
-    if (metro) {
-      return `Buying & Valuing a Laundromat in ${metro.city}, ${metro.state}`;
-    }
-    const state = STATE_DATA[marketSlug];
-    if (state) {
-      return `${state.name} Laundromat Valuation, Vend & Utility Benchmarks`;
+    const heading = MARKET_HEADING_BY_SLUG[marketSlug];
+    if (heading) {
+      return heading;
     }
   }
   if (extractSharedBovToken(pathname)) {
@@ -272,11 +256,11 @@ export default function App() {
       case 'home':
         return (
           <>
-            <SeoHead
+            <RouteSeoHead
               title={SEO_METADATA.home.title}
               description={SEO_METADATA.home.description}
               canonicalPath={SEO_METADATA.home.canonicalPath}
-              jsonLd={buildHomepageJsonLd()}
+              jsonLdRequest={{ kind: 'home' }}
             />
             <PublicHomepageView
               onNavigate={navigateTo}
@@ -292,11 +276,11 @@ export default function App() {
       case 'buy':
         return (
           <>
-            <SeoHead
+            <RouteSeoHead
               title={SEO_METADATA.buy.title}
               description={SEO_METADATA.buy.description}
               canonicalPath={SEO_METADATA.buy.canonicalPath}
-              jsonLd={buildBuyerIntakeJsonLd(SEO_METADATA.buy.description)}
+              jsonLdRequest={{ kind: 'buyer-intake', description: SEO_METADATA.buy.description }}
             />
             <BuyerIntakePage
               onNavigate={navigateTo}
@@ -309,11 +293,11 @@ export default function App() {
       case 'pricing':
         return (
           <>
-            <SeoHead
+            <RouteSeoHead
               title={SEO_METADATA.pricing.title}
               description={SEO_METADATA.pricing.description}
               canonicalPath={SEO_METADATA.pricing.canonicalPath}
-              jsonLd={buildPricingJsonLd()}
+              jsonLdRequest={{ kind: 'pricing' }}
             />
             <PricingPageView
               onNavigate={navigateTo}
@@ -355,7 +339,7 @@ export default function App() {
 
       case 'error-code-detail': {
         const codeSlug = extractErrorCodeSlug(pathname) ?? '';
-        if (!getErrorCodeBySlug(codeSlug)) {
+        if (!isKnownErrorCodeSlug(codeSlug)) {
           return (
             <>
               <SeoHead
@@ -394,7 +378,7 @@ export default function App() {
 
       case 'market-detail': {
         const marketSlug = extractMarketSlug(pathname) ?? '';
-        if (!getMetroMarketBySlug(marketSlug) && !STATE_DATA[marketSlug]) {
+        if (!isKnownMarketSlug(marketSlug)) {
           return (
             <>
               <SeoHead
@@ -443,11 +427,11 @@ export default function App() {
       case 'buyers':
         return (
           <>
-            <SeoHead
+            <RouteSeoHead
               title={SEO_METADATA.buyers.title}
               description={SEO_METADATA.buyers.description}
               canonicalPath={SEO_METADATA.buyers.canonicalPath}
-              jsonLd={buildBrokeragePageJsonLd('buyers')}
+              jsonLdRequest={{ kind: 'brokerage', page: 'buyers' }}
             />
             <MarketplaceView
               onNavigate={navigateTo}
@@ -464,11 +448,11 @@ export default function App() {
       case 'sellers':
         return (
           <>
-            <SeoHead
+            <RouteSeoHead
               title={SEO_METADATA.sellers.title}
               description={SEO_METADATA.sellers.description}
               canonicalPath={SEO_METADATA.sellers.canonicalPath}
-              jsonLd={buildBrokeragePageJsonLd('sellers')}
+              jsonLdRequest={{ kind: 'brokerage', page: 'sellers' }}
             />
             <GrandStageExitsAdvisoryView
               activePath={pathname || '/sell'}
@@ -482,11 +466,11 @@ export default function App() {
       case 'funding':
         return (
           <>
-            <SeoHead
+            <RouteSeoHead
               title={SEO_METADATA.funding.title}
               description={SEO_METADATA.funding.description}
               canonicalPath={SEO_METADATA.funding.canonicalPath}
-              jsonLd={buildFundingJsonLd()}
+              jsonLdRequest={{ kind: 'funding' }}
             />
             <FundingPage
               onNavigate={navigateTo}
@@ -501,11 +485,11 @@ export default function App() {
       case 'advertise':
         return (
           <>
-            <SeoHead
+            <RouteSeoHead
               title={SEO_METADATA.advertise.title}
               description={SEO_METADATA.advertise.description}
               canonicalPath={SEO_METADATA.advertise.canonicalPath}
-              jsonLd={buildAdvertiseJsonLd()}
+              jsonLdRequest={{ kind: 'advertise' }}
             />
             <AdvertisePage
               onNavigate={navigateTo}
@@ -518,11 +502,11 @@ export default function App() {
       case 'buildout':
         return (
           <>
-            <SeoHead
+            <RouteSeoHead
               title={SEO_METADATA.buildout.title}
               description={SEO_METADATA.buildout.description}
               canonicalPath={SEO_METADATA.buildout.canonicalPath}
-              jsonLd={buildBuildoutCalculatorJsonLd()}
+              jsonLdRequest={{ kind: 'buildout' }}
             />
             <BuildoutCalculatorPage
               onNavigate={navigateTo}
@@ -537,11 +521,11 @@ export default function App() {
       case 'templates':
         return (
           <>
-            <SeoHead
+            <RouteSeoHead
               title={SEO_METADATA.templates.title}
               description={SEO_METADATA.templates.description}
               canonicalPath={SEO_METADATA.templates.canonicalPath}
-              jsonLd={buildTemplatesJsonLd()}
+              jsonLdRequest={{ kind: 'templates' }}
             />
             <TemplatesPage
               onNavigate={navigateTo}
@@ -555,11 +539,11 @@ export default function App() {
       case 'superstore':
         return (
           <>
-            <SeoHead
+            <RouteSeoHead
               title={SEO_METADATA.superstore.title}
               description={SEO_METADATA.superstore.description}
               canonicalPath={SEO_METADATA.superstore.canonicalPath}
-              jsonLd={buildSuperstoreJsonLd(SEO_METADATA.superstore.description)}
+              jsonLdRequest={{ kind: 'superstore', description: SEO_METADATA.superstore.description }}
             />
             <SuperstorePage
               onNavigate={navigateTo}
@@ -572,11 +556,11 @@ export default function App() {
       case 'doctrine':
         return (
           <>
-            <SeoHead
+            <RouteSeoHead
               title={SEO_METADATA.doctrine.title}
               description={SEO_METADATA.doctrine.description}
               canonicalPath={SEO_METADATA.doctrine.canonicalPath}
-              jsonLd={buildDoctrineJsonLd(SEO_METADATA.doctrine.description)}
+              jsonLdRequest={{ kind: 'doctrine', description: SEO_METADATA.doctrine.description }}
             />
             <DoctrinePage
               onNavigate={navigateTo}
@@ -589,11 +573,11 @@ export default function App() {
       case 'equipment':
         return (
           <>
-            <SeoHead
+            <RouteSeoHead
               title={SEO_METADATA.equipment.title}
               description={SEO_METADATA.equipment.description}
               canonicalPath={SEO_METADATA.equipment.canonicalPath}
-              jsonLd={buildEquipmentRetoolJsonLd(SEO_METADATA.equipment.description)}
+              jsonLdRequest={{ kind: 'equipment', description: SEO_METADATA.equipment.description }}
             />
             <EquipmentRetoolPage
               onNavigate={navigateTo}
@@ -606,11 +590,11 @@ export default function App() {
       case 'about':
         return (
           <>
-            <SeoHead
+            <RouteSeoHead
               title={SEO_METADATA.about.title}
               description={SEO_METADATA.about.description}
               canonicalPath={SEO_METADATA.about.canonicalPath}
-              jsonLd={buildAboutJsonLd(SEO_METADATA.about.description)}
+              jsonLdRequest={{ kind: 'about', description: SEO_METADATA.about.description }}
             />
             <AboutPage
               onNavigate={navigateTo}
@@ -623,11 +607,11 @@ export default function App() {
       case 'due-diligence':
         return (
           <>
-            <SeoHead
+            <RouteSeoHead
               title={SEO_METADATA.dueDiligence.title}
               description={SEO_METADATA.dueDiligence.description}
               canonicalPath={SEO_METADATA.dueDiligence.canonicalPath}
-              jsonLd={buildDueDiligenceJsonLd()}
+              jsonLdRequest={{ kind: 'due-diligence' }}
             />
             <DueDiligencePage
               onNavigate={navigateTo}
@@ -663,11 +647,11 @@ export default function App() {
           : '/laundromat-valuation-calculator';
         return (
           <div className="min-h-screen flex flex-col bg-[#F4F7FA] text-slate-900">
-            <SeoHead
+            <RouteSeoHead
               title={simMeta.title}
               description={simMeta.description}
               canonicalPath={simCanonical}
-              jsonLd={buildCalculatorJsonLd(simCanonical)}
+              jsonLdRequest={{ kind: 'calculator', canonicalPath: simCanonical }}
             />
             <Header
               activePath={simCanonical}
@@ -701,11 +685,11 @@ export default function App() {
       case 'privacy':
         return (
           <>
-            <SeoHead
+            <RouteSeoHead
               title={SEO_METADATA.privacy.title}
               description={SEO_METADATA.privacy.description}
               canonicalPath={SEO_METADATA.privacy.canonicalPath}
-              jsonLd={buildTrustPageJsonLd('privacy')}
+              jsonLdRequest={{ kind: 'trust', page: 'privacy' }}
             />
             <PrivacyPolicyView
               onNavigate={navigateTo}
@@ -718,11 +702,11 @@ export default function App() {
       case 'tos':
         return (
           <>
-            <SeoHead
+            <RouteSeoHead
               title={SEO_METADATA.tos.title}
               description={SEO_METADATA.tos.description}
               canonicalPath={SEO_METADATA.tos.canonicalPath}
-              jsonLd={buildTrustPageJsonLd('tos')}
+              jsonLdRequest={{ kind: 'trust', page: 'tos' }}
             />
             <TermsOfServiceView
               onNavigate={navigateTo}
@@ -735,11 +719,11 @@ export default function App() {
       case 'refund-policy':
         return (
           <>
-            <SeoHead
+            <RouteSeoHead
               title={SEO_METADATA.refundPolicy.title}
               description={SEO_METADATA.refundPolicy.description}
               canonicalPath={SEO_METADATA.refundPolicy.canonicalPath}
-              jsonLd={buildTrustPageJsonLd('refundPolicy')}
+              jsonLdRequest={{ kind: 'trust', page: 'refundPolicy' }}
             />
             <RefundPolicyView
               onNavigate={navigateTo}
@@ -752,11 +736,11 @@ export default function App() {
       case 'contact':
         return (
           <>
-            <SeoHead
+            <RouteSeoHead
               title={SEO_METADATA.contact.title}
               description={SEO_METADATA.contact.description}
               canonicalPath={SEO_METADATA.contact.canonicalPath}
-              jsonLd={buildTrustPageJsonLd('contact')}
+              jsonLdRequest={{ kind: 'trust', page: 'contact' }}
             />
             <ContactSupportView
               onNavigate={navigateTo}
@@ -821,12 +805,12 @@ export default function App() {
         if (cleanBrokerPath === '/broker' && !hasBrokerTabQuery) {
           return (
             <>
-              <SeoHead
+              <RouteSeoHead
                 title={BROKER_LANDING_SEO.title}
                 description={BROKER_LANDING_SEO.description}
                 canonicalPath={SEO_METADATA.sellers.canonicalPath}
                 ogImage={SEO_METADATA.sellers.ogImage}
-                jsonLd={buildBrokeragePageJsonLd('sellers')}
+                jsonLdRequest={{ kind: 'brokerage', page: 'sellers' }}
               />
               <GrandStageExitsAdvisoryView
                 activePath="/broker"

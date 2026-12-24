@@ -4,7 +4,6 @@ import { registerSW } from 'virtual:pwa-register';
 import './index.css';
 import App from './App';
 import ErrorBoundary from './components/ErrorBoundary';
-import GoogleMapsProvider from './components/GoogleMapsProvider';
 import { ActiveDealProvider } from './context/ActiveDealContext';
 import { CreditsProvider } from './context/CreditsContext';
 import { OtpAuthProvider } from './context/OtpAuthContext';
@@ -36,15 +35,13 @@ window.setTimeout(() => {
 createRoot(rootElement).render(
   <StrictMode>
     <ErrorBoundary>
-      <GoogleMapsProvider>
-        <OtpAuthProvider>
-          <ActiveDealProvider>
-            <CreditsProvider>
-              <App />
-            </CreditsProvider>
-          </ActiveDealProvider>
-        </OtpAuthProvider>
-      </GoogleMapsProvider>
+      <OtpAuthProvider>
+        <ActiveDealProvider>
+          <CreditsProvider>
+            <App />
+          </CreditsProvider>
+        </ActiveDealProvider>
+      </OtpAuthProvider>
     </ErrorBoundary>
   </StrictMode>
 );

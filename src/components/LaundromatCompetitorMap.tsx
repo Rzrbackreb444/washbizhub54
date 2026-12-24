@@ -8,7 +8,7 @@ import {
   useMapsLibrary,
 } from '@vis.gl/react-google-maps';
 import { ArrowLeft, ArrowRight, Columns3, ExternalLink, Loader2, MapPin, Star } from 'lucide-react';
-import { useMapsAvailability } from './GoogleMapsProvider';
+import GoogleMapsProvider, { useMapsAvailability } from './GoogleMapsProvider';
 import {
   CompetitorRosterSkeleton,
   InstitutionalEmptyState,
@@ -587,7 +587,7 @@ function LaundromatCompetitorMapInner({
   );
 }
 
-export default function LaundromatCompetitorMap(props: LaundromatCompetitorMapProps) {
+function LaundromatCompetitorMapGate(props: LaundromatCompetitorMapProps) {
   const { isConfigured, configResolved } = useMapsAvailability();
 
   if (!configResolved) {
@@ -621,4 +621,15 @@ export default function LaundromatCompetitorMap(props: LaundromatCompetitorMapPr
   }
 
   return <LaundromatCompetitorMapInner {...props} />;
+}
+
+export default function LaundromatCompetitorMap(props: LaundromatCompetitorMapProps) {
+  // Maps provider is scoped to this map component (not app-wide): pages
+  // without a competitor map must not load the Maps JS API or fire the
+  // /api/maps-config fetch.
+  return (
+    <GoogleMapsProvider>
+      <LaundromatCompetitorMapGate {...props} />
+    </GoogleMapsProvider>
+  );
 }
