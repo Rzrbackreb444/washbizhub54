@@ -70,6 +70,7 @@ export default function GrandStageExitsModal({
     targetLocation: string;
     budgetLabel: string;
     timelineLabel: string;
+    emailDeliveryStatus: EmailDeliveryStatus;
   } | null>(null);
 
   const selectedBudget = useMemo(
@@ -235,6 +236,7 @@ export default function GrandStageExitsModal({
         targetLocation: dispatchPayload.targetLocation,
         budgetLabel: dispatchPayload.budgetLabel,
         timelineLabel: selectedTimelineLabel,
+        emailDeliveryStatus,
       });
     } catch (err) {
       setError(
@@ -285,12 +287,23 @@ export default function GrandStageExitsModal({
               </div>
               <div>
                 <h3 className="text-lg font-extrabold text-[#0A1628]">
-                  Off-Market Buyer Profile Logged
+                  {submitted.emailDeliveryStatus === 'failed'
+                    ? 'Buyer Profile Saved — Alert Email Needs a Follow-Up'
+                    : 'Off-Market Buyer Profile Logged'}
                 </h3>
+                {submitted.emailDeliveryStatus === 'failed' ? (
+                  <p className="mt-1 text-sm text-slate-600">
+                    Your criteria for{' '}
+                    <span className="font-semibold text-[#0A1628]">{submitted.targetLocation}</span> ({submitted.budgetLabel} · {submitted.timelineLabel}) were saved, but the alert email to our desk hiccuped and may not have arrived. Please call the Grand Stage Exits Desk at{' '}
+                    <a href="tel:+1-833-473-9487;ext=1008" className="font-semibold text-[#0A1628] underline">(833) 473-9487 ext. 1008</a>{' '}
+                    and mention Reference ID <span className="font-mono font-semibold text-[#0A1628]">{submitted.buyerId}</span> so we pick it up right away.
+                  </p>
+                ) : (
                 <p className="mt-1 text-sm text-slate-600">
                   Our Grand Stage Exits advisory desk received your criteria for{' '}
                   <span className="font-semibold text-[#0A1628]">{submitted.targetLocation}</span> ({submitted.budgetLabel} · {submitted.timelineLabel}).
                 </p>
+                )}
               </div>
               <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-left text-xs text-slate-600">
                 <p className="font-bold text-[#0A1628]">What happens next:</p>
@@ -298,6 +311,9 @@ export default function GrandStageExitsModal({
                   <li>· We match your target state and liquidity against private off-market seller mandates.</li>
                   <li>· You receive CLEANBI™ pre-screened opportunities with verified lease terms before public listing.</li>
                   <li>· Reference ID: <span className="font-mono text-[#0A1628]">{submitted.buyerId}</span></li>
+                  {submitted.emailDeliveryStatus === 'failed' && (
+                    <li>· Alert email failed — your profile is saved in our system; calling (833) 473-9487 ext. 1008 with your Reference ID is the fastest way to reach the desk.</li>
+                  )}
                 </ul>
               </div>
               <button
@@ -325,12 +341,13 @@ export default function GrandStageExitsModal({
               )}
 
               <div>
-                <label className="block text-xs font-bold uppercase tracking-wider text-slate-600">
+                <label htmlFor="gse-buyer-target-location" className="block text-xs font-bold uppercase tracking-wider text-slate-600">
                   Target State / Metro Market *
                 </label>
                 <div className="relative mt-1.5">
                   <MapPin className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
                   <input
+                    id="gse-buyer-target-location"
                     type="text"
                     value={targetLocation}
                     onChange={(e) => setTargetLocation(e.target.value)}
@@ -343,10 +360,11 @@ export default function GrandStageExitsModal({
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
-                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-600">
+                  <label htmlFor="gse-buyer-budget-tier" className="block text-xs font-bold uppercase tracking-wider text-slate-600">
                     Target Purchase Budget *
                   </label>
                   <select
+                    id="gse-buyer-budget-tier"
                     value={budgetTierId}
                     onChange={(e) => setBudgetTierId(e.target.value)}
                     className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm font-medium text-[#0A1628] outline-none focus:border-[#0A1628]"
@@ -360,10 +378,11 @@ export default function GrandStageExitsModal({
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-600">
+                  <label htmlFor="gse-buyer-liquid-cash-tier" className="block text-xs font-bold uppercase tracking-wider text-slate-600">
                     Liquid Cash Available *
                   </label>
                   <select
+                    id="gse-buyer-liquid-cash-tier"
                     value={liquidCashTierId}
                     onChange={(e) => setLiquidCashTierId(e.target.value)}
                     className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm font-medium text-[#0A1628] outline-none focus:border-[#0A1628]"
@@ -378,10 +397,10 @@ export default function GrandStageExitsModal({
               </div>
 
               <div>
-                <label className="block text-xs font-bold uppercase tracking-wider text-slate-600">
+                <span id="gse-buyer-timeline-label" className="block text-xs font-bold uppercase tracking-wider text-slate-600">
                   Acquisition Timeline *
-                </label>
-                <div className="mt-1.5 grid grid-cols-2 gap-2 sm:grid-cols-4">
+                </span>
+                <div role="group" aria-labelledby="gse-buyer-timeline-label" className="mt-1.5 grid grid-cols-2 gap-2 sm:grid-cols-4">
                   {BUYER_TIMELINE_PILLS.map((opt) => {
                     const active = timeline === opt.value;
                     return (
@@ -404,10 +423,11 @@ export default function GrandStageExitsModal({
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 <div>
-                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-600">
+                  <label htmlFor="gse-buyer-full-name" className="block text-xs font-bold uppercase tracking-wider text-slate-600">
                     Full Name *
                   </label>
                   <input
+                    id="gse-buyer-full-name"
                     type="text"
                     value={name}
                     onChange={(e) => setName(e.target.value)}
@@ -417,10 +437,11 @@ export default function GrandStageExitsModal({
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-600">
+                  <label htmlFor="gse-buyer-email" className="block text-xs font-bold uppercase tracking-wider text-slate-600">
                     Email *
                   </label>
                   <input
+                    id="gse-buyer-email"
                     type="email"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
@@ -430,10 +451,11 @@ export default function GrandStageExitsModal({
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-600">
+                  <label htmlFor="gse-buyer-phone" className="block text-xs font-bold uppercase tracking-wider text-slate-600">
                     Mobile Phone *
                   </label>
                   <input
+                    id="gse-buyer-phone"
                     type="tel"
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}
@@ -445,10 +467,11 @@ export default function GrandStageExitsModal({
               </div>
 
               <div>
-                <label className="block text-xs font-bold uppercase tracking-wider text-slate-600">
+                <label htmlFor="gse-buyer-notes" className="block text-xs font-bold uppercase tracking-wider text-slate-600">
                   Deal Criteria or Why You Walked Away (Optional)
                 </label>
                 <textarea
+                  id="gse-buyer-notes"
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
                   rows={2}

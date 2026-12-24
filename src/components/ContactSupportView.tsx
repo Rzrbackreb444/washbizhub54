@@ -418,33 +418,36 @@ export default function ContactSupportView({
               )}
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
-                <label className="block space-y-1">
+                <label htmlFor="contact-desk-name" className="block space-y-1">
                   <span className="text-xs font-semibold text-slate-300">Full Name *</span>
                   <input
                     type="text"
                     required
+                    id="contact-desk-name"
                     value={deskName}
                     onChange={(e) => setDeskName(e.target.value)}
                     placeholder="Jordan Mercer"
                     className="w-full min-h-[42px] px-3 rounded-lg bg-[#0A1628] border border-[#1E3354] focus:border-[#C8A661] focus:outline-none text-sm text-white placeholder:text-slate-500"
                   />
                 </label>
-                <label className="block space-y-1">
+                <label htmlFor="contact-desk-email" className="block space-y-1">
                   <span className="text-xs font-semibold text-slate-300">Work Email *</span>
                   <input
                     type="email"
                     required
+                    id="contact-desk-email"
                     value={deskEmail}
                     onChange={(e) => setDeskEmail(e.target.value)}
                     placeholder="broker@firm.com"
                     className="w-full min-h-[42px] px-3 rounded-lg bg-[#0A1628] border border-[#1E3354] focus:border-[#C8A661] focus:outline-none text-sm text-white placeholder:text-slate-500"
                   />
                 </label>
-                <label className="block space-y-1">
+                <label htmlFor="contact-desk-phone" className="block space-y-1">
                   <span className="text-xs font-semibold text-slate-300">Phone *</span>
                   <input
                     type="tel"
                     required
+                    id="contact-desk-phone"
                     value={deskPhone}
                     onChange={(e) => setDeskPhone(e.target.value)}
                     placeholder="(555) 234-5678"
@@ -454,32 +457,35 @@ export default function ContactSupportView({
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
-                <label className="block space-y-1">
+                <label htmlFor="contact-desk-address" className="block space-y-1">
                   <span className="text-xs font-semibold text-slate-300">Property Address or Market *</span>
                   <input
                     type="text"
                     required
+                    id="contact-desk-address"
                     value={deskAddress}
                     onChange={(e) => setDeskAddress(e.target.value)}
                     placeholder="2100 Ross Ave, Dallas, TX"
                     className="w-full min-h-[42px] px-3 rounded-lg bg-[#0A1628] border border-[#1E3354] focus:border-[#C8A661] focus:outline-none text-sm text-white placeholder:text-slate-500"
                   />
                 </label>
-                <label className="block space-y-1">
+                <label htmlFor="contact-desk-target-state" className="block space-y-1">
                   <span className="text-xs font-semibold text-slate-300">Target State</span>
                   <input
                     type="text"
+                    id="contact-desk-target-state"
                     value={deskTargetState}
                     onChange={(e) => setDeskTargetState(e.target.value)}
                     placeholder="TX, FL, Southeast US"
                     className="w-full min-h-[42px] px-3 rounded-lg bg-[#0A1628] border border-[#1E3354] focus:border-[#C8A661] focus:outline-none text-sm text-white placeholder:text-slate-500"
                   />
                 </label>
-                <label className="block space-y-1">
+                <label htmlFor="contact-desk-budget" className="block space-y-1">
                   <span className="text-xs font-semibold text-slate-300">Deal Budget / Asking ($)</span>
                   <input
                     type="text"
                     inputMode="numeric"
+                    id="contact-desk-budget"
                     value={deskBudget}
                     onChange={(e) => setDeskBudget(e.target.value)}
                     placeholder="650,000"
@@ -489,9 +495,10 @@ export default function ContactSupportView({
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                <label className="block space-y-1">
+                <label htmlFor="contact-desk-timeline" className="block space-y-1">
                   <span className="text-xs font-semibold text-slate-300">Target Timeline</span>
                   <select
+                    id="contact-desk-timeline"
                     value={deskTimeline}
                     onChange={(e) => setDeskTimeline(e.target.value)}
                     className="w-full min-h-[42px] px-3 rounded-lg bg-[#0A1628] border border-[#1E3354] focus:border-[#C8A661] focus:outline-none text-sm text-white"
@@ -502,12 +509,13 @@ export default function ContactSupportView({
                     <option value="6–12 Months">6–12 Months</option>
                   </select>
                 </label>
-                <label className="block space-y-1">
+                <label htmlFor="contact-desk-cleanbi-grade" className="block space-y-1">
                   <span className="text-xs font-semibold text-slate-300">
                     CLEANBI™ Grade (If Already Graded)
                   </span>
                   <input
                     type="text"
+                    id="contact-desk-cleanbi-grade"
                     value={deskCleanbiGrade}
                     onChange={(e) => setDeskCleanbiGrade(e.target.value)}
                     placeholder="e.g. A (89/100) or B"
@@ -516,13 +524,14 @@ export default function ContactSupportView({
                 </label>
               </div>
 
-              <label className="block space-y-1">
+              <label htmlFor="contact-desk-notes" className="block space-y-1">
                 <span className="text-xs font-semibold text-slate-300">
                   Deal Context / Co-Broker Notes
                 </span>
                 <textarea
                   rows={3}
-                  value={deskNotes}
+                  id="contact-desk-notes"
+                    value={deskNotes}
                   onChange={(e) => setDeskNotes(e.target.value)}
                   placeholder="Share store count, SBA financing goals, white-label lender pack needs, or Grand Stage Exits deal routing details..."
                   className="w-full p-3 rounded-lg bg-[#0A1628] border border-[#1E3354] focus:border-[#C8A661] focus:outline-none text-sm text-white placeholder:text-slate-500"

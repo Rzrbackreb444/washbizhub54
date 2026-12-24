@@ -1,6 +1,12 @@
 import type { BovEnrichmentResponse } from '../../shared/schemas/bovEnrichment';
 import type { BrokerInquiryBovSnapshot } from '../../shared/schemas/brokerInquiry';
-import type { BovValuationInput, BovValuationResult } from '../engines/bov-valuation-engine';
+import {
+  createBlankBovInputForAddress,
+  isExampleBovInput,
+  sanitizeBovValuationInput,
+  type BovValuationInput,
+  type BovValuationResult,
+} from '../engines/bov-valuation-engine';
 
 export const BOV_ENRICHMENT_STORAGE_KEY = 'wbh_bov_enrichment_v1';
 
@@ -61,10 +67,90 @@ function fmtCompactUsd(value: number): string {
  * Builds a strictly Firestore-safe, zero-undefined `bovSnapshot` payload carrying
  * BOV gauge numbers, SBA bankability, red flags, top pre-listing moves, and compact 10-API indices.
  */
+export const PARTIAL_BOV_SNAPSHOT_DISCLOSURE =
+  'ASSUMED: This snapshot was built from partial seller inputs. Any figure not entered or confirmed by the seller uses ASSUMED / unconfirmed defaults and must be verified before it is quoted.';
+
+/** True only when the seller actually entered a financial figure (gross and/or SDE). */
+export function hasSellerEnteredBovFinancials(
+  input: Pick<BovValuationInput, 'annualGrossRevenue' | 'sellerReportedSde'> | null | undefined
+): boolean {
+  if (!input) return false;
+  return (
+    (Number.isFinite(input.annualGrossRevenue) && input.annualGrossRevenue > 0) ||
+    (Number.isFinite(input.sellerReportedSde) && input.sellerReportedSde > 0)
+  );
+}
+
+/**
+ * Builds the sell-page BOV input from a BLANK base — never from
+ * DEFAULT_BOV_VALUATION_INPUT (the Dallas example: 2100 Ross Ave, $384k/$138k,
+ * 52 machines, every *Confirmed flag true). A genuinely synced, non-example BOV
+ * session is layered over the blank base; an example session is ignored so its
+ * invented figures and confirmed flags can never attach to a real seller.
+ * The result is run through sanitizeBovValuationInput, which also strips any
+ * leaked Dallas/Fort Smith example fields riding along on a real address.
+ */
+export function buildSellPageBovInput(args: {
+  syncedBov?: Partial<BovValuationInput> | null;
+  storeLocation: string;
+  annualGross: number;
+  annualCashFlow: number;
+  propertyType: 'leased_store' | 'store_plus_real_estate';
+}): BovValuationInput {
+  // A synced session carrying the Dallas/Fort Smith example signature on a real
+  // address (utilities + payroll + owner hours + 200G mix all matching the sample
+  // store) is leaked example data: drop it entirely rather than let its rent,
+  // NOI, or machine count survive sanitization onto this seller.
+  const looksLikeLeakedExample = (v: Partial<BovValuationInput> | null | undefined): boolean =>
+    Boolean(v) &&
+    ((v?.annualUtilities === 76_800 &&
+      v?.attendantPayrollAnnual === 42_000 &&
+      v?.ownerWeeklyHours === 10 &&
+      v?.highSpeed200GMixPct === 45) ||
+      (v?.annualUtilities === 69_000 &&
+        v?.attendantPayrollAnnual === 28_800 &&
+        v?.ownerWeeklyHours === 8 &&
+        v?.highSpeed200GMixPct === 55));
+  const synced =
+    args.syncedBov && !isExampleBovInput(args.syncedBov) && !looksLikeLeakedExample(args.syncedBov)
+      ? args.syncedBov
+      : null;
+  const location =
+    args.storeLocation.trim() || (typeof synced?.locationQuery === 'string' ? synced.locationQuery : '');
+  const dealStructure =
+    args.propertyType === 'store_plus_real_estate' ? 'business_and_real_estate' : 'business_only';
+  const blank = createBlankBovInputForAddress(location, { dealStructure });
+  const merged: BovValuationInput = {
+    ...blank,
+    ...(synced ?? {}),
+    isExample: false,
+    exampleLabel: undefined,
+    locationQuery: location,
+    annualGrossRevenue: args.annualGross,
+    sellerReportedSde: args.annualCashFlow,
+    dealStructure,
+  };
+  return sanitizeBovValuationInput(merged);
+}
+
+/**
+ * Square footage for a seller_deals record: ONLY the enrichment building value
+ * when a real one exists. Never fabricate sq ft from machine count
+ * (the old totalMachines * 55 floored at 1,200 persisted an invented number as fact).
+ */
+export function resolveEnrichmentSqFt(
+  enrichment: BovEnrichmentResponse | null | undefined
+): number | null {
+  const raw = enrichment?.signals?.buildingLease?.buildingSqFt;
+  if (typeof raw !== 'number' || !Number.isFinite(raw) || raw <= 0) return null;
+  return Math.min(200_000, Math.round(raw));
+}
+
 export function buildBrokerInquiryBovSnapshot(
   input: BovValuationInput,
   result: BovValuationResult,
-  enrichment?: BovEnrichmentResponse | null
+  enrichment?: BovEnrichmentResponse | null,
+  options?: { partialInputs?: boolean }
 ): NonNullable<BrokerInquiryBovSnapshot> {
   const redFlags = result.alerts
     .slice(0, 8)
@@ -75,6 +161,7 @@ export function buildBrokerInquiryBovSnapshot(
     .map((m) => `#${m.priority} ${m.title} (+${fmtCompactUsd(m.estimatedEquityLift)})`.slice(0, 180));
 
   const snapshot: NonNullable<BrokerInquiryBovSnapshot> = {
+    ...(options?.partialInputs ? { assumptionsDisclosure: PARTIAL_BOV_SNAPSHOT_DISCLOSURE } : {}),
     asIsLow: Math.max(0, Math.round(result.asIsLow)),
     asIsTarget: Math.max(0, Math.round(result.asIsTarget)),
     asIsHigh: Math.max(0, Math.round(result.asIsHigh)),
