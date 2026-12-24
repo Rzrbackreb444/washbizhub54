@@ -1,5 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   FORTY_FIVE_POINT_CHECKLIST,
   hasUnderwritingPdfAccess,
@@ -317,4 +320,74 @@ test('generateUnderwritingPacketPdfBytes outputs a valid 3-page PDF 1.4 binary w
   assert.ok(text.trimEnd().endsWith('%%EOF'), 'Must terminate with %%EOF');
   assert.ok(!text.includes('NaN'), 'Rendered PDF stream must never contain NaN');
   assert.ok(!text.includes('undefined'), 'Rendered PDF stream must never contain undefined');
+});
+
+test('Claim 3 residual: standalone PDF confidence obeys the canonical 96% cap (never 100 reachable)', () => {
+  // No BOV result at all -> buildStandaloneConfidence path.
+  const empty = buildUnderwritingPdfPayload({});
+  assert.ok(
+    empty.explainableConfidence.scorePct <= 96,
+    `standalone scorePct must be capped at 96, got ${empty.explainableConfidence.scorePct}`
+  );
+  assert.equal(empty.explainableConfidence.maxReachablePct, 96);
+});
+
+test('Claim 3 residual: standalone confidence cannot show its top (High) rating while water bills are unverified', () => {
+  // Packet-ready standalone payload (bovInput only, NO bovResult, NO water audit):
+  // water bills are a missing verification item, so the tier must not be High.
+  const bovInputOnly = {
+    ...createBlankBovInputForAddress('160 W 144th St, Riverdale, IL 60827'),
+    underwritingMode: 'business_only' as const,
+    dealStructure: 'business_only' as const,
+    annualGrossRevenue: 232_000,
+    sellerReportedSde: 76_600,
+    sdeRentBasis: 'after_rent' as const,
+    annualRent: 60_000,
+    financialsConfirmed: true,
+  };
+  const payload = buildUnderwritingPdfPayload({
+    propertyAddress: bovInputOnly.locationQuery,
+    bovInput: bovInputOnly,
+    pricing: { verifiedAnnualSde: 76_600 },
+    isExample: false,
+    financialsConfirmed: true,
+  });
+  assert.equal(payload.packetReady, true);
+  assert.equal(payload.waterAuditIncluded, false);
+  assert.ok(
+    payload.explainableConfidence.whatWouldMakeThisStronger.some(
+      (m) => m.id === 'water_bills'
+    ),
+    'water bills must be listed as a missing verification item'
+  );
+  assert.notEqual(
+    payload.explainableConfidence.tierLabel,
+    'High',
+    `unverified water bills must not produce the top rating, got ${payload.explainableConfidence.scorePct}% (${payload.explainableConfidence.tierLabel})`
+  );
+  assert.ok(payload.explainableConfidence.scorePct <= 96);
+  assert.equal(payload.explainableConfidence.maxReachablePct, 96);
+});
+
+test('Claim 3 residual: no "(100% confidence)" string remains in any confidence surface (source guard)', () => {
+  const repoRoot = path.resolve(
+    path.dirname(fileURLToPath(import.meta.url)),
+    '..',
+    '..'
+  );
+  for (const rel of [
+    'src/lib/pdfExport.ts',
+    'src/lib/bovPdfExport.ts',
+    'src/engines/consultant-dossier-engine.ts',
+  ]) {
+    const src = fs.readFileSync(path.join(repoRoot, rel), 'utf8');
+    assert.ok(
+      !src.includes('(100% confidence)'),
+      `${rel} must not claim 100% confidence — the digital maximum is 96%`
+    );
+    assert.ok(
+      !src.includes('maxReachablePct: 100'),
+      `${rel} must not declare 100% reachable`
+    );
+  }
 });
