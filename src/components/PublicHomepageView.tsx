@@ -2074,7 +2074,7 @@ export default function PublicHomepageView({
                         cleanbiScore={displayScore}
                         askingPrice={simProInput.askingPrice}
                         estimatedRetoolCapex={
-                          pricing.equipmentValuation.fiveYearRetoolCapexLiability || 150_000
+                          pricing.equipmentValuation.fiveYearRetoolCapexLiability || null
                         }
                         userEmail={userEmail}
                         onNavigate={onNavigate}
@@ -2301,7 +2301,7 @@ export default function PublicHomepageView({
                 How three asking prices hold up
               </h2>
               <p className="text-sm sm:text-base text-slate-600 leading-relaxed">
-                See how real asking prices look once CLEANBI™ red-flag caps, SBA 1.25x DSCR math, and competitor weaknesses are applied—then load any deal straight into the calculator.
+                Illustrative examples — anonymized deal patterns, not verified closed deals. See how asking prices look once CLEANBI™ red-flag caps, SBA 1.25x DSCR math, and competitor weaknesses are applied—then load any example straight into the calculator.
               </p>
             </div>
 
@@ -2329,8 +2329,16 @@ export default function PublicHomepageView({
                     <div className="space-y-4">
                       <div className="flex items-start justify-between gap-3">
                         <div className="space-y-1 min-w-0">
-                          <div className={`text-xs font-semibold ${verdictTextColor}`}>
-                            {study.verdictBadge}
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span
+                              data-testid={`case-study-example-tag-${study.id}`}
+                              className="rounded bg-amber-300 px-1.5 py-0.5 text-[9px] font-extrabold uppercase tracking-wider text-[#0A1628]"
+                            >
+                              Example
+                            </span>
+                            <div className={`text-xs font-semibold ${verdictTextColor}`}>
+                              {study.verdictBadge}
+                            </div>
                           </div>
                           <h3 className="text-lg font-extrabold text-[#0A1628] leading-snug">
                             {study.marketTitle}

@@ -255,11 +255,13 @@ export default function DealAdvisorPanel({
         ? Math.round(canonicalBovResult.asIsTarget)
         : undefined;
     const canonicalSbaSupport =
-      canonicalActive && canonicalBovResult
+      canonicalActive &&
+      canonicalBovResult &&
+      typeof canonicalBovResult.dscrMathAudit.dscrSupportablePurchasePriceUsd ===
+        'number' &&
+      canonicalBovResult.dscrMathAudit.dscrSupportablePurchasePriceUsd > 0
         ? Math.round(
-            canonicalBovResult.dscrMathAudit.dscrSupportablePurchasePriceUsd ||
-              canonicalBovResult.maxSbaSupportablePurchasePrice ||
-              0
+            canonicalBovResult.dscrMathAudit.dscrSupportablePurchasePriceUsd
           )
         : undefined;
     const canonicalConfidencePct =
@@ -578,7 +580,14 @@ export default function DealAdvisorPanel({
               <span className="text-xs font-mono tabular-nums text-slate-300">
                 Active Ask: <strong className="text-white">{fmtUsd(advisorInput.askingPrice)}</strong>
                 {' · '}
-                SBA Ceiling: <strong className="text-[#E5C989]">{fmtUsd(advisorInput.maxSbaBankableOffer ?? 0)}</strong>
+                SBA Ceiling:{' '}
+                <strong className="text-[#E5C989]">
+                  {canonicalActive
+                    ? advisorInput.canonicalSbaSupport
+                      ? fmtUsd(advisorInput.canonicalSbaSupport)
+                      : '—'
+                    : fmtUsd(advisorInput.maxSbaBankableOffer ?? 0)}
+                </strong>
               </span>
             )}
           </div>
