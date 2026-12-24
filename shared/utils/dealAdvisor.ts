@@ -738,6 +738,30 @@ function formatBuyerAnchorTrio(open: number, target: number, walk: number): stri
   return `Open at ${fmtUsd(open)}, Target ${fmtUsd(target)}, Walk at ${fmtUsd(walk)}`;
 }
 
+/**
+ * Raw band line (briefs, exports) with the same honest dedupe as the headline
+ * trios: when two anchors coincide they are printed ONCE with a combined label
+ * and coincidence wording — never as the same figure repeated as if it were
+ * two separate anchors (e.g. "Low $704,000 | Mid (Target) $704,000").
+ */
+export function formatValuationBandLine(
+  band: ValuationBand,
+  labels: { low: string; mid: string; high: string } = {
+    low: 'Low',
+    mid: 'Mid (Target)',
+    high: 'High',
+  }
+): string {
+  const { low, mid, high } = band;
+  if (low === mid && mid === high)
+    return `${labels.low} / ${labels.mid} / ${labels.high} all coincide at ${fmtUsd(low)} — a single anchor, not three separate ones`;
+  if (low === mid)
+    return `${labels.low} and ${labels.mid} coincide at ${fmtUsd(low)} — no lower distinct anchor exists | ${labels.high} ${fmtUsd(high)}`;
+  if (mid === high)
+    return `${labels.low} ${fmtUsd(low)} | ${labels.mid} and ${labels.high} coincide at ${fmtUsd(mid)} — no higher distinct anchor exists`;
+  return `${labels.low} ${fmtUsd(low)} | ${labels.mid} ${fmtUsd(mid)} | ${labels.high} ${fmtUsd(high)}`;
+}
+
 function formatSellerAnchorTrio(list: number, close: number, floor: number): string {
   if (list === close && close === floor)
     return `Single anchor ${fmtUsd(list)} — List, Expected Close, and Walk-Away Floor all coincide`;
@@ -824,7 +848,7 @@ export function generateDealAdvisory(rawInput: DealAdvisorInput): DealAdvisoryRe
     `WASHBIZHUB EXECUTIVE BUYER BRIEF — ${input.propertyLabel}`,
     `Verdict: ${buyerHeadline}`,
     `Asking Price Check: ${askingVerdict.label}`,
-    `Valuation Band: Low ${fmtUsd(band.low)} | Mid (Target) ${fmtUsd(band.mid)} | High ${fmtUsd(band.high)}`,
+    `Valuation Band: ${formatValuationBandLine(band)}`,
     `Recommended Financing: ${structure}`,
     '',
     'WHAT THE NUMBERS SAY:',
@@ -842,7 +866,7 @@ export function generateDealAdvisory(rawInput: DealAdvisorInput): DealAdvisoryRe
   const sellerBriefLines = [
     `WASHBIZHUB EXECUTIVE SELLER BRIEF — ${input.propertyLabel}`,
     `Pricing Strategy: ${sellerHeadline}`,
-    `Valuation Band: Walk-Away Floor ${fmtUsd(sellerWalkAwayFloor)} | Expected Close ${fmtUsd(sellerExpectedClose)} | List Anchor ${fmtUsd(sellerListPrice)}`,
+    `Valuation Band: ${formatValuationBandLine(band, { low: 'Walk-Away Floor', mid: 'Expected Close', high: 'List Anchor' })}`,
     `Buyer Financing Profile: ${structure}`,
     '',
     'WHAT THE NUMBERS SAY:',

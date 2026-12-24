@@ -31,7 +31,10 @@ import {
   evaluateBovValuation,
 } from '../src/engines/bov-valuation-engine.ts';
 import { evaluateConsultantDossier } from '../src/engines/consultant-dossier-engine.ts';
-import { generateDealAdvisory } from '../shared/utils/dealAdvisor.ts';
+import {
+  formatValuationBandLine,
+  generateDealAdvisory,
+} from '../shared/utils/dealAdvisor.ts';
 import type { DealAdvisorInput } from '../shared/schemas/dealAdvisor.ts';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -247,6 +250,71 @@ describe('Bug 2 — canonical advisor bands never collapse into duplicate anchor
       !adv.seller.headlineVerdict.includes('Expect $704,000 Close, Hold Firm at $704,000'),
       `seller headline must not print the same figure as two anchors: ${adv.seller.headlineVerdict}`
     );
+  });
+
+  it('clipboard briefs label the coincident Low/Mid anchor instead of printing $704,000 twice raw', () => {
+    const adv = generateDealAdvisory(bug2Input);
+    // Raw band lines must NOT present Low and Mid as two separate $704,000 anchors.
+    assert.ok(
+      !adv.briefText.buyer.includes('Low $704,000 | Mid'),
+      `buyer brief must not print the duplicated anchor unlabeled: ${adv.briefText.buyer.split('\n').find((l) => l.startsWith('Valuation Band'))}`
+    );
+    assert.ok(
+      !adv.briefText.seller.includes('Walk-Away Floor $704,000 | Expected Close $704,000'),
+      `seller brief must not print the duplicated anchor unlabeled: ${adv.briefText.seller.split('\n').find((l) => l.startsWith('Valuation Band'))}`
+    );
+    // The band line must carry coincidence wording for the duplicated anchor.
+    const buyerBandLine = adv.briefText.buyer
+      .split('\n')
+      .find((l) => l.startsWith('Valuation Band'));
+    const sellerBandLine = adv.briefText.seller
+      .split('\n')
+      .find((l) => l.startsWith('Valuation Band'));
+    assert.match(buyerBandLine ?? '', /coincide/i, `buyer band line: ${buyerBandLine}`);
+    assert.match(sellerBandLine ?? '', /coincide/i, `seller band line: ${sellerBandLine}`);
+    assert.match(buyerBandLine ?? '', /\$704,000/);
+    assert.match(buyerBandLine ?? '', /\$749,000/);
+  });
+
+  it('formatValuationBandLine dedupes coincident anchors and keeps distinct anchors separate', () => {
+    const coincident = formatValuationBandLine({
+      low: 704_000,
+      mid: 704_000,
+      high: 749_000,
+      assetFloorApplied: false,
+      sbaCapApplied: false,
+      lowRationale: '',
+      midRationale: '',
+      highRationale: '',
+    });
+    assert.match(coincident, /coincide/i);
+    assert.ok(!coincident.includes('Low $704,000 | Mid'), coincident);
+    const distinct = formatValuationBandLine({
+      low: 200_000,
+      mid: 220_000,
+      high: 271_000,
+      assetFloorApplied: false,
+      sbaCapApplied: false,
+      lowRationale: '',
+      midRationale: '',
+      highRationale: '',
+    });
+    assert.equal(distinct, 'Low $200,000 | Mid (Target) $220,000 | High $271,000');
+  });
+
+  it('DealAdvisorPanel spectrum legend and tier cards carry coincidence wording (source guard)', () => {
+    const src = fs.readFileSync(
+      path.join(repoRoot, 'src/components/DealAdvisorPanel.tsx'),
+      'utf8'
+    );
+    assert.match(src, /Low\/Mid coincide at/, 'legend must label coincident Low/Mid');
+    assert.match(src, /Mid\/High coincide at/, 'legend must label coincident Mid/High');
+    assert.match(
+      src,
+      /Coincides with the .* anchor — the same figure, not a separate anchor/,
+      'duplicate tier cards must carry a coincidence note'
+    );
+    assert.match(src, /advisor-spectrum-legend/, 'legend must be a labeled testid surface');
   });
 
   it('ask above the canonical SBA ceiling is flagged unbankable off the canonical figure itself', () => {

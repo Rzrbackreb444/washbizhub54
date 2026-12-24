@@ -655,7 +655,7 @@ function buildBovPage2(
   p.rect(312, 130, 264, 16, ROSE);
   p.text(320, 135, '2. WHAT WOULD MAKE THIS STRONGER (+% CONF.)', { font: 'F2', size: 6.9, rgb: WHITE });
   if (conf.whatWouldMakeThisStronger.length === 0) {
-    p.text(320, 114, 'All optional verification boxes provided (100% confidence).', {
+    p.text(320, 114, 'All optional verification boxes provided (96% confidence — the digital maximum; 100% requires a physical site inspection and a certified bank appraisal).', {
       font: 'F2',
       size: 7.2,
       rgb: EMERALD,

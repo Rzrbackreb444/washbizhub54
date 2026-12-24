@@ -420,6 +420,20 @@ export default function DealAdvisorPanel({
         },
       ];
 
+  // Honest coincidence labeling: when two tier anchors are the same figure
+  // (e.g. Low and Mid both $704,000 because no lower canonical anchor exists),
+  // each duplicate card says so — the same number is never dressed up as two
+  // separate anchors.
+  const tierCardsWithCoincidence = tierCards.map((card) => {
+    const dup = tierCards.find((c) => c.id !== card.id && c.price === card.price);
+    return {
+      ...card,
+      coincideNote: dup
+        ? `Coincides with the ${dup.id} anchor — the same figure, not a separate anchor.`
+        : null,
+    };
+  });
+
   return (
     <section
       aria-label="Executive Deal Advisor"
@@ -609,7 +623,7 @@ export default function DealAdvisorPanel({
         {/* 3-Tier Price Strip (Low / Mid / High) + Live Asking Price Spectrum Bar */}
         <div className="space-y-3.5">
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-            {tierCards.map((card) => (
+            {tierCardsWithCoincidence.map((card) => (
               <div
                 key={card.id}
                 data-testid={`advisor-band-${card.id}`}
@@ -637,6 +651,15 @@ export default function DealAdvisorPanel({
                 <div className="text-2xl font-extrabold font-mono tabular-nums text-white tracking-tight">
                   {fmtUsd(card.price)}
                 </div>
+
+                {card.coincideNote && (
+                  <p
+                    data-testid={`advisor-band-${card.id}-coincide-note`}
+                    className="text-[11px] font-semibold text-[#E5C989] leading-relaxed"
+                  >
+                    {card.coincideNote}
+                  </p>
+                )}
 
                 <p className="text-[11px] text-slate-400 leading-relaxed">
                   {card.rationale}
@@ -680,17 +703,31 @@ export default function DealAdvisorPanel({
               <div
                 className="absolute top-[18px] -translate-x-1/2 w-3 h-3 rounded-full bg-emerald-400 border-2 border-[#0F172A]"
                 style={{ left: `${spectrum.lowPct}%` }}
-                title={`Low: ${fmtUsd(advisory.band.low)}`}
+                title={
+                  advisory.band.low === advisory.band.mid
+                    ? `Low/Mid coincide at ${fmtUsd(advisory.band.low)}`
+                    : `Low: ${fmtUsd(advisory.band.low)}`
+                }
               />
               <div
                 className="absolute top-[16px] -translate-x-1/2 w-3.5 h-3.5 rounded-full bg-[#C8A661] border-2 border-[#0F172A]"
                 style={{ left: `${spectrum.midPct}%` }}
-                title={`Mid: ${fmtUsd(advisory.band.mid)}`}
+                title={
+                  advisory.band.low === advisory.band.mid
+                    ? `Low/Mid coincide at ${fmtUsd(advisory.band.mid)}`
+                    : advisory.band.mid === advisory.band.high
+                      ? `Mid/High coincide at ${fmtUsd(advisory.band.mid)}`
+                      : `Mid: ${fmtUsd(advisory.band.mid)}`
+                }
               />
               <div
                 className="absolute top-[18px] -translate-x-1/2 w-3 h-3 rounded-full bg-amber-400 border-2 border-[#0F172A]"
                 style={{ left: `${spectrum.highPct}%` }}
-                title={`High: ${fmtUsd(advisory.band.high)}`}
+                title={
+                  advisory.band.mid === advisory.band.high
+                    ? `Mid/High coincide at ${fmtUsd(advisory.band.high)}`
+                    : `High: ${fmtUsd(advisory.band.high)}`
+                }
               />
 
               {/* Live Asking Price Pin */}
@@ -708,13 +745,49 @@ export default function DealAdvisorPanel({
               )}
             </div>
 
-            <div className="flex items-center justify-between text-[10px] font-mono tabular-nums text-slate-400">
-              <span>Low {fmtUsd(advisory.band.low)}</span>
-              <span className="text-[#E5C989] font-bold">
-                Mid {fmtUsd(advisory.band.mid)}
-              </span>
-              <span>High {fmtUsd(advisory.band.high)}</span>
-            </div>
+            {advisory.band.low === advisory.band.mid &&
+            advisory.band.mid === advisory.band.high ? (
+              <div
+                data-testid="advisor-spectrum-legend"
+                className="flex items-center justify-center text-[10px] font-mono tabular-nums text-[#E5C989] font-bold"
+              >
+                <span>
+                  Low / Mid / High all coincide at {fmtUsd(advisory.band.low)} — a single
+                  anchor, not three separate ones
+                </span>
+              </div>
+            ) : advisory.band.low === advisory.band.mid ? (
+              <div
+                data-testid="advisor-spectrum-legend"
+                className="flex items-center justify-between text-[10px] font-mono tabular-nums text-slate-400"
+              >
+                <span className="text-[#E5C989] font-bold">
+                  Low/Mid coincide at {fmtUsd(advisory.band.low)}
+                </span>
+                <span>High {fmtUsd(advisory.band.high)}</span>
+              </div>
+            ) : advisory.band.mid === advisory.band.high ? (
+              <div
+                data-testid="advisor-spectrum-legend"
+                className="flex items-center justify-between text-[10px] font-mono tabular-nums text-slate-400"
+              >
+                <span>Low {fmtUsd(advisory.band.low)}</span>
+                <span className="text-[#E5C989] font-bold">
+                  Mid/High coincide at {fmtUsd(advisory.band.mid)}
+                </span>
+              </div>
+            ) : (
+              <div
+                data-testid="advisor-spectrum-legend"
+                className="flex items-center justify-between text-[10px] font-mono tabular-nums text-slate-400"
+              >
+                <span>Low {fmtUsd(advisory.band.low)}</span>
+                <span className="text-[#E5C989] font-bold">
+                  Mid {fmtUsd(advisory.band.mid)}
+                </span>
+                <span>High {fmtUsd(advisory.band.high)}</span>
+              </div>
+            )}
           </div>
         </div>
 
