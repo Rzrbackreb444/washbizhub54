@@ -1,4 +1,10 @@
-@import "tailwindcss";
+@import "tailwindcss" source(none);
+/* Limit utility scanning to files that render UI; server/tests prose otherwise
+   generates dead utilities in the single shipped stylesheet. */
+@source "../index.html";
+@source "./**/*.{ts,tsx}";
+@source "../../shared/**/*.ts";
+@source "../../server/services/ssrContentService.ts";
 @import "@fontsource-variable/schibsted-grotesk";
 
 /*
@@ -40,6 +46,8 @@
     font-optical-sizing: auto;
     overflow-x: clip;
     -webkit-text-size-adjust: 100%;
+    /* Anchor jumps and keyboard focus clear the sticky h-16 header */
+    scroll-padding-top: 5rem;
   }
 
   body {
@@ -113,6 +121,21 @@
       font-size: 16px;
     }
 
+    /* Field use (gloves, sunlight, one hand): primary chrome meets the 44px
+       touch-target guideline without inflating dense in-page controls. */
+    header button,
+    header a,
+    footer nav a,
+    nav button,
+    nav a {
+      min-height: 44px;
+    }
+
+    select,
+    input:not([type='range']):not([type='checkbox']):not([type='radio']):not([type='hidden']) {
+      min-height: 44px;
+    }
+
     input[type='range'] {
       min-height: 40px;
     }
@@ -134,7 +157,17 @@
     *::after {
       scroll-behavior: auto !important;
       transition-duration: 0.01ms !important;
+      transition-delay: 0ms !important;
       animation-duration: 0.01ms !important;
+      animation-delay: 0ms !important;
+      animation-iteration-count: 1 !important;
+    }
+  }
+
+  @media (forced-colors: active) {
+    :focus-visible {
+      outline: 2px solid Highlight;
+      outline-offset: 2px;
     }
   }
 }

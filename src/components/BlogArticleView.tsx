@@ -685,6 +685,7 @@ export default function BlogArticleView({
                     width={1600}
                     height={900}
                     loading="eager"
+                    fetchPriority="high"
                     referrerPolicy="no-referrer"
                     className="w-full h-full object-cover"
                   />

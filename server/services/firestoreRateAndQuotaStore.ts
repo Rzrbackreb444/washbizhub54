@@ -245,6 +245,15 @@ export class FirestoreRateAndQuotaStore {
       if (existing && existingResetAt > now) {
         currentCount = existingCount;
         resetAtMs = existingResetAt;
+      } else if (!existing) {
+        // Backend read failed / doc missing: fall back to the local mirror
+        // instead of resetting the count to zero on every request during
+        // a Firestore outage.
+        const local = this.fallbackRateBuckets.get(docId);
+        if (local && local.resetAtMs > now) {
+          currentCount = local.count;
+          resetAtMs = local.resetAtMs;
+        }
       }
     } else {
       const local = this.fallbackRateBuckets.get(docId);

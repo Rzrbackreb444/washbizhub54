@@ -19,11 +19,7 @@ import {
   type GrandStageLeadInput,
   type GrandStageWebhookDispatchResult,
 } from '../services/grandStageWebhook.ts';
-
-interface RateBucket {
-  count: number;
-  resetAt: number;
-}
+import { createLocalRateLimiter } from '../middleware/security.ts';
 
 const RATE_WINDOW_MS = 15 * 60 * 1000;
 const RATE_MAX_REQUESTS = 20;
@@ -311,8 +307,10 @@ async function defaultSendSellerReceiptEmail(
  */
 export function createBrokerInquiryRouter(deps: BrokerInquiryRouterDeps = {}): Router {
   const router = express.Router();
-  const buckets = new Map<string, RateBucket>();
-  const maxRequests = deps.rateLimitMax ?? RATE_MAX_REQUESTS;
+  const rateLimiter = createLocalRateLimiter({
+    maxRequests: deps.rateLimitMax ?? RATE_MAX_REQUESTS,
+    windowMs: RATE_WINDOW_MS,
+  });
   const saveSellerInquiry = deps.saveSellerInquiry ?? recordBrokerInquirySellerDealInFirestore;
   const sendAdminEmail = deps.sendAdminEmail ?? defaultSendAdminEmail;
   const sendSellerReceiptEmail = deps.sendSellerReceiptEmail ?? defaultSendSellerReceiptEmail;
@@ -320,19 +318,14 @@ export function createBrokerInquiryRouter(deps: BrokerInquiryRouterDeps = {}): R
   const forwardToCrm = deps.forwardToCrm ?? forwardLeadToGrandStageCrm;
 
   router.post('/', async (req: Request, res: Response) => {
-    const ip = getClientIp(req);
-    const now = Date.now();
-    const bucket = buckets.get(ip);
-    if (!bucket || bucket.resetAt <= now) {
-      buckets.set(ip, { count: 1, resetAt: now + RATE_WINDOW_MS });
-    } else if (bucket.count >= maxRequests) {
+    const limit = rateLimiter.check(getClientIp(req));
+    if (!limit.allowed) {
+      res.setHeader('Retry-After', String(limit.retryAfterSec));
       res.status(429).json({
         ok: false,
         error: 'Too many confidential inquiry submissions from this connection. Please wait a few minutes or call (833) 473-9487 ext. 1008.',
       });
       return;
-    } else {
-      bucket.count += 1;
     }
 
     const parsed = brokerInquirySchema.safeParse(req.body);
@@ -341,6 +334,10 @@ export function createBrokerInquiryRouter(deps: BrokerInquiryRouterDeps = {}): R
       res.status(400).json({
         ok: false,
         error: firstIssue?.message || 'Please check your inquiry fields and try again.',
+        fieldErrors: parsed.error.issues.map((issue) => ({
+          path: issue.path.join('.'),
+          message: issue.message,
+        })),
       });
       return;
     }
@@ -354,8 +351,9 @@ export function createBrokerInquiryRouter(deps: BrokerInquiryRouterDeps = {}): R
       const saved = await saveSellerInquiry({ inquiryId, payload });
       const persistedId = saved.docId || inquiryId;
 
-      // 2. Dispatch admin alert (primary n.kremers@grandstageexits.com + CC) + seller receipt + CRM forward
-      const [adminEmailResult, sellerReceiptResult, webhookResult] = await Promise.all([
+      // 2. Dispatch admin alert + seller receipt + CRM forward. allSettled so a
+      // receipt failure cannot mask a delivered admin alert (and vice versa).
+      const [adminEmailResult, sellerReceiptResult, webhookResult] = await Promise.allSettled([
         sendAdminEmail(persistedId, payload),
         sendSellerReceiptEmail(persistedId, payload),
         forwardToCrm({
@@ -381,26 +379,61 @@ export function createBrokerInquiryRouter(deps: BrokerInquiryRouterDeps = {}): R
         }),
       ]);
 
-      // 3. Log Resend delivery status to Firestore `email_logs`
+      const adminLog =
+        adminEmailResult.status === 'fulfilled' ? adminEmailResult.value : null;
+      const receiptLog =
+        sellerReceiptResult.status === 'fulfilled' ? sellerReceiptResult.value : null;
+      const webhook =
+        webhookResult.status === 'fulfilled' ? webhookResult.value : null;
+
+      // 3. Log Resend delivery status to Firestore `email_logs` for the
+      // dispatches that actually produced a record.
       await Promise.allSettled([
-        recordEmailLog({ ...adminEmailResult, inquiryId: persistedId }),
-        recordEmailLog({ ...sellerReceiptResult, inquiryId: persistedId }),
+        ...(adminLog ? [recordEmailLog({ ...adminLog, inquiryId: persistedId })] : []),
+        ...(receiptLog ? [recordEmailLog({ ...receiptLog, inquiryId: persistedId })] : []),
       ]);
+
+      // Success requires the lead to reach a durable channel: Firestore
+      // persistence, the admin email, or the CRM forward. A seller receipt
+      // alone must fail loud so the seller retries / calls instead of the
+      // lead being silently lost.
+      const reachedNick =
+        saved.ok || adminLog?.status === 'sent' || Boolean(webhook?.forwarded);
+      if (!reachedNick) {
+        console.error(
+          `[POST /api/broker/inquiry] inquiry ${persistedId} reached no durable channel (adminEmail=${adminLog?.status ?? 'rejected'}, webhook=${webhook?.status ?? 'rejected'})`
+        );
+        res.status(502).json({
+          ok: false,
+          inquiryId: persistedId,
+          firestorePersisted: saved.ok,
+          emailStatus: adminLog?.status ?? 'failed',
+          sellerReceiptStatus: receiptLog?.status ?? 'failed',
+          webhookStatus: webhook?.status ?? 'failed',
+          error:
+            'We could not deliver your confidential inquiry just now. Please try again, or call the Grand Stage Exits Desk at (833) 473-9487 ext. 1008.',
+        });
+        return;
+      }
 
       res.status(200).json({
         ok: true,
         inquiryId: persistedId,
         firestorePersisted: saved.ok,
-        emailStatus: adminEmailResult.status,
-        sellerReceiptStatus: sellerReceiptResult.status,
-        webhookStatus: webhookResult.status,
+        emailStatus: adminLog?.status ?? 'failed',
+        sellerReceiptStatus: receiptLog?.status ?? 'failed',
+        webhookStatus: webhook?.status ?? 'failed',
       });
     } catch (err) {
-      const msg =
-        err instanceof Error
-          ? err.message
-          : 'Failed to dispatch broker inquiry notification. Call the Grand Stage Exits Desk at (833) 473-9487 ext. 1008.';
-      res.status(500).json({ ok: false, error: msg });
+      console.error(
+        '[POST /api/broker/inquiry FAIL]',
+        err instanceof Error ? err.message : err
+      );
+      res.status(500).json({
+        ok: false,
+        error:
+          'Failed to dispatch broker inquiry notification. Call the Grand Stage Exits Desk at (833) 473-9487 ext. 1008.',
+      });
     }
   });
 

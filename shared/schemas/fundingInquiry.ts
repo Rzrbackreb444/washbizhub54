@@ -69,13 +69,15 @@ export const fundingInquirySchema = z.object({
   email: z
     .string()
     .trim()
+    .toLowerCase()
     .email('Enter a valid email address.')
     .max(160, 'Email must be 160 characters or fewer.'),
   phone: z
     .string()
     .trim()
     .min(7, 'Enter a valid phone number.')
-    .max(40, 'Phone must be 40 characters or fewer.'),
+    .max(40, 'Phone must be 40 characters or fewer.')
+    .refine((v) => v.replace(/\D/g, '').length >= 7, 'Enter a valid phone number.'),
   targetAmount: z.coerce
     .number()
     .finite('Enter a valid dollar amount.')
@@ -97,7 +99,7 @@ export const fundingInquirySchema = z.object({
   activeAskingPrice: z.coerce.number().min(0).max(100_000_000).optional(),
   activeMaxSbaLoan: z.coerce.number().min(0).max(100_000_000).optional(),
   activeRetoolCapex: z.coerce.number().min(0).max(50_000_000).optional(),
-});
+}).strict();
 
 export type FundingInquiryInput = z.infer<typeof fundingInquirySchema>;
 

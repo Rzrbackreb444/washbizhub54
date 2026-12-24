@@ -417,6 +417,7 @@ export default function ResourcesBlogView({
                           width={1600}
                           height={900}
                           loading="eager"
+                          fetchPriority="high"
                           referrerPolicy="no-referrer"
                           className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.02]"
                         />
@@ -507,6 +508,7 @@ export default function ResourcesBlogView({
                               width={1200}
                               height={675}
                               loading="lazy"
+                              decoding="async"
                               referrerPolicy="no-referrer"
                               className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
                             />

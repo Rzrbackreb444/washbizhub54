@@ -20,11 +20,18 @@ export function useMapsAvailability(): GoogleMapsContextValue {
 
 interface GoogleMapsProviderProps {
   children: ReactNode;
+  /**
+   * When false, children render with an unconfigured maps context and the Google
+   * Maps JS API (places/marker/geometry) is never downloaded. App enables this
+   * only on routes that actually render a map or Places autocomplete.
+   */
+  enabled?: boolean;
 }
 
-// The provider is now mounted per map-bearing component instead of
-// app-wide, so several instances can mount on one page. Share one
-// in-flight /api/maps-config request across all of them.
+// Several scoped provider instances can mount on one page (the app shell
+// gates the provider by route, and each map-bearing component also wraps
+// itself), so share one in-flight /api/maps-config request across all
+// instances instead of firing one fetch per provider.
 let runtimeMapsKeyPromise: Promise<string> | null = null;
 function loadRuntimeMapsKeyOnce(): Promise<string> {
   if (!runtimeMapsKeyPromise) {
@@ -42,7 +49,7 @@ function loadRuntimeMapsKeyOnce(): Promise<string> {
   return runtimeMapsKeyPromise;
 }
 
-export default function GoogleMapsProvider({ children }: GoogleMapsProviderProps) {
+export default function GoogleMapsProvider({ children, enabled = true }: GoogleMapsProviderProps) {
   const initialKey = getGoogleMapsApiKey();
   const [apiKey, setApiKey] = useState<string>(initialKey);
   const [configResolved, setConfigResolved] = useState<boolean>(Boolean(initialKey));
@@ -63,7 +70,7 @@ export default function GoogleMapsProvider({ children }: GoogleMapsProviderProps
   }, []);
 
   useEffect(() => {
-    if (initialKey) return;
+    if (!enabled || initialKey) return;
     let cancelled = false;
 
     async function loadRuntimeMapsKey() {
@@ -81,13 +88,23 @@ export default function GoogleMapsProvider({ children }: GoogleMapsProviderProps
     return () => {
       cancelled = true;
     };
-  }, [initialKey]);
+  }, [enabled, initialKey]);
 
   const contextValue: GoogleMapsContextValue = {
     apiKey: mapsAuthFailed ? '' : apiKey,
     isConfigured: Boolean(apiKey) && !mapsAuthFailed,
     configResolved,
   };
+
+  if (!enabled) {
+    return (
+      <GoogleMapsContext.Provider
+        value={{ apiKey: '', isConfigured: false, configResolved: true }}
+      >
+        {children}
+      </GoogleMapsContext.Provider>
+    );
+  }
 
   if (!apiKey || mapsAuthFailed) {
     return (

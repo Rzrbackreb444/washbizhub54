@@ -149,6 +149,7 @@ const PAID_API_GET_PREFIXES = [
   '/api/intel/',
   '/api/cleanbi/',
   '/api/templates/verify-session',
+  '/api/templates/download',
   '/api/credits/',
   '/api/broker/',
 ];
@@ -229,5 +230,60 @@ export function createGlobalRateLimitMiddleware(store: FirestoreRateAndQuotaStor
     }
 
     next();
+  };
+}
+
+/**
+ * Bounded in-memory per-key rate limiter for public conversion endpoints.
+ * Defense-in-depth alongside the persistent global limiter: expired buckets
+ * are evicted and the map is hard-capped so spoofed-IP floods cannot grow
+ * process memory without bound.
+ */
+export interface LocalRateLimitResult {
+  allowed: boolean;
+  retryAfterSec: number;
+}
+
+export function createLocalRateLimiter(options: {
+  maxRequests: number;
+  windowMs: number;
+  maxBuckets?: number;
+  nowMs?: () => number;
+}): { check: (key: string) => LocalRateLimitResult; size: () => number } {
+  const maxBuckets = options.maxBuckets ?? 10_000;
+  const nowMs = options.nowMs ?? (() => Date.now());
+  const buckets = new Map<string, { count: number; resetAt: number }>();
+
+  function evict(now: number): void {
+    for (const [key, bucket] of buckets) {
+      if (bucket.resetAt <= now) buckets.delete(key);
+    }
+    // Still full of live buckets: drop oldest-inserted entries.
+    while (buckets.size >= maxBuckets) {
+      const oldest = buckets.keys().next().value;
+      if (oldest === undefined) break;
+      buckets.delete(oldest);
+    }
+  }
+
+  return {
+    check(key: string): LocalRateLimitResult {
+      const now = nowMs();
+      const existing = buckets.get(key);
+      if (!existing || existing.resetAt <= now) {
+        if (buckets.size >= maxBuckets) evict(now);
+        buckets.set(key, { count: 1, resetAt: now + options.windowMs });
+        return { allowed: true, retryAfterSec: 0 };
+      }
+      if (existing.count >= options.maxRequests) {
+        return {
+          allowed: false,
+          retryAfterSec: Math.max(1, Math.ceil((existing.resetAt - now) / 1000)),
+        };
+      }
+      existing.count += 1;
+      return { allowed: true, retryAfterSec: 0 };
+    },
+    size: () => buckets.size,
   };
 }

@@ -606,6 +606,12 @@ export default function HeroUnderwritingWorkbench({
                 A bank-ready value range in about a minute, built on published SBA 7(a) coverage
                 rules and real laundromat comps. Free to start, no signup.
               </p>
+              <p className="text-xs text-slate-400 leading-relaxed max-w-2xl">
+                Distribution sellers can&rsquo;t buy: Laundromats For Sale | WashBizHub (84,000 members)
+                · Laundromat For Sale Marketplace USA (33,000 members) · Laundromat Growth Strategies —
+                the largest laundromat owner communities on Facebook, run by Nicholas Kremers, backed by
+                30,950+ mapped U.S. laundromats.
+              </p>
               <p
                 aria-label="Why owners trust this valuation"
                 className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-slate-400"

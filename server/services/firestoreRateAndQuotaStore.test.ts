@@ -114,3 +114,24 @@ test('Stripe webhook claim releases on failure for retry, reclaims stale process
   assert.equal(reclaimed.claimed, true);
   assert.equal(reclaimed.reclaimed, true);
 });
+
+test('rate limit count does not reset to zero when Firestore reads fail mid-window', async () => {
+  let readsFail = false;
+  const backend: PersistentQuotaBackend = {
+    async getDocument() {
+      return null; // doc missing or read outage: both surface as null
+    },
+    async upsertDocument() {
+      return { ok: !readsFail, status: readsFail ? 500 : 200 };
+    },
+  };
+  const store = new FirestoreRateAndQuotaStore({ backend });
+  const first = await store.checkRateLimit({ scope: 'post_api:/api/x', identifier: 'ip9', limit: 2, windowMs: 60_000 });
+  assert.equal(first.allowed, true);
+  readsFail = true;
+  const second = await store.checkRateLimit({ scope: 'post_api:/api/x', identifier: 'ip9', limit: 2, windowMs: 60_000 });
+  assert.equal(second.allowed, true);
+  assert.equal(second.count, 2);
+  const third = await store.checkRateLimit({ scope: 'post_api:/api/x', identifier: 'ip9', limit: 2, windowMs: 60_000 });
+  assert.equal(third.allowed, false);
+});

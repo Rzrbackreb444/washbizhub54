@@ -432,9 +432,10 @@ export default function Header({
             <span className="w-8 h-8 rounded-md bg-white/95 border border-[#C8A661]/40 overflow-hidden flex items-center justify-center shrink-0 shadow-sm">
               <img
                 src={LOGO_ASSETS.icon}
-                alt="WashBizHub Mark"
+                alt=""
                 width={32}
                 height={32}
+                decoding="async"
                 className="w-full h-full object-contain scale-125"
               />
             </span>
@@ -758,7 +759,7 @@ export default function Header({
               <button
                 type="button"
                 onClick={() => handleNav('/laundromat-valuation-calculator')}
-                className="lg:hidden min-h-[40px] px-3.5 py-1.5 rounded-lg bg-[#C8A661] hover:bg-[#D6B573] text-[#0A1628] text-sm font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+                className="lg:hidden min-h-[44px] px-3.5 py-1.5 rounded-lg bg-[#C8A661] hover:bg-[#D6B573] text-[#0A1628] text-sm font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer"
               >
                 Free valuation
               </button>
@@ -823,9 +824,10 @@ export default function Header({
                 <span className="w-7 h-7 rounded-md bg-white/95 border border-[#C8A661]/40 overflow-hidden flex items-center justify-center shrink-0">
                   <img
                     src={LOGO_ASSETS.icon}
-                    alt="WashBizHub"
+                    alt=""
                     width={28}
                     height={28}
+                    decoding="async"
                     className="w-full h-full object-contain scale-125"
                   />
                 </span>

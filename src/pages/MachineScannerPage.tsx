@@ -45,6 +45,7 @@ import {
   EQUIPMENT_BRAND_PROFILES,
   EQUIPMENT_CONDITION_META,
   evaluateMixedFleetManifest,
+  sanitizeFleetBankEntries,
   SAMPLE_MIXED_FLEET_MANIFEST,
   type EquipmentBrandId,
   type EquipmentConditionId,
@@ -80,6 +81,8 @@ interface MachineScannerPageProps {
 }
 
 const MANIFEST_STORAGE_KEY = 'wbh_floor_manifest_v1';
+const MANIFEST_META_STORAGE_KEY = 'wbh_floor_manifest_meta_v1';
+const MANIFEST_CORRUPT_BACKUP_KEY = 'wbh_floor_manifest_corrupt_backup_v1';
 
 const SERIAL_BRAND_OPTIONS: Array<{ id: SerialDecoderBrandId; label: string }> = [
   { id: 'auto', label: 'Auto-Detect OEM' },
@@ -162,12 +165,32 @@ function mapCatalogTypeToCategory(type: EquipmentItem2025['type']): FleetMachine
 }
 
 function formatUsd(amount: number): string {
-  return `$${Math.round(amount).toLocaleString('en-US')}`;
+  const safe = Number.isFinite(amount) ? amount : 0;
+  return `$${Math.round(safe).toLocaleString('en-US')}`;
 }
 
-function computeExactAgeFromYearMonth(year: number, month: number | null): number {
+const MONTH_NAMES = [
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December',
+] as const;
+
+/**
+ * Age for a user-confirmed decade candidate. Week-coded OEMs (Electrolux /
+ * Wascomat / Maytag) must use the decoded week, not a mid-year guess, or the
+ * applied age can be off by half a year.
+ */
+function computeExactAgeFromYearMonthWeek(
+  year: number,
+  month: number | null,
+  week: number | null
+): number {
   const now = new Date();
-  const refMonth = month && month >= 1 && month <= 12 ? month : 6;
+  const refMonth =
+    month && month >= 1 && month <= 12
+      ? month
+      : week
+        ? Math.min(12, Math.max(1, Math.ceil((week / 52) * 12)))
+        : 6;
   const raw = now.getFullYear() - year + (now.getMonth() + 1 - refMonth) / 12;
   return Number(Math.max(0, Math.min(30, raw)).toFixed(1));
 }
@@ -178,13 +201,57 @@ function loadSavedManifest(): FleetBankEntry[] {
     const raw = window.localStorage.getItem(MANIFEST_STORAGE_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed.filter(
-      (b): b is FleetBankEntry =>
-        Boolean(b && typeof b.id === 'string' && typeof b.label === 'string' && typeof b.quantity === 'number')
-    );
+    if (!Array.isArray(parsed)) throw new Error('manifest is not an array');
+    // Full validation: corrupt rows are clamped/dropped, duplicate ids made
+    // unique, and a truthy string can never count as serial-verified.
+    return sanitizeFleetBankEntries(parsed);
   } catch {
+    // Preserve the unreadable payload for recovery instead of letting the
+    // persist effect overwrite a field manifest with an empty array.
+    try {
+      const raw = window.localStorage.getItem(MANIFEST_STORAGE_KEY);
+      if (raw && !window.localStorage.getItem(MANIFEST_CORRUPT_BACKUP_KEY)) {
+        window.localStorage.setItem(MANIFEST_CORRUPT_BACKUP_KEY, raw);
+      }
+    } catch {
+      // Storage unavailable; nothing recoverable to preserve.
+    }
     return [];
+  }
+}
+
+interface SavedManifestMeta {
+  storeLabel: string;
+  infrastructureBuildout: number;
+  floorSellerClaimedAge: string;
+}
+
+function loadSavedManifestMeta(): SavedManifestMeta {
+  const fallback: SavedManifestMeta = {
+    storeLabel: '',
+    infrastructureBuildout: 115_000,
+    floorSellerClaimedAge: '',
+  };
+  if (typeof window === 'undefined') return fallback;
+  try {
+    const raw = window.localStorage.getItem(MANIFEST_META_STORAGE_KEY);
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw) as Partial<SavedManifestMeta>;
+    return {
+      storeLabel: typeof parsed.storeLabel === 'string' ? parsed.storeLabel.slice(0, 200) : '',
+      infrastructureBuildout:
+        typeof parsed.infrastructureBuildout === 'number' &&
+        Number.isFinite(parsed.infrastructureBuildout)
+          ? Math.max(0, Math.min(1_500_000, Math.round(parsed.infrastructureBuildout)))
+          : fallback.infrastructureBuildout,
+      floorSellerClaimedAge:
+        typeof parsed.floorSellerClaimedAge === 'string' &&
+        /^\d{0,2}(\.\d)?$/.test(parsed.floorSellerClaimedAge)
+          ? parsed.floorSellerClaimedAge
+          : '',
+    };
+  } catch {
+    return fallback;
   }
 }
 
@@ -216,12 +283,26 @@ export default function MachineScannerPage({
   const [bankSellerClaimedAge, setBankSellerClaimedAge] = useState<string>('');
   const [bankAddedNotice, setBankAddedNotice] = useState<string | null>(null);
 
-  // Section 03: Multi-Bank Store Floor Manifest (persisted in localStorage)
-  const [storeLabel, setStoreLabel] = useState<string>('');
+  // Section 03: Multi-Bank Store Floor Manifest (persisted in localStorage).
+  // Store label / buildout / seller claim persist too — a field reload must
+  // not silently reset the asset floor to the $115k default.
+  const [savedMeta] = useState<SavedManifestMeta>(() => loadSavedManifestMeta());
+  const [storeLabel, setStoreLabel] = useState<string>(savedMeta.storeLabel);
   const [floorBanks, setFloorBanks] = useState<FleetBankEntry[]>(() => loadSavedManifest());
-  const [infrastructureBuildout, setInfrastructureBuildout] = useState<number>(115_000);
-  const [floorSellerClaimedAge, setFloorSellerClaimedAge] = useState<string>('');
+  const [infrastructureBuildout, setInfrastructureBuildout] = useState<number>(
+    savedMeta.infrastructureBuildout
+  );
+  const [floorSellerClaimedAge, setFloorSellerClaimedAge] = useState<string>(
+    savedMeta.floorSellerClaimedAge
+  );
   const [copiedClause, setCopiedClause] = useState<boolean>(false);
+  const [copyError, setCopyError] = useState<string | null>(null);
+  const [manifestSaveError, setManifestSaveError] = useState<boolean>(false);
+  const [undoSnapshot, setUndoSnapshot] = useState<{
+    banks: FleetBankEntry[];
+    label: string;
+  } | null>(null);
+  const [isOnline, setIsOnline] = useState<boolean>(true);
   const [bovPushedNotice, setBovPushedNotice] = useState<boolean>(false);
   const [qrModalMachines, setQrModalMachines] = useState<MachineQrDescriptor[] | null>(null);
 
@@ -234,10 +315,28 @@ export default function MachineScannerPage({
   useEffect(() => {
     try {
       window.localStorage.setItem(MANIFEST_STORAGE_KEY, JSON.stringify(floorBanks));
+      window.localStorage.setItem(
+        MANIFEST_META_STORAGE_KEY,
+        JSON.stringify({ storeLabel, infrastructureBuildout, floorSellerClaimedAge })
+      );
+      setManifestSaveError(false);
     } catch {
-      // Ignore storage quota errors in restricted browsers
+      // Quota / private-mode failure must be visible: the user is relying on
+      // this manifest surviving a reload on the store floor.
+      setManifestSaveError(true);
     }
-  }, [floorBanks]);
+  }, [floorBanks, storeLabel, infrastructureBuildout, floorSellerClaimedAge]);
+
+  useEffect(() => {
+    const update = () => setIsOnline(window.navigator.onLine);
+    update();
+    window.addEventListener('online', update);
+    window.addEventListener('offline', update);
+    return () => {
+      window.removeEventListener('online', update);
+      window.removeEventListener('offline', update);
+    };
+  }, []);
 
   // Live deterministic OEM serial decode
   const serialDecode = useMemo(() => {
@@ -269,10 +368,19 @@ export default function MachineScannerPage({
       };
     }
     if (serialDecode.status === 'decade_candidate' && selectedCandidateYear !== null) {
-      const age = computeExactAgeFromYearMonth(selectedCandidateYear, serialDecode.manufactureMonth);
+      const age = computeExactAgeFromYearMonthWeek(
+        selectedCandidateYear,
+        serialDecode.manufactureMonth,
+        serialDecode.manufactureWeek
+      );
+      const dateLabel = serialDecode.manufactureWeek
+        ? `Week ${serialDecode.manufactureWeek}, ${selectedCandidateYear}`
+        : serialDecode.manufactureMonth
+          ? `${MONTH_NAMES[serialDecode.manufactureMonth - 1]} ${selectedCandidateYear}`
+          : `${selectedCandidateYear}`;
       return {
         ageYears: age,
-        label: `${selectedCandidateYear} (Confirmed Decade)`,
+        label: `${dateLabel} (Confirmed Decade)`,
       };
     }
     return null;
@@ -286,7 +394,7 @@ export default function MachineScannerPage({
     if (serialModelHint.trim()) {
       setSelectedModelLabel(`${serialDecode.brandMatched} ${serialModelHint.trim()}`);
     }
-    setAgeYears(Math.max(0, Math.min(25, resolvedDecodedAge.ageYears)));
+    setAgeYears(Math.max(0, Math.min(30, resolvedDecodedAge.ageYears)));
     setBankSerialNumber(serialDecode.normalizedSerial || serialInput.trim());
     setBankManufactureLabel(resolvedDecodedAge.label);
     setBankSerialVerified(true);
@@ -305,7 +413,7 @@ export default function MachineScannerPage({
       setUnitReplacementCost(payload.replacementCostUsd);
     }
     if (typeof payload.ageYears === 'number') {
-      setAgeYears(Math.max(0, Math.min(25, Number(payload.ageYears.toFixed(1)))));
+      setAgeYears(Math.max(0, Math.min(30, Number(payload.ageYears.toFixed(1)))));
     }
     if (payload.condition) {
       setCondition(payload.condition);
@@ -348,17 +456,19 @@ export default function MachineScannerPage({
     const profile = EQUIPMENT_BRAND_PROFILES[selectedBrand] ?? EQUIPMENT_BRAND_PROFILES.other;
     const safeQty = Math.max(1, Math.min(250, Math.round(quantity || 1)));
     const safeUnitCost = Math.max(500, Math.min(120_000, Math.round(unitReplacementCost || 500)));
-    const safeAge = Math.max(0, Math.min(25, Number.isFinite(ageYears) ? ageYears : 0));
+    const safeAge = Math.max(0, Math.min(30, Number.isFinite(ageYears) ? ageYears : 0));
 
     const totalReplacement = safeQty * safeUnitCost;
     const baseRatio = calculatePiecewiseResidualRatio(profile.id, safeAge);
-    const fmvUnit = calculateDepreciatedUnitValue({
-      replacementCost: safeUnitCost,
+    // Round once at bank level (as the manifest does) so the appraiser total
+    // never changes by a few dollars when the bank is added to the floor.
+    const fmvBank = calculateDepreciatedUnitValue({
+      replacementCost: totalReplacement,
       brand: profile.id,
       ageYears: safeAge,
       condition,
     });
-    const fmvBank = fmvUnit * safeQty;
+    const fmvUnit = Math.round(fmvBank / safeQty);
     const residualPct = totalReplacement > 0 ? Math.round((fmvBank / totalReplacement) * 100) : 0;
     const remainingUsefulLife = Math.max(0, Number((profile.usefulLife - safeAge).toFixed(1)));
     const annualMaintBank = Math.round(totalReplacement * profile.annualMaintenance);
@@ -378,13 +488,12 @@ export default function MachineScannerPage({
     let claimedOverstatement = 0;
     let claimedAgeGap = 0;
     if (parsedClaim !== null && Number.isFinite(parsedClaim) && parsedClaim >= 0) {
-      claimedBankFmv =
-        calculateDepreciatedUnitValue({
-          replacementCost: safeUnitCost,
-          brand: profile.id,
-          ageYears: Math.min(25, parsedClaim),
-          condition,
-        }) * safeQty;
+      claimedBankFmv = calculateDepreciatedUnitValue({
+        replacementCost: totalReplacement,
+        brand: profile.id,
+        ageYears: Math.min(30, parsedClaim),
+        condition,
+      });
       claimedOverstatement = Math.max(0, claimedBankFmv - fmvBank);
       claimedAgeGap = Number((safeAge - parsedClaim).toFixed(1));
     }
@@ -432,6 +541,12 @@ export default function MachineScannerPage({
   };
 
   const handleUpdateBankQty = (id: string, delta: number) => {
+    const target = floorBanks.find((bank) => bank.id === id);
+    if (target && target.quantity + delta <= 0) {
+      // Stepping quantity to zero removes the bank; make it undoable so a
+      // one-handed mis-tap on the floor cannot silently lose a bank.
+      setUndoSnapshot({ banks: floorBanks, label: `Removed ${target.label}` });
+    }
     setFloorBanks((prev) =>
       prev
         .map((bank) =>
@@ -442,10 +557,28 @@ export default function MachineScannerPage({
   };
 
   const handleRemoveBank = (id: string) => {
+    const target = floorBanks.find((bank) => bank.id === id);
+    if (target) setUndoSnapshot({ banks: floorBanks, label: `Removed ${target.label}` });
     setFloorBanks((prev) => prev.filter((bank) => bank.id !== id));
   };
 
+  const handleClearFloor = () => {
+    if (floorBanks.length > 0) {
+      setUndoSnapshot({ banks: floorBanks, label: 'Cleared the floor manifest' });
+    }
+    setFloorBanks([]);
+  };
+
+  const handleUndoManifestChange = () => {
+    if (!undoSnapshot) return;
+    setFloorBanks(undoSnapshot.banks);
+    setUndoSnapshot(null);
+  };
+
   const handleLoadSampleFloor = () => {
+    if (floorBanks.length > 0) {
+      setUndoSnapshot({ banks: floorBanks, label: 'Replaced your floor with the sample' });
+    }
     setFloorBanks(SAMPLE_MIXED_FLEET_MANIFEST.map((b) => ({ ...b })));
     setStoreLabel('Sample 42-Machine Mixed-Brand Floor Walk');
     setFloorSellerClaimedAge('5');
@@ -484,7 +617,8 @@ export default function MachineScannerPage({
       floorManifest,
       storeLabel.trim() || 'Laundromat Subject Store'
     );
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    // BOM so Excel renders the em dashes / × in labels instead of mojibake.
+    const blob = new Blob(['\uFEFF', csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     const slug = (storeLabel.trim() || 'washbizhub-schedule-a')
@@ -496,19 +630,39 @@ export default function MachineScannerPage({
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+    // Revoking synchronously can cancel the download on mobile Safari.
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
   const handleCopyLoiClause = async () => {
     const clause =
       floorManifest.ageDiscrepancy?.loiClauseSummary ??
       `Schedule A Equipment Verification (${storeLabel.trim() || 'Subject Store'}): Physical floor walk of ${floorManifest.totalMachines} commercial machines (${floorManifest.totalWashers} washers, ${floorManifest.totalDryerPockets} dryer pockets) established a cost-weighted average fleet age of ${floorManifest.costWeightedAvgAgeYears.toFixed(1)} years (${floorManifest.serialVerifiedPct}% serial-verified). Estimated replacement cost: ${formatUsd(floorManifest.totalReplacementCost)}; verified depreciated equipment FMV: ${formatUsd(floorManifest.depreciatedEquipmentFmv)}; total asset floor with leasehold buildout: ${formatUsd(floorManifest.assetFloorValue)}; 5-year retool CapEx exposure: ${formatUsd(floorManifest.fiveYearRetoolCapexLiability)}. All figures are estimated commercial benchmarks subject to formal distributor quotes.`;
+    setCopyError(null);
     try {
       await navigator.clipboard.writeText(clause);
       setCopiedClause(true);
       window.setTimeout(() => setCopiedClause(false), 2500);
+      return;
     } catch {
-      // Fallback ignored if clipboard permissions are blocked
+      // Clipboard API blocked (permissions / insecure context): legacy fallback.
+    }
+    try {
+      const textarea = document.createElement('textarea');
+      textarea.value = clause;
+      textarea.style.position = 'fixed';
+      textarea.style.opacity = '0';
+      document.body.appendChild(textarea);
+      textarea.select();
+      const copied = document.execCommand('copy');
+      document.body.removeChild(textarea);
+      if (!copied) throw new Error('copy command rejected');
+      setCopiedClause(true);
+      window.setTimeout(() => setCopiedClause(false), 2500);
+    } catch {
+      setCopyError(
+        'Copy was blocked by the browser. Export the Schedule A CSV instead, or allow clipboard access and retry.'
+      );
     }
   };
 
@@ -689,6 +843,17 @@ export default function MachineScannerPage({
             </div>
           </div>
 
+          {!isOnline && (
+            <div
+              role="status"
+              className="rounded-lg bg-amber-950/35 border border-amber-500/45 px-4 py-3 text-xs font-medium text-amber-200"
+            >
+              You are offline. Serial decoding, the bank appraiser, and your saved floor
+              manifest keep working on this device — only the AI plate photo scan needs a
+              connection. Dexter factory-lookup email will send when you are back online.
+            </div>
+          )}
+
           <div className="grid grid-cols-1 md:grid-cols-12 gap-4">
             <label className="md:col-span-3 block space-y-1.5">
               <span className="text-xs font-medium text-slate-300">Manufacturer</span>
@@ -713,6 +878,11 @@ export default function MachineScannerPage({
                 type="text"
                 value={serialInput}
                 onChange={(e) => setSerialInput(e.target.value)}
+                autoCapitalize="characters"
+                autoCorrect="off"
+                autoComplete="off"
+                spellCheck={false}
+                enterKeyHint="done"
                 placeholder="e.g., 2110003250, W1.482910, C31410294, or MFG DATE: 04/2019"
                 className="w-full min-h-[46px] rounded-lg bg-[#07101F] border border-slate-700 px-3.5 py-2.5 font-mono text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-[#C8A661]"
               />
@@ -724,6 +894,11 @@ export default function MachineScannerPage({
                 type="text"
                 value={serialModelHint}
                 onChange={(e) => setSerialModelHint(e.target.value)}
+                autoCapitalize="characters"
+                autoCorrect="off"
+                autoComplete="off"
+                spellCheck={false}
+                enterKeyHint="done"
                 placeholder="e.g., SC40, T-600, MHN33"
                 className="w-full min-h-[46px] rounded-lg bg-[#07101F] border border-slate-700 px-3.5 py-2.5 font-mono text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-[#C8A661]"
               />
@@ -744,7 +919,7 @@ export default function MachineScannerPage({
                   setSerialInput(preset.serial);
                   setSerialModelHint(preset.modelHint);
                 }}
-                className="font-mono text-[#E5C989] hover:text-white underline underline-offset-4 decoration-slate-700 hover:decoration-[#C8A661] transition-colors"
+                className="min-h-[44px] px-2 inline-flex items-center font-mono text-[#E5C989] hover:text-white underline underline-offset-4 decoration-slate-700 hover:decoration-[#C8A661] transition-colors"
               >
                 {preset.label}
               </button>
@@ -756,7 +931,7 @@ export default function MachineScannerPage({
                   setSerialInput('');
                   setSerialModelHint('');
                 }}
-                className="text-slate-500 hover:text-slate-200 ml-auto"
+                className="min-h-[44px] px-3 inline-flex items-center text-slate-500 hover:text-slate-200 ml-auto"
               >
                 Clear
               </button>
@@ -856,13 +1031,13 @@ export default function MachineScannerPage({
                         key={yr}
                         type="button"
                         onClick={() => setSelectedCandidateYear(yr)}
-                        className={`min-h-[38px] px-3.5 py-1.5 rounded-lg font-mono text-xs font-bold border transition-colors ${
+                        className={`min-h-[44px] px-3.5 py-1.5 rounded-lg font-mono text-xs font-bold border transition-colors ${
                           active
                             ? 'bg-[#C8A661] text-[#07101F] border-[#C8A661]'
                             : 'bg-[#07101F] text-slate-200 border-slate-700 hover:border-slate-500'
                         }`}
                       >
-                        {yr} ({computeExactAgeFromYearMonth(yr, serialDecode.manufactureMonth).toFixed(1)} yrs)
+                        {yr} ({computeExactAgeFromYearMonthWeek(yr, serialDecode.manufactureMonth, serialDecode.manufactureWeek).toFixed(1)} yrs)
                       </button>
                     );
                   })}
@@ -946,7 +1121,7 @@ export default function MachineScannerPage({
                 <button
                   type="button"
                   onClick={() => setBankAddedNotice(null)}
-                  className="text-emerald-300/80 hover:text-white text-xs"
+                  className="min-h-[44px] px-2 text-emerald-300/80 hover:text-white text-xs shrink-0"
                 >
                   Dismiss
                 </button>
@@ -1023,6 +1198,7 @@ export default function MachineScannerPage({
                 </span>
                 <input
                   type="number"
+                  inputMode="numeric"
                   min={500}
                   max={120000}
                   step={100}
@@ -1036,6 +1212,7 @@ export default function MachineScannerPage({
                 <span className="text-xs font-medium text-slate-300">Machines in Bank</span>
                 <input
                   type="number"
+                  inputMode="numeric"
                   min={1}
                   max={250}
                   value={quantity}
@@ -1050,8 +1227,9 @@ export default function MachineScannerPage({
                 </span>
                 <input
                   type="number"
+                  inputMode="decimal"
                   min={0}
-                  max={25}
+                  max={30}
                   step={0.5}
                   value={bankSellerClaimedAge}
                   onChange={(e) => setBankSellerClaimedAge(e.target.value)}
@@ -1071,25 +1249,41 @@ export default function MachineScannerPage({
                   useful life
                 </span>
               </div>
-              <input
-                type="range"
-                min={0}
-                max={22}
-                step={0.5}
-                value={ageYears}
-                onChange={(e) => {
-                  setAgeYears(Number(e.target.value));
-                  setBankSerialVerified(false);
-                }}
-                aria-label="Installed machine age in years"
-                className="w-full accent-[#C8A661] cursor-pointer"
-              />
+              <div className="flex items-center gap-3">
+                <input
+                  type="range"
+                  min={0}
+                  max={30}
+                  step={0.1}
+                  value={ageYears}
+                  onChange={(e) => {
+                    setAgeYears(Number(e.target.value));
+                    setBankSerialVerified(false);
+                  }}
+                  aria-label="Installed machine age in years"
+                  className="flex-1 min-h-[44px] accent-[#C8A661] cursor-pointer"
+                />
+                <input
+                  type="number"
+                  inputMode="decimal"
+                  min={0}
+                  max={30}
+                  step={0.1}
+                  value={ageYears}
+                  onChange={(e) => {
+                    setAgeYears(Math.max(0, Math.min(30, Number(e.target.value) || 0)));
+                    setBankSerialVerified(false);
+                  }}
+                  aria-label="Installed machine age in years (numeric)"
+                  className="w-20 min-h-[44px] rounded-lg bg-[#07101F] border border-slate-700 px-2 py-2 font-mono tabular-nums text-sm text-white focus:outline-none focus:border-[#C8A661]"
+                />
+              </div>
               <div className="flex justify-between text-[11px] font-mono text-slate-500">
                 <span>0 yrs (New)</span>
                 <span>5 yrs</span>
                 <span>10 yrs</span>
                 <span>15 yrs</span>
-                <span>22 yrs</span>
+                <span>30 yrs</span>
               </div>
             </div>
 
@@ -1235,21 +1429,66 @@ export default function MachineScannerPage({
               <button
                 type="button"
                 onClick={handleLoadSampleFloor}
-                className="min-h-[40px] px-3.5 py-2 rounded-lg bg-slate-900 border border-slate-700 hover:border-[#C8A661] text-xs font-semibold text-[#E5C989] whitespace-nowrap shrink-0"
+                className="min-h-[44px] px-3.5 py-2 rounded-lg bg-slate-900 border border-slate-700 hover:border-[#C8A661] text-xs font-semibold text-[#E5C989] whitespace-nowrap shrink-0"
               >
                 Load Sample 42-Machine Mixed Floor
               </button>
               {floorBanks.length > 0 && (
                 <button
                   type="button"
-                  onClick={() => setFloorBanks([])}
-                  className="min-h-[40px] px-3 py-2 rounded-lg border border-slate-800 hover:border-red-500/50 text-xs font-medium text-slate-400 hover:text-red-300"
+                  onClick={handleClearFloor}
+                  className="min-h-[44px] px-3 py-2 rounded-lg border border-slate-800 hover:border-red-500/50 text-xs font-medium text-slate-400 hover:text-red-300"
                 >
                   Clear Floor
                 </button>
               )}
             </div>
           </div>
+
+          {manifestSaveError && (
+            <div
+              role="alert"
+              className="rounded-lg bg-red-950/35 border border-red-500/45 px-4 py-3 text-xs font-medium text-red-200"
+            >
+              This browser could not save your floor manifest (storage full or private
+              browsing). Export the Schedule A CSV before leaving this page or the manifest
+              will be lost on reload.
+            </div>
+          )}
+
+          {undoSnapshot && (
+            <div
+              role="status"
+              className="rounded-lg bg-slate-900 border border-slate-700 px-4 py-2 text-xs font-medium text-slate-200 flex items-center justify-between gap-3"
+            >
+              <span>{undoSnapshot.label}.</span>
+              <span className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={handleUndoManifestChange}
+                  className="min-h-[44px] px-3 rounded-lg bg-[#C8A661] text-[#07101F] font-extrabold"
+                >
+                  Undo
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setUndoSnapshot(null)}
+                  className="min-h-[44px] px-2 text-slate-400 hover:text-white"
+                >
+                  Dismiss
+                </button>
+              </span>
+            </div>
+          )}
+
+          {copyError && (
+            <div
+              role="alert"
+              className="rounded-lg bg-red-950/35 border border-red-500/45 px-4 py-3 text-xs font-medium text-red-200"
+            >
+              {copyError}
+            </div>
+          )}
 
           {floorManifest.bankCount === 0 ? (
             <div className="rounded-xl border border-dashed border-slate-700 bg-[#07101F]/70 p-8 text-center space-y-3">
@@ -1266,7 +1505,7 @@ export default function MachineScannerPage({
                 <button
                   type="button"
                   onClick={handleLoadSampleFloor}
-                  className="min-h-[42px] px-4 py-2 rounded-lg bg-[#C8A661] hover:bg-[#d8b873] text-[#07101F] text-xs font-extrabold"
+                  className="min-h-[44px] px-4 py-2 rounded-lg bg-[#C8A661] hover:bg-[#d8b873] text-[#07101F] text-xs font-extrabold"
                 >
                   Load Sample 42-Machine Mixed Floor
                 </button>
@@ -1295,6 +1534,7 @@ export default function MachineScannerPage({
                   </span>
                   <input
                     type="number"
+                    inputMode="numeric"
                     min={0}
                     max={1_500_000}
                     step={5000}
@@ -1312,8 +1552,9 @@ export default function MachineScannerPage({
                   </span>
                   <input
                     type="number"
+                    inputMode="decimal"
                     min={0}
-                    max={25}
+                    max={30}
                     step={0.5}
                     value={floorSellerClaimedAge}
                     onChange={(e) => setFloorSellerClaimedAge(e.target.value)}
@@ -1492,7 +1733,7 @@ export default function MachineScannerPage({
                               type="button"
                               onClick={() => handleUpdateBankQty(b.entry.id, -1)}
                               aria-label={`Decrease quantity for ${b.entry.label}`}
-                              className="w-7 h-7 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 flex items-center justify-center"
+                              className="w-11 h-11 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 flex items-center justify-center shrink-0"
                             >
                               <Minus className="w-3.5 h-3.5" aria-hidden="true" />
                             </button>
@@ -1503,7 +1744,7 @@ export default function MachineScannerPage({
                               type="button"
                               onClick={() => handleUpdateBankQty(b.entry.id, 1)}
                               aria-label={`Increase quantity for ${b.entry.label}`}
-                              className="w-7 h-7 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 flex items-center justify-center"
+                              className="w-11 h-11 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 flex items-center justify-center shrink-0"
                             >
                               <Plus className="w-3.5 h-3.5" aria-hidden="true" />
                             </button>
@@ -1567,7 +1808,7 @@ export default function MachineScannerPage({
                               type="button"
                               onClick={() => handleRemoveBank(b.entry.id)}
                               aria-label={`Remove ${b.entry.label}`}
-                              className="p-2 rounded text-slate-500 hover:text-red-400 hover:bg-red-950/30 transition-colors"
+                              className="min-w-[44px] min-h-[44px] p-2 rounded text-slate-500 hover:text-red-400 hover:bg-red-950/30 transition-colors inline-flex items-center justify-center"
                             >
                               <Trash2 className="w-4 h-4" aria-hidden="true" />
                             </button>
