@@ -63,6 +63,7 @@ export const EXIT_STRATEGY_GUIDE_SLUGS = [
   'how-to-sell-a-laundromat-confidentially',
   '10-year-sba-lease-rule-laundromat-exit',
   'laundromat-exit-strategy-playbook',
+  'how-to-prepare-a-laundromat-for-sale-1-to-3-years-before-selling',
 ] as const;
 
 export type ExitStrategyGuideSlug = (typeof EXIT_STRATEGY_GUIDE_SLUGS)[number];
