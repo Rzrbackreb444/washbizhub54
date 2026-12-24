@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type MutableRefObject } from 'react';
 import { MapPin, X } from 'lucide-react';
-import { useMapsAvailability } from './GoogleMapsProvider';
+import GoogleMapsProvider, { useMapsAvailability } from './GoogleMapsProvider';
 import { useAutocompleteSuggestions } from '../hooks/useAutocompleteSuggestions';
 import type { ResolvedPlaceSelection } from '../lib/google-maps';
 
@@ -221,7 +221,7 @@ function PlacesAutocompleteField({
   );
 }
 
-export default function PlacesAddressInput(props: PlacesAddressInputProps) {
+function PlacesAddressInputGate(props: PlacesAddressInputProps) {
   const { isConfigured } = useMapsAvailability();
 
   if (isConfigured) {
@@ -266,5 +266,16 @@ export default function PlacesAddressInput(props: PlacesAddressInputProps) {
         </button>
       )}
     </div>
+  );
+}
+
+export default function PlacesAddressInput(props: PlacesAddressInputProps) {
+  // Maps provider is scoped to this map-bearing component (not app-wide):
+  // pages without an address autocomplete must not load the Maps JS API
+  // or fire the /api/maps-config fetch.
+  return (
+    <GoogleMapsProvider>
+      <PlacesAddressInputGate {...props} />
+    </GoogleMapsProvider>
   );
 }

@@ -235,7 +235,7 @@ import type {
   WorkspaceSection,
 } from '../../types/washbiz';
 
-const LOGO_HORIZONTAL = '/assets/aistudio/Untitled_design__2__4be4e9ff.png';
+const LOGO_HORIZONTAL = '/assets/aistudio/Untitled_design__2__4be4e9ff.webp';
 const LOGO_STACKED = '/assets/aistudio/wbh_logo_cemoressed_940410d5.png';
 const LOGO_ICON = '/assets/aistudio/Untitled_design__7__b0a8918b.png';
 
