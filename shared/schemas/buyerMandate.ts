@@ -94,8 +94,17 @@ export type BuyerMandateStatus = (typeof BUYER_MANDATE_STATUS_OPTIONS)[number];
 
 export const buyerIntakeRequestSchema = z.object({
   fullName: z.string().trim().min(2, 'Full Name is required').max(120),
-  phone: z.string().trim().max(40).optional().default(''),
-  email: z.string().trim().email('A valid email address is required').max(160),
+  phone: z
+    .string()
+    .trim()
+    .max(40)
+    .refine(
+      (v) => v === '' || v.replace(/\D/g, '').length >= 7,
+      'Enter a valid phone number, or choose Email as your best contact method.'
+    )
+    .optional()
+    .default(''),
+  email: z.string().trim().toLowerCase().email('A valid email address is required').max(160),
   cityArea: z.string().trim().max(180).optional().default(''),
   travelRadius: z.enum(TRAVEL_RADIUS_OPTIONS).optional().default('Within 30 miles'),
   storeType: z.enum(STORE_TYPE_OPTIONS).optional().default('Either — show me both'),
@@ -108,6 +117,16 @@ export const buyerIntakeRequestSchema = z.object({
   mustHavesNotes: z.string().trim().max(2000).optional().default(''),
   /** Optional honey-pot trap; rejected silently if filled by bots */
   companyWebsite: z.string().trim().max(200).optional().default(''),
+}).superRefine((value, ctx) => {
+  // A buyer who asks for a call/text but leaves no phone cannot be reached.
+  if (value.bestContact !== 'Email' && value.phone.replace(/\D/g, '').length < 7) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['phone'],
+      message:
+        'Please add a phone number for call/text contact, or choose Email as your best contact method.',
+    });
+  }
 });
 
 export type BuyerIntakeRequest = z.infer<typeof buyerIntakeRequestSchema>;

@@ -6,8 +6,10 @@ import {
   calculatePiecewiseResidualRatio,
   DEFAULT_EQUIPMENT_VALUATION_INPUT,
   EQUIPMENT_BRAND_PROFILES,
+  evaluateAssetWeightedFleetDepreciation,
   evaluateEquipmentFleetValuation,
   evaluateMixedFleetManifest,
+  sanitizeFleetBankEntries,
   SALVAGE_FLOOR_RATIO,
   SAMPLE_MIXED_FLEET_MANIFEST,
 } from './equipmentValuation';
@@ -199,3 +201,122 @@ test('Mixed-fleet manifest computes cost-weighted age, seller age-claim lie dete
   assert.ok(csv.includes('SELLER AGE-CLAIM AUDIT'));
 });
 
+
+test('Corrupt/negative/NaN inputs never poison depreciation or manifest totals', () => {
+  // NaN age must not price as brand-new; NaN/Infinity cost must not propagate
+  assert.ok(
+    calculateDepreciatedUnitValue({ replacementCost: 10_000, brand: 'dexter', ageYears: NaN }) < 10_000
+  );
+  assert.equal(
+    calculateDepreciatedUnitValue({ replacementCost: NaN, brand: 'dexter', ageYears: 5 }),
+    0
+  );
+  assert.ok(
+    Number.isFinite(
+      calculateDepreciatedUnitValue({ replacementCost: Infinity, brand: 'dexter', ageYears: 5 })
+    )
+  );
+  assert.ok(
+    calculateDepreciatedUnitValue({ replacementCost: -5_000, brand: 'dexter', ageYears: -2 }) >= 0
+  );
+
+  const corrupt = [
+    { id: 'a', label: 'Missing cost', brand: 'dexter', machineType: 'washer', quantity: 2, condition: 'good', ageYears: 5 },
+    { id: 'a', label: 'Duplicate id', brand: 'nope', machineType: 'washer', quantity: Infinity, unitReplacementCost: 1_000, ageYears: NaN, condition: 'x', serialVerified: 'false' },
+    { id: 'b', label: 42, brand: 'dexter', machineType: 'bogus', quantity: -3, unitReplacementCost: 1_000, ageYears: 5, condition: 'good' },
+    null,
+    'garbage',
+  ] as unknown as Parameters<typeof evaluateMixedFleetManifest>[0]['banks'];
+  const result = evaluateMixedFleetManifest({
+    banks: corrupt,
+    infrastructureBuildoutValue: Infinity,
+    sellerClaimedAvgAgeYears: NaN,
+  });
+  assert.ok(Number.isFinite(result.totalReplacementCost));
+  assert.ok(Number.isFinite(result.depreciatedEquipmentFmv));
+  assert.ok(Number.isFinite(result.assetFloorValue));
+  assert.equal(result.ageDiscrepancy, null);
+  // Duplicate ids are made unique so quantity edits cannot hit two banks
+  const ids = result.banks.map((b) => b.entry.id);
+  assert.equal(new Set(ids).size, ids.length);
+  // A truthy string "false" is not serial verification
+  assert.equal(result.serialVerifiedMachineCount, 0);
+
+  assert.deepEqual(sanitizeFleetBankEntries('not-an-array'), []);
+  assert.deepEqual(sanitizeFleetBankEntries(null), []);
+});
+
+test('Zero-cost manifest still reports quantity-weighted age, not age 0', () => {
+  const result = evaluateMixedFleetManifest({
+    banks: [
+      {
+        id: 'old',
+        label: 'Old washers, costs not entered',
+        brand: 'maytag',
+        machineType: 'washer',
+        quantity: 10,
+        unitReplacementCost: 0,
+        ageYears: 14,
+        condition: 'poor',
+      },
+    ],
+    infrastructureBuildoutValue: 0,
+  });
+  assert.equal(result.costWeightedAvgAgeYears, 14);
+  assert.equal(result.bovEquipmentAgeBand, '10_14');
+});
+
+test('Schedule A CSV neutralizes spreadsheet formula injection in seller-supplied text', () => {
+  const result = evaluateMixedFleetManifest({
+    banks: [
+      {
+        id: 'evil',
+        label: '=HYPERLINK("https://example.invalid","x")',
+        brand: 'dexter',
+        machineType: 'washer',
+        quantity: 1,
+        unitReplacementCost: 1_000,
+        ageYears: 5,
+        condition: 'good',
+        serialNumber: '@SUM(A1:A9)',
+      },
+    ],
+    infrastructureBuildoutValue: 0,
+  });
+  const csv = buildFleetManifestCsv(result, ' +cmd');
+  assert.ok(csv.includes(`"'=HYPERLINK`));
+  assert.ok(csv.includes(`'@SUM(A1:A9)`));
+  assert.ok(csv.includes(`' +cmd`));
+  assert.ok(!/(^|,)=HYPERLINK/m.test(csv));
+});
+
+test('Asset-weighted depreciation survives NaN explicit counts/ages and honors explicit zero/small fleets', () => {
+  const nanExplicit = evaluateAssetWeightedFleetDepreciation({
+    totalMachines: 48,
+    averageAgeYears: 8,
+    highSpeed200GMixPct: 50,
+    explicitCounts: { front_load_200g: NaN },
+    explicitAges: { stack_dryer: NaN },
+  });
+  assert.ok(Number.isFinite(nanExplicit.totalReplacementCostUsd));
+  assert.ok(Number.isFinite(nanExplicit.totalDepreciatedFmvUsd));
+  assert.ok(nanExplicit.classes.every((c) => Number.isFinite(c.depreciatedFmvUsd)));
+
+  const noSystems = evaluateAssetWeightedFleetDepreciation({
+    totalMachines: 48,
+    averageAgeYears: 8,
+    highSpeed200GMixPct: 50,
+    explicitCounts: { water_heaters_payment: 0 },
+  });
+  assert.equal(
+    noSystems.classes.find((c) => c.classId === 'water_heaters_payment')?.unitCount,
+    0
+  );
+
+  const small = evaluateAssetWeightedFleetDepreciation({
+    totalMachines: 8,
+    averageAgeYears: 8,
+    highSpeed200GMixPct: 50,
+  });
+  assert.equal(small.totalMachines, 8);
+});

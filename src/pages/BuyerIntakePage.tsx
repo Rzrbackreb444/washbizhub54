@@ -134,6 +134,7 @@ export default function BuyerIntakePage({
 
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (submitting) return;
     setErrorMessage(null);
 
     if (form.fullName.trim().length < 2) {
@@ -142,6 +143,12 @@ export default function BuyerIntakePage({
     }
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) {
       setErrorMessage('Please enter a valid Email address so we can send blind teasers and your NDA.');
+      return;
+    }
+    if (form.bestContact !== 'Email' && form.phone.replace(/\D/g, '').length < 7) {
+      setErrorMessage(
+        'Please add a phone number for call/text contact, or choose Email as your best contact method.'
+      );
       return;
     }
 
@@ -432,7 +439,8 @@ export default function BuyerIntakePage({
                       htmlFor="buyer-phone"
                       className="block text-xs font-bold text-slate-700 mb-1.5"
                     >
-                      Phone
+                      Phone{' '}
+                      {form.bestContact !== 'Email' && <span className="text-red-600">*</span>}
                     </label>
                     <input
                       id="buyer-phone"

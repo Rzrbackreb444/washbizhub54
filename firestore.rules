@@ -560,6 +560,9 @@ service cloud.firestore {
       ]) &&
       isValidId(data.id) &&
       data.workspaceScope == 'broker_admin' &&
+      (!('activeAskingPrice' in data) || (data.activeAskingPrice is number && data.activeAskingPrice >= 0 && data.activeAskingPrice <= 100000000)) &&
+      (!('activeMaxSbaLoan' in data) || (data.activeMaxSbaLoan is number && data.activeMaxSbaLoan >= 0 && data.activeMaxSbaLoan <= 100000000)) &&
+      (!('activeRetoolCapex' in data) || (data.activeRetoolCapex is number && data.activeRetoolCapex >= 0 && data.activeRetoolCapex <= 50000000)) &&
       data.partnerTag is string && data.partnerTag.size() >= 1 && data.partnerTag.size() <= 120 &&
       data.name is string && data.name.size() >= 2 && data.name.size() <= 120 &&
       data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
@@ -1401,33 +1404,48 @@ service cloud.firestore {
 
     // 23. Persistent Sliding-Window Rate Limit Buckets (No list; monotonic count or window rollover)
     match /rate_limit_buckets/{bucketId} {
-      allow get: if isValidId(bucketId);
+      allow get: if isValidId(bucketId) && bucketId.matches('^rl_[a-f0-9]{40}$');
       allow list: if false;
       allow create: if isValidId(bucketId) &&
+        bucketId.matches('^rl_[a-f0-9]{40}$') &&
         isValidRateLimitBucket(incoming()) &&
         incoming().id == bucketId &&
         incoming().count == 1 &&
+        incoming().resetAtMs > request.time.toMillis() &&
+        incoming().resetAtMs <= request.time.toMillis() + 172800000 &&
         incoming().updatedAt == request.time;
       allow update: if isValidId(bucketId) &&
+        bucketId.matches('^rl_[a-f0-9]{40}$') &&
         isValidRateLimitBucket(incoming()) &&
         incoming().id == existing().id &&
+        incoming().scope == existing().scope &&
         incoming().updatedAt == request.time && (
-          incoming().count == existing().count + 1 ||
-          (incoming().count == 1 && incoming().resetAtMs > existing().resetAtMs)
+          (
+            incoming().count == existing().count + 1 &&
+            incoming().resetAtMs == existing().resetAtMs
+          ) ||
+          (
+            incoming().count == 1 &&
+            existing().resetAtMs <= request.time.toMillis() &&
+            incoming().resetAtMs > request.time.toMillis() &&
+            incoming().resetAtMs <= request.time.toMillis() + 172800000
+          )
         );
       allow delete: if isAdmin();
     }
 
     // 24. Persistent Anonymous IP CLEANBI™ Free Grade Quotas (No list; strictly monotonic gradesUsed)
     match /cleanbi_ip_quotas/{quotaId} {
-      allow get: if isValidId(quotaId);
+      allow get: if isValidId(quotaId) && quotaId.matches('^cip_[a-f0-9]{40}$');
       allow list: if false;
       allow create: if isValidId(quotaId) &&
+        quotaId.matches('^cip_[a-f0-9]{40}$') &&
         isValidCleanbiIpQuota(incoming()) &&
         incoming().id == quotaId &&
         incoming().gradesUsed >= 1 &&
         incoming().updatedAt == request.time;
       allow update: if isValidId(quotaId) &&
+        quotaId.matches('^cip_[a-f0-9]{40}$') &&
         isValidCleanbiIpQuota(incoming()) &&
         incoming().id == existing().id &&
         incoming().gradesUsed >= existing().gradesUsed &&
@@ -1437,13 +1455,15 @@ service cloud.firestore {
 
     // 25. Persistent Email CLEANBI™ Free Grade Quotas (No list; strictly monotonic gradesUsed)
     match /cleanbi_email_quotas/{quotaId} {
-      allow get: if isValidId(quotaId);
+      allow get: if isValidId(quotaId) && quotaId.matches('^cem_[a-f0-9]{40}$');
       allow list: if false;
       allow create: if isValidId(quotaId) &&
+        quotaId.matches('^cem_[a-f0-9]{40}$') &&
         isValidCleanbiEmailQuota(incoming()) &&
         incoming().id == quotaId &&
         incoming().updatedAt == request.time;
       allow update: if isValidId(quotaId) &&
+        quotaId.matches('^cem_[a-f0-9]{40}$') &&
         isValidCleanbiEmailQuota(incoming()) &&
         incoming().id == existing().id &&
         incoming().gradesUsed >= existing().gradesUsed &&
@@ -1453,12 +1473,15 @@ service cloud.firestore {
 
     // 26. Persistent Stripe Webhook Idempotency Ledger (processing -> fulfilled/failed; retries allowed only on failed or stale >5m processing; never out of fulfilled)
     match /stripe_webhook_events/{eventId} {
-      allow get: if isValidId(eventId);
+      allow get: if isValidId(eventId) && eventId.matches('^swe_[a-f0-9]{40}$');
       allow list: if false;
       allow create: if isValidId(eventId) &&
+        eventId.matches('^swe_[a-f0-9]{40}$') &&
         isValidStripeWebhookEvent(incoming()) &&
         incoming().id == eventId &&
         (!('status' in incoming()) || incoming().status == 'processing') &&
+        incoming().processedAtMs >= request.time.toMillis() - 604800000 &&
+        incoming().processedAtMs <= request.time.toMillis() + 300000 &&
         incoming().updatedAt == request.time;
       allow update: if isValidId(eventId) &&
         isValidStripeWebhookEvent(incoming()) &&
@@ -1518,6 +1541,7 @@ service cloud.firestore {
       data.amountCents is int && data.amountCents >= 0 && data.amountCents <= 10000000 &&
       data.address is string && data.address.size() <= 220 &&
       data.checkoutUrl is string && data.checkoutUrl.size() <= 1000 &&
+      (data.checkoutUrl == '' || data.checkoutUrl.matches('^https://checkout\\.stripe\\.com/.*')) &&
       data.status in ['open', 'completed', 'abandoned', 'recovered'] &&
       data.recoveryEmailCount is int && data.recoveryEmailCount >= 0 && data.recoveryEmailCount <= 5 &&
       data.lastRecoveryOffer is string && data.lastRecoveryOffer.size() <= 240 &&
@@ -1725,6 +1749,17 @@ service cloud.firestore {
           'hudTwoBrFmr', 'walkScore', 'electricCentsKwh', 'solarOffsetAnnualUsd',
           'buildingSqFt', 'benchmarkRentPerSqFt', 'perplexityRentRange'
         ]) &&
+        (!('asIsLow' in data.bovSnapshot) || (data.bovSnapshot.asIsLow is number && data.bovSnapshot.asIsLow >= 0 && data.bovSnapshot.asIsLow <= 100000000)) &&
+        (!('asIsTarget' in data.bovSnapshot) || (data.bovSnapshot.asIsTarget is number && data.bovSnapshot.asIsTarget >= 0 && data.bovSnapshot.asIsTarget <= 100000000)) &&
+        (!('asIsHigh' in data.bovSnapshot) || (data.bovSnapshot.asIsHigh is number && data.bovSnapshot.asIsHigh >= 0 && data.bovSnapshot.asIsHigh <= 100000000)) &&
+        (!('exitOptimizedTarget' in data.bovSnapshot) || (data.bovSnapshot.exitOptimizedTarget is number && data.bovSnapshot.exitOptimizedTarget >= 0 && data.bovSnapshot.exitOptimizedTarget <= 100000000)) &&
+        (!('impliedMultiple' in data.bovSnapshot) || (data.bovSnapshot.impliedMultiple is number && data.bovSnapshot.impliedMultiple >= 0 && data.bovSnapshot.impliedMultiple <= 20)) &&
+        (!('sbaBankabilityScore' in data.bovSnapshot) || (data.bovSnapshot.sbaBankabilityScore is number && data.bovSnapshot.sbaBankabilityScore >= 0 && data.bovSnapshot.sbaBankabilityScore <= 100)) &&
+        (!('sbaBankabilityStatus' in data.bovSnapshot) || (data.bovSnapshot.sbaBankabilityStatus is string && data.bovSnapshot.sbaBankabilityStatus.size() <= 80)) &&
+        (!('cleanbiGrade' in data.bovSnapshot) || (data.bovSnapshot.cleanbiGrade is string && data.bovSnapshot.cleanbiGrade.size() <= 10)) &&
+        (!('cleanbiScore' in data.bovSnapshot) || (data.bovSnapshot.cleanbiScore is number && data.bovSnapshot.cleanbiScore >= 0 && data.bovSnapshot.cleanbiScore <= 100)) &&
+        (!('leaseTermBand' in data.bovSnapshot) || (data.bovSnapshot.leaseTermBand is string && data.bovSnapshot.leaseTermBand.size() <= 32)) &&
+        (!('verifiedSignalsSummary' in data.bovSnapshot) || (data.bovSnapshot.verifiedSignalsSummary is string && data.bovSnapshot.verifiedSignalsSummary.size() <= 260)) &&
         (!('redFlags' in data.bovSnapshot) || (data.bovSnapshot.redFlags is list && data.bovSnapshot.redFlags.size() <= 8)) &&
         (!('topMoves' in data.bovSnapshot) || (data.bovSnapshot.topMoves is list && data.bovSnapshot.topMoves.size() <= 3))
       )) &&

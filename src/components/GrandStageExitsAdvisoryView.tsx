@@ -524,6 +524,9 @@ export default function GrandStageExitsAdvisoryView({
               alt="Modern stainless-steel commercial laundromat interior"
               width={1600}
               height={900}
+              loading="eager"
+              fetchPriority="high"
+              decoding="async"
               referrerPolicy="no-referrer"
               className="w-full h-full object-cover object-center opacity-35"
             />
@@ -1149,6 +1152,28 @@ export default function GrandStageExitsAdvisoryView({
                   </div>
                   <p className="text-xs text-slate-600 leading-relaxed">
                     WashBizHub is independently owned by Nick Kremers, who is also an independently contracted broker with Grand Stage Exits. The BOV and valuation math are free and use the same published rules on every deal; Nick only earns a brokerage commission if you choose to list and close through Grand Stage Exits.
+                  </p>
+                </div>
+
+                {/* What happens after you submit + who pays */}
+                <div className="rounded-xl bg-white border border-slate-200 p-4 space-y-2 shadow-sm">
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-[#0A1628]">
+                    What happens after you submit
+                  </div>
+                  <ol className="text-xs text-slate-600 leading-relaxed space-y-1.5 list-none">
+                    <li><strong className="text-slate-800">1. Confidential valuation</strong> — free broker opinion of value, no obligation.</li>
+                    <li><strong className="text-slate-800">2. NDA data room</strong> — financials shared only with proof-of-funds-verified buyers under NDA; staff and customers never know.</li>
+                    <li><strong className="text-slate-800">3. Matched buyers</strong> — shown to qualified buyers from our 84,000-member owner community and buyer registry.</li>
+                    <li><strong className="text-slate-800">4. You decide</strong> — accept, counter, or walk. No pressure, ever.</li>
+                  </ol>
+                  <p className="text-xs text-slate-600 leading-relaxed">
+                    You&rsquo;ll hear from Nicholas Kremers, Grand Stage Exits desk: (833) 473-9487 ext. 1008.
+                    Confidential, no obligation.
+                  </p>
+                  <p className="text-xs text-slate-600 leading-relaxed">
+                    <strong className="text-slate-800">Who pays the broker?</strong> If we sell your store
+                    through Grand Stage Exits, commission is paid at closing — nothing upfront. The valuation
+                    is free either way, and you&rsquo;re never obligated to list.
                   </p>
                 </div>
 

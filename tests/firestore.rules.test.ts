@@ -368,3 +368,26 @@ test('isValidFunnelEvent allows funding_partner_click and validates optional par
 
 
 
+
+test('rate_limit_buckets cannot be reset before expiry and scope is immutable', () => {
+  const block = extractMatchBlock(RULES_TEXT, 'match /rate_limit_buckets/{bucketId}');
+  assert.match(block, /incoming\(\)\.scope == existing\(\)\.scope/);
+  assert.match(block, /existing\(\)\.resetAtMs <= request\.time\.toMillis\(\)/);
+  assert.match(block, /incoming\(\)\.resetAtMs == existing\(\)\.resetAtMs/);
+  assert.match(block, /\^rl_\[a-f0-9\]\{40\}\$/);
+  // The old unconditional reset must be gone.
+  assert.doesNotMatch(block, /incoming\(\)\.count == 1 && incoming\(\)\.resetAtMs > existing\(\)\.resetAtMs/);
+});
+
+test('checkout_carts checkoutUrl is pinned to Stripe Checkout and webhook ledger ids are hashed', () => {
+  assert.match(RULES_TEXT, /checkoutUrl\.matches\('\^https:\/\/checkout/);
+  const webhookBlock = extractMatchBlock(RULES_TEXT, 'match /stripe_webhook_events/{eventId}');
+  assert.match(webhookBlock, /\^swe_\[a-f0-9\]\{40\}\$/);
+  assert.match(webhookBlock, /processedAtMs <= request\.time\.toMillis\(\) \+ 300000/);
+});
+
+test('broker_inquiries bovSnapshot numeric fields are bounded', () => {
+  assert.match(RULES_TEXT, /data\.bovSnapshot\.asIsTarget <= 100000000/);
+  assert.match(RULES_TEXT, /data\.bovSnapshot\.impliedMultiple <= 20/);
+  assert.match(RULES_TEXT, /data\.bovSnapshot\.cleanbiScore <= 100/);
+});

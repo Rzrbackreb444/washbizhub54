@@ -41,6 +41,7 @@ export const brokerInquiryBovSnapshotSchema = z
     benchmarkRentPerSqFt: z.number().min(0).max(500).nullable().optional(),
     perplexityRentRange: z.string().trim().max(140).nullable().optional(),
   })
+  .strict()
   .optional();
 
 export type BrokerInquiryBovSnapshot = z.infer<typeof brokerInquiryBovSnapshotSchema>;
@@ -54,8 +55,13 @@ export const brokerInquirySchema = z.object({
     .max(128)
     .optional(),
   ownerName: z.string().trim().min(2, 'Please enter your name.').max(120),
-  phone: z.string().trim().min(7, 'Please enter a valid phone number for call/text.').max(40),
-  email: z.string().trim().email('Please enter a valid email address.').max(160),
+  phone: z
+    .string()
+    .trim()
+    .min(7, 'Please enter a valid phone number for call/text.')
+    .max(40)
+    .refine((v) => v.replace(/\D/g, '').length >= 7, 'Please enter a valid phone number for call/text.'),
+  email: z.string().trim().toLowerCase().email('Please enter a valid email address.').max(160),
   storeLocation: z
     .string()
     .trim()
@@ -68,6 +74,6 @@ export const brokerInquirySchema = z.object({
   notes: z.string().trim().max(2000).default(''),
   sourceRoute: z.string().trim().min(1).max(120).default('/sell'),
   bovSnapshot: brokerInquiryBovSnapshotSchema,
-});
+}).strict();
 
 export type BrokerInquiryPayload = z.infer<typeof brokerInquirySchema>;
