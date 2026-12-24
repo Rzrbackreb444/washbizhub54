@@ -1289,7 +1289,8 @@ export function evaluateBovReadiness(input: BovValuationInput): BovValuationRead
 
 export function evaluateBovInputSanityChecks(
   input: BovValuationInput,
-  resolvedMarketRentNoi?: number
+  resolvedMarketRentNoi?: number,
+  tariffTierOverride?: 'Low Tariff' | 'Moderate Tariff' | 'High Tariff'
 ): { checks: BovInputSanityCheck[]; requiresRentBasisChoice: boolean } {
   const checks: BovInputSanityCheck[] = [];
   let requiresRentBasisChoice = false;
@@ -1497,7 +1498,12 @@ export function evaluateBovInputSanityChecks(
   if (input.dealStructure === 'business_only' && gross > 0 && effectiveAfterRentSde > 0) {
     const impliedOtherCosts = gross - rent - effectiveAfterRentSde;
     const impliedOtherCostsPct = pctOfBase(impliedOtherCosts, gross);
-    const tariffTier = deriveUtilityBenchmarkTier(input.locationQuery);
+    // Prefer the caller's enrichment-resolved tier (live EIA/market data) over
+    // re-parsing the raw typed address: a natural address string without a
+    // state token ("1306 Ocean Ave, San Francisco") resolves to the Moderate
+    // default here, which silently disarmed this check in production while
+    // the range penalty — which does use the enrichment tier — still fired.
+    const tariffTier = tariffTierOverride ?? deriveUtilityBenchmarkTier(input.locationQuery);
     const minOperatingFloorPct =
       tariffTier === 'High Tariff' ? 34 : tariffTier === 'Moderate Tariff' ? 29 : 26;
     const hasVerifiedPnlOrUtilities =
@@ -4255,7 +4261,8 @@ export function evaluateBovValuation(
   const sanity: { checks: BovInputSanityCheck[]; requiresRentBasisChoice: boolean } =
     evaluateBovInputSanityChecks(
       normalizedInput,
-      core.equationAudit.realEstateNoiUsed > 0 ? core.equationAudit.realEstateNoiUsed : undefined
+      core.equationAudit.realEstateNoiUsed > 0 ? core.equationAudit.realEstateNoiUsed : undefined,
+      utilityBenchmarkTier
     ) ?? { checks: [], requiresRentBasisChoice: false };
   const explainableConfidence = evaluateExplainableConfidence(
     normalizedInput,
