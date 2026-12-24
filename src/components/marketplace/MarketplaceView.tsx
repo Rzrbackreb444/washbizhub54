@@ -638,6 +638,8 @@ export default function MarketplaceView({
                       <img
                         src={listing.images[0]}
                         alt={listing.headline}
+                        width={800}
+                        height={600}
                         loading="lazy"
                         referrerPolicy="no-referrer"
                         className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-500 ease-out"

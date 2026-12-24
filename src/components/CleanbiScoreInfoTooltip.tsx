@@ -283,7 +283,7 @@ export default function CleanbiScoreInfoTooltip({
                 )}
               </div>
               {score !== null && Number.isFinite(score) && gradeLabel && (
-                <span className="font-mono tabular-nums text-xs font-bold text-[#1D8F8C] whitespace-nowrap shrink-0">
+                <span className="font-mono tabular-nums text-xs font-bold text-[#1B7A78] whitespace-nowrap shrink-0">
                   {gradeLabel} · {Number.isInteger(score) ? score : score.toFixed(1)}/100
                 </span>
               )}
@@ -397,7 +397,7 @@ export default function CleanbiScoreInfoTooltip({
             {/* Grade Scale Footer */}
             <div className="mt-3 pt-2.5 border-t border-slate-100 flex flex-wrap items-center justify-between gap-x-2.5 gap-y-1 text-[11px] font-mono tabular-nums">
               <span className="font-semibold text-emerald-700">A 85+</span>
-              <span className="font-semibold text-[#1D8F8C]">B 70–84</span>
+              <span className="font-semibold text-[#1B7A78]">B 70–84</span>
               <span className="font-semibold text-amber-700">C 55–69</span>
               <span className="font-semibold text-red-700">&lt;55 Work</span>
             </div>
@@ -408,7 +408,7 @@ export default function CleanbiScoreInfoTooltip({
                 type="button"
                 data-testid={`${testId}-open-breakdown`}
                 onClick={handleOpenBreakdown}
-                className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#0A1628] hover:text-[#1D8F8C] underline underline-offset-4 decoration-[#C8A661] transition-colors whitespace-nowrap shrink-0 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C8A661]"
+                className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#0A1628] hover:text-[#1B7A78] underline underline-offset-4 decoration-[#C8A661] transition-colors whitespace-nowrap shrink-0 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C8A661]"
               >
                 <span>Full Score Breakdown</span>
                 <ArrowRight className="w-3 h-3" aria-hidden="true" />

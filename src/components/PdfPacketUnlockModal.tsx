@@ -1,6 +1,6 @@
-import { useEffect } from 'react';
 import { ArrowRight, Check, Coins, FileDown, FileText, Lock, Sparkles, X } from 'lucide-react';
 import { BrandedPrice } from './BrandedPrice';
+import { useFocusTrap } from '../lib/useFocusTrap';
 
 export interface PdfPacketUnlockModalProps {
   open: boolean;
@@ -19,14 +19,9 @@ export default function PdfPacketUnlockModal({
   onChooseAcquisitionMemo,
   onChooseProPlan,
 }: PdfPacketUnlockModalProps) {
-  useEffect(() => {
-    if (!open) return;
-    function onKeyDown(e: KeyboardEvent) {
-      if (e.key === 'Escape') onClose();
-    }
-    document.addEventListener('keydown', onKeyDown);
-    return () => document.removeEventListener('keydown', onKeyDown);
-  }, [open, onClose]);
+  // Focus trap + Escape-to-close + focus restore (shared a11y hook;
+  // replaces this modal's previous Escape-only listener).
+  const dialogRef = useFocusTrap<HTMLDivElement>(open, onClose);
 
   if (!open) return null;
 
@@ -44,7 +39,11 @@ export default function PdfPacketUnlockModal({
         aria-hidden="true"
       />
 
-      <div className="relative z-10 w-full max-w-2xl max-h-[92vh] overflow-y-auto rounded-xl bg-[#0A1628] border border-[#C8A661]/45 text-white shadow-2xl">
+      <div
+        ref={dialogRef}
+        tabIndex={-1}
+        className="relative z-10 w-full max-w-2xl max-h-[92vh] overflow-y-auto rounded-xl bg-[#0A1628] border border-[#C8A661]/45 text-white shadow-2xl outline-none"
+      >
         <div className="px-5 py-4 border-b border-slate-800 flex items-start justify-between gap-3 sticky top-0 bg-[#0A1628] z-10">
           <div className="space-y-1 min-w-0">
             <div className="inline-flex items-center gap-1.5 text-[11px] font-mono uppercase tracking-wider text-[#C8A661] font-bold">
