@@ -203,10 +203,12 @@ export default function FundingPage({
         (simProInput.askingPrice > 0 ? simProInput.askingPrice : canonicalTarget)
     )
   );
-  const activeMaxSbaLoan = Math.max(
-    0,
-    Math.round(canonicalSbaSupport || pricing.maxSbaBankableOffer || 0)
-  );
+  // CANONICAL ONLY: the funding strip must never fall back to the analyzer's
+  // maxSbaBankableOffer — that fallback is what put the invented $541,031 on this
+  // strip while the calculator's canonical SBA support was $271,000. When no
+  // canonical BOV result exists, the strip shows no SBA figure (0) rather than
+  // substituting a number from a different engine.
+  const activeMaxSbaLoan = Math.max(0, Math.round(canonicalSbaSupport));
 
   const hasActiveDeal = Boolean(
     queryPrefill.hasPrefill ||

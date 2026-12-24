@@ -56,6 +56,10 @@ export default function LeaseRedFlagScorerCard({
 }: LeaseRedFlagScorerCardProps) {
   const [exportModalOpen, setExportModalOpen] = useState(false);
 
+  // Defensive: a stale/partial result shape must degrade to zero clause checks
+  // instead of throwing "reading 'checks'" during render.
+  const leaseChecks = Array.isArray(result?.checks) ? result.checks : [];
+
   const verdictTone =
     result.verdict === 'SBA Bankable'
       ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
@@ -274,7 +278,7 @@ export default function LeaseRedFlagScorerCard({
 
         {/* All Clause Checks with Dollar Haircuts + Redline Language */}
         <div className="divide-y divide-slate-100 border border-slate-200 rounded-md overflow-hidden">
-          {result.checks.map((chk) => (
+          {leaseChecks.map((chk) => (
             <div key={chk.id} className="p-3 bg-white space-y-1.5">
               <div className="flex items-start justify-between gap-2 text-xs">
                 <div className="flex items-center gap-1.5 font-semibold text-[#1B365D]">
@@ -336,7 +340,7 @@ export default function LeaseRedFlagScorerCard({
             title: propertyAddress,
             subtitle: realEstateIncluded
               ? 'Fee-simple real estate included — zero third-party landlord lease termination risk.'
-              : `Leased facility audit with ${annualEscalatorPercent}% annual escalator across ${result.checks.length} SBA bankability clauses.`,
+              : `Leased facility audit with ${annualEscalatorPercent}% annual escalator across ${leaseChecks.length} SBA bankability clauses.`,
             filenameSlug: `lease-red-flag-analysis-${propertyAddress}`,
             heroScore: {
               value: `${result.score}/100`,
@@ -396,7 +400,7 @@ export default function LeaseRedFlagScorerCard({
                 subtext: realEstateIncluded ? 'No landlord rent' : 'Target <=3.0%/yr',
               },
             ],
-            bars: result.checks.map((chk) => ({
+            bars: leaseChecks.map((chk) => ({
               label: chk.label,
               valueLabel: `${chk.points}/${chk.maxPoints} pts`,
               percent: chk.maxPoints > 0 ? (chk.points / chk.maxPoints) * 100 : 100,
@@ -413,7 +417,7 @@ export default function LeaseRedFlagScorerCard({
                 type: 'table',
                 title: 'Clause Audit & Recommended Redline Language',
                 columns: ['Clause', 'Status', 'Haircut', 'Recommended Action / Rider'],
-                rows: result.checks.map((chk) => [
+                rows: leaseChecks.map((chk) => [
                   chk.label,
                   chk.status.replace('_', ' ').toUpperCase(),
                   chk.dollarHaircutUsd > 0

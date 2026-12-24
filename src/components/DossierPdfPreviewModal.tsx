@@ -368,7 +368,7 @@ function buildStandaloneHtmlDossier(
             <tr><th>Lease Clause</th><th>Reading</th><th>Negotiation Prompt</th><th class="num">Score</th></tr>
           </thead>
           <tbody>
-            ${leaseScore.checks
+            ${(leaseScore.checks ?? [])
               .map(
                 (chk) => `<tr>
               <td><strong>${escapeHtml(chk.label)}</strong></td>
@@ -1002,7 +1002,7 @@ export default function DossierPdfPreviewModal(props: DossierPdfPreviewModalProp
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-200">
-                    {leaseScore.checks.map((chk) => (
+                    {(leaseScore.checks ?? []).map((chk) => (
                       <tr key={chk.id}>
                         <td className="py-2 px-3 font-medium text-[#0A1628] align-top whitespace-nowrap">
                           {chk.label}

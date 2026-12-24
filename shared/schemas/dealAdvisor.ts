@@ -38,6 +38,16 @@ export const dealAdvisorInputSchema = z.object({
   eiaGasDollarsPerMcf: z.number().finite().nonnegative().nullable().optional().default(null),
   eiaState: z.string().trim().nullable().optional().default(null),
   dataConfidencePct: z.number().finite().min(0).max(96).default(45),
+  /**
+   * Canonical BOV scenario anchors (single source of truth). When canonicalValue > 0,
+   * the advisor band and Open/Target/Walk figures are pinned to canonical numbers only:
+   * Target/Walk/Close may only be the ask, the canonical value, or the canonical SBA
+   * support — the advisor never invents its own price points.
+   */
+  canonicalValue: z.number().finite().min(0).optional(),
+  canonicalSbaSupport: z.number().finite().min(0).optional(),
+  /** Verbatim canonical lease structure, e.g. "10 yrs + 2×5yr options (ASSUMED 5 yrs/option)" */
+  leaseStructureLabel: z.string().trim().optional(),
 });
 
 export type DealAdvisorInput = z.input<typeof dealAdvisorInputSchema>;

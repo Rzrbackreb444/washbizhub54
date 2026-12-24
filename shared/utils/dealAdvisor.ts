@@ -25,6 +25,40 @@ function isTier1EquipmentBrand(brand: string): boolean {
 }
 
 function computeValuationBand(input: ParsedDealAdvisorInput): ValuationBand {
+  // CANONICAL SINGLE SOURCE OF TRUTH: when the BOV valuation engine has produced a
+  // canonical result for this deal, the advisor band is pinned to canonical figures
+  // only — Low = lower of (ask, canonical value), Mid = canonical value,
+  // High = canonical SBA supportable ceiling. No multiple is re-applied, no SDE is
+  // re-derived, and no Open/Target/Walk figure may appear that is not literally the
+  // ask, the canonical value, or the canonical SBA support.
+  if (input.canonicalValue && input.canonicalValue > 0) {
+    const value = roundDealPrice(input.canonicalValue);
+    const support =
+      input.canonicalSbaSupport && input.canonicalSbaSupport > 0
+        ? roundDealPrice(input.canonicalSbaSupport)
+        : 0;
+    const ask = input.askingPrice > 0 ? roundDealPrice(input.askingPrice) : 0;
+    const low = ask > 0 ? Math.min(ask, value) : value;
+    const mid = value;
+    const high = support > value ? support : value;
+    return {
+      low,
+      mid,
+      high,
+      assetFloorApplied: false,
+      sbaCapApplied: false,
+      lowRationale:
+        ask > 0 && ask < value
+          ? `Canonical floor: the ${fmtUsd(ask)} asking price sits below the canonical BOV value — the ask itself is the floor.`
+          : `Canonical floor: the canonical BOV value is the lowest defensible anchor for this deal.`,
+      midRationale: `Canonical BOV target value (${input.adjustedMultiple.toFixed(2)}x verified SDE of ${fmtUsd(input.annualSde)}/yr) — single source of truth from the valuation engine.`,
+      highRationale:
+        support > value
+          ? `Canonical SBA 1.25x DSCR supportable ceiling (${fmtUsd(support)}) from the valuation engine — the most a financed buyer can pay.`
+          : `Canonical BOV target value — no higher canonical figure exists for this deal.`,
+    };
+  }
+
   const reAddon = input.realEstateIncluded ? Math.max(0, input.realEstateValue) : 0;
   const assetFloorTotal = Math.max(0, input.assetFloorValue) + reAddon;
 
@@ -305,11 +339,17 @@ function buildWhatNumbersTellYou(
           : 'Lease Horizon Blocks SBA 7(a)',
       detail: input.realEstateIncluded
         ? `Fee-simple real estate removes lease expiration risk and unlocks 25-year SBA financing.`
-        : `${input.leaseRemainingYears} years remaining on the lease (${
-            input.leaseRemainingYears >= 10
-              ? 'clears the 10-year SBA 7(a) minimum term requirement'
-              : `short of the 10-year SBA 7(a) minimum by ${10 - input.leaseRemainingYears} years — landlord extension required before bank approval`
-          }).`,
+        : input.leaseStructureLabel
+          ? `Lease control: ${input.leaseStructureLabel} (${
+              input.leaseRemainingYears >= 10
+                ? 'clears the 10-year SBA 7(a) minimum term requirement'
+                : `short of the 10-year SBA 7(a) minimum — landlord extension required before bank approval`
+            }).`
+          : `${input.leaseRemainingYears} years remaining on the lease (${
+              input.leaseRemainingYears >= 10
+                ? 'clears the 10-year SBA 7(a) minimum term requirement'
+                : `short of the 10-year SBA 7(a) minimum by ${10 - input.leaseRemainingYears} years — landlord extension required before bank approval`
+            }).`,
       metricTag: input.realEstateIncluded ? 'Owned RE' : `${input.leaseRemainingYears} Yr Lease`,
       tone: input.realEstateIncluded || input.leaseRemainingYears >= 10 ? 'positive' : 'danger',
     });
@@ -392,7 +432,9 @@ function buildRecommendedStructure(
 
   return {
     structure: 'SBA 7(a) 10% Buyer Down + 10% Full-Standby Seller Note (10-Yr Term)',
-    rationale: `Clears the 1.25x SBA DSCR threshold (${input.effectiveDscr.toFixed(2)}x) with ${input.leaseRemainingYears}+ years of lease control. A 10% full-standby seller note preserves buyer liquidity for working capital and day-1 tune-ups.`,
+    rationale: `Clears the 1.25x SBA DSCR threshold (${input.effectiveDscr.toFixed(2)}x) with ${
+      input.leaseStructureLabel ?? `${input.leaseRemainingYears}+ years`
+    } of lease control. A 10% full-standby seller note preserves buyer liquidity for working capital and day-1 tune-ups.`,
   };
 }
 

@@ -485,7 +485,23 @@ export function evaluateActiveDealPricing(
 
   const baselineMonthlyOpEx = monthlyRent + monthlyUtilities + monthlyPayroll + monthlyMaintenance;
   const baselineMonthlySde = Math.max(0, Math.round(monthlyGross - baselineMonthlyOpEx));
-  const baselineAnnualSde = baselineMonthlySde * 12;
+  const derivedBaselineAnnualSde = baselineMonthlySde * 12;
+
+  // CANONICAL SINGLE SOURCE OF TRUTH: when the shared BOV valuation engine has produced a
+  // canonical result for this exact deal, syncCanonicalBovDeal stamps its normalized SDE onto
+  // the simulator input as canonicalAnnualSdeOverride. That user-entered, engine-normalized
+  // SDE ALWAYS wins — the monthly line-item derivation below must never substitute for it
+  // (that substitution invented $77,568 of SDE on a store whose real SDE was $50,000).
+  // The override is cleared automatically when the user edits an operating line
+  // (see updateSimProInput in ActiveDealContext), so a deliberate what-if edit still
+  // re-derives from the user's own edited inputs — never from stale canonical data.
+  const hasCanonicalSdeOverride =
+    typeof simInput.canonicalAnnualSdeOverride === 'number' &&
+    Number.isFinite(simInput.canonicalAnnualSdeOverride) &&
+    simInput.canonicalAnnualSdeOverride >= 0;
+  const baselineAnnualSde = hasCanonicalSdeOverride
+    ? Math.round(simInput.canonicalAnnualSdeOverride!)
+    : derivedBaselineAnnualSde;
 
   // 2. Value-Add Operating SDE Lifts (live toggle effects)
   const vendLever = evaluateVendTpdLever(simInput);

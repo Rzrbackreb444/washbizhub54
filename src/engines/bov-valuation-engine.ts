@@ -800,6 +800,37 @@ export const EXAMPLE_BOV_ADDRESSES = [
   '6400 w sunset blvd, los angeles, ca 90028',
 ] as const;
 
+/**
+ * Structural completeness check for a persisted / rehydrated BovValuationResult.
+ * Session storage can hold a result written by an OLDER build whose shape lacks
+ * nested objects newer surfaces read unguarded (sdeBreakdown, dscrMathAudit,
+ * explainableConfidence, inputSanityChecks, ...). Reading a property of one of
+ * those missing objects is what produced the intermittent cold-load crash
+ * ("Cannot read properties of undefined (reading 'checks')") that a reload fixed.
+ * Any result failing this check must be discarded and recomputed — never trusted.
+ */
+export function isCompleteBovResultShape(value: unknown): value is BovValuationResult {
+  if (!value || typeof value !== 'object') return false;
+  const v = value as Record<string, unknown>;
+  const isObj = (x: unknown): x is Record<string, unknown> =>
+    Boolean(x) && typeof x === 'object' && !Array.isArray(x);
+  if (!isObj(v.sdeBreakdown)) return false;
+  if (!isObj(v.dscrMathAudit)) return false;
+  if (!isObj(v.canonicalMarket)) return false;
+  if (!isObj(v.explainableConfidence)) return false;
+  if (!isObj(v.readiness)) return false;
+  if (!isObj(v.sbaAmortizationAudit)) return false;
+  if (!isObj(v.fleetDepreciationAudit)) return false;
+  if (!isObj(v.arithmeticIntegrity) || !Array.isArray(v.arithmeticIntegrity.checks)) return false;
+  if (!Array.isArray(v.inputSanityChecks)) return false;
+  if (!Array.isArray(v.alerts)) return false;
+  if (!Array.isArray(v.modifiers)) return false;
+  if (!Array.isArray(v.exitRoadmap)) return false;
+  if (typeof v.asIsTarget !== 'number' || !Number.isFinite(v.asIsTarget)) return false;
+  if (typeof v.valuationReady !== 'boolean') return false;
+  return true;
+}
+
 export function normalizeBovAddressKey(address: string | null | undefined): string {
   return String(address ?? '')
     .trim()
@@ -4204,10 +4235,14 @@ export function evaluateBovValuation(
   const utilityBenchmarkTier =
     enrichment?.signals.utilitySolar.tariffTier ?? deriveUtilityBenchmarkTier(normalizedInput.locationQuery);
   const canonicalMarket = buildCanonicalMarketSnapshot(normalizedInput, core, readiness, enrichment);
-  const sanity = evaluateBovInputSanityChecks(
-    normalizedInput,
-    core.equationAudit.realEstateNoiUsed > 0 ? core.equationAudit.realEstateNoiUsed : undefined
-  );
+  // Defensive: sanity.checks is read unguarded at multiple assembly points below.
+  // evaluateBovInputSanityChecks is total today, but a malformed return must degrade
+  // to "no checks" instead of crashing first paint with "reading 'checks'".
+  const sanity: { checks: BovInputSanityCheck[]; requiresRentBasisChoice: boolean } =
+    evaluateBovInputSanityChecks(
+      normalizedInput,
+      core.equationAudit.realEstateNoiUsed > 0 ? core.equationAudit.realEstateNoiUsed : undefined
+    ) ?? { checks: [], requiresRentBasisChoice: false };
   const explainableConfidence = evaluateExplainableConfidence(
     normalizedInput,
     core,

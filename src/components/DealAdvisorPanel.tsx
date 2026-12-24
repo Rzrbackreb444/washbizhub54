@@ -19,6 +19,10 @@ import type {
   DealAdvisorMode,
 } from '../../shared/schemas/dealAdvisor';
 import type { LeaseTermBand } from '../engines/active-deal-pricing';
+import {
+  resolveLeaseOptionDetails,
+  type BovLeaseTermBand,
+} from '../engines/bov-valuation-engine';
 import { GRAND_STAGE_COMPLIANCE_NOTICE } from '../config/brand-constants';
 
 export interface DealAdvisorPanelProps {
@@ -33,6 +37,25 @@ function leaseBandToYears(band: LeaseTermBand): number {
   if (band === '10_plus') return 12;
   if (band === '5_9') return 7;
   return 3;
+}
+
+/**
+ * Conservative floor of a canonical BOV lease band — used ONLY when the user did
+ * not enter exact lease years. Never overstates lease control (the old lever-band
+ * mapping claimed "12 yrs" for a deal whose canonical lease was 10 years + options).
+ */
+function bovLeaseBandFloorYears(band: BovLeaseTermBand): number {
+  if (band === '15_plus') return 15;
+  if (band === '10_15') return 10;
+  if (band === '7_10') return 7;
+  return 5;
+}
+
+function bovLeaseBandLabel(band: BovLeaseTermBand): string {
+  if (band === '15_plus') return '15+ yrs';
+  if (band === '10_15') return '10–15 yrs';
+  if (band === '7_10') return '7–10 yrs';
+  return 'under 7 yrs';
 }
 
 function fmtUsd(value: number): string {
@@ -139,6 +162,7 @@ export default function DealAdvisorPanel({
     confidenceBreakdown,
     financialsConfirmed,
     canonicalMarket,
+    canonicalBovInput,
     canonicalBovResult,
   } = useActiveDeal();
 
@@ -156,10 +180,21 @@ export default function DealAdvisorPanel({
     .trim()
     .toLowerCase();
   const canonicalAddressNorm = (canonicalMarket?.address || '').trim().toLowerCase();
+  // Canonical binding also holds when the sim input carries the canonical SDE override
+  // stamped by a canonical sync for THIS deal (cleared on edit/clear) — address-string
+  // equality alone used to fail on geocoded-vs-label formatting and silently dropped
+  // the canonical scenario, letting the advisor re-derive its own numbers.
+  const simBoundToCanonical =
+    typeof simProInput.canonicalAnnualSdeOverride === 'number' &&
+    Number.isFinite(simProInput.canonicalAnnualSdeOverride) &&
+    simProInput.canonicalAnnualSdeOverride >= 0;
   const canonicalMatchesActive =
-    Boolean(activeAddressNorm) &&
-    Boolean(canonicalAddressNorm) &&
-    activeAddressNorm === canonicalAddressNorm;
+    Boolean(canonicalBovResult) &&
+    (simBoundToCanonical ||
+      (Boolean(activeAddressNorm) &&
+        Boolean(canonicalAddressNorm) &&
+        activeAddressNorm === canonicalAddressNorm));
+  const canonicalActive = canonicalMatchesActive && Boolean(canonicalBovResult?.valuationReady);
 
   const hasConfirmedUnderwritingNumbers =
     (canonicalMatchesActive && canonicalBovResult
@@ -187,6 +222,51 @@ export default function DealAdvisorPanel({
           ? pricing.recommendedAskingPrice
           : 0;
 
+    // Canonical scenario anchors — when the BOV engine has a ready result for this
+    // deal, the advisor displays ITS confidence, ITS lease structure, and pins its
+    // price band to ITS value / SBA support. Nothing is recomputed in this panel:
+    // the old code mapped the coarse lease lever band to "12 yrs" and used the
+    // data-completeness confidence (62%) instead of the canonical 60%.
+    const canonicalOpt = canonicalBovInput?.optionalAuditInputs ?? null;
+    const canonicalExactLeaseYears =
+      canonicalActive &&
+      typeof canonicalOpt?.exactLeaseYearsRemaining === 'number' &&
+      canonicalOpt.exactLeaseYearsRemaining > 0
+        ? Math.round(canonicalOpt.exactLeaseYearsRemaining)
+        : null;
+    const canonicalLeaseYears = canonicalActive
+      ? (canonicalExactLeaseYears ??
+        (canonicalBovInput
+          ? bovLeaseBandFloorYears(canonicalBovInput.leaseTermBand)
+          : leaseBandToYears(levers.leaseTerm)))
+      : leaseBandToYears(levers.leaseTerm);
+    const canonicalLeaseLabel =
+      canonicalActive && canonicalBovInput
+        ? (() => {
+            const yearsPart = canonicalExactLeaseYears
+              ? `${canonicalExactLeaseYears} yrs`
+              : bovLeaseBandLabel(canonicalBovInput.leaseTermBand);
+            const optionSummary = resolveLeaseOptionDetails(canonicalOpt).summaryText;
+            return optionSummary ? `${yearsPart} + ${optionSummary}` : yearsPart;
+          })()
+        : undefined;
+    const canonicalValue =
+      canonicalActive && canonicalBovResult
+        ? Math.round(canonicalBovResult.asIsTarget)
+        : undefined;
+    const canonicalSbaSupport =
+      canonicalActive && canonicalBovResult
+        ? Math.round(
+            canonicalBovResult.dscrMathAudit.dscrSupportablePurchasePriceUsd ||
+              canonicalBovResult.maxSbaSupportablePurchasePrice ||
+              0
+          )
+        : undefined;
+    const canonicalConfidencePct =
+      canonicalActive && canonicalBovResult
+        ? Math.min(96, Math.max(0, Math.round(canonicalBovResult.explainableConfidence.scorePct)))
+        : undefined;
+
     return {
       propertyLabel:
         syncedLocation?.address ||
@@ -197,7 +277,7 @@ export default function DealAdvisorPanel({
       monthlyGrossRevenue: simProInput.monthlyGrossRevenue,
       monthlyRent: realEstateIncluded ? 0 : simProInput.monthlyRent,
       monthlyUtilities,
-      leaseRemainingYears: leaseBandToYears(levers.leaseTerm),
+      leaseRemainingYears: canonicalLeaseYears,
       realEstateIncluded,
       realEstateValue: realEstateIncluded ? pricing.realEstateAddonDollars : 0,
       assetFloorValue: pricing.equipmentValuation.assetFloorValue,
@@ -221,7 +301,10 @@ export default function DealAdvisorPanel({
       eiaElectricCentsPerKwh: utilityRates?.electricCentsPerKwh ?? null,
       eiaGasDollarsPerMcf: utilityRates?.gasDollarsPerMcf ?? null,
       eiaState: utilityRates?.state ?? null,
-      dataConfidencePct: confidenceBreakdown.totalPct,
+      dataConfidencePct: canonicalConfidencePct ?? confidenceBreakdown.totalPct,
+      canonicalValue,
+      canonicalSbaSupport,
+      leaseStructureLabel: canonicalLeaseLabel,
       ...overrides,
     };
   }, [
@@ -235,7 +318,10 @@ export default function DealAdvisorPanel({
     leaseAndTaxConfirmed,
     confidenceBreakdown.totalPct,
     canonicalMatchesActive,
+    canonicalActive,
     canonicalMarket,
+    canonicalBovInput,
+    canonicalBovResult,
     overrides,
   ]);
 
