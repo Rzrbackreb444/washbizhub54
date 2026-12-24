@@ -64,7 +64,8 @@ test('skip link, main landmark target, route focus, reduced-motion scroll', () =
   assert.match(app, /getElementById\('main-content'\)\?\.focus\(\{ preventScroll: true \}\)/);
   assert.match(app, /matchMedia\('\(prefers-reduced-motion: reduce\)'\)/);
   assert.doesNotMatch(app, /scrollIntoView\(\{ behavior: 'smooth'/);
-  assert.match(app, /motion-safe:animate-spin/);
+  // PR#11 superseded the CSS spinner fallback with the branded WasherLoader.
+  assert.match(app, /<WasherLoader/);
 });
 
 test('index.css: coarse-pointer targets, reduced motion, sticky-header offset', () => {

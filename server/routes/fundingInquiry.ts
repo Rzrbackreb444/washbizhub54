@@ -153,6 +153,7 @@ export function createFundingInquiryRouter(deps: FundingInquiryRouterDeps = {}):
         res.status(502).json({
           ok: false,
           error:
+            saved.error ||
             'Could not save your funding inquiry to our underwriting queue. Please retry or email nick@washbizhub.com.',
         });
         return;

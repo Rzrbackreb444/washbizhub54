@@ -885,7 +885,11 @@ export default function App() {
       </a>
       <div id="main-content" tabIndex={-1} className="focus:outline-none">
         <Suspense fallback={<RouteLoadingFallback pathname={pathname} />}>
-          {routeContent}
+          {MAPS_ROUTES.has(activeRoute) ? (
+            <GoogleMapsProvider>{routeContent}</GoogleMapsProvider>
+          ) : (
+            routeContent
+          )}
         </Suspense>
       </div>
       <OfflineIndicator />
