@@ -243,3 +243,41 @@ test('POST /check-access never returns download links for email alone, emails sh
     server.close();
   }
 });
+
+test('template signing fails closed in production without a configured secret', async () => {
+  const { isTemplateSigningConfigured } = await import('./templates.ts');
+  assert.equal(isTemplateSigningConfigured(undefined, { NODE_ENV: 'production' }), false);
+  assert.equal(
+    isTemplateSigningConfigured(undefined, {
+      NODE_ENV: 'production',
+      TEMPLATE_DOWNLOAD_SECRET: 'configured',
+    }),
+    true
+  );
+  assert.equal(isTemplateSigningConfigured(undefined, { NODE_ENV: 'development' }), true);
+
+  const prevEnv = {
+    NODE_ENV: process.env.NODE_ENV,
+    TEMPLATE_DOWNLOAD_SECRET: process.env.TEMPLATE_DOWNLOAD_SECRET,
+    STRIPE_SECRET_KEY: process.env.STRIPE_SECRET_KEY,
+  };
+  process.env.NODE_ENV = 'production';
+  delete process.env.TEMPLATE_DOWNLOAD_SECRET;
+  delete process.env.STRIPE_SECRET_KEY;
+  try {
+    assert.throws(
+      () => createSignedTemplateDownloadToken({ workbookId: 'business-plan-master' }),
+      /not configured/
+    );
+    const forged = verifySignedTemplateDownloadToken(
+      'eyJ3IjoiYnVzaW5lc3MtcGxhbi1tYXN0ZXIiLCJlIjo5OTk5OTk5OTk5fQ.00000000000000000000000000000000',
+      'business-plan-master'
+    );
+    assert.equal(forged.valid, false);
+  } finally {
+    for (const [key, value] of Object.entries(prevEnv)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+});

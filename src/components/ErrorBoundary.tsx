@@ -107,8 +107,16 @@ export default class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBo
     if (this.state.hasError) {
       return (
         <div className="min-h-screen bg-[#07101F] text-white flex items-center justify-center p-6">
-          <div className="max-w-lg w-full bg-[#0F172A] border border-slate-700 rounded-xl p-6 space-y-4 shadow-2xl">
+          <div
+            role="alert"
+            className="max-w-lg w-full bg-[#0F172A] border border-slate-700 rounded-xl p-6 space-y-4 shadow-2xl"
+          >
             <h1 className="text-lg font-bold text-white">Something went wrong loading this view</h1>
+            <p className="text-sm text-slate-300">
+              The page hit an unexpected error. Reloading usually fixes it — if it keeps
+              happening, jump straight to one of the tools below or call (833) 473-9487
+              ext. 1008.
+            </p>
             <p className="text-sm text-slate-300 break-words">{this.state.message}</p>
             {this.state.errorReference && (
               <p className="text-xs text-slate-400">
@@ -133,6 +141,23 @@ export default class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBo
                 Return Home
               </a>
             </div>
+            <nav aria-label="Popular tools" className="flex flex-wrap gap-x-4 gap-y-2 text-sm">
+              <a href="/laundromat-valuation-calculator" className="text-[#C8A661] font-semibold hover:underline">
+                Valuation Calculator
+              </a>
+              <a href="/sell-your-laundromat" className="text-[#C8A661] font-semibold hover:underline">
+                Sell Your Laundromat
+              </a>
+              <a href="/buy" className="text-[#C8A661] font-semibold hover:underline">
+                Buyer Intake
+              </a>
+              <a href="/funding" className="text-[#C8A661] font-semibold hover:underline">
+                Funding
+              </a>
+              <a href="/templates" className="text-[#C8A661] font-semibold hover:underline">
+                Templates
+              </a>
+            </nav>
           </div>
         </div>
       );

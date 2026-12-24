@@ -17,15 +17,34 @@ import {
   type StripeClientLike,
 } from '../stripe-billing.ts';
 
-const FALLBACK_DOWNLOAD_SECRET = crypto.randomBytes(32).toString('hex');
+/**
+ * Signing secret for download tokens. The in-source fallback is a
+ * development convenience ONLY: in production, with neither
+ * TEMPLATE_DOWNLOAD_SECRET nor STRIPE_SECRET_KEY configured, token
+ * creation/verification fail closed instead of signing paid-workbook
+ * links with a secret anyone can read in the repository.
+ */
+const DEV_ONLY_FALLBACK_SECRET = 'wbh-dev-only-template-download-secret';
 
-function getDownloadSecret(secretOverride?: string): string {
-  return (
+export function isTemplateSigningConfigured(
+  secretOverride?: string,
+  env: NodeJS.ProcessEnv = process.env
+): boolean {
+  return Boolean(
+    secretOverride?.trim() ||
+      env.TEMPLATE_DOWNLOAD_SECRET?.trim() ||
+      env.STRIPE_SECRET_KEY?.trim() ||
+      env.NODE_ENV !== 'production'
+  );
+}
+
+function getDownloadSecret(secretOverride?: string): string | null {
+  const configured =
     secretOverride?.trim() ||
     process.env.TEMPLATE_DOWNLOAD_SECRET?.trim() ||
-    process.env.STRIPE_SECRET_KEY?.trim() ||
-    FALLBACK_DOWNLOAD_SECRET
-  );
+    process.env.STRIPE_SECRET_KEY?.trim();
+  if (configured) return configured;
+  return process.env.NODE_ENV === 'production' ? null : DEV_ONLY_FALLBACK_SECRET;
 }
 
 export interface SignedTemplateDownloadPayload {
@@ -54,9 +73,15 @@ export function createSignedTemplateDownloadToken(params: {
   if (params.subjectEmail?.trim()) {
     compact.s = params.subjectEmail.trim().toLowerCase().slice(0, 160);
   }
+  const secret = getDownloadSecret(params.secretOverride);
+  if (!secret) {
+    throw new Error(
+      'Template download signing is not configured (set TEMPLATE_DOWNLOAD_SECRET).'
+    );
+  }
   const encodedPayload = Buffer.from(JSON.stringify(compact), 'utf8').toString('base64url');
   const sig = crypto
-    .createHmac('sha256', getDownloadSecret(params.secretOverride))
+    .createHmac('sha256', secret)
     .update(encodedPayload)
     .digest('hex')
     .slice(0, 32);
@@ -85,8 +110,12 @@ export function verifySignedTemplateDownloadToken(
     return { valid: false, error: 'Invalid download signature format.' };
   }
 
+  const secret = getDownloadSecret(options?.secretOverride);
+  if (!secret) {
+    return { valid: false, error: 'Template download signing is not configured.' };
+  }
   const expectedSig = crypto
-    .createHmac('sha256', getDownloadSecret(options?.secretOverride))
+    .createHmac('sha256', secret)
     .update(encodedPayload)
     .digest('hex')
     .slice(0, 32);
@@ -316,6 +345,8 @@ export function createTemplatesRouter(deps: {
         return;
       }
       const session = await stripe.checkout.sessions.retrieve(sessionId);
+      // A 'complete' session can still be unpaid (async payment methods);
+      // only an actually-paid session unlocks paid workbooks.
       const isPaid =
         session.payment_status === 'paid' ||
         session.payment_status === 'no_payment_required';
@@ -366,6 +397,13 @@ export function createTemplatesRouter(deps: {
         return;
       }
 
+      if (!isTemplateSigningConfigured()) {
+        res.status(503).json({
+          ok: false,
+          error: 'Template download signing is not configured on this server.',
+        });
+        return;
+      }
       const buyerEmail =
         session.metadata?.buyerEmail ||
         session.customer_details?.email ||
@@ -380,11 +418,11 @@ export function createTemplatesRouter(deps: {
         ttlSeconds: 60 * 60 * 24,
       });
 
+      res.setHeader('Cache-Control', 'no-store');
       res.json({
         ok: true,
         orderId,
         tierId,
-        email: buyerEmail,
         accessSource: 'stripe_session',
         unlockedWorkbookIds,
         downloads,
@@ -405,12 +443,20 @@ export function createTemplatesRouter(deps: {
     const appBaseUrl = deps.resolveAppBaseUrl(req);
     const admin = await deps.verifyOptionalAdmin(req);
     if (admin.isAdmin) {
+      if (!isTemplateSigningConfigured()) {
+        res.status(503).json({
+          ok: false,
+          error: 'Template download signing is not configured on this server.',
+        });
+        return;
+      }
       const downloads = buildSignedDownloadLinks({
         workbookIds: PUBLIC_WORKBOOK_IDS,
         appBaseUrl,
         subjectEmail: admin.email || undefined,
         ttlSeconds: 60 * 60 * 24,
       });
+      res.setHeader('Cache-Control', 'no-store');
       res.json({
         ok: true,
         hasAccess: true,
@@ -486,6 +532,7 @@ export function createTemplatesRouter(deps: {
     }
 
     // Always return the exact same response whether or not the email has purchases.
+    res.setHeader('Cache-Control', 'no-store');
     res.json({ ...GENERIC_RECOVERY_RESPONSE });
   });
 

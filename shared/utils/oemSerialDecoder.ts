@@ -164,12 +164,52 @@ function computeAgeFromYearMonth(
   return { exact, rounded };
 }
 
-function buildCandidateYearsForSingleDigit(yearDigit: number, referenceDate: Date): number[] {
+function sanitizeReferenceDate(referenceDate: Date | undefined): Date {
+  return referenceDate instanceof Date && Number.isFinite(referenceDate.getTime())
+    ? referenceDate
+    : new Date();
+}
+
+/** Approximate current production week (1-53); OEM week numbering varies by a week. */
+function currentWeekApprox(referenceDate: Date): number {
+  const start = Date.UTC(referenceDate.getUTCFullYear(), 0, 1);
+  const dayOfYear = Math.floor((referenceDate.getTime() - start) / 86_400_000);
+  return Math.min(53, Math.floor(dayOfYear / 7) + 1);
+}
+
+/**
+ * True when a decoded build date is still in the future at the reference date.
+ * A future plate/serial date is a misread (or a wrong device clock), never an
+ * age-0 machine, so callers must flag it instead of reporting "exact".
+ * Week codes get a one-week tolerance for OEM week-numbering differences.
+ */
+function isFutureBuildDate(
+  year: number,
+  month: number | null,
+  week: number | null,
+  referenceDate: Date
+): boolean {
+  const refYear = referenceDate.getUTCFullYear();
+  if (year > refYear) return true;
+  if (year < refYear) return false;
+  if (month !== null) return month > referenceDate.getUTCMonth() + 1;
+  if (week !== null) return week > currentWeekApprox(referenceDate) + 1;
+  return false;
+}
+
+function buildCandidateYearsForSingleDigit(
+  yearDigit: number,
+  referenceDate: Date,
+  month: number | null = null,
+  week: number | null = null
+): number[] {
   const currentYear = referenceDate.getUTCFullYear();
   const candidates: number[] = [];
   for (const baseDecade of [2020, 2010, 2000, 1990]) {
     const y = baseDecade + yearDigit;
-    if (y <= currentYear && y >= 1995) {
+    // Exclude the current decade when its month/week has not happened yet:
+    // e.g. a December code read in January belongs to the prior decade.
+    if (y <= currentYear && y >= 1995 && !isFutureBuildDate(y, month, week, referenceDate)) {
       candidates.push(y);
     }
   }
@@ -231,14 +271,16 @@ function buildDexterMailto(serial: string, model?: string | null): string {
  * Extracts a likely serial number from raw Gemini Vision OCR or pasted data-plate text.
  */
 export function extractSerialNumberFromOcrText(rawText: string): string | null {
-  if (!rawText || !rawText.trim()) return null;
+  if (typeof rawText !== 'string' || !rawText.trim()) return null;
 
   // 1. Explicit labeled serial number: "S/N: 2110003250", "SERIAL NO. W1.482910", "SER # 1805080016"
+  // The captured token must contain a digit so plate headings such as
+  // "SERIAL NUMBER PLATE" do not yield the word "NUMBER" as a serial.
   const labeledMatch = rawText.match(
     /(?:serial\s*(?:no\.?|number|#)?|s\/n|ser\.?\s*(?:no\.?|#)?)\s*[:#\-]?\s*([A-Z0-9][A-Z0-9.\-]{5,18})/i
   );
-  if (labeledMatch?.[1]) {
-    return labeledMatch[1].trim().toUpperCase();
+  if (labeledMatch?.[1] && /\d/.test(labeledMatch[1])) {
+    return labeledMatch[1].trim().toUpperCase().replace(/[.\-]+$/, '');
   }
 
   // 2. Dexter dotted serial prefix anywhere in OCR text (e.g. W1.482910 or D1.293841)
@@ -256,63 +298,108 @@ export function extractSerialNumberFromOcrText(rawText: string): string | null {
   return null;
 }
 
+interface ExplicitStamp {
+  year: number;
+  month: number | null;
+  matchedToken: string;
+  future: boolean;
+}
+
+const MONTH_NAME_TO_NUMBER: Readonly<Record<string, number>> = {
+  jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6,
+  jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12,
+};
+
 /**
  * Parses explicit manufacture date stamps printed on commercial data plates:
- * e.g. "MFG DATE: 04/2019", "DOM 2021-10", "DATE OF MFG: 11-18", "BUILT 03/2022"
+ * e.g. "MFG DATE: 04/2019", "DOM 2021-10", "DATE OF MFG: 11-18", "BUILT 03/2022",
+ * "MFG DATE: 04/15/2019", "DOM: Apr 2019".
+ *
+ * A stamp dated after the reference date returns null here (it is a misread
+ * plate or a wrong device clock, not a brand-new machine); the decoder uses
+ * the internal variant to surface that future date explicitly.
  */
+function parseExplicitStampInternal(
+  rawText: string,
+  referenceDate: Date
+): ExplicitStamp | null {
+  if (typeof rawText !== 'string' || !rawText.trim()) return null;
+  const refDate = sanitizeReferenceDate(referenceDate);
+  // Word boundary keeps "REBUILT 04/2019" (a rebuild date) from matching "built".
+  const label = String.raw`\b(?:mfg\.?\s*date|date\s*of\s*mfg\.?|mfd(?![a-z])|dom(?![a-z])|manufactur(?:ed|e)\s*date|built)`;
+  const yearPat = String.raw`(?:19|20)\d\d`;
+
+  const finish = (year: number, month: number | null, token: string): ExplicitStamp | null => {
+    if (year < 1990 || (month !== null && (month < 1 || month > 12))) return null;
+    return {
+      year,
+      month,
+      matchedToken: token.trim(),
+      future: isFutureBuildDate(year, month, null, refDate),
+    };
+  };
+
+  // Pattern A: "MFG DATE: YYYY-MM" / "DOM: 2021/10" / full ISO "2021-10-15"
+  const isoLabeled = rawText.match(
+    new RegExp(`${label}\\s*[:#\\-]?\\s*((${yearPat})[-\/](0?[1-9]|1[0-2]))(?:[-\/](?:0?[1-9]|[12]\\d|3[01]))?\\b`, 'i')
+  );
+  if (isoLabeled) return finish(Number(isoLabeled[2]), Number(isoLabeled[3]), isoLabeled[0]);
+
+  // Pattern B: full US date "MFG DATE: 04/15/2019" — must run before MM/YY,
+  // which would otherwise misread the day "15" as the year 2015.
+  const usFullLabeled = rawText.match(
+    new RegExp(`${label}\\s*[:#\\-]?\\s*((0?[1-9]|1[0-2])[-\/](?:0?[1-9]|[12]\\d|3[01])[-\/]((${yearPat})))\\b`, 'i')
+  );
+  if (usFullLabeled) return finish(Number(usFullLabeled[3]), Number(usFullLabeled[2]), usFullLabeled[0]);
+
+  // Pattern C: "MFG DATE: MM/YYYY" or "DOM: 04-2019"
+  const usLabeled = rawText.match(
+    new RegExp(`${label}\\s*[:#\\-]?\\s*((0?[1-9]|1[0-2])[-\/]((${yearPat})))\\b`, 'i')
+  );
+  if (usLabeled) return finish(Number(usLabeled[3]), Number(usLabeled[2]), usLabeled[0]);
+
+  // Pattern D: "MFG DATE: Apr 2019" / "DOM: September-2019"
+  const monthNameLabeled = rawText.match(
+    new RegExp(
+      `${label}\\s*[:#\\-]?\\s*((jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\\.?[\\s\\-/]+(${yearPat}))\\b`,
+      'i'
+    )
+  );
+  if (monthNameLabeled) {
+    return finish(
+      Number(monthNameLabeled[3]),
+      MONTH_NAME_TO_NUMBER[monthNameLabeled[2].toLowerCase()],
+      monthNameLabeled[0]
+    );
+  }
+
+  // Pattern E: "MFG DATE: MM/YY" or "DOM 11-18". The trailing lookahead stops
+  // a full date with an out-of-range year ("04/15/2099") parsing as MM/YY.
+  const shortUsLabeled = rawText.match(
+    new RegExp(`${label}\\s*[:#\\-]?\\s*((0?[1-9]|1[0-2])[-\/](\\d{2}))(?![-\/]\\d)`, 'i')
+  );
+  if (shortUsLabeled) {
+    const expanded = expandTwoDigitYear(Number(shortUsLabeled[3]), refDate);
+    if (expanded) return finish(expanded, Number(shortUsLabeled[2]), shortUsLabeled[0]);
+    return null;
+  }
+
+  // Pattern F: "MFG DATE: 2019" (year only)
+  const yearOnlyLabeled = rawText.match(
+    new RegExp(`${label}\\s*[:#\\-]?\\s*(${yearPat})\\b`, 'i')
+  );
+  if (yearOnlyLabeled) return finish(Number(yearOnlyLabeled[1]), null, yearOnlyLabeled[0]);
+
+  return null;
+}
+
 export function parseExplicitManufactureDateStamp(
   rawText: string,
   referenceDate: Date = new Date()
 ): { year: number; month: number | null; matchedToken: string } | null {
-  if (!rawText || !rawText.trim()) return null;
-  const maxYear = referenceDate.getUTCFullYear();
-
-  // Pattern A: "MFG DATE: YYYY-MM" or "DOM: 2021/10"
-  const isoLabeled = rawText.match(
-    /(?:mfg\.?\s*date|date\s*of\s*mfg\.?|mfd|dom|manufactur(?:ed|e)\s*date|built)\s*[:#\-]?\s*((?:199\d|20[0-2]\d)[\-\/](?:0?[1-9]|1[0-2]))/i
-  );
-  if (isoLabeled?.[1]) {
-    const parts = isoLabeled[1].split(/[\-\/]/).map(Number);
-    if (parts[0] >= 1990 && parts[0] <= maxYear && parts[1] >= 1 && parts[1] <= 12) {
-      return { year: parts[0], month: parts[1], matchedToken: isoLabeled[0].trim() };
-    }
-  }
-
-  // Pattern B: "MFG DATE: MM/YYYY" or "DOM: 04-2019"
-  const usLabeled = rawText.match(
-    /(?:mfg\.?\s*date|date\s*of\s*mfg\.?|mfd|dom|manufactur(?:ed|e)\s*date|built)\s*[:#\-]?\s*((?:0?[1-9]|1[0-2])[\-\/](?:199\d|20[0-2]\d))/i
-  );
-  if (usLabeled?.[1]) {
-    const parts = usLabeled[1].split(/[\-\/]/).map(Number);
-    if (parts[1] >= 1990 && parts[1] <= maxYear && parts[0] >= 1 && parts[0] <= 12) {
-      return { year: parts[1], month: parts[0], matchedToken: usLabeled[0].trim() };
-    }
-  }
-
-  // Pattern C: "MFG DATE: MM/YY" or "DOM 11-18"
-  const shortUsLabeled = rawText.match(
-    /(?:mfg\.?\s*date|date\s*of\s*mfg\.?|mfd|dom|manufactur(?:ed|e)\s*date|built)\s*[:#\-]?\s*((?:0?[1-9]|1[0-2])[\-\/](\d{2}))\b/i
-  );
-  if (shortUsLabeled?.[1]) {
-    const [mRaw, yyRaw] = shortUsLabeled[1].split(/[\-\/]/).map(Number);
-    const expanded = expandTwoDigitYear(yyRaw, referenceDate);
-    if (expanded && mRaw >= 1 && mRaw <= 12) {
-      return { year: expanded, month: mRaw, matchedToken: shortUsLabeled[0].trim() };
-    }
-  }
-
-  // Pattern D: "MFG DATE: 2019" (year only)
-  const yearOnlyLabeled = rawText.match(
-    /(?:mfg\.?\s*date|date\s*of\s*mfg\.?|mfd|dom|manufactur(?:ed|e)\s*date|built)\s*[:#\-]?\s*(199\d|20[0-2]\d)\b/i
-  );
-  if (yearOnlyLabeled?.[1]) {
-    const y = Number(yearOnlyLabeled[1]);
-    if (y >= 1990 && y <= maxYear) {
-      return { year: y, month: null, matchedToken: yearOnlyLabeled[0].trim() };
-    }
-  }
-
-  return null;
+  const stamp = parseExplicitStampInternal(rawText, referenceDate);
+  if (!stamp || stamp.future) return null;
+  return { year: stamp.year, month: stamp.month, matchedToken: stamp.matchedToken };
 }
 
 export interface DecodeOemSerialParams {
@@ -327,17 +414,49 @@ export interface DecodeOemSerialParams {
  * Decodes commercial laundry manufacture year & age deterministically.
  */
 export function decodeOemSerialNumber(params: DecodeOemSerialParams): SerialDecodeResult {
-  const refDate = params.referenceDate ?? new Date();
-  const requestedBrand: SerialDecoderBrandId = params.brandId ?? 'auto';
-  const rawCombinedText = [params.rawPlateText ?? '', params.serialNumber ?? ''].join('\n');
+  const refDate = sanitizeReferenceDate(params?.referenceDate);
+  const requestedBrand: SerialDecoderBrandId = params?.brandId ?? 'auto';
+  // OCR / JSON callers can hand us non-strings at runtime; coerce, never throw.
+  const serialText = typeof params?.serialNumber === 'string' ? params.serialNumber : '';
+  const plateText = typeof params?.rawPlateText === 'string' ? params.rawPlateText : '';
+  const modelHint = typeof params?.modelHint === 'string' ? params.modelHint : null;
+  const rawCombinedText = [plateText, serialText].join('\n');
 
-  const cleanedSerial = (params.serialNumber || '').trim().toUpperCase().replace(/\s+/g, '');
+  const cleanedSerial = serialText.trim().toUpperCase().replace(/\s+/g, '');
   const extractedFromPlate =
-    cleanedSerial || extractSerialNumberFromOcrText(params.rawPlateText || '') || '';
+    cleanedSerial || extractSerialNumberFromOcrText(plateText) || '';
+
+  const futureDateResult = (
+    brandMatched: string,
+    suggestedBrandId: SerialDecodeResult['suggestedBrandId'],
+    decodedLabel: string,
+    detail: string
+  ): SerialDecodeResult => ({
+    status: 'unrecognized',
+    confidence: 'low',
+    brandMatched,
+    suggestedBrandId,
+    normalizedSerial: extractedFromPlate,
+    manufactureYear: null,
+    manufactureMonth: null,
+    manufactureWeek: null,
+    manufactureLabel: `Future Build Date (${decodedLabel}) — Re-Read the Plate`,
+    ageYearsExact: null,
+    ageYearsRounded: null,
+    candidateYears: [],
+    decodingRule: `${detail} That date is after today (${refDate.toISOString().slice(0, 10)}), so no age was calculated — a future date is a misread plate/serial or a wrong device clock, not a brand-new machine.`,
+    fieldCheckTips: [
+      'Re-read the rating plate digit by digit (OCR commonly swaps 1/7, 3/8, and 5/6) and confirm the device date is correct.',
+      'If the plate genuinely shows a future date, photograph it and verify with the OEM/distributor before pricing the machine as new.',
+    ],
+    factoryLookupMailto: null,
+    factoryLookupLabel: null,
+    explicitDateDetected: false,
+  });
 
   // 0. Check explicit MFG DATE / DOM stamp on plate text first (authoritative for ALL brands)
-  const explicitStamp = parseExplicitManufactureDateStamp(rawCombinedText, refDate);
-  if (explicitStamp) {
+  const explicitStamp = parseExplicitStampInternal(rawCombinedText, refDate);
+  if (explicitStamp && !explicitStamp.future) {
     const age = computeAgeFromYearMonth(explicitStamp.year, explicitStamp.month, null, refDate);
     const monthLabel = explicitStamp.month ? `${MONTH_NAMES[explicitStamp.month - 1]} ` : '';
     const suggestedBrand =
@@ -365,9 +484,11 @@ export function decodeOemSerialNumber(params: DecodeOemSerialParams): SerialDeco
     };
   }
 
-  // 1. Dexter Laundry — NEVER fabricate a build year; detect explicit Dexter brand or dotted chassis prefix
+  // 1. Dexter Laundry — NEVER fabricate a build year. The dotted W/D chassis
+  // prefix routes to the factory lookup even when another brand was selected,
+  // so a Dexter can never be misdecoded by a wrong dropdown choice.
   const looksLikeDexterSerial = /^[WD][1-9]\.[0-9A-Z]{3,}/i.test(extractedFromPlate);
-  if (requestedBrand === 'dexter' || (requestedBrand === 'auto' && looksLikeDexterSerial)) {
+  if (requestedBrand === 'dexter' || looksLikeDexterSerial) {
     return {
       status: 'factory_lookup_required',
       confidence: 'high',
@@ -382,15 +503,38 @@ export function decodeOemSerialNumber(params: DecodeOemSerialParams): SerialDeco
       ageYearsRounded: null,
       candidateYears: [],
       decodingRule:
-        'Dexter Laundry uses internal factory bill-of-materials serial logs (no public YYMM algorithm). Never trust a guess—verify directly with Dexter Parts Lookup or check the 3 internal component date stamps.',
+        'Dexter Laundry uses internal factory bill-of-materials serial logs (no public YYMM algorithm). Never trust a guess—verify directly with Dexter Parts Lookup or check the 3 internal component date stamps.' +
+        (looksLikeDexterSerial && requestedBrand !== 'dexter' && requestedBrand !== 'auto'
+          ? ` The dotted chassis prefix identifies this as Dexter even though ${formatBrandDisplay(requestedBrand)} was selected.`
+          : '') +
+        (explicitStamp?.future
+          ? ` Note: the plate stamp read "${explicitStamp.matchedToken}", which is in the future and was not used.`
+          : ''),
       fieldCheckTips: [
         'Email partslookup@dexter.com with Model + Serial for exact factory build date (typically replies same/next business day).',
         'On-site instant check #1: Open front service panel and read the YYYY/WW sticker on the main control board / VFD drive.',
         'On-site instant check #2: Check the date stamp on the drive motor nameplate or gas valve body (original units match chassis build within ~60 days).',
       ],
-      factoryLookupMailto: buildDexterMailto(extractedFromPlate, params.modelHint),
+      factoryLookupMailto: buildDexterMailto(extractedFromPlate, modelHint),
       factoryLookupLabel: 'Email Dexter Factory Lookup (partslookup@dexter.com)',
       explicitDateDetected: false,
+    };
+  }
+
+  // 1b. A future explicit stamp means the plate was misread; flag it rather
+  // than silently falling through to a serial decode that contradicts it.
+  if (explicitStamp?.future) {
+    const stampLabel = explicitStamp.month
+      ? `${MONTH_NAMES[explicitStamp.month - 1]} ${explicitStamp.year}`
+      : `${explicitStamp.year}`;
+    return {
+      ...futureDateResult(
+        formatBrandDisplay(requestedBrand),
+        requestedBrand !== 'auto' && requestedBrand !== 'adc' ? requestedBrand : null,
+        stampLabel,
+        `Rating-plate stamp read "${explicitStamp.matchedToken}" (${stampLabel}).`
+      ),
+      explicitDateDetected: true,
     };
   }
 
@@ -462,6 +606,18 @@ export function decodeOemSerialNumber(params: DecodeOemSerialParams): SerialDeco
     const year = expandTwoDigitYear(yy, refDate);
 
     if (year !== null && mmOrWw >= 1 && mmOrWw <= 12) {
+      if (isFutureBuildDate(year, mmOrWw, null, refDate)) {
+        return futureDateResult(
+          requestedBrand === 'auto'
+            ? 'Alliance (Speed Queen / Huebsch / UniMac)'
+            : formatBrandDisplay(requestedBrand),
+          requestedBrand === 'auto'
+            ? 'speed_queen'
+            : (requestedBrand as Exclude<SerialDecoderBrandId, 'auto' | 'adc'>),
+          `${MONTH_NAMES[mmOrWw - 1]} ${year}`,
+          `Alliance YYMM serial "${alnum}" decodes to ${MONTH_NAMES[mmOrWw - 1]} ${year}.`
+        );
+      }
       const age = computeAgeFromYearMonth(year, mmOrWw, null, refDate);
       const matchedBrand =
         requestedBrand === 'auto' ? 'Alliance (Speed Queen / Huebsch / UniMac)' : formatBrandDisplay(requestedBrand);
@@ -493,6 +649,14 @@ export function decodeOemSerialNumber(params: DecodeOemSerialParams): SerialDeco
 
     // Legacy Raytheon / Pre-2000s Alliance YYWW format (when digits 3-4 are 13..52)
     if (year !== null && mmOrWw >= 13 && mmOrWw <= 52 && ALLIANCE_BRANDS.has(requestedBrand)) {
+      if (isFutureBuildDate(year, null, mmOrWw, refDate)) {
+        return futureDateResult(
+          formatBrandDisplay(requestedBrand),
+          requestedBrand as Exclude<SerialDecoderBrandId, 'auto' | 'adc'>,
+          `Week ${mmOrWw}, ${year}`,
+          `Legacy Alliance/Raytheon YYWW serial "${alnum}" decodes to Week ${mmOrWw}, ${year}.`
+        );
+      }
       const age = computeAgeFromYearMonth(year, null, mmOrWw, refDate);
       return {
         status: 'exact',
@@ -526,6 +690,14 @@ export function decodeOemSerialNumber(params: DecodeOemSerialParams): SerialDeco
   ) {
     const year = Number(alnum.slice(0, 4));
     const week = Number(alnum.slice(4, 6));
+    if (isFutureBuildDate(year, null, week, refDate)) {
+      return futureDateResult(
+        requestedBrand === 'auto' ? 'Electrolux / Wascomat' : formatBrandDisplay(requestedBrand),
+        requestedBrand === 'electrolux' ? 'electrolux' : 'wascomat',
+        `Week ${week}, ${year}`,
+        `Electrolux/Wascomat YYYYWW serial "${alnum}" decodes to Week ${week}, ${year}.`
+      );
+    }
     if (year <= refDate.getUTCFullYear()) {
       const age = computeAgeFromYearMonth(year, null, week, refDate);
       return {
@@ -561,7 +733,7 @@ export function decodeOemSerialNumber(params: DecodeOemSerialParams): SerialDeco
   ) {
     const yearDigit = Number(alnum[2]);
     const week = Number(alnum.slice(3, 5));
-    const candidates = buildCandidateYearsForSingleDigit(yearDigit, refDate);
+    const candidates = buildCandidateYearsForSingleDigit(yearDigit, refDate, null, week);
     // Prefer the most likely commercial decade (pick 2010s if 2020s would be <0 or pick latest valid)
     const primaryYear = candidates[0] ?? null;
     if (primaryYear !== null) {
@@ -638,6 +810,14 @@ export function decodeOemSerialNumber(params: DecodeOemSerialParams): SerialDeco
       const yearCode = wpMatch[2];
       const week = Number(wpMatch[3]);
       const year = WHIRLPOOL_YEAR_MAP[yearCode];
+      if (year && isFutureBuildDate(year, null, week, refDate)) {
+        return futureDateResult(
+          'Maytag Commercial / Whirlpool',
+          'maytag',
+          `Week ${week}, ${year}`,
+          `Whirlpool/Maytag Commercial serial "${alnum}" decodes to Week ${week}, ${year} (year code "${yearCode}").`
+        );
+      }
       if (year && year <= refDate.getUTCFullYear()) {
         const age = computeAgeFromYearMonth(year, null, week, refDate);
         return {
@@ -672,7 +852,7 @@ export function decodeOemSerialNumber(params: DecodeOemSerialParams): SerialDeco
   ) {
     const yearDigit = Number(alnum[0]);
     const month = Number(alnum.slice(1, 3));
-    const candidates = buildCandidateYearsForSingleDigit(yearDigit, refDate);
+    const candidates = buildCandidateYearsForSingleDigit(yearDigit, refDate, month, null);
     const primaryYear = candidates[0] ?? null;
     if (primaryYear !== null) {
       const age = computeAgeFromYearMonth(primaryYear, month, null, refDate);
@@ -707,7 +887,7 @@ export function decodeOemSerialNumber(params: DecodeOemSerialParams): SerialDeco
   if (requestedBrand === 'adc' && /^([0-9])(0[1-9]|1[0-2])\d{4,8}$/.test(alnum)) {
     const yearDigit = Number(alnum[0]);
     const month = Number(alnum.slice(1, 3));
-    const candidates = buildCandidateYearsForSingleDigit(yearDigit, refDate);
+    const candidates = buildCandidateYearsForSingleDigit(yearDigit, refDate, month, null);
     const primaryYear = candidates[0] ?? null;
     if (primaryYear !== null) {
       const age = computeAgeFromYearMonth(primaryYear, month, null, refDate);

@@ -14,11 +14,8 @@ import {
   renderFundingInquiryAdminAlert,
   type EmailDispatchRecord,
 } from '../services/emailService.ts';
-
-interface RateBucket {
-  count: number;
-  resetAt: number;
-}
+import { createLocalRateLimiter } from '../middleware/security.ts';
+import { resolveSafeAppBaseUrl } from '../appBaseUrl.ts';
 
 const RATE_WINDOW_MS = 15 * 60 * 1000;
 const RATE_MAX_REQUESTS = 20;
@@ -48,17 +45,7 @@ function getClientIp(req: Request): string {
 }
 
 function defaultResolveBaseUrl(req: Request): string {
-  const configured = process.env.APP_URL?.trim();
-  if (configured) return configured.replace(/\/+$/, '');
-  const proto =
-    (req.headers['x-forwarded-proto'] as string | undefined)?.split(',')[0]?.trim() ||
-    req.protocol ||
-    'http';
-  const host =
-    (req.headers['x-forwarded-host'] as string | undefined)?.split(',')[0]?.trim() ||
-    req.get('host') ||
-    'localhost:3000';
-  return `${proto}://${host}`;
+  return resolveSafeAppBaseUrl(req);
 }
 
 async function defaultSendAdminEmail(params: {
@@ -111,27 +98,24 @@ async function defaultSendAdminEmail(params: {
  */
 export function createFundingInquiryRouter(deps: FundingInquiryRouterDeps = {}): Router {
   const router = express.Router();
-  const buckets = new Map<string, RateBucket>();
-  const maxRequests = deps.rateLimitMax ?? RATE_MAX_REQUESTS;
+  const rateLimiter = createLocalRateLimiter({
+    maxRequests: deps.rateLimitMax ?? RATE_MAX_REQUESTS,
+    windowMs: RATE_WINDOW_MS,
+  });
   const saveInquiry = deps.saveInquiry ?? recordFundingInquiryInFirestore;
   const sendAdminEmail = deps.sendAdminEmail ?? defaultSendAdminEmail;
   const recordEmailLog = deps.recordEmailLog ?? recordEmailLogInFirestore;
   const resolveBaseUrl = deps.resolveAppBaseUrl ?? defaultResolveBaseUrl;
 
   router.post('/', async (req: Request, res: Response) => {
-    const ip = getClientIp(req);
-    const now = Date.now();
-    const existing = buckets.get(ip);
-    if (!existing || existing.resetAt <= now) {
-      buckets.set(ip, { count: 1, resetAt: now + RATE_WINDOW_MS });
-    } else if (existing.count >= maxRequests) {
+    const limit = rateLimiter.check(getClientIp(req));
+    if (!limit.allowed) {
+      res.setHeader('Retry-After', String(limit.retryAfterSec));
       res.status(429).json({
         ok: false,
         error: 'Too many funding inquiries submitted from this connection. Please wait a few minutes.',
       });
       return;
-    } else {
-      existing.count += 1;
     }
 
     const parsed = fundingInquirySchema.safeParse(req.body);
@@ -160,6 +144,12 @@ export function createFundingInquiryRouter(deps: FundingInquiryRouterDeps = {}):
       });
 
       if (!saved.ok) {
+        // Persist-first is canonical: fail loud (without leaking internals)
+        // so the applicant retries or contacts Nick directly, and no admin
+        // email is sent for a lead that was not persisted.
+        console.error(
+          `[POST /api/funding/inquiry] save failed: ${saved.error ?? 'unknown'}`
+        );
         res.status(502).json({
           ok: false,
           error:
@@ -192,19 +182,19 @@ export function createFundingInquiryRouter(deps: FundingInquiryRouterDeps = {}):
       res.status(201).json({
         ok: true,
         inquiryId: persistedId,
+        persisted: saved.ok,
         partnerTag: inquiry.partnerTag,
         emailStatus: emailLog.status,
         message: `Your ${inquiry.partnerTag} inquiry has been logged and routed to Nicholas Kremers for direct lender introduction.`,
       });
     } catch (err) {
-      const message =
-        err instanceof Error
-          ? err.message
-          : 'Failed to submit funding inquiry. Please retry or email nick@washbizhub.com.';
-      console.error('[POST /api/funding/inquiry FAIL]', message);
+      console.error(
+        '[POST /api/funding/inquiry FAIL]',
+        err instanceof Error ? err.message : err
+      );
       res.status(502).json({
         ok: false,
-        error: message,
+        error: 'Failed to submit funding inquiry. Please retry or email nick@washbizhub.com.',
       });
     }
   });

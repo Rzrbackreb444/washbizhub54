@@ -102,6 +102,10 @@ export default function GlobalPublicFooter({
               <img
                 src={LOGO_ASSETS.horizontal}
                 alt="WashBizHub — Strategy, Funding, Growth"
+                width={640}
+                height={179}
+                loading="lazy"
+                decoding="async"
                 className="h-12 sm:h-14 w-auto object-contain"
               />
             </a>
@@ -111,7 +115,7 @@ export default function GlobalPublicFooter({
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-slate-400">
               <a
                 href={`mailto:${SUPPORT_EMAIL}`}
-                className="font-mono text-[#2BB5B2] hover:text-white underline underline-offset-4 transition-colors"
+                className="min-h-[44px] md:min-h-0 inline-flex items-center font-mono text-[#2BB5B2] hover:text-white underline underline-offset-4 transition-colors"
               >
                 {SUPPORT_EMAIL}
               </a>
@@ -132,7 +136,7 @@ export default function GlobalPublicFooter({
               </div>
               <div className="text-[11px] text-slate-300 font-mono leading-relaxed tabular-nums">
                 Grand Stage Exits Desk:{' '}
-                <a href={GSE_CONTACT.deskPhoneHref} className="text-white hover:text-[#E5C989]">
+                <a href={GSE_CONTACT.deskPhoneHref} className="min-h-[44px] md:min-h-0 inline-flex items-center text-white hover:text-[#E5C989]">
                   {GSE_CONTACT.deskPhoneDisplay}
                 </a>{' '}
                 · {GSE_CONTACT.tagline}
@@ -141,7 +145,7 @@ export default function GlobalPublicFooter({
                 href={GSE_CRM_INTAKE_URL}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 text-[11px] font-bold text-[#C8A661] hover:text-white underline underline-offset-4 transition-colors"
+                className="min-h-[44px] md:min-h-0 inline-flex items-center gap-1 text-[11px] font-bold text-[#C8A661] hover:text-white underline underline-offset-4 transition-colors"
               >
                 Start Official Grand Stage Exits Seller Intake →
               </a>
@@ -212,7 +216,7 @@ export default function GlobalPublicFooter({
               key={metro.href}
               href={metro.href}
               onClick={(e) => handleSpaLinkClick(e, metro.href)}
-              className="text-slate-300 hover:text-white transition-colors"
+              className="min-h-[44px] md:min-h-0 inline-flex items-center text-slate-300 hover:text-white transition-colors"
             >
               {metro.label}
             </a>
@@ -220,7 +224,7 @@ export default function GlobalPublicFooter({
           <a
             href="/markets"
             onClick={(e) => handleSpaLinkClick(e, '/markets')}
-            className="text-[#2BB5B2] hover:text-white font-semibold transition-colors"
+            className="min-h-[44px] md:min-h-0 inline-flex items-center text-[#2BB5B2] hover:text-white font-semibold transition-colors"
           >
             All U.S. Markets →
           </a>

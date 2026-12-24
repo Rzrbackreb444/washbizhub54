@@ -34,12 +34,11 @@ export default defineConfig(({ mode }) => {
       tailwindcss(),
       VitePWA({
         registerType: 'autoUpdate',
-        includeAssets: [
-          'apple-touch-icon.png',
-          'pwa-192x192.png',
-          'pwa-512x512.png',
-          'pwa-maskable-512x512.png',
-        ],
+        // Manifest install icons are fetched by the browser on demand, not precached.
+        includeManifestIcons: false,
+        // Only the icons the installed shell needs immediately; the 512px install
+        // icons are fetched by the browser from the manifest on demand.
+        includeAssets: ['apple-touch-icon.png', 'pwa-192x192.png'],
         manifest: {
           id: '/',
           name: 'WashBizHub — Laundromat Underwriting & Field Intelligence',
@@ -78,10 +77,37 @@ export default defineConfig(({ mode }) => {
           cleanupOutdatedCaches: true,
           skipWaiting: true,
           clientsClaim: true,
-          maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
-          // Precache only the app shell (code, styles, fonts, icons). Photos and media load on
-          // demand and are cached at runtime, so a first visit doesn't download every image.
-          globPatterns: ['**/*.{js,css,html,ico,svg,woff,woff2}', 'pwa-*.png', 'apple-touch-icon.png'],
+          maximumFileSizeToCacheInBytes: 2 * 1024 * 1024,
+          // Precache only the app shell plus the offline field tools (scanner, fault
+          // codes, calculators). Every other route chunk is runtime-cached below after
+          // its first online visit, so a first mobile visit no longer downloads the
+          // whole app (~6.1 MB of JS) before the user has seen a single page.
+          globPatterns: [
+            'index.html',
+            'assets/index-*.js',
+            'assets/index-*.css',
+            'assets/vendor-react-*.js',
+            'assets/vendor-firebase-*.js',
+            'assets/vendor-icons-*.js',
+            'assets/PublicHomepageView-*.js',
+            'assets/GoogleMapsProvider-*.js',
+            'assets/vendor-maps-*.js',
+            'assets/Header-*.js',
+            'assets/GlobalPublicFooter-*.js',
+            'assets/DirectAnswerBox-*.js',
+            'assets/MachineScannerPage-*.js',
+            'assets/FaultCodesHubPage-*.js',
+            'assets/CalculatorsView-*.js',
+            'assets/UtilityBillScannerPage-*.js',
+            'assets/UtilityBillVerifierWidget-*.js',
+            'assets/EquipmentComparePage-*.js',
+            'assets/BuildoutCalculatorPage-*.js',
+            'assets/PrecisionSlider-*.js',
+            'assets/NotFoundView-*.js',
+            'assets/*.woff2',
+            'pwa-192x192.png',
+            'apple-touch-icon.png',
+          ],
           // On-click export libraries and the admin-only broker workspace load when needed, not up front
           globIgnores: [
             '**/assets/aistudio/**',
@@ -103,7 +129,10 @@ export default defineConfig(({ mode }) => {
             {
               urlPattern: ({ request, sameOrigin }) => sameOrigin && request.destination === 'script',
               handler: 'StaleWhileRevalidate',
-              options: { cacheName: 'wbh-lazy-scripts', expiration: { maxEntries: 60 } },
+              options: {
+                cacheName: 'wbh-lazy-scripts',
+                expiration: { maxEntries: 160, maxAgeSeconds: 60 * 60 * 24 * 30 },
+              },
             },
             {
               urlPattern: ({ request, sameOrigin }) => sameOrigin && request.destination === 'image',
@@ -188,6 +217,9 @@ export default defineConfig(({ mode }) => {
     build: {
       sourcemap: false,
       minify: 'esbuild',
+      // Baseline-widely-available browsers all support modulepreload natively.
+      modulePreload: { polyfill: false },
+      reportCompressedSize: false,
       rollupOptions: {
         output: {
           manualChunks(id: string) {

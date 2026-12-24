@@ -1,5 +1,6 @@
 import {
   BRAND_NAME,
+  DISTRIBUTION_GROUPS,
   HOMEPAGE_FAQS,
   OPERATOR_NAME,
   SUPPORT_EMAIL,
@@ -232,6 +233,11 @@ function buildOrganizationNode(): Record<string, unknown> {
     '@id': `${CANONICAL_SITE_URL}/#organization`,
     name: BRAND_NAME,
     url: `${CANONICAL_SITE_URL}/`,
+    // Plain category statement so AI answers classify WashBizHub correctly:
+    // a laundromat valuation/deal platform, not a social-media or brand tool.
+    description:
+      'WashBizHub is a laundromat valuation and deal-analysis platform for people buying, selling, or operating laundromats in the United States, with a valuation calculator, buy-a-laundromat guidance, business templates, and funding resources.',
+    sameAs: DISTRIBUTION_GROUPS.map((group) => group.href),
     logo: {
       '@type': 'ImageObject',
       url: BRAND_LOGO_URL,

@@ -326,10 +326,16 @@ test('all structured JSON-LD payloads parse as valid JSON with required schema.o
       numberOfPages?: number;
       bookEdition?: string;
       author?: Array<{ name: string }>;
+      description?: string;
+      sameAs?: string[];
     }>;
   };
   const homeTypes = home['@graph'].map((n) => n['@type']);
   assert.ok(homeTypes.includes('Organization'));
+  const homeOrg = home['@graph'].find((n) => n['@type'] === 'Organization');
+  assert.match(homeOrg?.description ?? '', /laundromat valuation and deal-analysis platform/);
+  assert.ok((homeOrg?.sameAs?.length ?? 0) >= 3);
+  assert.ok(homeOrg?.sameAs?.every((url) => url.startsWith('https://www.facebook.com/groups/')));
   assert.ok(homeTypes.includes('SoftwareApplication'));
   assert.ok(homeTypes.includes('Book'));
   assert.ok(homeTypes.includes('FAQPage'));

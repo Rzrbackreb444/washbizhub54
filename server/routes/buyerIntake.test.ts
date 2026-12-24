@@ -266,3 +266,89 @@ test('POST /api/buyers/intake persists mandate, sends alerts, forwards to CRM, a
     await srv.close();
   }
 });
+
+test('POST /api/buyers/intake fails loud (502) when the lead reaches no durable channel', async () => {
+  const failedLog = (id: string): EmailDispatchRecord => ({
+    id,
+    templateKey: 'buyer_intake_admin_alert',
+    to: GRAND_STAGE_EXITS_NICK_EMAIL,
+    subject: 'alert',
+    status: 'failed',
+    provider: 'resend',
+    providerMessageId: '',
+    errorMessage: 'simulated outage',
+    metadataSummary: 'alert',
+    createdAtIso: new Date().toISOString(),
+  });
+  const router = createBuyerIntakeRouter({
+    verifyAdmin: async () => ({ ok: false, status: 401, error: 'Unauthorized' }),
+    geocodeArea: async (area) => ({
+      lat: null,
+      lng: null,
+      stateCode: 'US',
+      displayName: area,
+      source: 'metro_index',
+    }),
+    persistIntake: async (input) =>
+      ({
+        ok: true,
+        mandateId: 'bm-lost-1',
+        record: { id: 'bm-lost-1', buyerName: input.fullName },
+        firestorePersisted: false,
+        error: 'Firestore unavailable',
+      }) as never,
+    sendAdminAlertEmail: async () => failedLog('eml-admin-failed'),
+    sendBuyerReceiptEmail: async () => failedLog('eml-receipt-failed'),
+    forwardToCrm: async () =>
+      ({ status: 'failed', forwarded: false, fallbackActive: true }) as never,
+    recordEmailLog: async () => ({ ok: true }),
+  });
+
+  const { baseUrl, close } = await startTestServer(router);
+  try {
+    const resp = await fetch(`${baseUrl}/api/buyers/intake`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        fullName: 'Jordan Mercer',
+        phone: '(512) 555-0192',
+        email: 'jordan@example.com',
+        cityArea: 'Austin, TX',
+        bestContact: 'Phone call',
+      }),
+    });
+    assert.equal(resp.status, 502);
+    const body = (await resp.json()) as { ok: boolean; error: string };
+    assert.equal(body.ok, false);
+    assert.match(body.error, /n\.kremers@grandstageexits\.com/);
+    assert.ok(!body.error.includes('simulated outage'));
+  } finally {
+    await close();
+  }
+});
+
+test('POST /api/buyers/intake requires a phone when best contact is call/text', async () => {
+  const router = createBuyerIntakeRouter({
+    verifyAdmin: async () => ({ ok: false, status: 401, error: 'Unauthorized' }),
+  });
+  const { baseUrl, close } = await startTestServer(router);
+  try {
+    const resp = await fetch(`${baseUrl}/api/buyers/intake`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        fullName: 'Jordan Mercer',
+        phone: '',
+        email: 'jordan@example.com',
+        cityArea: 'Austin, TX',
+        bestContact: 'Text',
+      }),
+    });
+    assert.equal(resp.status, 400);
+    const body = (await resp.json()) as { ok: boolean; field: string };
+    assert.equal(body.ok, false);
+    assert.equal(body.field, 'phone');
+  } finally {
+    await close();
+  }
+});

@@ -121,3 +121,107 @@ test('OCR extraction finds labeled serial numbers and explicit date stamps from 
   assert.equal(stamp?.year, 2020);
   assert.equal(stamp?.month, 9);
 });
+
+const JAN_2026 = new Date('2026-01-15T00:00:00Z');
+
+test('Future build dates are flagged as misreads, never reported as exact age-0 machines', () => {
+  // Alliance YYMM serial dated December of the current year, read in January
+  const alliance = decodeOemSerialNumber({
+    serialNumber: '2612003250',
+    brandId: 'speed_queen',
+    referenceDate: JAN_2026,
+  });
+  assert.equal(alliance.status, 'unrecognized');
+  assert.equal(alliance.manufactureYear, null);
+  assert.equal(alliance.ageYearsExact, null);
+  assert.match(alliance.manufactureLabel, /Future Build Date/);
+
+  // Explicit future plate stamp
+  assert.equal(parseExplicitManufactureDateStamp('MFG DATE: 12/2026', JAN_2026), null);
+  const stamp = decodeOemSerialNumber({
+    serialNumber: 'MFG DATE: 12/2026',
+    brandId: 'continental_girbau',
+    referenceDate: JAN_2026,
+  });
+  assert.equal(stamp.status, 'unrecognized');
+  assert.equal(stamp.explicitDateDetected, true);
+  assert.match(stamp.decodingRule, /after today/);
+
+  // Electrolux YYYYWW week 52 read in January; Maytag year code F (2026) week 52
+  const electrolux = decodeOemSerialNumber({
+    serialNumber: '2026520015',
+    brandId: 'electrolux',
+    referenceDate: JAN_2026,
+  });
+  assert.equal(electrolux.status, 'unrecognized');
+  assert.match(electrolux.manufactureLabel, /Future Build Date/);
+
+  const maytag = decodeOemSerialNumber({
+    serialNumber: 'CF521234',
+    brandId: 'maytag',
+    referenceDate: JAN_2026,
+  });
+  assert.equal(maytag.status, 'unrecognized');
+  assert.match(maytag.manufactureLabel, /Future Build Date/);
+
+  // Same serials decode normally once the reference date reaches them
+  const later = decodeOemSerialNumber({
+    serialNumber: '2612003250',
+    brandId: 'speed_queen',
+    referenceDate: REF_DATE,
+  });
+  assert.equal(later.status, 'exact');
+  assert.equal(later.manufactureLabel, 'December 2026');
+});
+
+test('Single-digit year codes skip a current decade whose month/week has not happened yet', () => {
+  // LG December code read in January 2026: most recent possible is Dec 2016
+  const lg = decodeOemSerialNumber({
+    serialNumber: '612KW1234567',
+    brandId: 'lg',
+    referenceDate: JAN_2026,
+  });
+  assert.equal(lg.status, 'decade_candidate');
+  assert.equal(lg.manufactureYear, 2016);
+  assert.ok(!lg.candidateYears.includes(2026));
+});
+
+test('Explicit stamp parsing handles full US dates and month names without misreading the day as a year', () => {
+  assert.deepEqual(parseExplicitManufactureDateStamp('MFG DATE: 04/15/2019', REF_DATE), {
+    year: 2019,
+    month: 4,
+    matchedToken: 'MFG DATE: 04/15/2019',
+  });
+  assert.equal(parseExplicitManufactureDateStamp('DOM: Apr 2019', REF_DATE)?.month, 4);
+  assert.equal(parseExplicitManufactureDateStamp('DOM: September-2019', REF_DATE)?.month, 9);
+  // Out-of-range full date must not collapse to MM/YY (Apr 2015)
+  assert.equal(parseExplicitManufactureDateStamp('MFG DATE: 04/15/2099', REF_DATE), null);
+  // A rebuild date is not a manufacture date
+  assert.equal(parseExplicitManufactureDateStamp('REBUILT 04/2019', REF_DATE), null);
+});
+
+test('Dexter dotted serial routes to factory lookup even when another brand is selected', () => {
+  const dex = decodeOemSerialNumber({
+    serialNumber: 'W1.482910',
+    brandId: 'speed_queen',
+    referenceDate: REF_DATE,
+  });
+  assert.equal(dex.status, 'factory_lookup_required');
+  assert.equal(dex.manufactureYear, null);
+  assert.ok(dex.factoryLookupMailto?.startsWith('mailto:partslookup@dexter.com?'));
+  assert.match(dex.decodingRule, /identifies this as Dexter/);
+});
+
+test('OCR extraction ignores plate headings and invalid inputs never throw', () => {
+  assert.equal(
+    extractSerialNumberFromOcrText('SERIAL NUMBER PLATE\nMODEL SC40BC2OU60001'),
+    null
+  );
+  assert.equal(extractSerialNumberFromOcrText('S/N: 2110003250.'), '2110003250');
+  const garbage = decodeOemSerialNumber({
+    serialNumber: undefined as unknown as string,
+    brandId: 'auto',
+    referenceDate: new Date('not-a-date'),
+  });
+  assert.equal(garbage.status, 'unrecognized');
+});

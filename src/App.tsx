@@ -1,4 +1,4 @@
-import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
+import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import {
   auth,
@@ -84,6 +84,11 @@ const ContactSupportView = lazyWithRetry(() => import('./components/ContactSuppo
 const UnsubscribeView = lazyWithRetry(() => import('./components/UnsubscribeView'));
 const SharedBovDossierPage = lazyWithRetry(() => import('./pages/SharedBovDossierPage'));
 const NotFoundView = lazyWithRetry(() => import('./components/NotFoundView'));
+// Google Maps (vendor chunk + Maps JS API with places/marker/geometry) loads only
+// on routes that render a map or Places autocomplete: home hero, valuation
+// calculator, and the broker workspace. SEO/content routes never download it.
+const GoogleMapsProvider = lazyWithRetry(() => import('./components/GoogleMapsProvider'));
+const MAPS_ROUTES = new Set(['home', 'simulator', 'broker']);
 
 function resolveRouteFallbackHeading(pathname: string): string {
   const clean = pathname.split('?')[0].replace(/\/+$/, '').toLowerCase() || '/';
@@ -176,6 +181,11 @@ export default function App() {
   }, [pathname]);
 
   const navigateTo = useCallback((nextPath: string) => {
+    const scrollBehavior: ScrollBehavior =
+      typeof window !== 'undefined' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+        ? 'auto'
+        : 'smooth';
     const currentFull = `${window.location.pathname}${window.location.search}${window.location.hash}`;
     const [withoutHash, nextHashRaw] = nextPath.split('#');
     const [nextPathnameRaw, nextSearchRaw] = (withoutHash || '/').split('?');
@@ -189,13 +199,13 @@ export default function App() {
       setPathname(canonicalPathname);
       if (nextHashRaw) {
         window.setTimeout(() => {
-          document.getElementById(nextHashRaw)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          document.getElementById(nextHashRaw)?.scrollIntoView({ behavior: scrollBehavior, block: 'start' });
         }, 80);
       } else {
         window.scrollTo({ top: 0, behavior: 'auto' });
       }
     } else if (nextHashRaw) {
-      document.getElementById(nextHashRaw)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      document.getElementById(nextHashRaw)?.scrollIntoView({ behavior: scrollBehavior, block: 'start' });
     }
   }, []);
 
@@ -850,11 +860,38 @@ export default function App() {
     }
   }
 
+  // SPA route changes move focus to the main region (skipping first load and
+  // in-page hash jumps) so keyboard/screen-reader users land on the new page
+  // instead of wherever focus happened to be in the previous view.
+  const isFirstRouteRef = useRef(true);
+  useEffect(() => {
+    if (isFirstRouteRef.current) {
+      isFirstRouteRef.current = false;
+      return;
+    }
+    if (window.location.hash) return;
+    document.getElementById('main-content')?.focus({ preventScroll: true });
+  }, [pathname]);
+
+  const routeContent = renderActiveRoute();
+
   return (
     <ErrorBoundary resetKey={pathname}>
-      <Suspense fallback={<RouteLoadingFallback pathname={pathname} />}>
-        {renderActiveRoute()}
-      </Suspense>
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[100] focus:px-4 focus:py-3 focus:min-h-[44px] focus:inline-flex focus:items-center focus:rounded-lg focus:bg-[#C8A661] focus:text-[#0A1628] focus:text-sm focus:font-bold focus:shadow-lg"
+      >
+        Skip to main content
+      </a>
+      <div id="main-content" tabIndex={-1} className="focus:outline-none">
+        <Suspense fallback={<RouteLoadingFallback pathname={pathname} />}>
+          {MAPS_ROUTES.has(activeRoute) ? (
+            <GoogleMapsProvider>{routeContent}</GoogleMapsProvider>
+          ) : (
+            routeContent
+          )}
+        </Suspense>
+      </div>
       <OfflineIndicator />
     </ErrorBoundary>
   );
