@@ -155,6 +155,47 @@ test('template SKU checkout routes success and cancel URLs to /templates with ti
   assert.equal(piData.statement_descriptor, 'WASHBIZHUB VAULT BDL');
 });
 
+test('non-template tiers bought from /templates (returnToTemplates) return to /templates, not the homepage', async () => {
+  const { client, createdSessions } = makeMockStripe();
+  const outcome = await createProtectedCheckoutOrPortal(client, {
+    tierId: 'pro_monthly',
+    buyerEmail: 'operator@example.com',
+    buyerName: 'Alex Operator',
+    appBaseUrl: 'https://washbizhub.com',
+    returnToTemplates: true,
+  });
+
+  assert.equal(outcome.action, 'checkout');
+  assert.equal(createdSessions.length, 1);
+  const params = createdSessions[0].params;
+  assert.match(
+    String(params.success_url),
+    /^https:\/\/washbizhub\.com\/templates\?checkout=success&order=WBH-[A-Z0-9-]+&tier=pro_monthly&session_id=\{CHECKOUT_SESSION_ID\}$/
+  );
+  assert.equal(
+    params.cancel_url,
+    'https://washbizhub.com/templates?checkout=cancelled&tier=pro_monthly'
+  );
+});
+
+test('non-template tiers without returnToTemplates still return to the homepage', async () => {
+  const { client, createdSessions } = makeMockStripe();
+  const outcome = await createProtectedCheckoutOrPortal(client, {
+    tierId: 'pro_monthly',
+    buyerEmail: 'operator@example.com',
+    buyerName: 'Alex Operator',
+    appBaseUrl: 'https://washbizhub.com',
+  });
+
+  assert.equal(outcome.action, 'checkout');
+  const params = createdSessions[0].params;
+  assert.match(String(params.success_url), /^https:\/\/washbizhub\.com\/\?checkout=success&/);
+  assert.equal(
+    params.cancel_url,
+    'https://washbizhub.com/?checkout=cancelled&tier=pro_monthly#pricing'
+  );
+});
+
 test('createProtectedCheckoutOrPortal reuses existing customer by stripeCustomerId and embeds dispute protection + idempotencyKey', async () => {
   const { client, createdCustomers, createdSessions } = makeMockStripe({
     customers: [{ id: 'cus_stored_123', email: 'buyer@example.com' }],
@@ -307,6 +348,51 @@ test('verifyAndProcessStripeWebhook verifies signature, deduplicates retries, an
 
   assert.equal(retry.duplicate, true);
   assert.equal(fulfilled.length, 1);
+});
+
+test('verifyAndProcessStripeWebhook never mis-fulfills Excel Vault Payment Link purchases as credit packs or tiers', async () => {
+  const { client } = makeMockStripe();
+  const fulfilledSet = new Set<string>();
+  let tierFulfillCount = 0;
+  let creditFulfillCount = 0;
+
+  // XLS-07 Pro Forma is $49 — exactly the amount the credit-pack Payment Link
+  // resolver maps to a 5-credit pack. The Excel payment_link ID must win.
+  const payload = JSON.stringify({
+    type: 'checkout.session.completed',
+    data: {
+      object: {
+        id: 'cs_live_excel_1',
+        mode: 'payment',
+        payment_status: 'paid',
+        payment_link: 'plink_1UhiobGL1nWJiIGoYWspkwdo',
+        amount_total: 4900,
+        amount_subtotal: 4900,
+        customer: 'cus_excel_1',
+        customer_details: { email: 'buyer@example.com', name: 'Excel Buyer' },
+        metadata: {},
+      },
+    },
+  });
+
+  const res = await verifyAndProcessStripeWebhook(client, {
+    rawBody: payload,
+    signature: 'valid_sig',
+    webhookSecret: 'whsec_test',
+    appBaseUrl: 'https://washbizhub.com',
+    fulfilledSessionIds: fulfilledSet,
+    onFulfill: async () => {
+      tierFulfillCount += 1;
+    },
+    onCreditPackFulfill: async () => {
+      creditFulfillCount += 1;
+    },
+  });
+
+  assert.equal(res.received, true);
+  assert.equal(res.skippedReason, 'excel_vault_payment_link_no_server_delivery');
+  assert.equal(tierFulfillCount, 0);
+  assert.equal(creditFulfillCount, 0);
 });
 
 test('verifyAndProcessStripeWebhook handles invoice.payment_succeeded renewals, skips initial subscription_create duplicate, and fires invoice.payment_failed dunning', async () => {

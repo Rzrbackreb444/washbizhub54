@@ -1,6 +1,11 @@
 /**
- * WashBizHub 13-Workbook Excel Financial Model Vault Catalog (WBH-01 – WBH-13)
- * and 4 Role-Based Bundles backed by live WashBizHub Stripe Payment Links.
+ * WashBizHub Excel Financial Model Vault Catalog (XLS-01 – XLS-13: twelve
+ * .XLSX workbooks plus the free XLS-03 CLEANBI™ PDF scorecard) and 4
+ * Role-Based Bundles backed by live WashBizHub Stripe Payment Links.
+ *
+ * Display codes use the XLS- prefix on purpose: the PDF operator workbooks
+ * on /templates already own WBH-01 / WBH-02 / WBH-03, and no Excel product
+ * may ever reuse a WBH- code.
  */
 
 export type ExcelVaultRole = 'buy' | 'build' | 'invest' | 'sell' | 'run';
@@ -57,7 +62,7 @@ export interface ExcelVaultBundle {
 
 export const EXCEL_VAULT_WORKBOOKS: readonly ExcelVaultWorkbook[] = [
   {
-    code: 'WBH-01',
+    code: 'XLS-01',
     sku: 'deal-analyzer',
     title: 'Deal Analyzer & Offer Workbook',
     priceDollars: 39,
@@ -86,12 +91,12 @@ export const EXCEL_VAULT_WORKBOOKS: readonly ExcelVaultWorkbook[] = [
     ],
     doctrineQuote:
       "A multiple treats an eight-year lease and a twenty-year lease the same. Your bank account won't. (Chapter 7)",
-    filename: 'WBH-01_Deal_Analyzer.xlsx',
+    filename: 'XLS-01_Deal_Analyzer.xlsx',
     stripePaymentLinkId: 'plink_1UhioPGL1nWJiIGormPUV9Pw',
     stripePaymentLinkUrl: 'https://buy.stripe.com/fZu14n3V900AfQD7l23sI0w',
   },
   {
-    code: 'WBH-02',
+    code: 'XLS-02',
     sku: 'due-diligence-tracker',
     title: 'Due Diligence Tracker & Water Bill Check',
     priceDollars: 29,
@@ -119,40 +124,42 @@ export const EXCEL_VAULT_WORKBOOKS: readonly ExcelVaultWorkbook[] = [
     ],
     doctrineQuote:
       'Water bills are a cross-check, not proof. But water use is hard to fake. (Chapter 8, Appendix B)',
-    filename: 'WBH-02_Due_Diligence_Tracker.xlsx',
+    filename: 'XLS-02_Due_Diligence_Tracker.xlsx',
     stripePaymentLinkId: 'plink_1UhioRGL1nWJiIGoiowIq8At',
     stripePaymentLinkUrl: 'https://buy.stripe.com/6oU6oH2R56oYdIv9ta3sI0x',
   },
   {
-    code: 'WBH-03',
+    code: 'XLS-03',
     sku: 'cleanbi-location-scorecard',
-    title: 'CLEANBI Location Scorecard',
+    title: 'CLEANBI Location Scorecard (Free PDF)',
     priceDollars: 0,
     priceDisplay: 'Free',
-    formulas: 48,
+    formulas: 0,
     roles: ['buy', 'build'],
-    blurb: 'Score any site out of 100 with two scorers, then rank up to five locations.',
+    blurb: 'The free 1-page printable CLEANBI™ field scorecard (PDF): score any site out of 100 on every site tour.',
     promise:
-      'Score any laundromat site on 100 points before you fall in love with it, then compare up to five sites side by side.',
+      'Score any laundromat site on 100 points before you fall in love with it, on the official 1-page printable field scorecard from Chapter 4 of The Laundromat Doctrine.',
     audience: 'Buyers, builders and anyone choosing between locations.',
     steps: [
+      'Print the scorecard and take it on every site tour.',
       'Visit on a weeknight between 6 and 10 p.m. and again on a Saturday morning.',
       'Give each of the seven categories a score from 0 to 10. Score honestly, not hopefully.',
       'Have a second person score the same site without seeing your numbers.',
       'Talk through any category where the two of you are three or more points apart.',
-      'Use the Compare Sites tab when you are choosing between locations.',
     ],
     tabs: [
-      { name: 'Scorecard', description: 'Seven weighted categories, two scorers, a grade and the caution flags.' },
-      { name: 'Compare Sites', description: 'Up to five sites ranked on the same scale.' },
+      {
+        name: 'Scorecard (PDF)',
+        description: 'One printable page: seven weighted categories, two scorers, a grade and the caution flags.',
+      },
     ],
     doctrineQuote: 'If you catch yourself explaining away a low score, slow down. (Chapter 4)',
-    filename: 'WBH-03_CLEANBI_Location_Scorecard.xlsx',
+    filename: 'CLEANBI-Location-Scorecard-WashBizHub.pdf',
     stripePaymentLinkId: null,
     stripePaymentLinkUrl: null,
   },
   {
-    code: 'WBH-04',
+    code: 'XLS-04',
     sku: 'lease-analyzer',
     title: 'Lease Analyzer',
     priceDollars: 29,
@@ -176,12 +183,12 @@ export const EXCEL_VAULT_WORKBOOKS: readonly ExcelVaultWorkbook[] = [
     ],
     doctrineQuote:
       "The lease is the asset you're really buying. Your true rent includes CAM, taxes and insurance passed through by the landlord. (Chapter 9)",
-    filename: 'WBH-04_Lease_Analyzer.xlsx',
+    filename: 'XLS-04_Lease_Analyzer.xlsx',
     stripePaymentLinkId: 'plink_1UhioTGL1nWJiIGoikxpR1UT',
     stripePaymentLinkUrl: 'https://buy.stripe.com/dRmdR99ftcNmeMzgVC3sI0y',
   },
   {
-    code: 'WBH-05',
+    code: 'XLS-05',
     sku: 'startup-budget',
     title: 'Startup Budget & Financing Calculator',
     priceDollars: 39,
@@ -207,12 +214,12 @@ export const EXCEL_VAULT_WORKBOOKS: readonly ExcelVaultWorkbook[] = [
     ],
     doctrineQuote:
       'Rule 10: never spend your last dollar on the deal. Cash in the bank is what lets you make good decisions when something breaks. (Chapter 10)',
-    filename: 'WBH-05_Startup_Budget_and_Financing.xlsx',
+    filename: 'XLS-05_Startup_Budget_and_Financing.xlsx',
     stripePaymentLinkId: 'plink_1UhioVGL1nWJiIGoiWWz23ju',
     stripePaymentLinkUrl: 'https://buy.stripe.com/8x24gz9ftcNm33R8p63sI0z',
   },
   {
-    code: 'WBH-06',
+    code: 'XLS-06',
     sku: 'equipment-mix-planner',
     title: 'Equipment Mix & Capacity Planner',
     priceDollars: 29,
@@ -237,12 +244,12 @@ export const EXCEL_VAULT_WORKBOOKS: readonly ExcelVaultWorkbook[] = [
     ],
     doctrineQuote:
       'Track turns by machine size. Your big washers and your small ones serve different customers. (Chapter 5)',
-    filename: 'WBH-06_Equipment_Mix_Planner.xlsx',
+    filename: 'XLS-06_Equipment_Mix_Planner.xlsx',
     stripePaymentLinkId: 'plink_1UhioYGL1nWJiIGoZYlu7vSl',
     stripePaymentLinkUrl: 'https://buy.stripe.com/14A9AT9ft14E33R8p63sI0A',
   },
   {
-    code: 'WBH-07',
+    code: 'XLS-07',
     sku: 'pro-forma-investor-returns',
     title: 'Pro Forma & Investor Returns Model',
     priceDollars: 49,
@@ -267,12 +274,12 @@ export const EXCEL_VAULT_WORKBOOKS: readonly ExcelVaultWorkbook[] = [
     ],
     doctrineQuote:
       'If your plan shows a new store far above the industry numbers in Year 1, your lender will ask why, and you should have an answer you can prove. (Appendix H)',
-    filename: 'WBH-07_Pro_Forma_and_Investor_Returns.xlsx',
+    filename: 'XLS-07_Pro_Forma_and_Investor_Returns.xlsx',
     stripePaymentLinkId: 'plink_1UhiobGL1nWJiIGoYWspkwdo',
     stripePaymentLinkUrl: 'https://buy.stripe.com/8x29ATfDRdRqdIvfRy3sI0B',
   },
   {
-    code: 'WBH-08',
+    code: 'XLS-08',
     sku: 'exit-readiness',
     title: 'Exit Readiness & Seller Recast',
     priceDollars: 39,
@@ -298,12 +305,12 @@ export const EXCEL_VAULT_WORKBOOKS: readonly ExcelVaultWorkbook[] = [
     ],
     doctrineQuote:
       'Give ready access to a full copy of your lease. Delays kill deals. Every dollar of net income a buyer can prove is worth several dollars of price. (Chapter 25)',
-    filename: 'WBH-08_Exit_Readiness_and_Seller_Recast.xlsx',
+    filename: 'XLS-08_Exit_Readiness_and_Seller_Recast.xlsx',
     stripePaymentLinkId: 'plink_1UhiodGL1nWJiIGoYezDkvNd',
     stripePaymentLinkUrl: 'https://buy.stripe.com/aFa7sLbnBeVucEraxe3sI0C',
   },
   {
-    code: 'WBH-09',
+    code: 'XLS-09',
     sku: 'collections-tracker',
     title: 'Collections & Revenue Tracker',
     priceDollars: 19,
@@ -329,12 +336,12 @@ export const EXCEL_VAULT_WORKBOOKS: readonly ExcelVaultWorkbook[] = [
     ],
     doctrineQuote:
       "Collections counted with two people, deposited the same day. If you don't measure it, you're guessing. (Chapters 14 and 15)",
-    filename: 'WBH-09_Collections_and_Revenue_Tracker.xlsx',
+    filename: 'XLS-09_Collections_and_Revenue_Tracker.xlsx',
     stripePaymentLinkId: 'plink_1UhiogGL1nWJiIGoxsXPMvck',
     stripePaymentLinkUrl: 'https://buy.stripe.com/9B6cN58bp14E33R20I3sI0D',
   },
   {
-    code: 'WBH-10',
+    code: 'XLS-10',
     sku: 'maintenance-log',
     title: 'Maintenance & Repair Log',
     priceDollars: 19,
@@ -360,12 +367,12 @@ export const EXCEL_VAULT_WORKBOOKS: readonly ExcelVaultWorkbook[] = [
     ],
     doctrineQuote:
       'Uptime tracked weekly and above 95%. A two-year repair log is one of the first things a careful buyer asks for. (Chapters 11 and 14)',
-    filename: 'WBH-10_Maintenance_and_Repair_Log.xlsx',
+    filename: 'XLS-10_Maintenance_and_Repair_Log.xlsx',
     stripePaymentLinkId: 'plink_1UhioiGL1nWJiIGopeW6rVzG',
     stripePaymentLinkUrl: 'https://buy.stripe.com/4gM4gz77l5kUeMzfRy3sI0E',
   },
   {
-    code: 'WBH-11',
+    code: 'XLS-11',
     sku: 'utility-tracker',
     title: 'Utility Tracker',
     priceDollars: 19,
@@ -390,12 +397,12 @@ export const EXCEL_VAULT_WORKBOOKS: readonly ExcelVaultWorkbook[] = [
     ],
     doctrineQuote:
       'Utility bills compared with last year, every month. Utilities are about $20 of every $100 a self-service store takes in. (Chapters 3 and 12)',
-    filename: 'WBH-11_Utility_Tracker.xlsx',
+    filename: 'XLS-11_Utility_Tracker.xlsx',
     stripePaymentLinkId: 'plink_1UhiolGL1nWJiIGoZ11FOeWd',
     stripePaymentLinkUrl: 'https://buy.stripe.com/5kQdR9dvJ5kU0VJcFm3sI0F',
   },
   {
-    code: 'WBH-12',
+    code: 'XLS-12',
     sku: 'staffing-planner',
     title: 'Staffing & Labor Planner',
     priceDollars: 19,
@@ -419,12 +426,12 @@ export const EXCEL_VAULT_WORKBOOKS: readonly ExcelVaultWorkbook[] = [
     ],
     doctrineQuote:
       "Labor is expensive, and it runs every hour you're open whether the orders come in or not. Pick your staffing model on purpose. (Chapters 2 and 16)",
-    filename: 'WBH-12_Staffing_and_Labor_Planner.xlsx',
+    filename: 'XLS-12_Staffing_and_Labor_Planner.xlsx',
     stripePaymentLinkId: 'plink_1UhionGL1nWJiIGoyR6tQqZe',
     stripePaymentLinkUrl: 'https://buy.stripe.com/fZuaEXdvJ5kU1ZNdJq3sI0G',
   },
   {
-    code: 'WBH-13',
+    code: 'XLS-13',
     sku: 'wash-dry-fold-pricing',
     title: 'Wash-Dry-Fold & Delivery Pricing Calculator',
     priceDollars: 29,
@@ -448,7 +455,7 @@ export const EXCEL_VAULT_WORKBOOKS: readonly ExcelVaultWorkbook[] = [
     ],
     doctrineQuote:
       'Wash-dry-fold can multiply a store, but only when the pounds pay the labor. (Chapter 24)',
-    filename: 'WBH-13_Wash_Dry_Fold_and_Delivery_Pricing.xlsx',
+    filename: 'XLS-13_Wash_Dry_Fold_and_Delivery_Pricing.xlsx',
     stripePaymentLinkId: 'plink_1UhiopGL1nWJiIGoii9meaIL',
     stripePaymentLinkUrl: 'https://buy.stripe.com/3cI3cv0IXbJi1ZNeNu3sI0H',
   },
@@ -467,7 +474,7 @@ export const EXCEL_VAULT_BUNDLES: readonly ExcelVaultBundle[] = [
     priceDisplay: '$99',
     individualTotalDollars: 146,
     savingsDollars: 47,
-    codes: ['WBH-01', 'WBH-02', 'WBH-03', 'WBH-04', 'WBH-07'],
+    codes: ['XLS-01', 'XLS-02', 'XLS-03', 'XLS-04', 'XLS-07'],
     who: 'For anyone evaluating a store for sale',
     pitch: "Score the location, test the seller's numbers, read the lease and model the return before you make an offer.",
     stripePaymentLinkId: 'plink_1UhiorGL1nWJiIGo5WDtviIh',
@@ -480,7 +487,7 @@ export const EXCEL_VAULT_BUNDLES: readonly ExcelVaultBundle[] = [
     priceDisplay: '$89',
     individualTotalDollars: 146,
     savingsDollars: 57,
-    codes: ['WBH-03', 'WBH-04', 'WBH-05', 'WBH-06', 'WBH-07'],
+    codes: ['XLS-03', 'XLS-04', 'XLS-05', 'XLS-06', 'XLS-07'],
     who: 'For new builds and full retools',
     pitch: 'Choose the site, budget the build, pick the equipment and show a lender ten years of numbers.',
     stripePaymentLinkId: 'plink_1UhiouGL1nWJiIGoe7ODyEVx',
@@ -493,7 +500,7 @@ export const EXCEL_VAULT_BUNDLES: readonly ExcelVaultBundle[] = [
     priceDisplay: '$79',
     individualTotalDollars: 105,
     savingsDollars: 26,
-    codes: ['WBH-09', 'WBH-10', 'WBH-11', 'WBH-12', 'WBH-13'],
+    codes: ['XLS-09', 'XLS-10', 'XLS-11', 'XLS-12', 'XLS-13'],
     who: 'For owners running a store today',
     pitch: 'Collections, maintenance, utilities, labor and wash-dry-fold pricing: the five things to measure every week.',
     stripePaymentLinkId: 'plink_1UhiowGL1nWJiIGoSlF30sYF',
@@ -508,7 +515,7 @@ export const EXCEL_VAULT_BUNDLES: readonly ExcelVaultBundle[] = [
     savingsDollars: 259,
     codes: EXCEL_VAULT_WORKBOOKS.map((w) => w.code),
     who: 'Everything, for owners who buy, build, run and sell',
-    pitch: 'All thirteen Excel workbooks (2,738 formulas) in one download.',
+    pitch: 'All thirteen vault workbooks (2,690 live Excel formulas) in one download.',
     stripePaymentLinkId: 'plink_1Uhip1GL1nWJiIGoePi47lMb',
     stripePaymentLinkUrl: 'https://buy.stripe.com/bJe5kD3V9cNmfQDeNu3sI0L',
     featured: true,
@@ -524,4 +531,31 @@ export function filterExcelVaultByRole(
 
 export function getExcelWorkbookByCode(code: string): ExcelVaultWorkbook | undefined {
   return EXCEL_VAULT_WORKBOOKS.find((wb) => wb.code === code);
+}
+
+export type ExcelVaultPaymentLinkPurchase =
+  | { kind: 'workbook'; sku: string; code: string; title: string }
+  | { kind: 'bundle'; sku: ExcelVaultBundle['sku']; name: string };
+
+/**
+ * Identifies an Excel Vault purchase from the Stripe Payment Link ID on a
+ * completed checkout session (`session.payment_link`). Payment Link sessions
+ * carry no WashBizHub tier metadata, so the link ID is the only reliable SKU
+ * signal server-side. Returns null for any non-Excel link (credit packs,
+ * API checkout sessions, unknown links).
+ */
+export function resolveExcelVaultPurchaseFromPaymentLinkId(
+  paymentLinkId: string | null | undefined
+): ExcelVaultPaymentLinkPurchase | null {
+  const id = (paymentLinkId ?? '').trim();
+  if (!id) return null;
+  const workbook = EXCEL_VAULT_WORKBOOKS.find((wb) => wb.stripePaymentLinkId === id);
+  if (workbook) {
+    return { kind: 'workbook', sku: workbook.sku, code: workbook.code, title: workbook.title };
+  }
+  const bundle = EXCEL_VAULT_BUNDLES.find((b) => b.stripePaymentLinkId === id);
+  if (bundle) {
+    return { kind: 'bundle', sku: bundle.sku, name: bundle.name };
+  }
+  return null;
 }

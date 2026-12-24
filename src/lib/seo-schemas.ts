@@ -907,7 +907,7 @@ export function buildTemplatesJsonLd(): Record<string, unknown> {
         url: templatesUrl,
         name: 'Laundromat Business Plan, Startup Budget & 13-Workbook Excel Vault',
         description:
-          'Lender-ready commercial laundromat PDF workbooks and 13 live-formula Excel models (2,738 formulas) built from The Laundromat Doctrine.',
+          'Lender-ready commercial laundromat PDF workbooks and 12 live-formula Excel models (2,690 formulas) plus a free PDF location scorecard built from The Laundromat Doctrine.',
         isPartOf: { '@id': `${CANONICAL_SITE_URL}/#website` },
         mainEntity: {
           '@type': 'Product',
@@ -915,7 +915,7 @@ export function buildTemplatesJsonLd(): Record<string, unknown> {
           brand: { '@type': 'Brand', name: BRAND_NAME },
           image: DEFAULT_SOCIAL_IMAGE_URL,
           description:
-            '3 fillable WashBizHub Professional Series PDF workbooks (53 pages) plus 13 Excel (.xlsx) financial models with 2,738 live formulas across buying, building, running, and selling laundromats.',
+            '3 fillable WashBizHub Professional Series PDF workbooks (53 pages) plus 12 Excel (.xlsx) financial models with 2,690 live formulas plus a free PDF location scorecard across buying, building, running, and selling laundromats.',
           offers: [...templateOffers, ...excelOffers],
         },
       },

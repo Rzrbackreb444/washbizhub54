@@ -1334,7 +1334,7 @@ First-time builders routinely underestimate mechanical infrastructure and munici
 
 ## Build New vs. Buy & Retool an Existing Store
 
-Acquiring an underperforming "zombie" laundromat with surviving underground drains, gas mains, and grandfathered sewer capacity lets you skip 12 months of permitting and retool with Dexter or Continental Girbau equipment via our [Funding & Equipment Hub](/funding). Download [WBH-05 Startup & Buildout Budget](/templates#excel-vault) or [Startup Budget PDF Workbook](/templates) to map every contractor bid before signing your lease.`,
+Acquiring an underperforming "zombie" laundromat with surviving underground drains, gas mains, and grandfathered sewer capacity lets you skip 12 months of permitting and retool with Dexter or Continental Girbau equipment via our [Funding & Equipment Hub](/funding). Download [XLS-05 Startup & Buildout Budget](/templates#excel-vault) or [Startup Budget PDF Workbook](/templates) to map every contractor bid before signing your lease.`,
     faqs: [
       { question: 'How much cash do I need to open a brand-new laundromat?', answer: 'Most equipment lenders and SBA 7(a) banks require 20%–30% total equity injection on a ground-up startup—typically $130,000 to $250,000+ liquid cash including post-opening working capital.' },
       { question: 'Is it cheaper to buy an existing laundromat or build a new one?', answer: 'Buying and retooling an existing plumbed laundromat is almost always cheaper and faster because you inherit grandfathered water/sewer impact fees, gas lines, and day-one cash flow.' },
@@ -1449,7 +1449,7 @@ On Day 1, re-key all coin boxes/office locks, transfer utilities without disconn
     authorRole: 'Founder & 3rd-Generation Laundromat Operator',
     reviewedBy: 'WashBizHub Underwriting Desk',
     recommendedTool: {
-      label: 'WBH-03 Lease & Occupancy Analyzer',
+      label: 'XLS-04 Lease & Occupancy Analyzer',
       href: '/templates#excel-vault',
       summary: 'Audit base rent, NNN escalations, total occupancy %, and 15-year cumulative rent exposure in Excel or Google Sheets.',
       ctaLabel: 'Inspect Lease Analyzer Workbook',
@@ -1483,7 +1483,7 @@ Screen every lease against these **15 critical red flags** before paying for app
 
 ## Model Your True Occupancy Ratio Today
 
-Plug Base Rent + NNN + Property Tax + Insurance into [Deal Simulator Pro](/laundromat-valuation-calculator) to verify your store stays under the **20% SBA occupancy guardrail**, or grab [WBH-03 Lease & Occupancy Analyzer](/templates#excel-vault) for full multi-year escalation modeling.`,
+Plug Base Rent + NNN + Property Tax + Insurance into [Deal Simulator Pro](/laundromat-valuation-calculator) to verify your store stays under the **20% SBA occupancy guardrail**, or grab [XLS-04 Lease & Occupancy Analyzer](/templates#excel-vault) for full multi-year escalation modeling.`,
     faqs: [
       { question: 'How many years must be left on a laundromat lease to get an SBA loan?', answer: 'SBA SOP 50 10 8.1 requires remaining lease term plus guaranteed, transferable renewal options to equal or exceed the 10-year loan maturity.' },
       { question: 'What is a good rent-to-revenue ratio for a laundromat?', answer: 'Under 15% all-in (Base Rent + NNN/CAM) is ideal, 15%–20% is healthy and SBA-bankable, 20%–25% is tight, and above 25% is a major danger flag.' },
@@ -1586,7 +1586,7 @@ Running Nayax, PayRange, or Greenwald readers? Bookmark our free [Commercial Lau
     authorRole: 'Founder & 3rd-Generation Laundromat Operator',
     reviewedBy: 'WashBizHub Underwriting Desk',
     recommendedTool: {
-      label: 'WBH-13 Wash-Dry-Fold & PUD P&L Model',
+      label: 'XLS-13 Wash-Dry-Fold & PUD P&L Model',
       href: '/templates#excel-vault',
       summary: 'Calculate exact per-pound margins, labor-hour throughput, route fuel costs, and breakeven order minimums in Excel or Google Sheets.',
       ctaLabel: 'Inspect WDF Profit Model ($29)',
@@ -1619,7 +1619,7 @@ Many legacy operators price drop-off laundry to match a competitor from 2018—a
 
 ## Model Your Store’s WDF Profit Expansion
 
-Download [WBH-13 Wash-Dry-Fold & PUD P&L](/templates#excel-vault) to test your exact labor rate and price per pound, or simulate how WDF lift increases your store’s resale valuation inside [Deal Simulator Pro](/laundromat-valuation-calculator).`,
+Download [XLS-13 Wash-Dry-Fold & PUD P&L](/templates#excel-vault) to test your exact labor rate and price per pound, or simulate how WDF lift increases your store’s resale valuation inside [Deal Simulator Pro](/laundromat-valuation-calculator).`,
     faqs: [
       { question: 'How much should a laundromat charge for wash-dry-fold in 2026?', answer: 'Most profitable U.S. laundromats charge $1.75–$2.25/lb in Midwest/Southern markets and $2.15–$2.95/lb in coastal metros, with a 15–20 lb minimum order.' },
       { question: 'What is a good profit margin for wash-dry-fold?', answer: 'Target 45% to 55% net contribution margin after direct labor, utilities, detergent, bags, and card fees.' },
@@ -1657,7 +1657,7 @@ Download [WBH-13 Wash-Dry-Fold & PUD P&L](/templates#excel-vault) to test your e
     authorRole: 'Founder & 3rd-Generation Laundromat Operator',
     reviewedBy: 'WashBizHub Underwriting Desk',
     recommendedTool: {
-      label: 'WBH-02 Due Diligence & Water-Bill Verifier',
+      label: 'XLS-02 Due Diligence & Water-Bill Verifier',
       href: '/templates#excel-vault',
       summary: 'Complete 45-point inspection tracker, 24-month water-to-revenue verifier, and seller red-flag log in Excel & Google Sheets.',
       ctaLabel: 'Get Due Diligence Workbook ($29)',
@@ -1696,7 +1696,7 @@ Never spend $10,000 on attorneys before proving the store’s cash flow is real.
 
 ## Download the Complete Inspection Package
 
-Run the address first in [CLEANBI™](/), download [WBH-02 Due Diligence & Water-Bill Verifier](/templates#excel-vault), or request an SBA-ready lender packet via our [Templates Vault](/templates).`,
+Run the address first in [CLEANBI™](/), download [XLS-02 Due Diligence & Water-Bill Verifier](/templates#excel-vault), or request an SBA-ready lender packet via our [Templates Vault](/templates).`,
     faqs: [
       { question: 'How long should laundromat due diligence last?', answer: 'Negotiate a minimum 21-to-30 day due diligence period starting only after the seller delivers complete 24-month utility bills, tax returns, and the full master lease.' },
       { question: 'What is the #1 deal-killer found during laundromat due diligence?', answer: 'Unverified cash revenue (where metered water bills only support 60%–75% of the seller’s claimed gross sales) and leases with under 10 years of transferable control.' },

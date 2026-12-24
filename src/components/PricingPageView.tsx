@@ -52,6 +52,8 @@ export default function PricingPageView({
     startCreditPackCheckout,
     checkoutLoadingPackId,
     checkoutError: creditPackError,
+    creditSyncNotice,
+    clearCreditSyncNotice,
   } = useCredits();
 
   const [checkoutTierId, setCheckoutTierId] = useState<PricingTierId | null>(null);
@@ -169,6 +171,32 @@ export default function PricingPageView({
       />
 
       <main className="flex-1">
+        {/* Credit-pack Stripe return notice (success sync or cancelled checkout).
+            Checkout returns to /pricing#credit-packs, so the notice must render
+            here — not only on the homepage. */}
+        {creditSyncNotice && (
+          <div
+            role="status"
+            data-testid="pricing-credit-sync-banner"
+            className="border-b bg-[#0A1628] border-[#C8A661]/45 text-white"
+          >
+            <div className="max-w-6xl mx-auto px-4 sm:px-6 py-3 flex items-center justify-between gap-4 text-xs sm:text-sm">
+              <div className="flex items-center gap-2">
+                <Coins className="w-4 h-4 text-[#C8A661] shrink-0" aria-hidden="true" />
+                <span>{creditSyncNotice}</span>
+              </div>
+              <button
+                type="button"
+                onClick={clearCreditSyncNotice}
+                aria-label="Dismiss credits notification"
+                className="p-1 text-slate-300 hover:text-white"
+              >
+                <X className="w-4 h-4" aria-hidden="true" />
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Hero Header */}
         <section className="bg-white border-b border-slate-200">
           <div className="max-w-6xl mx-auto px-4 sm:px-6 py-12 sm:py-16 space-y-5">
@@ -778,7 +806,7 @@ export default function PricingPageView({
                     required
                     value={buyerName}
                     onChange={(e) => setBuyerName(e.target.value)}
-                    placeholder="Jordan Ellis"
+                    placeholder="Your full name"
                     className="w-full min-h-[40px] px-3 py-2 text-sm border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-[#2BB5B2]"
                   />
                 </div>
@@ -806,7 +834,7 @@ export default function PricingPageView({
                       type="text"
                       value={address}
                       onChange={(e) => setAddress(e.target.value)}
-                      placeholder="2100 Ross Ave, Dallas, TX 75201"
+                      placeholder="Street address, City, ST ZIP"
                       className="w-full min-h-[40px] px-3 py-2 text-sm border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-[#2BB5B2]"
                     />
                   </div>

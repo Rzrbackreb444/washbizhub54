@@ -25,10 +25,10 @@ test('Homepage SSR body includes rich semantic HTML and substantial visible text
 
 test('Templates SSR body includes both PDF workbooks and all 13 Excel Vault models + 4 bundles', () => {
   const html = buildSsrBodyHtml('/templates', SEEDED_BLOG_POSTS, false);
-  assert.ok(html.includes('WBH-01'));
-  assert.ok(html.includes('WBH-13'));
+  assert.ok(html.includes('XLS-01'));
+  assert.ok(html.includes('XLS-13'));
   assert.ok(html.includes('The Full Vault'));
-  assert.ok(html.includes('2,738'));
+  assert.ok(html.includes('2,690'));
   assert.ok(html.includes('$99'));
   assert.ok(!html.includes('$199'));
 });

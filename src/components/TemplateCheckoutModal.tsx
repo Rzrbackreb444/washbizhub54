@@ -21,6 +21,9 @@ export interface TemplateCheckoutModalProps {
   defaultEmail?: string | null;
   onClose: () => void;
   onNavigate?: (path: string) => void;
+  /** Set when the buyer started checkout on /templates so non-template tiers
+   * (Pro, Buyer Bundle) also return to /templates after Stripe checkout. */
+  returnContext?: 'templates';
 }
 
 export default function TemplateCheckoutModal({
@@ -28,6 +31,7 @@ export default function TemplateCheckoutModal({
   defaultEmail = null,
   onClose,
   onNavigate,
+  returnContext,
 }: TemplateCheckoutModalProps) {
   const [buyerName, setBuyerName] = useState('');
   const [buyerEmail, setBuyerEmail] = useState(defaultEmail ?? '');
@@ -99,6 +103,7 @@ export default function TemplateCheckoutModal({
           address: '',
           stripeCustomerId: storedCustomerId,
           clientRequestId: requestId || undefined,
+          ...(returnContext ? { returnContext } : {}),
         }),
       });
 
@@ -297,7 +302,7 @@ export default function TemplateCheckoutModal({
                   required
                   value={buyerName}
                   onChange={(e) => setBuyerName(e.target.value)}
-                  placeholder="Jordan Mercer"
+                  placeholder="Your full name"
                   className="w-full h-10 px-3 rounded-lg bg-[#0F172A] border border-slate-700 focus:border-[#C8A661] focus:outline-none text-sm text-white placeholder:text-slate-500"
                 />
               </div>

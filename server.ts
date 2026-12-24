@@ -697,6 +697,7 @@ const stripeCheckoutSchema = z.object({
   address: z.string().trim().max(200).optional().default(''),
   stripeCustomerId: z.string().trim().max(120).optional(),
   clientRequestId: z.string().trim().max(120).optional(),
+  returnContext: z.enum(['templates']).optional(),
 });
 
 const billingPortalSchema = z
@@ -2062,6 +2063,7 @@ async function startServer() {
         address: parsed.data.address,
         existingStripeCustomerId: parsed.data.stripeCustomerId,
         clientRequestId: parsed.data.clientRequestId,
+        returnToTemplates: parsed.data.returnContext === 'templates',
         appBaseUrl,
       });
 

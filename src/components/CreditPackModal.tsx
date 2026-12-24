@@ -280,23 +280,39 @@ export default function CreditPackModal({
                       )}
                     </button>
 
-                    <a
-                      href={buildCreditPackPaymentLinkUrl(pack.id, {
-                        uid: userUid,
-                        email: userEmail,
-                      })}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      data-testid={`credit-pack-payment-link-${pack.id}`}
-                      className={`w-full min-h-[36px] px-3 py-1.5 rounded-md border text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 transition-colors ${
-                        isFeatured
-                          ? 'border-white/15 text-slate-200 hover:bg-white/10 hover:text-white'
-                          : 'border-slate-200 text-slate-600 hover:bg-slate-50 hover:text-[#0A1628]'
-                      }`}
-                    >
-                      <span>Express Stripe Link ({pack.priceDisplay})</span>
-                      <ExternalLink className="w-3 h-3 shrink-0" aria-hidden="true" />
-                    </a>
+                    {isSignedIn ? (
+                      <a
+                        href={buildCreditPackPaymentLinkUrl(pack.id, {
+                          uid: userUid,
+                          email: userEmail,
+                        })}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        data-testid={`credit-pack-payment-link-${pack.id}`}
+                        className={`w-full min-h-[36px] px-3 py-1.5 rounded-md border text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 transition-colors ${
+                          isFeatured
+                            ? 'border-white/15 text-slate-200 hover:bg-white/10 hover:text-white'
+                            : 'border-slate-200 text-slate-600 hover:bg-slate-50 hover:text-[#0A1628]'
+                        }`}
+                      >
+                        <span>Express Stripe Link ({pack.priceDisplay})</span>
+                        <ExternalLink className="w-3 h-3 shrink-0" aria-hidden="true" />
+                      </a>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => void handleSignInClick()}
+                        data-testid={`credit-pack-payment-link-${pack.id}`}
+                        className={`w-full min-h-[36px] px-3 py-1.5 rounded-md border text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 transition-colors ${
+                          isFeatured
+                            ? 'border-white/15 text-slate-200 hover:bg-white/10 hover:text-white'
+                            : 'border-slate-200 text-slate-600 hover:bg-slate-50 hover:text-[#0A1628]'
+                        }`}
+                      >
+                        <span>Sign In for Express Stripe Link ({pack.priceDisplay})</span>
+                        <Lock className="w-3 h-3 shrink-0" aria-hidden="true" />
+                      </button>
+                    )}
                   </div>
                 </article>
               );

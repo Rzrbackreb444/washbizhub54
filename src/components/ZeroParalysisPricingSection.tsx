@@ -280,7 +280,7 @@ export default function ZeroParalysisPricingSection({
                 Need machine diagnostics only?{' '}
                 <strong className="font-bold">Service Guy AI Pro</strong> is{' '}
                 <strong className="font-mono tabular-nums">
-                  {isAnnual ? '$39/mo' : '$49/mo'}
+                  <BrandedPrice>{isAnnual ? '$39/mo' : '$49/mo'}</BrandedPrice>
                 </strong>{' '}
                 standalone
               </span>
@@ -290,14 +290,18 @@ export default function ZeroParalysisPricingSection({
             </div>
             <p className="text-xs text-slate-500 leading-relaxed">
               Includes unlimited fault-code triage, photo OCR, predictive fleet health, and repair
-              quotes ({isAnnual ? '$468/yr billed annually' : '$39/mo billed annually'}). All OEM
-              parts links stay free.{' '}
+              quotes (
+              <BrandedPrice>
+                {isAnnual ? '$468/yr billed annually' : '$49/mo billed monthly'}
+              </BrandedPrice>
+              ). All OEM parts links stay free.{' '}
               <button
                 type="button"
                 onClick={() => setCadence(isAnnual ? 'monthly' : 'annual')}
                 className="underline text-slate-600 hover:text-[#0A1628] font-medium cursor-pointer"
               >
-                Switch to {isAnnual ? 'monthly ($49/mo)' : 'annual ($39/mo)'}
+                Switch to {isAnnual ? 'monthly' : 'annual'} (
+                <BrandedPrice>{isAnnual ? '$49/mo' : '$39/mo'}</BrandedPrice>)
               </button>
             </p>
           </div>
