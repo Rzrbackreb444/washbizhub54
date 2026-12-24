@@ -803,7 +803,7 @@ export default function BrokerDeskView({
             dealId: deal.id,
             sellerName: deal.sellerName || deal.codeName,
             sellerEmail: deal.sellerEmail || ADMIN_ALERT_EMAIL,
-            sellerPhone: deal.sellerPhone || '000-000-0000',
+            sellerPhone: deal.sellerPhone || '',
             storeAddress: deal.address || `${deal.city}, ${deal.state}`,
             city: deal.city,
             state: deal.state,

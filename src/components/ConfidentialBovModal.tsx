@@ -26,7 +26,7 @@ import {
 import type { BovEnrichmentResponse } from '../../shared/schemas/bovEnrichment';
 import type { BrokerInquiryTimeline } from '../../shared/schemas/brokerInquiry';
 import type { ParsedDealPacket } from '../../shared/schemas/dealPacket';
-import { buildBrokerInquiryBovSnapshot } from '../lib/bovBrokerSnapshot';
+import { buildBrokerInquiryBovSnapshot, resolveEnrichmentSqFt } from '../lib/bovBrokerSnapshot';
 import { downloadBovDossierPdf } from '../lib/bovPdfExport';
 import { downloadBovExcelWorkbookLazy } from '../lib/bovExportsLazy';
 
@@ -75,6 +75,7 @@ export default function ConfidentialBovModal({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submittedDealId, setSubmittedDealId] = useState<string | null>(null);
+  const [submittedEmailStatus, setSubmittedEmailStatus] = useState<'sent' | 'failed' | 'pending'>('pending');
 
   useEffect(() => {
     if (open) {
@@ -256,10 +257,9 @@ export default function ConfidentialBovModal({
         dryerCount,
         avgEquipmentAgeYears: Math.max(0, Math.min(50, avgAge)),
         realEstateIncluded,
-        sqFt: Math.max(
-          1200,
-          Math.min(200_000, enrichment?.signals.buildingLease.buildingSqFt ?? totalMachines * 55)
-        ),
+        // Only a real enrichment building value is persisted; when enrichment
+        // has none, sqFt is null — never a machine-count-derived estimate.
+        sqFt: resolveEnrichmentSqFt(enrichment),
         cleanbiScore: Math.max(0, Math.min(100, Math.round(bovResult.cleanbiScore))),
         coBrokerName: 'Grand Stage Exits',
         sellerName: trimmedName.slice(0, 120),
@@ -283,6 +283,7 @@ export default function ConfidentialBovModal({
         timeline,
       });
 
+      setSubmittedEmailStatus(emailDeliveryStatus);
       setSubmittedDealId(dealId);
     } catch (err) {
       const msg =
@@ -355,6 +356,22 @@ export default function ConfidentialBovModal({
 
         {submittedDealId ? (
           <div className="p-6 space-y-5">
+            {submittedEmailStatus === 'failed' ? (
+            <div className="rounded-lg bg-amber-50 border border-amber-300 p-4 flex items-start gap-3">
+              <CheckCircle2 className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" aria-hidden="true" />
+              <div className="space-y-1">
+                <div className="text-sm font-extrabold text-amber-950">
+                  Request Saved — Alert Email Needs a Follow-Up
+                </div>
+                <p className="text-xs text-amber-900 leading-relaxed">
+                  Your confidential BOV review request was saved (Ref:{' '}
+                  <span className="font-mono font-bold">{submittedDealId}</span>), but the alert email to Nicholas Kremers hiccuped and may not have arrived — so we can&apos;t promise the usual 1-business-day response on this one. Please call the Grand Stage Exits Desk at{' '}
+                  <a href="tel:+1-833-473-9487;ext=1008" className="font-bold underline">(833) 473-9487 ext. 1008</a>{' '}
+                  and mention your reference so your request is picked up right away.
+                </p>
+              </div>
+            </div>
+            ) : (
             <div className="rounded-lg bg-emerald-50 border border-emerald-200 p-4 flex items-start gap-3">
               <CheckCircle2 className="w-5 h-5 text-emerald-700 shrink-0 mt-0.5" aria-hidden="true" />
               <div className="space-y-1">
@@ -367,6 +384,7 @@ export default function ConfidentialBovModal({
                 </p>
               </div>
             </div>
+            )}
 
             <div className="flex flex-col sm:flex-row gap-2.5">
               <button
