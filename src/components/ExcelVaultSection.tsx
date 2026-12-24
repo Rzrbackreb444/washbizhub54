@@ -70,7 +70,7 @@ export default function ExcelVaultSection() {
               12 Live-Formula Spreadsheets Built for Every Stage of Ownership
             </h2>
             <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-              The paid workbooks are built for Microsoft Excel and Google Sheets with unlocked formulas, print-ready lender summaries, and direct benchmarks from <em className="not-italic font-semibold text-white">The Laundromat Doctrine</em> — and the CLEANBI™ Location Scorecard is a free printable PDF. Buy individual models from $19 or save $57 with a Role Pack — or $259 with the Full Vault.
+              The paid workbooks are built for Microsoft Excel and Google Sheets with unlocked formulas, print-ready lender summaries, and direct benchmarks from <em className="not-italic font-semibold text-white">The Laundromat Doctrine</em> — and the CLEANBI™ Location Scorecard is a free printable PDF. Buy individual models from $19 or save $57 with a Role Pack — or $159 with the Full Vault.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-4 text-xs font-mono shrink-0 border-t lg:border-t-0 border-slate-800 pt-3 lg:pt-0">

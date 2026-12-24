@@ -10,7 +10,7 @@
  *     payment link without client_reference_id cannot credit an account).
  *  3a. TemplatesPage shows an unverified banner when checkout=success arrives
  *      without a cs_ session_id instead of falling through silently.
- *  4. Money copy matches the catalog: Role Pack savings $57 / Full Vault $259,
+ *  4. Money copy matches the catalog: Role Pack savings $57 / Full Vault $159,
  *     and the Service Guy monthly branch reads $49/mo billed monthly.
  *  7. Checkout placeholders are neutral — no fake-person names or pre-filled
  *     example street addresses in the in-scope checkout surfaces.
@@ -71,9 +71,9 @@ describe('transaction feedback — Templates success return without a session is
 });
 
 describe('transaction feedback — money copy matches the catalog', () => {
-  it('ExcelVaultSection claims the real bundle savings ($57 Role Pack / $259 Full Vault)', () => {
+  it('ExcelVaultSection claims the real bundle savings ($57 Role Pack / $159 Full Vault)', () => {
     const section = read('src/components/ExcelVaultSection.tsx');
-    assert.match(section, /save \$57 with a Role Pack — or \$259 with the Full Vault/);
+    assert.match(section, /save \$57 with a Role Pack — or \$159 with the Full Vault/);
     assert.doesNotMatch(section, /save up to \$159/);
   });
 

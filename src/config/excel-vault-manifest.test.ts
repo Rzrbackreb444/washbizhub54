@@ -20,14 +20,16 @@ import {
  * drifts, a bundle's contents change, or a buy link stops matching the
  * map, this test fails.
  *
- * Two KNOWN, deliberate exceptions (flagged for Nick's decision — do not
- * "fix" them silently):
- *  1. full-vault price: the map says $199; the live site displays $99.
- *     The site-facing price is left unchanged until Nick rules.
- *  2. cleanbi-location-scorecard (XLS-03): the map's free product is the
- *     WBH-03 .xlsx scorecard; the site card's free download is the 1-page
- *     PDF, so the catalog title/blurb/filename describe the PDF. The .xlsx
- *     is still delivered (bundles + free download endpoint).
+ * One KNOWN, deliberate exception (do not "fix" it silently):
+ *  - cleanbi-location-scorecard (XLS-03): the map's free product is the
+ *    WBH-03 .xlsx scorecard; the site card's free download is the 1-page
+ *    PDF, so the catalog title/blurb/filename describe the PDF. The .xlsx
+ *    is still delivered (bundles + free download endpoint).
+ *
+ * Resolved: the full-vault display price. The map and the live Stripe
+ * Payment Link both charge $199; the site once displayed $99. Nick ruled
+ * (Dec 24, 2026) the display must match the charge, so the catalog now
+ * pins $199 and the price assertion below is uniform for every bundle.
  */
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -139,7 +141,7 @@ test('Every single in the SKU map matches the catalog (price, links, roles, deli
   assert.equal(EXCEL_VAULT_WORKBOOKS.length, 13);
 });
 
-test('Every bundle in the SKU map matches the catalog (contents, links; price except Full Vault)', () => {
+test('Every bundle in the SKU map matches the catalog (contents, links, price)', () => {
   for (const row of skuMap.filter((r) => r.type === 'bundle')) {
     const bundle = getExcelBundleBySku(row.sku);
     assert.ok(bundle, `Catalog is missing bundle ${row.sku}`);
@@ -147,7 +149,7 @@ test('Every bundle in the SKU map matches the catalog (contents, links; price ex
     assert.equal(bundle.stripePaymentLinkId, row.stripePaymentLinkId);
     assert.equal(bundle.stripePaymentLinkUrl, row.stripePaymentLinkUrl);
     if (row.sku === 'full-vault') {
-      // Known exception #1b: the site pitch is the longer, still-accurate
+      // Known exception: the site pitch is the longer, still-accurate
       // form ("…vault workbooks (2,690 live Excel formulas)…"); the map
       // blurb is the short form. Both strings pinned so any drift fails.
       assert.equal(row.blurb, 'All thirteen workbooks in one download.');
@@ -164,13 +166,9 @@ test('Every bundle in the SKU map matches the catalog (contents, links; price ex
     for (const code of bundle.codes) {
       assert.ok(getExcelWorkbookByCode(code), `Bundle ${row.sku} references unknown code ${code}`);
     }
-    if (row.sku === 'full-vault') {
-      // Known exception #1: map $199 vs site-displayed $99 — flagged for Nick.
-      assert.equal(row.priceUsd, 199);
-      assert.equal(bundle.priceDollars, 99);
-    } else {
-      assert.equal(bundle.priceDollars, row.priceUsd, `Bundle price drift for ${row.sku}`);
-    }
+    // Price must match the map for EVERY bundle — the display price is
+    // what Stripe charges (Nick's ruling, Dec 24, 2026; full-vault $199).
+    assert.equal(bundle.priceDollars, row.priceUsd, `Bundle price drift for ${row.sku}`);
   }
   assert.equal(EXCEL_VAULT_BUNDLES.length, 4);
 });
