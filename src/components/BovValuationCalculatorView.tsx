@@ -59,6 +59,8 @@ import {
   saveBovEnrichmentSession,
 } from '../lib/bovBrokerSnapshot';
 import { readDealPacketSession, saveDealPacketSession } from '../lib/dealPacketSession';
+import { isBovEnrichmentPending } from '../lib/bovEnrichmentGate';
+import WasherLoader from './WasherLoader';
 import { clearFunnelHandoffSession } from '../lib/funnel-handoff';
 import {
   buildGseCrmIntakeUrl,
@@ -317,6 +319,10 @@ export default function BovValuationCalculatorView({
 
   const [enrichment, setEnrichment] = useState<BovEnrichmentResponse | null>(null);
   const [enrichmentLoading, setEnrichmentLoading] = useState(false);
+  // Normalized address key of the last COMPLETED enrichment attempt (success
+  // or failure). Drives the settle gate: until an attempt for the current
+  // address completes, benchmark-only figures are provisional and stay hidden.
+  const [enrichmentSettledKey, setEnrichmentSettledKey] = useState('');
   const [dealPacket, setDealPacket] = useState<ParsedDealPacket | null>(() =>
     readDealPacketSession()
   );
@@ -434,6 +440,10 @@ export default function BovValuationCalculatorView({
     } finally {
       if (!controller.signal.aborted) {
         setEnrichmentLoading(false);
+        // The attempt for this address is complete either way: on success the
+        // matched enrichment takes over; on failure the result settles on the
+        // labelled benchmark fallback instead of gating forever.
+        setEnrichmentSettledKey(normalizeBovAddressKey(trimmed));
       }
     }
   }, []);
@@ -445,6 +455,7 @@ export default function BovValuationCalculatorView({
       abortRef.current?.abort();
       setEnrichmentLoading(false);
       setEnrichment(null);
+      setEnrichmentSettledKey('');
       clearBovEnrichmentSession();
       lastEnrichedAddressRef.current = '';
       return;
@@ -492,6 +503,26 @@ export default function BovValuationCalculatorView({
     [input, matchedEnrichment]
   );
 
+  // SETTLE GATE (interim-figure flicker fix): while the live enrichment lookup
+  // for the current address is still in flight, `result` is computed from
+  // benchmark-only data and its valuation figures are PROVISIONAL (Test B reads
+  // $217,000 / 4.35x pre-settle vs the canonical $220,000 / 4.40x settled).
+  // Provisional figures are never rendered as results, never synced to the
+  // canonical deal context, and never logged as a settled valuation run.
+  const enrichmentPending = isBovEnrichmentPending({
+    locationQuery: input.locationQuery,
+    hasMatchedEnrichment: matchedEnrichment !== null,
+    settledAddressKey: enrichmentSettledKey,
+  });
+  const figuresSettled = !enrichmentPending;
+
+  // Confidence penalties currently docking the canonical score (margin proof /
+  // rent cushion). Surfaced next to the headline badge so a reduced confidence
+  // is always attributed in plain English, never an unexplained contradiction.
+  const confidenceCutItems = result.explainableConfidence.whatWouldMakeThisStronger.filter(
+    (item) => item.id === 'margin_proof_restore' || item.id === 'rent_cushion_audit'
+  );
+
   // Publish canonical deal & market snapshot to ActiveDealContext so Homepage, CLEANBI, Deal Simulator, and PDFs never diverge.
   // When the address is wiped (editing any field of a seeded example zeroes the form to a
   // blank store), the canonical deal must be CLEARED — otherwise every context-fed surface
@@ -502,6 +533,10 @@ export default function BovValuationCalculatorView({
       clearCanonicalBovDeal();
       return;
     }
+    // Never publish provisional (pre-settle) figures to the canonical context:
+    // every context-fed surface (analyzer, funding, homepage) would flash the
+    // interim numbers and then contradict them once enrichment lands.
+    if (enrichmentPending) return;
     syncCanonicalBovMarket(matchedEnrichment, result.canonicalMarket);
     syncCanonicalBovDeal(input, result, matchedEnrichment);
   }, [
@@ -511,11 +546,21 @@ export default function BovValuationCalculatorView({
     syncCanonicalBovMarket,
     syncCanonicalBovDeal,
     clearCanonicalBovDeal,
+    enrichmentPending,
   ]);
 
   // Pillar 7: Debounced server IP quota, automatic grace run & lead signal logging (real runs only, never examples)
   useEffect(() => {
-    if (!result.valuationReady || result.isExample || input.locationQuery.trim().length < 3 || result.asIsTarget <= 0) {
+    // Settle gate: a pre-settle run carries provisional figures ($217,000
+    // interim vs $220,000 settled) and would burn quota / log a wrong lead
+    // signal — only settled valuations are tracked.
+    if (
+      enrichmentPending ||
+      !result.valuationReady ||
+      result.isExample ||
+      input.locationQuery.trim().length < 3 ||
+      result.asIsTarget <= 0
+    ) {
       return;
     }
     const sig = `${input.locationQuery.trim().toLowerCase()}|${input.annualGrossRevenue}|${input.sellerReportedSde}|${input.annualRent}|${result.asIsTarget}`;
@@ -550,6 +595,7 @@ export default function BovValuationCalculatorView({
     input.annualGrossRevenue,
     input.sellerReportedSde,
     input.annualRent,
+    enrichmentPending,
   ]);
 
   function computeFinancialsConfirmed(next: BovValuationInput): boolean {
@@ -580,6 +626,7 @@ export default function BovValuationCalculatorView({
       if (leavingExample) {
         setSelectedUpsideIds([]);
         setEnrichment(null);
+        setEnrichmentSettledKey('');
         lastEnrichedAddressRef.current = '';
       }
       const next: BovValuationInput = {
@@ -613,6 +660,7 @@ export default function BovValuationCalculatorView({
       if (leavingExample) {
         setSelectedUpsideIds([]);
         setEnrichment(null);
+        setEnrichmentSettledKey('');
         lastEnrichedAddressRef.current = '';
       }
       const next: BovValuationInput = {
@@ -649,6 +697,7 @@ export default function BovValuationCalculatorView({
         setCapRateManuallyEdited(false);
         setSelectedUpsideIds([]);
         setEnrichment(null);
+        setEnrichmentSettledKey('');
         lastEnrichedAddressRef.current = '';
         setDealPacket(null);
         saveDealPacketSession(null);
@@ -662,6 +711,7 @@ export default function BovValuationCalculatorView({
       // Also clear stale enrichment when editing a real address
       if (nextAddr.trim().toLowerCase() !== lastEnrichedAddressRef.current.toLowerCase()) {
         setEnrichment(null);
+        setEnrichmentSettledKey('');
         lastEnrichedAddressRef.current = '';
       }
     }
@@ -682,6 +732,7 @@ export default function BovValuationCalculatorView({
         setEnrichmentLoading(false);
         setSelectedUpsideIds([]);
         setEnrichment(null);
+        setEnrichmentSettledKey('');
         clearBovEnrichmentSession();
         lastEnrichedAddressRef.current = '';
       }
@@ -693,6 +744,7 @@ export default function BovValuationCalculatorView({
           abortRef.current?.abort();
           setEnrichmentLoading(false);
           setEnrichment(null);
+          setEnrichmentSettledKey('');
           clearBovEnrichmentSession();
           lastEnrichedAddressRef.current = '';
         }
@@ -778,6 +830,7 @@ export default function BovValuationCalculatorView({
     setCapRateManuallyEdited(false);
     setSelectedUpsideIds([]);
     setEnrichment(null);
+    setEnrichmentSettledKey('');
     clearBovEnrichmentSession();
     clearFunnelHandoffSession();
     clearCanonicalBovDeal();
@@ -810,6 +863,7 @@ export default function BovValuationCalculatorView({
     setCapRateManuallyEdited(false);
     setSelectedUpsideIds([]);
     setEnrichment(null);
+    setEnrichmentSettledKey('');
     clearBovEnrichmentSession();
     setInput(next);
     saveBovHandoffSession(next);
@@ -826,6 +880,7 @@ export default function BovValuationCalculatorView({
     setActivePresetId('fort_smith_showcase');
     setCapRateManuallyEdited(false);
     setEnrichment(null);
+    setEnrichmentSettledKey('');
     clearBovEnrichmentSession();
     setInput({ ...FORT_SMITH_SHOWCASE_INPUT });
     saveBovHandoffSession(FORT_SMITH_SHOWCASE_INPUT);
@@ -1236,6 +1291,7 @@ export default function BovValuationCalculatorView({
             lastEnrichedAddressRef.current = cleanInput.locationQuery.trim();
           } else {
             setEnrichment(null);
+            setEnrichmentSettledKey('');
             lastEnrichedAddressRef.current = '';
             if (cleanInput.locationQuery.trim()) {
               void runSilentEnrichment(cleanInput.locationQuery);
@@ -3035,7 +3091,7 @@ export default function BovValuationCalculatorView({
                         </span>
                       )}
                       {!result.isExample &&
-                        !enrichmentLoading &&
+                        figuresSettled &&
                         input.locationQuery.trim().length >= 3 &&
                         result.canonicalMarket.liveProvidersCount === 0 && (
                           <span
@@ -3086,7 +3142,7 @@ export default function BovValuationCalculatorView({
                     data-testid="bov-cleanbi-grade"
                     className="font-bold text-[#E5C989] tabular-nums whitespace-nowrap"
                   >
-                    {enrichmentLoading
+                    {enrichmentPending
                       ? 'CLEANBI™ Loading...'
                       : !result.cleanbiGradeReady || result.canonicalMarket.cleanbiScore === 0
                         ? result.canonicalMarket.cleanbiGradeLabel
@@ -3125,7 +3181,7 @@ export default function BovValuationCalculatorView({
                   <span>
                     Rivals:{' '}
                     <strong className="font-mono text-white tabular-nums">
-                      {enrichmentLoading
+                      {enrichmentPending
                         ? 'Scanning nearby competitors...'
                         : result.canonicalMarket.rivalsRadiusStory}
                     </strong>
@@ -3140,11 +3196,27 @@ export default function BovValuationCalculatorView({
                   </span>
                 </div>
                 <div className="font-mono tabular-nums text-slate-400">
-                  {enrichmentLoading
+                  {enrichmentPending
                     ? 'Loading live data...'
                     : `${result.canonicalMarket.liveProvidersCount}/${result.canonicalMarket.totalProvidersChecked} sources live · ${localDataTimestampLabel}`}
                 </div>
               </div>
+
+              {/* Confidence attribution: any active confidence cut is named in
+                  plain English right under the headline badge, so a reduced
+                  score is never an unexplained contradiction. */}
+              {result.valuationReady && confidenceCutItems.length > 0 && (
+                <div
+                  data-testid="bov-confidence-attribution"
+                  className="text-[11px] text-amber-200/90 leading-relaxed"
+                >
+                  {confidenceCutItems.map((item) => (
+                    <div key={item.id}>
+                      Confidence cut −{item.impactPct}%: {item.plainEnglishWhy}
+                    </div>
+                  ))}
+                </div>
+              )}
 
               {!result.valuationReady && result.canonicalMarket.locationBenchmarkNote && (
                 <div
@@ -3204,6 +3276,21 @@ export default function BovValuationCalculatorView({
                       );
                     })}
                   </div>
+                </div>
+              ) : enrichmentPending ? (
+                <div
+                  data-testid="bov-valuation-settling"
+                  className="rounded-xl bg-black/30 border border-white/15 p-8 flex flex-col items-center text-center space-y-3"
+                >
+                  <WasherLoader size="medium" announce={false} className="wbh2-on-dark" />
+                  <div className="text-base font-extrabold text-white">
+                    Pulling live market data for this store…
+                  </div>
+                  <p className="text-xs sm:text-sm text-slate-300 max-w-md leading-relaxed">
+                    Census, HUD, competitor and utility sources are still streaming in. Your
+                    valuation appears the moment they settle — we never show a half-loaded
+                    number as if it were final.
+                  </p>
                 </div>
               ) : (
                 <>
@@ -3415,7 +3502,7 @@ export default function BovValuationCalculatorView({
             </div>
 
             {/* CRITICAL ALERTS (Rendered Only When Red Flags Are Triggered & Valuation Ready) */}
-            {result.valuationReady && result.alerts.length > 0 && (
+            {figuresSettled && result.valuationReady && result.alerts.length > 0 && (
               <div className="px-5 sm:px-6 pt-4 space-y-2">
                 {result.alerts.map((alert) => (
                   <div
@@ -3454,7 +3541,7 @@ export default function BovValuationCalculatorView({
             </div>
 
             {/* SELLER WALK-AWAY + BUYER MONTHLY SBA PAYMENT ON ONE SCREEN (Low / Mid / High) */}
-            {result.valuationReady && result.walkAwayMath && (
+            {figuresSettled && result.valuationReady && result.walkAwayMath && (
               <div
                 data-testid="bov-walkaway-buyer-table"
                 className="px-5 sm:px-6 pt-5 space-y-2.5"
@@ -3556,6 +3643,7 @@ export default function BovValuationCalculatorView({
 
             {/* SIDE-BY-SIDE BUSINESS-ONLY vs. BUSINESS+BUILDING STRUCTURE COMPARISON (ONLY when Business+Building is active & building inputs exist) */}
             {workspaceMode === 'deep' &&
+              figuresSettled &&
               result.valuationReady &&
               result.sideBySideComparison &&
               result.sideBySideComparison.businessAndBuilding !== null && (
@@ -3657,8 +3745,8 @@ export default function BovValuationCalculatorView({
               </div>
             )}
 
-            {/* TOP 3 PLAIN-ENGLISH MOVES & ACTIONS (Gated when !valuationReady) */}
-            {result.valuationReady && (
+            {/* TOP 3 PLAIN-ENGLISH MOVES & ACTIONS (Gated when !valuationReady or pre-settle) */}
+            {figuresSettled && result.valuationReady && (
             <div className="p-5 sm:p-6 space-y-3.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
@@ -4086,8 +4174,10 @@ export default function BovValuationCalculatorView({
         </div>
       </div>
 
-      {/* Deeper analysis gets the full width, under the inputs and the headline result */}
-      {result.valuationReady ? (
+      {/* Deeper analysis gets the full width, under the inputs and the headline result.
+          Pre-settle it renders nothing at all: every figure in it derives from
+          the same provisional result the settle gate keeps off the headline. */}
+      {enrichmentPending && result.valuationReady ? null : result.valuationReady ? (
         workspaceMode === 'simple' ? (
           <div data-testid="bov-deeper-analysis" className="mt-8 space-y-5">
             <BovPlainEnglishVerdict
