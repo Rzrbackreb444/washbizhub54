@@ -11,6 +11,7 @@ import { PRICING_TIERS, type PricingTierId } from '../config/pricing';
 import { BrandedPrice } from './BrandedPrice';
 import { signInWithGoogle } from '../lib/firebase';
 import { saveStoredEntitlement } from '../lib/journey-paywall';
+import { useFocusTrap } from '../lib/useFocusTrap';
 
 export type UnlockModalTierId =
   | 'acquisition_memo'
@@ -72,6 +73,9 @@ export default function ProPaywallModal({
 
   const [authLoading, setAuthLoading] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
+
+  // Focus trap + Escape-to-close + focus restore (shared a11y hook).
+  const dialogRef = useFocusTrap<HTMLDivElement>(open, onClose);
 
   useEffect(() => {
     if (open) {
@@ -301,7 +305,11 @@ export default function ProPaywallModal({
       aria-labelledby="pro-paywall-title"
       className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs overflow-y-auto p-4 sm:p-6 flex items-start justify-center"
     >
-      <div className="bg-white border border-slate-200 rounded-lg max-w-3xl w-full max-h-[92dvh] flex flex-col shadow-2xl overflow-hidden my-auto">
+      <div
+        ref={dialogRef}
+        tabIndex={-1}
+        className="bg-white border border-slate-200 rounded-lg max-w-3xl w-full max-h-[92dvh] flex flex-col shadow-2xl overflow-hidden my-auto outline-none"
+      >
         {/* Header */}
         <div className="px-5 py-4 bg-[#0A1628] text-white flex items-start justify-between gap-4 border-b border-white/10 shrink-0">
           <div className="space-y-1">

@@ -96,7 +96,7 @@ function InlineTokensRenderer({
                 href={token.href}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="font-semibold text-[#1B365D] hover:text-[#1D8F8C] underline decoration-[#C8A661] underline-offset-4 inline-flex items-center gap-0.5 transition-colors"
+                className="font-semibold text-[#1B365D] hover:text-[#1B7A78] underline decoration-[#C8A661] underline-offset-4 inline-flex items-center gap-0.5 transition-colors"
               >
                 <span>{token.label}</span>
                 <ExternalLink className="w-3 h-3 inline shrink-0" aria-hidden="true" />
@@ -112,7 +112,7 @@ function InlineTokensRenderer({
                 e.preventDefault();
                 onNavigate(token.href);
               }}
-              className="font-semibold text-[#1B365D] hover:text-[#1D8F8C] underline decoration-[#C8A661] underline-offset-4 transition-colors"
+              className="font-semibold text-[#1B365D] hover:text-[#1B7A78] underline decoration-[#C8A661] underline-offset-4 transition-colors"
             >
               {token.label}
             </a>
@@ -617,7 +617,7 @@ export default function BlogArticleView({
             {/* Editorial Article Header (Unboxed Metadata, Clean Typographic Scale) */}
             <header className="max-w-4xl space-y-4">
               <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs font-semibold uppercase tracking-[0.12em] text-slate-500">
-                <span className="text-[#1D8F8C] font-bold">{post.category}</span>
+                <span className="text-[#1B7A78] font-bold">{post.category}</span>
                 {post.cityState && (
                   <>
                     <span aria-hidden="true">·</span>
@@ -682,6 +682,8 @@ export default function BlogArticleView({
                   <img
                     src={heroImage.src}
                     alt={heroImage.alt}
+                    width={1600}
+                    height={900}
                     loading="eager"
                     referrerPolicy="no-referrer"
                     className="w-full h-full object-cover"
@@ -868,7 +870,7 @@ export default function BlogArticleView({
                     className="pt-8 mt-6 border-t border-slate-200 space-y-4"
                   >
                     <div>
-                      <div className="text-xs font-semibold uppercase tracking-wide text-[#1D8F8C]">
+                      <div className="text-xs font-semibold uppercase tracking-wide text-[#1B7A78]">
                         Operator Q&amp;A
                       </div>
                       <h2
@@ -931,7 +933,7 @@ export default function BlogArticleView({
                             'Founder, WashBizHub · Third-Generation Laundromat Operator'}
                         </div>
                       </div>
-                      <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#1D8F8C]">
+                      <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#1B7A78]">
                         <ShieldCheck className="w-4 h-4 shrink-0" aria-hidden="true" />
                         <span>Doctrine Verified · 2026</span>
                       </div>
@@ -977,7 +979,7 @@ export default function BlogArticleView({
                           <li className="pt-1.5 border-t border-slate-100">
                             <a
                               href="#article-faq"
-                              className="text-[#1D3461] hover:text-[#1D8F8C] font-semibold block transition-colors"
+                              className="text-[#1D3461] hover:text-[#1B7A78] font-semibold block transition-colors"
                             >
                               Frequently Asked Questions ({post.faqs.length})
                             </a>
@@ -1061,7 +1063,7 @@ export default function BlogArticleView({
                   <button
                     type="button"
                     onClick={() => onNavigate('/insights')}
-                    className="text-xs font-bold text-[#1D3461] hover:text-[#1D8F8C] inline-flex items-center gap-1 transition-colors"
+                    className="text-xs font-bold text-[#1D3461] hover:text-[#1B7A78] inline-flex items-center gap-1 transition-colors"
                   >
                     <span>All Playbooks</span>
                     <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
@@ -1084,6 +1086,8 @@ export default function BlogArticleView({
                             <img
                               src={relImg.src}
                               alt={relImg.alt}
+                              width={1200}
+                              height={675}
                               loading="lazy"
                               referrerPolicy="no-referrer"
                               className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
@@ -1091,7 +1095,7 @@ export default function BlogArticleView({
                           </div>
                           <div className="p-5 space-y-2">
                             <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                              <span className="text-[#1D8F8C] font-bold">{related.category}</span>
+                              <span className="text-[#1B7A78] font-bold">{related.category}</span>
                               <span aria-hidden="true">·</span>
                               <span className="font-mono tabular-nums">
                                 {related.readTimeMinutes} min
@@ -1105,7 +1109,7 @@ export default function BlogArticleView({
                             </p>
                           </div>
                         </div>
-                        <div className="px-5 pb-4 text-xs font-bold text-[#1D3461] group-hover:text-[#C8A661] inline-flex items-center gap-1 transition-colors">
+                        <div className="px-5 pb-4 text-xs font-bold text-[#1D3461] group-hover:text-[#1B7A78] inline-flex items-center gap-1 transition-colors">
                           <span>Read Guide</span>
                           <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
                         </div>

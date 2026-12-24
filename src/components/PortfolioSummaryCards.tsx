@@ -71,7 +71,7 @@ function cleanbiGradeDescriptor(grade: PortfolioCleanbiGrade | null): {
     return { label: 'Grade A — Prime', toneClass: 'text-emerald-700' };
   }
   if (grade === 'B') {
-    return { label: 'Grade B — Strong', toneClass: 'text-[#1D8F8C]' };
+    return { label: 'Grade B — Strong', toneClass: 'text-[#1B7A78]' };
   }
   if (grade === 'C') {
     return { label: 'Grade C — Moderate', toneClass: 'text-amber-700' };
