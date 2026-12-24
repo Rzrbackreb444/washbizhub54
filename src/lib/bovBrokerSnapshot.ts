@@ -144,6 +144,7 @@ export function resolveEnrichmentSqFt(
   const raw = enrichment?.signals?.buildingLease?.buildingSqFt;
   if (typeof raw !== 'number' || !Number.isFinite(raw) || raw <= 0) return null;
   return Math.min(200_000, Math.round(raw));
+}
 
 /** Clamp to the brokerInquirySchema bounds so a large deal can never make
  * the /api/broker/inquiry dispatch fail validation after the Firestore
@@ -160,7 +161,6 @@ function clampNullable(
 ): number | null {
   if (value === null || value === undefined || !Number.isFinite(value)) return null;
   return clampNum(value, min, max);
-}
 }
 
 export function buildBrokerInquiryBovSnapshot(
