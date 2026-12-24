@@ -234,7 +234,6 @@ export default function Header({
   const isBuyIntakeActive = cleanPath === '/buy';
 
   const isDealToolsActive =
-    isBuyIntakeActive ||
     isDealAnalyzerActive ||
     isDueDiligenceActive ||
     isOperationsActive ||
@@ -244,9 +243,7 @@ export default function Header({
     isDoctrineActive ||
     isEquipmentActive ||
     isAboutActive ||
-    isPricingActive ||
     isMarketsActive ||
-    isFundingActive ||
     isBuildoutActive ||
     isBlogActive;
 
@@ -267,6 +264,12 @@ export default function Header({
           active: isDueDiligenceActive,
         },
         {
+          label: 'Buildout Cost Calculator',
+          desc: 'New-store buildout budget & ROI model',
+          path: '/laundromat-buildout-calculator',
+          active: isBuildoutActive,
+        },
+        {
           label: 'Store Command & Utility OCR',
           desc: 'Operations telemetry & water-bill audit',
           path: '/store-command',
@@ -278,28 +281,16 @@ export default function Header({
           path: '/error-codes',
           active: isDiagnosticsActive,
         },
-        {
-          label: 'Buy a Laundromat (Intake)',
-          desc: 'Grand Stage Exits off-market auto-match',
-          path: '/buy',
-          active: isBuyIntakeActive,
-        },
-        {
-          label: 'U.S. Markets & Funding',
-          desc: 'Metro renter density & SBA 7(a) desk',
-          path: '/markets',
-          active: isMarketsActive,
-        },
       ],
     },
     {
-      heading: 'Doctrine, Retools & Store',
+      heading: 'Resources & Advisory',
       items: [
         {
-          label: 'The Laundromat Doctrine',
-          desc: 'Interactive 25-chapter manual & rubric',
-          path: '/doctrine',
-          active: isDoctrineActive,
+          label: 'U.S. Metro Markets',
+          desc: 'Renter density & competitive saturation',
+          path: '/markets',
+          active: isMarketsActive,
         },
         {
           label: 'Lender-Ready Workbooks',
@@ -314,22 +305,16 @@ export default function Header({
           active: isEquipmentActive,
         },
         {
-          label: 'Operator Superstore',
-          desc: '1-click Amazon kits, parts & tech tools',
+          label: 'The Laundromat Doctrine',
+          desc: 'Interactive 25-chapter operator manual',
+          path: '/doctrine',
+          active: isDoctrineActive,
+        },
+        {
+          label: 'Operator Superstore & About',
+          desc: 'Parts kits, tools & Grand Stage Exits bio',
           path: '/store',
-          active: isSuperstoreActive,
-        },
-        {
-          label: 'About & Grand Stage Exits',
-          desc: 'Operator lineage & brokerage bio',
-          path: '/about',
-          active: isAboutActive,
-        },
-        {
-          label: 'Pricing & Credit Packs',
-          desc: 'Free Scout, Pro, Broker & Service Guy AI',
-          path: '/pricing',
-          active: isPricingActive,
+          active: isSuperstoreActive || isAboutActive,
         },
       ],
     },
@@ -458,10 +443,10 @@ export default function Header({
             </span>
           </button>
 
-          {/* Center: 3 Focused BOV & Grand Stage Exits Destinations */}
+          {/* Center: 6 Calm, Single-Line Primary Destinations */}
           <nav
             aria-label="Primary navigation"
-            className="hidden lg:flex items-center justify-center gap-2 xl:gap-4 min-w-0 shrink-0"
+            className="hidden lg:flex items-center justify-center gap-0.5 xl:gap-2 min-w-0 shrink-0"
           >
             <button
               type="button"
@@ -469,7 +454,16 @@ export default function Header({
               onClick={() => handleNav('/laundromat-valuation-calculator')}
               className={navItemClass(isValuationActive)}
             >
-              Value a store
+              Value a Store
+            </button>
+
+            <button
+              type="button"
+              data-testid="nav-buy-link"
+              onClick={() => handleNav('/buy')}
+              className={navItemClass(isBuyIntakeActive)}
+            >
+              Buy
             </button>
 
             <button
@@ -478,10 +472,28 @@ export default function Header({
               onClick={() => handleNav('/sell')}
               className={navItemClass(isSellAdvisoryActive)}
             >
-              Sell a store
+              Sell
             </button>
 
-            {/* Single Organized Deal Tools Dropdown */}
+            <button
+              type="button"
+              data-testid="nav-funding-link"
+              onClick={() => handleNav('/funding')}
+              className={navItemClass(isFundingActive)}
+            >
+              Funding
+            </button>
+
+            <button
+              type="button"
+              data-testid="nav-pricing-link"
+              onClick={() => handleNav('/pricing')}
+              className={navItemClass(isPricingActive)}
+            >
+              Pricing
+            </button>
+
+            {/* Single Organized Tools Dropdown */}
             <div className="relative">
               <button
                 type="button"
@@ -496,7 +508,7 @@ export default function Header({
               >
                 <span>Tools</span>
                 <ChevronDown
-                  className={`w-3.5 h-3.5 text-slate-400 transition-transform ${
+                  className={`w-3.5 h-3.5 text-slate-400 transition-transform duration-150 ${
                     dealToolsOpen ? 'rotate-180 text-[#C8A661]' : ''
                   }`}
                   aria-hidden="true"
@@ -506,13 +518,13 @@ export default function Header({
               {dealToolsOpen && (
                 <div
                   role="menu"
-                  aria-label="Tools mega menu"
+                  aria-label="Tools menu"
                   data-testid="nav-deal-tools-menu"
-                  className="absolute left-1/2 -translate-x-1/2 top-full mt-1.5 w-[560px] max-w-[calc(100vw-2rem)] rounded-xl bg-[#0F172A] border border-slate-700/90 shadow-2xl p-3 z-50 grid grid-cols-2 gap-3"
+                  className="absolute right-0 xl:left-1/2 xl:-translate-x-1/2 top-full mt-2 w-[540px] max-w-[calc(100vw-2rem)] rounded-xl bg-[#0D1A2E] border border-white/10 shadow-[0_24px_48px_-16px_rgba(4,9,20,0.85)] p-3.5 z-50 grid grid-cols-2 gap-4"
                 >
                   {dealToolsColumns.map((col) => (
                     <div key={col.heading} className="space-y-1">
-                      <div className="px-2.5 pt-1 pb-1 text-[10px] font-mono uppercase tracking-[0.14em] text-[#C8A661] font-semibold">
+                      <div className="px-2.5 pt-1 pb-1.5 text-[11px] font-semibold text-[#C8A661]">
                         {col.heading}
                       </div>
                       {col.items.map((item) => (
@@ -521,14 +533,14 @@ export default function Header({
                           type="button"
                           role="menuitem"
                           onClick={() => handleNav(item.path)}
-                          className={`w-full text-left px-2.5 py-2 rounded-md flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                          className={`w-full text-left px-2.5 py-2 rounded-lg flex items-center justify-between gap-2 transition-colors cursor-pointer ${
                             item.active
                               ? 'bg-[#C8A661]/15 text-[#E5C989]'
-                              : 'text-slate-200 hover:text-white hover:bg-slate-800/80'
+                              : 'text-slate-200 hover:text-white hover:bg-white/[0.06]'
                           }`}
                         >
                           <span className="min-w-0">
-                            <span className="block text-xs font-semibold leading-tight">
+                            <span className="block text-[13px] font-semibold leading-tight">
                               {item.label}
                             </span>
                             <span className="block text-[11px] text-slate-400 truncate mt-0.5">
@@ -540,6 +552,17 @@ export default function Header({
                       ))}
                     </div>
                   ))}
+                  <div className="col-span-2 pt-2.5 mt-0.5 border-t border-white/10 flex items-center justify-between px-2.5 text-[11px] text-slate-400">
+                    <span>Brokerage executed by Grand Stage Exits</span>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => handleNav('/about')}
+                      className="font-semibold text-[#E5C989] hover:text-white transition-colors cursor-pointer whitespace-nowrap"
+                    >
+                      About &amp; Lineage →
+                    </button>
+                  </div>
                 </div>
               )}
             </div>
@@ -822,46 +845,37 @@ export default function Header({
 
             {/* Drawer Nav Links */}
             <nav aria-label="Mobile primary navigation" className="flex-1 px-4 py-5 space-y-5">
-              {/* Primary BOV & Exit Funnel */}
+              {/* Primary Destinations */}
               <div className="space-y-1">
-                <div className="px-2.5 pb-1 text-[10px] font-mono uppercase tracking-widest text-[#C8A661]">
-                  Valuation &amp; Exit Advisory
+                <div className="px-2.5 pb-1 text-[11px] font-semibold text-[#C8A661]">
+                  Start Here
                 </div>
-                <button
-                  type="button"
-                  onClick={() => handleNav('/laundromat-valuation-calculator')}
-                  className={`w-full min-h-[44px] text-left px-3 py-2.5 rounded-lg text-sm font-semibold flex items-center justify-between transition-colors ${
-                    isValuationActive
-                      ? 'bg-[#C8A661]/15 text-[#E5C989] border border-[#C8A661]/45'
-                      : 'text-slate-200 hover:bg-slate-800/80 border border-transparent'
-                  }`}
-                >
-                  <span>Value a store</span>
-                  {isValuationActive && (
-                    <span className="w-1.5 h-1.5 rounded-full bg-[#C8A661]" aria-hidden="true" />
-                  )}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => handleNav('/sell')}
-                  className={`w-full min-h-[44px] text-left px-3 py-2.5 rounded-lg text-sm font-semibold flex items-center justify-between transition-colors ${
-                    isSellAdvisoryActive
-                      ? 'bg-[#C8A661]/15 text-[#E5C989] border border-[#C8A661]/45'
-                      : 'text-slate-200 hover:bg-slate-800/80 border border-transparent'
-                  }`}
-                >
-                  <span>Sell a store</span>
-                  {isSellAdvisoryActive && (
-                    <span className="w-1.5 h-1.5 rounded-full bg-[#C8A661]" aria-hidden="true" />
-                  )}
-                </button>
+                {[
+                  { label: 'Value a Store', path: '/laundromat-valuation-calculator', active: isValuationActive },
+                  { label: 'Buy a Laundromat', path: '/buy', active: isBuyIntakeActive },
+                  { label: 'Sell a Laundromat', path: '/sell', active: isSellAdvisoryActive },
+                  { label: 'Funding & SBA Loans', path: '/funding', active: isFundingActive },
+                  { label: 'Pricing & Plans', path: '/pricing', active: isPricingActive },
+                ].map((navItem) => (
+                  <button
+                    key={navItem.path}
+                    type="button"
+                    onClick={() => handleNav(navItem.path)}
+                    className={`w-full min-h-[44px] text-left px-3 py-2.5 rounded-lg text-sm font-semibold flex items-center justify-between transition-colors ${
+                      navItem.active
+                        ? 'bg-[#C8A661]/15 text-[#E5C989] border border-[#C8A661]/45'
+                        : 'text-slate-200 hover:bg-slate-800/80 border border-transparent'
+                    }`}
+                  >
+                    <span>{navItem.label}</span>
+                  </button>
+                ))}
               </div>
 
               {/* Deal Tools Group */}
               <div className="pt-4 border-t border-slate-800 space-y-1">
-                <div className="px-2.5 pb-1 text-[10px] font-mono uppercase tracking-widest text-slate-400">
-                  Deal Tools
+                <div className="px-2.5 pb-1 text-[11px] font-semibold text-slate-400">
+                  Tools &amp; Resources
                 </div>
                 {dealToolsItems.map((item) => (
                   <button
@@ -875,16 +889,13 @@ export default function Header({
                     }`}
                   >
                     <span>{item.label}</span>
-                    {item.active && (
-                      <span className="w-1.5 h-1.5 rounded-full bg-[#C8A661]" aria-hidden="true" />
-                    )}
                   </button>
                 ))}
               </div>
 
               {/* Account / Auth Section */}
               <div className="pt-4 border-t border-slate-800 space-y-3">
-                <div className="px-2.5 text-[10px] font-mono uppercase tracking-widest text-slate-400">
+                <div className="px-2.5 text-[11px] font-semibold text-slate-400">
                   Account
                 </div>
 

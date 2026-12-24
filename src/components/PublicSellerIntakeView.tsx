@@ -298,10 +298,7 @@ export default function PublicSellerIntakeView({
         notes: notes.trim().slice(0, 2000),
       };
 
-      // 1. Dispatch email + optional webhook first to capture honest delivery status
-      const delivery = await dispatchSellerEmail(dispatchPayload);
-
-      // 2. Save directly into /broker Seller Deals (WashBizHub Only)
+      // 1. Persist seller lead FIRST into /broker Seller Deals so no lead is ever lost
       await setDoc(doc(db, 'seller_deals', dealId), {
         id: dealId,
         workspaceScope: WORKSPACE_SCOPE,
@@ -334,12 +331,15 @@ export default function PublicSellerIntakeView({
         sellerInterests,
         motivatedSeller,
         source: 'public_intake',
-        emailDeliveryStatus: delivery.status,
-        emailDeliveryError: delivery.errorMessage,
+        emailDeliveryStatus: 'pending',
+        emailDeliveryError: '',
         notes: dispatchPayload.notes,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
+
+      // 2. Dispatch Resend email + optional CRM webhook after lead is safely persisted
+      const delivery = await dispatchSellerEmail(dispatchPayload);
 
       setSubmitted({
         dealId,

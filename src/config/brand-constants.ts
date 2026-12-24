@@ -33,12 +33,12 @@ export interface DistributionGroup {
 export const DISTRIBUTION_GROUPS: readonly DistributionGroup[] = [
   {
     name: 'Laundromats For Sale | WashBizHub',
-    sizeLabel: '84k',
+    sizeLabel: '84,000+ members',
     href: 'https://www.facebook.com/groups/thelaundromat/',
   },
   {
     name: 'Marketplace USA',
-    sizeLabel: '~33k',
+    sizeLabel: '33,000+ members',
     href: 'https://www.facebook.com/groups/laundromatforsale/',
   },
   {

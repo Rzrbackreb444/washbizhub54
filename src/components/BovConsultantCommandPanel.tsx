@@ -709,7 +709,7 @@ export default function BovConsultantCommandPanel({
                 <span>Side-by-Side Acquisition Financing Matrix</span>
               </h4>
               <span className="text-[11px] text-slate-500">
-                Includes 3% SBA guarantee fee, closing costs &amp; 2-mo working capital
+                Itemized: Down Payment + Est. Closing Costs + Working Capital (SBA guaranty fee is financed in loan)
               </span>
             </div>
 
@@ -748,10 +748,15 @@ export default function BovConsultantCommandPanel({
                       <td className="py-2.5 px-3 text-right font-bold text-[#0A1628] whitespace-nowrap">
                         {fmtUsd(st.offerPriceUsd)}
                       </td>
-                      <td className="py-2.5 px-3 text-right text-slate-700 whitespace-nowrap">
-                        {fmtUsd(st.totalCashToCloseUsd)}
-                        <div className="text-[10px] text-slate-500">
-                          {st.downPaymentPct}% down
+                      <td className="py-2.5 px-3 text-right text-slate-700">
+                        <div className="font-bold text-[#0A1628] whitespace-nowrap">
+                          {fmtUsd(st.totalCashToCloseUsd)}
+                        </div>
+                        <div className="text-[10px] text-slate-500 font-sans leading-tight mt-0.5 max-w-[200px] ml-auto">
+                          Down {fmtUsd(st.downPaymentUsd)} ({st.downPaymentPct}%) + Close {fmtUsd(st.closingCostsOnlyUsd)} + WC {fmtUsd(st.workingCapitalUsd)}
+                          {st.sbaGuaranteeFeeFinancedUsd > 0
+                            ? ` · SBA fee ${fmtUsd(st.sbaGuaranteeFeeFinancedUsd)} in loan`
+                            : ''}
                         </div>
                       </td>
                       <td className="py-2.5 px-3 text-right text-slate-700 whitespace-nowrap">

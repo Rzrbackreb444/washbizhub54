@@ -87,10 +87,10 @@ export default function GlobalPublicFooter({
         extraBottomPaddingMobile ? 'pb-20 md:pb-0' : ''
       }`}
     >
-      <div className="max-w-6xl mx-auto px-4 sm:px-6 py-10 space-y-8">
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-8 items-start">
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 py-12 space-y-8">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-start">
           {/* Operator & Brand Identity */}
-          <div className="md:col-span-5 space-y-3.5">
+          <div className="lg:col-span-4 space-y-4">
             <a
               href="/"
               onClick={(e) => handleSpaLinkClick(e, '/')}
@@ -100,13 +100,13 @@ export default function GlobalPublicFooter({
               <img
                 src={LOGO_ASSETS.horizontal}
                 alt="WashBizHub — Strategy, Funding, Growth"
-                className="h-12 sm:h-16 w-auto object-contain"
+                className="h-12 sm:h-14 w-auto object-contain"
               />
             </a>
             <p className="text-xs text-slate-400 leading-relaxed max-w-sm">
               Laundromat underwriting, CLEANBI™ location intelligence, and SBA deal modeling. Independently owned by {OPERATOR_NAME} ({SITE_DOMAIN}).
             </p>
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-400">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-slate-400">
               <a
                 href={`mailto:${SUPPORT_EMAIL}`}
                 className="font-mono text-[#2BB5B2] hover:text-white underline underline-offset-4 transition-colors"
@@ -118,14 +118,14 @@ export default function GlobalPublicFooter({
                   <span aria-hidden="true" className="text-slate-600">
                     ·
                   </span>
-                  <span>{VERIFIED_METRICS.laundromatsMapped} laundromats mapped</span>
+                  <span className="tabular-nums">{VERIFIED_METRICS.laundromatsMapped} laundromats mapped</span>
                 </>
               )}
             </div>
 
             {/* Grand Stage Exits Brokerage Desk Contact Block */}
-            <div className="rounded-lg bg-[#0F1E36] border border-[#C8A661]/35 p-3 space-y-1.5 max-w-md">
-              <div className="text-[11px] font-bold text-[#E5C989]">
+            <div className="rounded-lg bg-[#0F1E36] border border-[#C8A661]/35 p-3.5 space-y-2 max-w-md">
+              <div className="text-[11px] font-bold text-[#E5C989] leading-snug">
                 {GSE_CONTACT.brokerName} · {GSE_CONTACT.brokerRoleLine}
               </div>
               <div className="text-[11px] text-slate-300 font-mono leading-relaxed tabular-nums">
@@ -133,7 +133,7 @@ export default function GlobalPublicFooter({
                 <a href={GSE_CONTACT.deskPhoneHref} className="text-white hover:text-[#E5C989]">
                   {GSE_CONTACT.deskPhoneDisplay}
                 </a>{' '}
-                | {GSE_CONTACT.tagline}
+                · {GSE_CONTACT.tagline}
               </div>
               <a
                 href={GSE_CRM_INTAKE_URL}
@@ -151,15 +151,15 @@ export default function GlobalPublicFooter({
           </div>
 
           {/* Platform Navigation */}
-          <nav aria-label="Platform links" className="md:col-span-4 space-y-2.5">
-            <div className="text-xs font-semibold text-white">Platform</div>
-            <ul className="grid grid-cols-2 gap-x-4 gap-y-1 text-xs">
+          <nav aria-label="Platform links" className="lg:col-span-5 space-y-3">
+            <div className="text-xs font-semibold uppercase tracking-wider text-slate-200">Platform</div>
+            <ul className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1.5 text-xs">
               {PLATFORM_LINKS.map((item) => (
-                <li key={item.href}>
+                <li key={item.href} className="min-w-0">
                   <a
                     href={item.href}
                     onClick={(e) => handleSpaLinkClick(e, item.href)}
-                    className="min-h-[36px] md:min-h-[28px] inline-flex items-center text-slate-300 hover:text-white transition-colors whitespace-nowrap"
+                    className="min-h-[34px] md:min-h-[28px] inline-flex items-center text-slate-300 hover:text-white transition-colors leading-snug"
                   >
                     {item.label}
                   </a>
@@ -169,15 +169,17 @@ export default function GlobalPublicFooter({
           </nav>
 
           {/* Compliance & Trust Links */}
-          <nav aria-label="Compliance and legal links" className="md:col-span-3 space-y-2.5">
-            <div className="text-xs font-semibold text-white">Compliance &amp; Trust</div>
-            <ul className="space-y-1 text-xs">
+          <nav aria-label="Compliance and legal links" className="lg:col-span-3 space-y-3">
+            <div className="text-xs font-semibold uppercase tracking-wider text-slate-200">
+              Compliance &amp; Trust
+            </div>
+            <ul className="space-y-1.5 text-xs">
               {COMPLIANCE_LINKS.map((item) => (
                 <li key={item.href}>
                   <a
                     href={item.href}
                     onClick={(e) => handleSpaLinkClick(e, item.href)}
-                    className="min-h-[36px] md:min-h-[28px] inline-flex items-center text-slate-300 hover:text-[#C8A661] transition-colors whitespace-nowrap"
+                    className="min-h-[34px] md:min-h-[28px] inline-flex items-center text-slate-300 hover:text-[#C8A661] transition-colors leading-snug"
                   >
                     {item.label}
                   </a>
@@ -186,7 +188,7 @@ export default function GlobalPublicFooter({
               <li>
                 <a
                   href="/rss.xml"
-                  className="min-h-[36px] md:min-h-[28px] inline-flex items-center text-slate-300 hover:text-[#C8A661] transition-colors whitespace-nowrap"
+                  className="min-h-[34px] md:min-h-[28px] inline-flex items-center text-slate-300 hover:text-[#C8A661] transition-colors leading-snug"
                 >
                   RSS Feed (.xml)
                 </a>
@@ -198,7 +200,7 @@ export default function GlobalPublicFooter({
         {/* High-Intent Regional Market Cross-Links */}
         <nav
           aria-label="Popular U.S. laundromat markets"
-          className="pt-5 border-t border-[#1E3354]/80 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs"
+          className="pt-6 border-t border-[#1E3354]/80 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs"
         >
           <span className="font-mono uppercase tracking-wider text-[11px] text-[#C8A661] font-semibold">
             Top Markets:
@@ -222,7 +224,7 @@ export default function GlobalPublicFooter({
           </a>
         </nav>
 
-        <div className="pt-6 border-t border-[#1E3354] space-y-1.5 text-xs text-slate-400">
+        <div className="pt-6 border-t border-[#1E3354] space-y-2.5 text-xs text-slate-400">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <p className="font-medium text-slate-300">{LEGAL_COPY.trademarkFooter}</p>
             <p className="text-slate-400">

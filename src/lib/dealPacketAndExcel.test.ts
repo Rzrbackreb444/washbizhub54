@@ -228,7 +228,7 @@ test('Riverdale Business-Only export purity: Excel, CSV, 4-Page BOV PDF, Consult
   assert.equal(result.isExample, false);
   assert.equal(result.waterPhysicsAudit, null);
   assert.equal(result.waterAuditStatusLabel, 'Not provided — verification owed');
-  assert.equal(result.sideBySideComparison.businessAndBuilding.realEstateComponentValue, 0);
+  assert.equal(result.sideBySideComparison?.businessAndBuilding, null);
   assert.equal(result.upsideSimulator.totalAnnualSdeLiftUsd, 0);
   assert.equal(result.upsideSimulator.totalExitPriceLiftUsd, 0);
 

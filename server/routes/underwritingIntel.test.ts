@@ -714,4 +714,33 @@ describe('Underwriting Intel API routes — Fail-loud 503/400 & live parsing', (
     assert.equal(recovered.data.gasDollarsPerMcf, 16.32);
     assert.equal(upstreamCalls, callsAfterOutage + 2);
   });
+
+  it('handles upstream EIA HTTP 403 cleanly via published baseline without exposing raw HTTP 403 text', async () => {
+    clearEiaUtilityCache();
+    let calls = 0;
+    const forbiddenStub: typeof fetch = async () => {
+      calls += 1;
+      return new Response(JSON.stringify({ error: 'API key invalid or forbidden' }), {
+        status: 403,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    };
+
+    const res = await fetchCommercialUtilityRates('IL', {
+      apiKey: 'demo-restricted-key',
+      fetchImpl: forbiddenStub,
+      nowMs: Date.UTC(2026, 11, 2, 12, 0, 0),
+      retryDelayMs: 0,
+      timeoutMs: 500,
+    });
+
+    assert.equal(calls, 2, 'Should not retry HTTP 403 feeds unnecessarily');
+    assert.equal(res.data.state, 'IL');
+    assert.equal(res.data.source, 'eia_published_baseline');
+    assert.ok(res.data.electricCentsPerKwh > 0);
+    assert.ok(res.data.gasDollarsPerMcf > 0);
+    assert.ok(res.data.fallbackNote && /restricted/i.test(res.data.fallbackNote));
+    assert.ok(!/HTTP 403/i.test(res.data.fallbackNote ?? ''));
+  });
 });
+

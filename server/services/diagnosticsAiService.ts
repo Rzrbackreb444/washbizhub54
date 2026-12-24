@@ -526,10 +526,19 @@ export async function analyzeEquipmentPhotoWithGemini(
     parsed.errorCodes
   )
     ? parsed.errorCodes
-        .filter((e: any) => e && typeof e.code === 'string' && e.code.trim())
-        .map((e: any) => ({
-          code: String(e.code).trim(),
-          description: String(e.description ?? '').trim(),
+        .filter(
+          (e: unknown): e is { code: string; description?: unknown; confidence?: unknown } =>
+            Boolean(
+              e &&
+                typeof e === 'object' &&
+                'code' in e &&
+                typeof (e as { code: unknown }).code === 'string' &&
+                (e as { code: string }).code.trim().length > 0
+            )
+        )
+        .map((e) => ({
+          code: e.code.trim(),
+          description: typeof e.description === 'string' ? e.description.trim() : '',
           confidence: clampConfidence(e.confidence, 0.75),
         }))
     : [];

@@ -124,3 +124,23 @@ test('Door 3 enforces 2 free monthly fault-code lookups without double-charging 
 
   assert.equal(evaluateFaultCodeProcedureAccess('huebsch-er-dr', false, feb).unlocked, true);
 });
+
+test('canceled, past_due, and refunded subscriptions never unlock paid doors', () => {
+  store.clear();
+  for (const state of ['canceled', 'past_due', 'refunded'] as const) {
+    const ent = resolveJourneyEntitlements({
+      storedSub: {
+        tierId: 'pro_monthly',
+        hasActivePro: true,
+        hasServiceGuyPro: true,
+        status: state === 'refunded' ? 'canceled' : state,
+        billingState: state,
+      },
+    });
+    assert.equal(ent.hasOperatorPro, false, `Operator Pro must be locked for ${state}`);
+    assert.equal(ent.hasServiceGuyPro, false, `Service Guy Pro must be locked for ${state}`);
+    assert.equal(ent.hasDealDeliverables, false, `Deliverables must be locked for ${state}`);
+    assert.equal(ent.billingState, state);
+  }
+});
+

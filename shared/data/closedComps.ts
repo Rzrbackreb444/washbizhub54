@@ -42,15 +42,27 @@ export interface ClosedDealComp {
 export interface MatchedClosedComp extends ClosedDealComp {
   similarityScore: number;
   matchReasons: string[];
+  /** True when comp is within 0.45x–2.25x of target gross revenue (and machine count when provided). */
+  sizeComparable: boolean;
+  /** Plain-English reason when sizeComparable is false (e.g. "6.8x larger gross revenue · not comparable"). */
+  sizeMismatchReason: string | null;
 }
 
 export interface ClosedCompMatchSummary {
   matches: MatchedClosedComp[];
   totalPoolCount: number;
   liveFirestoreCount: number;
+  comparableCount: number;
+  hasCloseComps: boolean;
+  noCloseCompsNote: string | null;
   medianCompMultiple: number | null;
   deltaVsModelMultiple: number | null;
-  alignmentLabel: 'Aligned with Closed Comps' | 'Above Closed Comps' | 'Below Closed Comps' | 'Insufficient Comps';
+  alignmentLabel:
+    | 'Aligned with Closed Comps'
+    | 'Above Closed Comps'
+    | 'Below Closed Comps'
+    | 'No Close Comps'
+    | 'Insufficient Comps';
 }
 
 export interface ClosedCompDisplayMeta {
@@ -468,6 +480,7 @@ export interface ClosedCompMatchParams {
   annualSde: number;
   impliedMultiple: number;
   leaseYearsRemaining?: number;
+  machineCount?: number;
   liveFirestoreComps?: ClosedDealComp[];
 }
 
@@ -507,25 +520,57 @@ export function matchComparableClosedDeals(
 ): ClosedCompMatchSummary {
   const { pool, liveCount } = mergeClosedCompPool(params.liveFirestoreComps);
   const targetState = params.stateCode.trim().toUpperCase();
-  const targetGross = Math.max(50_000, params.annualGross || 0);
-  const targetSde = Math.max(20_000, params.annualSde || 0);
+  const targetGross = Math.max(25_000, params.annualGross || 0);
+  const targetSde = Math.max(10_000, params.annualSde || 0);
+  const targetMachines =
+    typeof params.machineCount === 'number' && params.machineCount > 0
+      ? params.machineCount
+      : null;
 
   const scored: MatchedClosedComp[] = pool.map((comp) => {
     let score = 0;
     const reasons: string[] = [];
 
+    const grossMultipleDiff = comp.annualGross / targetGross;
+    const grossComparable = grossMultipleDiff >= 0.5 && grossMultipleDiff <= 1.85;
+    const machineMultipleDiff =
+      targetMachines !== null ? comp.machineCount / targetMachines : 1;
+    const machineComparable =
+      targetMachines === null || (machineMultipleDiff >= 0.5 && machineMultipleDiff <= 1.85);
+    const structureComparable = comp.dealStructure === params.dealStructure;
+    const sizeComparable = grossComparable && machineComparable && structureComparable;
+
+    let sizeMismatchReason: string | null = null;
+    if (!sizeComparable) {
+      if (!grossComparable && grossMultipleDiff > 1.85) {
+        sizeMismatchReason = `${grossMultipleDiff.toFixed(1)}x larger gross ($${Math.round(comp.annualGross / 1000)}k vs $${Math.round(targetGross / 1000)}k) — not comparable`;
+      } else if (!grossComparable && grossMultipleDiff < 0.5) {
+        sizeMismatchReason = `Much smaller gross ($${Math.round(comp.annualGross / 1000)}k vs $${Math.round(targetGross / 1000)}k) — not comparable`;
+      } else if (targetMachines !== null && machineMultipleDiff > 1.85) {
+        sizeMismatchReason = `${machineMultipleDiff.toFixed(1)}x larger fleet (${comp.machineCount} vs ${targetMachines} machines) — not comparable`;
+      } else if (targetMachines !== null && machineMultipleDiff < 0.5) {
+        sizeMismatchReason = `Different fleet size (${comp.machineCount} vs ${targetMachines} machines) — not comparable`;
+      } else if (!structureComparable) {
+        sizeMismatchReason = `Different deal structure (${comp.dealStructure === 'business_and_real_estate' ? 'includes real estate' : 'leasehold only'}) — not comparable`;
+      }
+    }
+
+    if (sizeComparable) {
+      score += 20;
+    }
+
     if (comp.stateCode.toUpperCase() === targetState) {
-      score += 34;
+      score += 26;
       reasons.push(`Same state (${comp.stateCode})`);
     } else if (comp.marketArchetype === params.marketArchetype) {
-      score += 22;
+      score += 18;
       reasons.push(`Same ${comp.marketArchetype.replace('_', ' ')} market tier`);
     } else {
-      score += 6;
+      score += 5;
     }
 
     if (comp.dealStructure === params.dealStructure) {
-      score += 22;
+      score += 18;
       reasons.push(
         comp.dealStructure === 'business_and_real_estate'
           ? 'Business + Real Estate structure'
@@ -537,21 +582,21 @@ export function matchComparableClosedDeals(
       Math.min(comp.annualGross, targetGross) / Math.max(comp.annualGross, targetGross);
     const grossPts = Math.round(grossRatio * 24);
     score += grossPts;
-    if (grossRatio >= 0.72) {
+    if (grossRatio >= 0.65) {
       reasons.push('Similar gross revenue scale');
     }
 
     const sdeRatio =
       Math.min(comp.annualSde, targetSde) / Math.max(comp.annualSde, targetSde);
-    score += Math.round(sdeRatio * 12);
+    score += Math.round(sdeRatio * 10);
 
     if (typeof params.leaseYearsRemaining === 'number' && params.leaseYearsRemaining > 0) {
       const leaseGap = Math.abs(comp.leaseYearsAtSale - params.leaseYearsRemaining);
       if (leaseGap <= 3) {
-        score += 8;
+        score += 6;
         reasons.push('Aligned lease term');
       } else if (leaseGap <= 6) {
-        score += 4;
+        score += 3;
       }
     }
 
@@ -561,26 +606,39 @@ export function matchComparableClosedDeals(
 
     return {
       ...comp,
-      similarityScore: Math.min(99, Math.max(15, score)),
+      similarityScore: Math.min(99, Math.max(15, sizeComparable ? score : Math.min(54, score))),
       matchReasons: reasons.slice(0, 3),
+      sizeComparable,
+      sizeMismatchReason,
     };
   });
 
   scored.sort((a, b) => {
+    if (a.sizeComparable !== b.sizeComparable) {
+      return a.sizeComparable ? -1 : 1;
+    }
     if (b.similarityScore !== a.similarityScore) {
       return b.similarityScore - a.similarityScore;
     }
     return Math.abs(a.annualGross - targetGross) - Math.abs(b.annualGross - targetGross);
   });
 
-  const top3 = scored.slice(0, 3);
-  const medianCompMultiple = median(top3.map((c) => c.multiplePaid));
+  const comparablePool = scored.filter((c) => c.sizeComparable);
+  const top3 = (comparablePool.length > 0 ? comparablePool : scored).slice(0, 3);
+  const comparableInTop3 = top3.filter((c) => c.sizeComparable);
+  const hasCloseComps = comparableInTop3.length > 0;
+
+  const medianCompMultiple = hasCloseComps
+    ? median(comparableInTop3.map((c) => c.multiplePaid))
+    : null;
   const deltaVsModelMultiple =
     medianCompMultiple !== null
       ? Number((params.impliedMultiple - medianCompMultiple).toFixed(2))
       : null;
 
-  let alignmentLabel: ClosedCompMatchSummary['alignmentLabel'] = 'Insufficient Comps';
+  let alignmentLabel: ClosedCompMatchSummary['alignmentLabel'] = hasCloseComps
+    ? 'Insufficient Comps'
+    : 'No Close Comps';
   if (deltaVsModelMultiple !== null) {
     if (Math.abs(deltaVsModelMultiple) <= 0.35) {
       alignmentLabel = 'Aligned with Closed Comps';
@@ -591,10 +649,19 @@ export function matchComparableClosedDeals(
     }
   }
 
+  const noCloseCompsNote = hasCloseComps
+    ? null
+    : `No close comps in our current benchmark set match a ~$${Math.round(targetGross / 1000)}k/yr${
+        targetMachines ? ` (${targetMachines}-machine)` : ''
+      } store within 0.5x–1.85x scale. The larger stores shown below are for context only — their multiples are NOT applied to your valuation.`;
+
   return {
     matches: top3,
     totalPoolCount: pool.length,
     liveFirestoreCount: liveCount,
+    comparableCount: comparablePool.length,
+    hasCloseComps,
+    noCloseCompsNote,
     medianCompMultiple,
     deltaVsModelMultiple,
     alignmentLabel,

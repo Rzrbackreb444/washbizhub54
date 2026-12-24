@@ -69,6 +69,9 @@ export interface StripeCustomerLike {
 export interface StripeSubscriptionLike {
   id: string;
   status: string;
+  customer?: string | { id?: string } | null;
+  cancel_at_period_end?: boolean;
+  current_period_end?: number;
   metadata?: Record<string, string>;
   items?: {
     data: Array<{
@@ -96,6 +99,42 @@ export interface StripeClientLike {
       status?: 'all' | 'active' | 'trialing';
       limit?: number;
     }) => Promise<{ data: StripeSubscriptionLike[] }>;
+    cancel?: (id: string) => Promise<StripeSubscriptionLike>;
+  };
+  coupons?: {
+    list?: (params?: { limit?: number }) => Promise<{
+      data: Array<{
+        id: string;
+        name?: string | null;
+        percent_off?: number | null;
+        valid?: boolean;
+        metadata?: Record<string, string>;
+      }>;
+    }>;
+    create: (params: {
+      name?: string;
+      amount_off?: number;
+      percent_off?: number;
+      currency?: string;
+      duration: 'once' | 'repeating' | 'forever';
+      metadata?: Record<string, string>;
+    }) => Promise<{ id: string; percent_off?: number | null; valid?: boolean }>;
+  };
+  charges?: {
+    list: (params: {
+      payment_intent?: string;
+      customer?: string;
+      limit?: number;
+    }) => Promise<{
+      data: Array<{
+        id: string;
+        refunded?: boolean;
+        amount_refunded?: number;
+        amount?: number;
+        payment_intent?: string | { id?: string } | null;
+        metadata?: Record<string, string>;
+      }>;
+    }>;
   };
   checkout: {
     sessions: {
@@ -302,6 +341,99 @@ export async function findOrCreateStripeCustomer(
   return { customer: created, reused: false };
 }
 
+export type OperatorProTierId =
+  | 'pro_monthly'
+  | 'pro_annual'
+  | 'broker_elite'
+  | 'broker_elite_annual';
+
+export type ServiceGuyTierId = 'service_guy_pro' | 'service_guy_pro_annual';
+
+export type DealPassTierId = 'full_cleanbi' | 'acquisition_memo' | 'buyer_bundle';
+
+export type BillingState =
+  | 'active'
+  | 'trialing'
+  | 'past_due'
+  | 'canceled'
+  | 'refunded'
+  | 'none';
+
+export interface VerifiedDealPassRecord {
+  tierId: DealPassTierId;
+  orderId: string;
+  sessionId: string;
+  address: string;
+  purchasedAtIso: string;
+}
+
+export interface UpgradeCreditEligibility {
+  eligible: boolean;
+  creditCents: number;
+  fromTierId: ServiceGuyTierId | 'acquisition_memo' | null;
+  fromSubscriptionId: string | null;
+  fromSessionId: string | null;
+  reason: string;
+}
+
+const OPERATOR_OR_ELITE_TIERS = new Set<string>([
+  'pro_monthly',
+  'pro_annual',
+  'broker_elite',
+  'broker_elite_annual',
+]);
+
+const SERVICE_GUY_TIERS = new Set<string>([
+  'service_guy_pro',
+  'service_guy_pro_annual',
+]);
+
+const DEAL_PASS_TIERS = new Set<string>([
+  'full_cleanbi',
+  'acquisition_memo',
+  'buyer_bundle',
+]);
+
+export function isOperatorOrEliteTier(tierId: string): tierId is OperatorProTierId {
+  return OPERATOR_OR_ELITE_TIERS.has(tierId);
+}
+
+export function isServiceGuyTier(tierId: string): tierId is ServiceGuyTierId {
+  return SERVICE_GUY_TIERS.has(tierId);
+}
+
+export function isDealPassTier(tierId: string): tierId is DealPassTierId {
+  return DEAL_PASS_TIERS.has(tierId);
+}
+
+export function classifySubscriptionTier(
+  sub: StripeSubscriptionLike
+): OperatorProTierId | ServiceGuyTierId | null {
+  const metaTier = (sub.metadata?.tierId || '').trim();
+  if (isOperatorOrEliteTier(metaTier) || isServiceGuyTier(metaTier)) {
+    return metaTier;
+  }
+
+  const amounts = (sub.items?.data ?? [])
+    .map((item) => item.price?.unit_amount)
+    .filter((v): v is number => typeof v === 'number');
+
+  const eliteAnnualAmount = Math.round(PRICING_TIERS.broker_elite_annual.priceDollars * 100);
+  const eliteAmount = Math.round(PRICING_TIERS.broker_elite.priceDollars * 100);
+  const proAnnualAmount = Math.round(PRICING_TIERS.pro_annual.priceDollars * 100);
+  const proAmount = Math.round(PRICING_TIERS.pro_monthly.priceDollars * 100);
+  const techAnnualAmount = Math.round(PRICING_TIERS.service_guy_pro_annual.priceDollars * 100);
+  const techAmount = Math.round(PRICING_TIERS.service_guy_pro.priceDollars * 100);
+
+  if (amounts.includes(eliteAnnualAmount)) return 'broker_elite_annual';
+  if (amounts.includes(eliteAmount)) return 'broker_elite';
+  if (amounts.includes(proAnnualAmount)) return 'pro_annual';
+  if (amounts.includes(proAmount)) return 'pro_monthly';
+  if (amounts.includes(techAnnualAmount)) return 'service_guy_pro_annual';
+  if (amounts.includes(techAmount)) return 'service_guy_pro';
+  return null;
+}
+
 export async function findActiveOrTrialingSubscription(
   stripe: StripeClientLike,
   customerId: string,
@@ -315,20 +447,19 @@ export async function findActiveOrTrialingSubscription(
   });
 
   const activeStatuses = new Set(['active', 'trialing']);
-  const allRecurringTiers = new Set<string>([
-    'pro_monthly',
-    'pro_annual',
-    'broker_elite',
-    'broker_elite_annual',
-    'service_guy_pro',
-    'service_guy_pro_annual',
-  ]);
+  const requestingUpgradeToOperator = isOperatorOrEliteTier(tierId);
+
   for (const sub of subs.data) {
     if (!activeStatuses.has(sub.status)) continue;
 
-    // Match explicit WashBizHub metadata tierId OR any active WashBizHub recurring tier
-    const metaTier = sub.metadata?.tierId;
-    if (metaTier === tierId || (metaTier && allRecurringTiers.has(metaTier))) {
+    const classified = classifySubscriptionTier(sub);
+    // Allow Service Guy AI Pro subscribers to upgrade directly to Operator Pro / Broker Elite
+    // with their 100% upgrade credit instead of blocking them as duplicate subscriptions.
+    if (requestingUpgradeToOperator && classified && isServiceGuyTier(classified)) {
+      continue;
+    }
+
+    if (classified) {
       return sub;
     }
 
@@ -343,20 +474,336 @@ export async function findActiveOrTrialingSubscription(
   return null;
 }
 
+/**
+ * Evaluates server-side 100% upgrade credit eligibility:
+ * - Active Service Guy AI Pro ($49/mo or $468/yr) -> Operator Pro ($149/mo or $1,428/yr) / Broker Elite
+ * - Paid Acquisition Memo ($129) within 30 days -> Operator Pro / Broker Elite
+ */
+export async function findUpgradeCreditEligibility(
+  stripe: StripeClientLike,
+  customerId: string,
+  targetTierId: PaidPricingTierId,
+  nowMs = Date.now()
+): Promise<UpgradeCreditEligibility> {
+  if (!isOperatorOrEliteTier(targetTierId)) {
+    return {
+      eligible: false,
+      creditCents: 0,
+      fromTierId: null,
+      fromSubscriptionId: null,
+      fromSessionId: null,
+      reason: '',
+    };
+  }
+
+  const targetCents = resolveServerPricing(targetTierId).unitAmountCents;
+
+  // 1. Check for active Service Guy AI Pro subscription upgrade -> 100% credit toward Operator Pro
+  const subs = await stripe.subscriptions.list({
+    customer: customerId,
+    status: 'all',
+    limit: 20,
+  });
+  const activeStatuses = new Set(['active', 'trialing']);
+  for (const sub of subs.data) {
+    if (!activeStatuses.has(sub.status)) continue;
+    const classified = classifySubscriptionTier(sub);
+    if (classified === 'service_guy_pro' || classified === 'service_guy_pro_annual') {
+      const subAmount =
+        sub.items?.data?.[0]?.price?.unit_amount ??
+        Math.round(PRICING_TIERS[classified].priceDollars * 100);
+      const creditCents = Math.max(0, Math.min(subAmount, targetCents));
+      return {
+        eligible: creditCents > 0,
+        creditCents,
+        fromTierId: classified,
+        fromSubscriptionId: sub.id,
+        fromSessionId: null,
+        reason: `100% Service Guy AI Pro upgrade credit ($${(creditCents / 100).toFixed(0)}) applied toward ${PRICING_TIERS[targetTierId].name}.`,
+      };
+    }
+  }
+
+  // 2. Check for paid Acquisition Memo ($129) within 30 days -> 100% credit toward Operator Pro
+  if (stripe.checkout.sessions.list) {
+    try {
+      const sessions = await stripe.checkout.sessions.list({
+        customer: customerId,
+        limit: 20,
+      });
+      const thirtyDaysSec = 30 * 24 * 60 * 60;
+      const nowSec = Math.floor(nowMs / 1000);
+      for (const session of sessions.data ?? []) {
+        if (session.payment_status !== 'paid') continue;
+        if (session.metadata?.tierId !== 'acquisition_memo') continue;
+        if (typeof session.created === 'number' && nowSec - session.created > thirtyDaysSec) {
+          continue;
+        }
+        const paidCents =
+          session.amount_total ?? Math.round(PRICING_TIERS.acquisition_memo.priceDollars * 100);
+        const creditCents = Math.max(0, Math.min(paidCents, targetCents));
+        if (creditCents > 0) {
+          return {
+            eligible: true,
+            creditCents,
+            fromTierId: 'acquisition_memo',
+            fromSubscriptionId: null,
+            fromSessionId: session.id,
+            reason: `100% 30-day Acquisition Memo credit ($${(creditCents / 100).toFixed(0)}) applied toward ${PRICING_TIERS[targetTierId].name}.`,
+          };
+        }
+      }
+    } catch {
+      // Non-fatal: continue without one-time credit lookup if Stripe session list is unavailable
+    }
+  }
+
+  return {
+    eligible: false,
+    creditCents: 0,
+    fromTierId: null,
+    fromSubscriptionId: null,
+    fromSessionId: null,
+    reason: '',
+  };
+}
+
 export interface ProSubscriptionEntitlement {
   hasActivePro: boolean;
-  hasServiceGuyPro?: boolean;
-  tierId: 'pro_monthly' | 'pro_annual' | 'broker_elite' | 'broker_elite_annual' | null;
-  serviceGuyTierId?: 'service_guy_pro' | 'service_guy_pro_annual' | null;
+  hasServiceGuyPro: boolean;
+  tierId: OperatorProTierId | null;
+  serviceGuyTierId: ServiceGuyTierId | null;
   status: string | null;
+  billingState: BillingState;
+  cancelAtPeriodEnd: boolean;
+  currentPeriodEndIso: string | null;
+  dealPasses: VerifiedDealPassRecord[];
+  refunded: boolean;
+  lastRefundedAtIso: string | null;
   customerId: string | null;
+}
+
+export interface ServerEntitlementState {
+  email: string;
+  customerId: string | null;
+  hasActivePro: boolean;
+  hasServiceGuyPro: boolean;
+  tierId: OperatorProTierId | null;
+  serviceGuyTierId: ServiceGuyTierId | null;
+  status: string | null;
+  billingState: BillingState;
+  cancelAtPeriodEnd: boolean;
+  currentPeriodEndIso: string | null;
+  dealPasses: VerifiedDealPassRecord[];
+  refundedSessionIds: Set<string>;
+  refundedOrderIds: Set<string>;
+  refundedPaymentIntentIds: Set<string>;
+  lastRefundedAtIso: string | null;
+  updatedAtIso: string;
+}
+
+/**
+ * Webhook-driven server-side entitlement ledger.
+ * Updated strictly from verified Stripe webhooks (signature-checked) and verified Stripe API reads.
+ */
+export class ServerEntitlementStore {
+  private readonly byEmail = new Map<string, ServerEntitlementState>();
+  private readonly emailByCustomerId = new Map<string, string>();
+  private readonly refundedSessionIdsGlobal = new Set<string>();
+  private readonly refundedPaymentIntentIdsGlobal = new Set<string>();
+
+  private getOrInit(email: string): ServerEntitlementState {
+    const key = email.trim().toLowerCase();
+    const existing = this.byEmail.get(key);
+    if (existing) return existing;
+    const fresh: ServerEntitlementState = {
+      email: key,
+      customerId: null,
+      hasActivePro: false,
+      hasServiceGuyPro: false,
+      tierId: null,
+      serviceGuyTierId: null,
+      status: null,
+      billingState: 'none',
+      cancelAtPeriodEnd: false,
+      currentPeriodEndIso: null,
+      dealPasses: [],
+      refundedSessionIds: new Set<string>(),
+      refundedOrderIds: new Set<string>(),
+      refundedPaymentIntentIds: new Set<string>(),
+      lastRefundedAtIso: null,
+      updatedAtIso: new Date().toISOString(),
+    };
+    this.byEmail.set(key, fresh);
+    return fresh;
+  }
+
+  recordCheckoutFulfilled(order: FulfilledStripeOrder): void {
+    const email = order.buyerEmail.trim().toLowerCase();
+    if (!email) return;
+    const state = this.getOrInit(email);
+    if (order.customerId) {
+      state.customerId = order.customerId;
+      this.emailByCustomerId.set(order.customerId, email);
+    }
+    if (isOperatorOrEliteTier(order.tierId)) {
+      state.hasActivePro = true;
+      state.hasServiceGuyPro = true;
+      state.tierId = order.tierId;
+      state.serviceGuyTierId = null;
+      state.status = 'active';
+      state.billingState = 'active';
+      state.cancelAtPeriodEnd = false;
+    } else if (isServiceGuyTier(order.tierId)) {
+      state.hasServiceGuyPro = true;
+      if (!state.hasActivePro) {
+        state.serviceGuyTierId = order.tierId;
+        state.status = 'active';
+        state.billingState = 'active';
+        state.cancelAtPeriodEnd = false;
+      }
+    } else if (isDealPassTier(order.tierId)) {
+      const exists = state.dealPasses.some((p) => p.sessionId === order.sessionId);
+      if (!exists) {
+        state.dealPasses.push({
+          tierId: order.tierId,
+          orderId: order.orderId,
+          sessionId: order.sessionId,
+          address: order.address,
+          purchasedAtIso: new Date().toISOString(),
+        });
+      }
+      if (state.billingState === 'none') {
+        state.billingState = 'active';
+      }
+    }
+    state.updatedAtIso = new Date().toISOString();
+  }
+
+  recordSubscriptionLifecycle(event: SubscriptionLifecycleEvent): void {
+    const resolvedEmail =
+      event.customerEmail.trim().toLowerCase() ||
+      (event.customerId ? this.emailByCustomerId.get(event.customerId) ?? '' : '');
+    if (!resolvedEmail) return;
+    const state = this.getOrInit(resolvedEmail);
+    if (event.customerId) {
+      state.customerId = event.customerId;
+      this.emailByCustomerId.set(event.customerId, resolvedEmail);
+    }
+
+    const isActive = event.status === 'active' || event.status === 'trialing';
+    state.status = event.status;
+    state.cancelAtPeriodEnd = event.cancelAtPeriodEnd;
+    state.currentPeriodEndIso = event.currentPeriodEndIso;
+
+    if (event.eventType === 'customer.subscription.deleted' || event.status === 'canceled') {
+      if (event.tierId && isServiceGuyTier(event.tierId) && state.hasActivePro) {
+        // Superseded Service Guy sub canceled during upgrade to Operator Pro — keep Operator Pro active
+        state.serviceGuyTierId = null;
+      } else {
+        state.hasActivePro = false;
+        state.hasServiceGuyPro = false;
+        state.tierId = null;
+        state.serviceGuyTierId = null;
+        state.billingState = 'canceled';
+      }
+    } else if (isActive) {
+      state.billingState = event.status === 'trialing' ? 'trialing' : 'active';
+      if (event.tierId && isOperatorOrEliteTier(event.tierId)) {
+        state.hasActivePro = true;
+        state.hasServiceGuyPro = true;
+        state.tierId = event.tierId;
+        state.serviceGuyTierId = null;
+      } else if (event.tierId && isServiceGuyTier(event.tierId)) {
+        state.hasServiceGuyPro = true;
+        if (!state.hasActivePro) {
+          state.serviceGuyTierId = event.tierId;
+        }
+      }
+    } else if (event.status === 'past_due' || event.status === 'unpaid') {
+      state.hasActivePro = false;
+      state.hasServiceGuyPro = false;
+      state.billingState = 'past_due';
+    }
+    state.updatedAtIso = new Date().toISOString();
+  }
+
+  recordPaymentFailed(failed: FailedStripeInvoiceEvent): void {
+    const resolvedEmail =
+      failed.customerEmail.trim().toLowerCase() ||
+      (failed.customerId ? this.emailByCustomerId.get(failed.customerId) ?? '' : '');
+    if (!resolvedEmail) return;
+    const state = this.getOrInit(resolvedEmail);
+    state.status = 'past_due';
+    state.billingState = 'past_due';
+    state.updatedAtIso = new Date().toISOString();
+  }
+
+  recordChargeRefunded(refund: StripeChargeRefundEvent): void {
+    if (refund.paymentIntentId) {
+      this.refundedPaymentIntentIdsGlobal.add(refund.paymentIntentId);
+    }
+    const refundedSessionId = (refund.metadata.sessionId || '').trim();
+    if (refundedSessionId) {
+      this.refundedSessionIdsGlobal.add(refundedSessionId);
+    }
+    const resolvedEmail =
+      (refund.receiptEmail || refund.metadata.buyerEmail || '').trim().toLowerCase() ||
+      (refund.customerId ? this.emailByCustomerId.get(refund.customerId) ?? '' : '');
+    if (!resolvedEmail) return;
+    const state = this.getOrInit(resolvedEmail);
+    if (refund.paymentIntentId) {
+      state.refundedPaymentIntentIds.add(refund.paymentIntentId);
+    }
+    if (refundedSessionId) {
+      state.refundedSessionIds.add(refundedSessionId);
+    }
+    const refundedOrderId = (refund.metadata.orderId || '').trim();
+    if (refundedOrderId) {
+      state.refundedOrderIds.add(refundedOrderId);
+      state.dealPasses = state.dealPasses.filter((p) => p.orderId !== refundedOrderId);
+    }
+    if (refundedSessionId) {
+      state.dealPasses = state.dealPasses.filter((p) => p.sessionId !== refundedSessionId);
+    }
+    state.lastRefundedAtIso = new Date().toISOString();
+    if (!state.hasActivePro && !state.hasServiceGuyPro && state.dealPasses.length === 0) {
+      state.billingState = 'refunded';
+    }
+    state.updatedAtIso = new Date().toISOString();
+  }
+
+  isPaymentIntentRefunded(paymentIntentId: string | null | undefined): boolean {
+    if (!paymentIntentId) return false;
+    return this.refundedPaymentIntentIdsGlobal.has(paymentIntentId);
+  }
+
+  isSessionRefunded(sessionId: string | null | undefined): boolean {
+    if (!sessionId) return false;
+    return this.refundedSessionIdsGlobal.has(sessionId);
+  }
+
+  getByEmail(email: string): ServerEntitlementState | null {
+    const key = email.trim().toLowerCase();
+    return key ? this.byEmail.get(key) ?? null : null;
+  }
+
+  clear(): void {
+    this.byEmail.clear();
+    this.emailByCustomerId.clear();
+    this.refundedSessionIdsGlobal.clear();
+    this.refundedPaymentIntentIdsGlobal.clear();
+  }
 }
 
 export async function checkActiveProSubscriptionForEmail(
   stripe: StripeClientLike,
-  email: string
+  email: string,
+  entitlementStore?: ServerEntitlementStore
 ): Promise<ProSubscriptionEntitlement> {
   const normalized = email.trim().toLowerCase();
+  const webhookState = normalized && entitlementStore ? entitlementStore.getByEmail(normalized) : null;
+
   if (!normalized) {
     return {
       hasActivePro: false,
@@ -364,6 +811,12 @@ export async function checkActiveProSubscriptionForEmail(
       tierId: null,
       serviceGuyTierId: null,
       status: null,
+      billingState: 'none',
+      cancelAtPeriodEnd: false,
+      currentPeriodEndIso: null,
+      dealPasses: [],
+      refunded: false,
+      lastRefundedAtIso: null,
       customerId: null,
     };
   }
@@ -371,12 +824,18 @@ export async function checkActiveProSubscriptionForEmail(
   const customer = await findExistingStripeCustomer(stripe, { email: normalized });
   if (!customer) {
     return {
-      hasActivePro: false,
-      hasServiceGuyPro: false,
-      tierId: null,
-      serviceGuyTierId: null,
-      status: null,
-      customerId: null,
+      hasActivePro: webhookState?.hasActivePro ?? false,
+      hasServiceGuyPro: webhookState?.hasServiceGuyPro ?? false,
+      tierId: webhookState?.tierId ?? null,
+      serviceGuyTierId: webhookState?.serviceGuyTierId ?? null,
+      status: webhookState?.status ?? null,
+      billingState: webhookState?.billingState ?? 'none',
+      cancelAtPeriodEnd: webhookState?.cancelAtPeriodEnd ?? false,
+      currentPeriodEndIso: webhookState?.currentPeriodEndIso ?? null,
+      dealPasses: webhookState?.dealPasses ?? [],
+      refunded: Boolean(webhookState?.lastRefundedAtIso),
+      lastRefundedAtIso: webhookState?.lastRefundedAtIso ?? null,
+      customerId: webhookState?.customerId ?? null,
     };
   }
 
@@ -386,94 +845,144 @@ export async function checkActiveProSubscriptionForEmail(
     limit: 20,
   });
 
-  const activeStatuses = new Set(['active', 'trialing']);
-  const proAmount = Math.round(PRICING_TIERS.pro_monthly.priceDollars * 100);
-  const proAnnualAmount = Math.round(PRICING_TIERS.pro_annual.priceDollars * 100);
-  const eliteAmount = Math.round(PRICING_TIERS.broker_elite.priceDollars * 100);
-  const eliteAnnualAmount = Math.round(PRICING_TIERS.broker_elite_annual.priceDollars * 100);
-  const techAmount = Math.round(PRICING_TIERS.service_guy_pro.priceDollars * 100);
-  const techAnnualAmount = Math.round(PRICING_TIERS.service_guy_pro_annual.priceDollars * 100);
+  // Collect verified one-time deal passes from paid Checkout sessions (excluding refunded sessions/PIs)
+  const dealPasses: VerifiedDealPassRecord[] = [...(webhookState?.dealPasses ?? [])];
+  let refundedFromStripe = false;
+  if (stripe.checkout.sessions.list) {
+    try {
+      const sessions = await stripe.checkout.sessions.list({
+        customer: customer.id,
+        limit: 25,
+      });
+      for (const s of sessions.data ?? []) {
+        if (s.payment_status !== 'paid' && s.payment_status !== 'no_payment_required') continue;
+        const rawTier = (s.metadata?.tierId || '').trim();
+        if (!isDealPassTier(rawTier)) continue;
+        const piId =
+          typeof s.payment_intent === 'string'
+            ? s.payment_intent
+            : s.payment_intent?.id || '';
+        let isRefunded =
+          Boolean(entitlementStore?.isSessionRefunded(s.id)) ||
+          Boolean(entitlementStore?.isPaymentIntentRefunded(piId));
 
-  let matchedServiceGuy: {
-    tierId: 'service_guy_pro' | 'service_guy_pro_annual';
+        if (!isRefunded && piId && stripe.charges?.list) {
+          try {
+            const charges = await stripe.charges.list({
+              payment_intent: piId,
+              limit: 5,
+            });
+            isRefunded = (charges.data ?? []).some(
+              (c) =>
+                Boolean(c.refunded) ||
+                (typeof c.amount_refunded === 'number' && c.amount_refunded > 0)
+            );
+          } catch {
+            // Non-fatal: rely on webhook ledger if charges.list fails
+          }
+        }
+
+        if (isRefunded) {
+          refundedFromStripe = true;
+          // Also prune any stale copy from dealPasses
+          const idx = dealPasses.findIndex((p) => p.sessionId === s.id);
+          if (idx >= 0) dealPasses.splice(idx, 1);
+          continue;
+        }
+        if (!dealPasses.some((p) => p.sessionId === s.id)) {
+          dealPasses.push({
+            tierId: rawTier,
+            orderId: s.metadata?.orderId || s.client_reference_id || `WBH-${s.id.slice(-8).toUpperCase()}`,
+            sessionId: s.id,
+            address: (s.metadata?.address || '').trim(),
+            purchasedAtIso:
+              typeof s.created === 'number'
+                ? new Date(s.created * 1000).toISOString()
+                : new Date().toISOString(),
+          });
+        }
+      }
+    } catch {
+      // Non-fatal: continue with subscription verification
+    }
+  }
+
+  const activeStatuses = new Set(['active', 'trialing']);
+  let matchedOperator: {
+    tierId: OperatorProTierId;
     status: string;
+    cancelAtPeriodEnd: boolean;
+    currentPeriodEndIso: string | null;
   } | null = null;
+  let matchedServiceGuy: {
+    tierId: ServiceGuyTierId;
+    status: string;
+    cancelAtPeriodEnd: boolean;
+    currentPeriodEndIso: string | null;
+  } | null = null;
+  let fallbackInactiveStatus: string | null = null;
 
   for (const sub of subs.data) {
-    if (!activeStatuses.has(sub.status)) continue;
-    const metaTier = sub.metadata?.tierId;
-    if (metaTier === 'broker_elite' || metaTier === 'broker_elite_annual') {
-      return {
-        hasActivePro: true,
-        hasServiceGuyPro: true,
-        tierId: metaTier,
-        serviceGuyTierId: null,
-        status: sub.status,
-        customerId: customer.id,
-      };
-    }
-    if (metaTier === 'pro_monthly' || metaTier === 'pro_annual') {
-      return {
-        hasActivePro: true,
-        hasServiceGuyPro: true,
-        tierId: metaTier,
-        serviceGuyTierId: null,
-        status: sub.status,
-        customerId: customer.id,
-      };
-    }
-    if (metaTier === 'service_guy_pro' || metaTier === 'service_guy_pro_annual') {
-      matchedServiceGuy = { tierId: metaTier, status: sub.status };
+    const classified = classifySubscriptionTier(sub);
+    const periodEndIso =
+      typeof sub.current_period_end === 'number' && sub.current_period_end > 0
+        ? new Date(sub.current_period_end * 1000).toISOString()
+        : null;
+
+    if (!activeStatuses.has(sub.status)) {
+      if (
+        !fallbackInactiveStatus &&
+        (sub.status === 'past_due' || sub.status === 'unpaid' || sub.status === 'canceled')
+      ) {
+        fallbackInactiveStatus = sub.status;
+      }
+      continue;
     }
 
-    const amounts = (sub.items?.data ?? [])
-      .map((item) => item.price?.unit_amount)
-      .filter((v): v is number => typeof v === 'number');
-    if (amounts.includes(eliteAmount)) {
-      return {
-        hasActivePro: true,
-        hasServiceGuyPro: true,
-        tierId: 'broker_elite',
-        serviceGuyTierId: null,
+    if (classified && isOperatorOrEliteTier(classified)) {
+      // Broker Elite takes precedence over Operator Pro if both are somehow active
+      const isElite = classified === 'broker_elite' || classified === 'broker_elite_annual';
+      if (
+        !matchedOperator ||
+        (isElite &&
+          matchedOperator.tierId !== 'broker_elite' &&
+          matchedOperator.tierId !== 'broker_elite_annual')
+      ) {
+        matchedOperator = {
+          tierId: classified,
+          status: sub.status,
+          cancelAtPeriodEnd: Boolean(sub.cancel_at_period_end),
+          currentPeriodEndIso: periodEndIso,
+        };
+      }
+    } else if (classified && isServiceGuyTier(classified)) {
+      matchedServiceGuy = {
+        tierId: classified,
         status: sub.status,
-        customerId: customer.id,
+        cancelAtPeriodEnd: Boolean(sub.cancel_at_period_end),
+        currentPeriodEndIso: periodEndIso,
       };
     }
-    if (amounts.includes(eliteAnnualAmount)) {
-      return {
-        hasActivePro: true,
-        hasServiceGuyPro: true,
-        tierId: 'broker_elite_annual',
-        serviceGuyTierId: null,
-        status: sub.status,
-        customerId: customer.id,
-      };
-    }
-    if (amounts.includes(proAmount)) {
-      return {
-        hasActivePro: true,
-        hasServiceGuyPro: true,
-        tierId: 'pro_monthly',
-        serviceGuyTierId: null,
-        status: sub.status,
-        customerId: customer.id,
-      };
-    }
-    if (amounts.includes(proAnnualAmount)) {
-      return {
-        hasActivePro: true,
-        hasServiceGuyPro: true,
-        tierId: 'pro_annual',
-        serviceGuyTierId: null,
-        status: sub.status,
-        customerId: customer.id,
-      };
-    }
-    if (amounts.includes(techAnnualAmount)) {
-      matchedServiceGuy = { tierId: 'service_guy_pro_annual', status: sub.status };
-    } else if (amounts.includes(techAmount)) {
-      matchedServiceGuy = { tierId: 'service_guy_pro', status: sub.status };
-    }
+  }
+
+  const refunded = Boolean(webhookState?.lastRefundedAtIso) || refundedFromStripe;
+  const lastRefundedAtIso = webhookState?.lastRefundedAtIso ?? null;
+
+  if (matchedOperator) {
+    return {
+      hasActivePro: true,
+      hasServiceGuyPro: true,
+      tierId: matchedOperator.tierId,
+      serviceGuyTierId: null,
+      status: matchedOperator.status,
+      billingState: matchedOperator.status === 'trialing' ? 'trialing' : 'active',
+      cancelAtPeriodEnd: matchedOperator.cancelAtPeriodEnd,
+      currentPeriodEndIso: matchedOperator.currentPeriodEndIso,
+      dealPasses,
+      refunded,
+      lastRefundedAtIso,
+      customerId: customer.id,
+    };
   }
 
   if (matchedServiceGuy) {
@@ -483,17 +992,137 @@ export async function checkActiveProSubscriptionForEmail(
       tierId: null,
       serviceGuyTierId: matchedServiceGuy.tierId,
       status: matchedServiceGuy.status,
+      billingState: matchedServiceGuy.status === 'trialing' ? 'trialing' : 'active',
+      cancelAtPeriodEnd: matchedServiceGuy.cancelAtPeriodEnd,
+      currentPeriodEndIso: matchedServiceGuy.currentPeriodEndIso,
+      dealPasses,
+      refunded,
+      lastRefundedAtIso,
       customerId: customer.id,
     };
   }
+
+  const derivedBillingState: BillingState =
+    fallbackInactiveStatus === 'past_due' || fallbackInactiveStatus === 'unpaid'
+      ? 'past_due'
+      : fallbackInactiveStatus === 'canceled'
+        ? 'canceled'
+        : refunded && dealPasses.length === 0
+          ? 'refunded'
+          : dealPasses.length > 0
+            ? 'active'
+            : webhookState?.billingState ?? 'none';
 
   return {
     hasActivePro: false,
     hasServiceGuyPro: false,
     tierId: null,
     serviceGuyTierId: null,
-    status: null,
+    status: fallbackInactiveStatus ?? webhookState?.status ?? null,
+    billingState: derivedBillingState,
+    cancelAtPeriodEnd: false,
+    currentPeriodEndIso: null,
+    dealPasses,
+    refunded,
+    lastRefundedAtIso,
     customerId: customer.id,
+  };
+}
+
+export interface VerifiedCheckoutSessionResult {
+  verified: boolean;
+  paid: boolean;
+  refunded: boolean;
+  sessionId: string;
+  orderId: string;
+  tierId: PaidPricingTierId | null;
+  tierName: string;
+  isSubscription: boolean;
+  buyerEmail: string;
+  address: string;
+  amountTotalCents: number;
+  upgradeCreditCents: number;
+  billingState: BillingState;
+}
+
+/**
+ * Server-side verification of a Stripe Checkout Session ID (`cs_...`).
+ * Clients MUST verify checkout returns through this helper instead of trusting
+ * `?checkout=success&tier=...` query parameters.
+ */
+export async function verifyStripeCheckoutSession(
+  stripe: StripeClientLike,
+  sessionId: string,
+  entitlementStore?: ServerEntitlementStore
+): Promise<VerifiedCheckoutSessionResult> {
+  if (!stripe.checkout.sessions.retrieve) {
+    throw new Error('Stripe client does not support checkout.sessions.retrieve.');
+  }
+  const session = await stripe.checkout.sessions.retrieve(sessionId);
+  const meta = session.metadata ?? {};
+  const rawTierId = (meta.tierId || '').trim();
+  const tierId: PaidPricingTierId | null = isPaidTierId(rawTierId) ? rawTierId : null;
+  const tierName = tierId ? PRICING_TIERS[tierId].name : 'WashBizHub Order';
+  const orderId =
+    meta.orderId ||
+    session.client_reference_id ||
+    `WBH-${session.id.slice(-8).toUpperCase()}`;
+  const buyerEmail = (
+    meta.buyerEmail ||
+    session.customer_details?.email ||
+    session.customer_email ||
+    ''
+  )
+    .trim()
+    .toLowerCase();
+  const address = (meta.address || '').trim();
+  const paymentIntentId =
+    typeof session.payment_intent === 'string'
+      ? session.payment_intent
+      : session.payment_intent?.id || '';
+
+  const paid =
+    session.payment_status === 'paid' ||
+    session.payment_status === 'no_payment_required';
+
+  let refunded =
+    Boolean(entitlementStore?.isSessionRefunded(session.id)) ||
+    Boolean(entitlementStore?.isPaymentIntentRefunded(paymentIntentId));
+
+  if (!refunded && paymentIntentId && stripe.charges?.list) {
+    try {
+      const charges = await stripe.charges.list({
+        payment_intent: paymentIntentId,
+        limit: 5,
+      });
+      refunded = (charges.data ?? []).some(
+        (c) => Boolean(c.refunded) || (typeof c.amount_refunded === 'number' && c.amount_refunded > 0)
+      );
+    } catch {
+      // Non-fatal: rely on webhook ledger if charges.list fails
+    }
+  }
+
+  const upgradeCreditCents = Number.parseInt(meta.upgradeCreditCents || '0', 10) || 0;
+  const isSubscription = Boolean(
+    session.mode === 'subscription' || (tierId && PRICING_TIERS[tierId].isRecurring)
+  );
+  const verified = paid && !refunded && Boolean(tierId);
+
+  return {
+    verified,
+    paid,
+    refunded,
+    sessionId: session.id,
+    orderId,
+    tierId,
+    tierName,
+    isSubscription,
+    buyerEmail,
+    address,
+    amountTotalCents: session.amount_total ?? 0,
+    upgradeCreditCents,
+    billingState: refunded ? 'refunded' : paid ? 'active' : 'none',
   };
 }
 
@@ -507,6 +1136,9 @@ export type ProtectedCheckoutOutcome =
       customerReused: boolean;
       unitAmountCents: number;
       idempotencyKey: string;
+      upgradeCreditCents?: number;
+      upgradeFromTierId?: ServiceGuyTierId | 'acquisition_memo' | null;
+      upgradeCreditNote?: string;
     }
   | {
       action: 'billing_portal';
@@ -543,7 +1175,16 @@ export async function createProtectedCheckoutOrPortal(
     existingStripeCustomerId: params.existingStripeCustomerId,
   });
 
-  // 2. Duplicate-Subscription Guard for recurring plans (Pro / Broker Elite)
+  // 2. Duplicate-Subscription Guard for recurring plans (allows Service Guy -> Operator Pro upgrade)
+  let upgradeCredit: UpgradeCreditEligibility = {
+    eligible: false,
+    creditCents: 0,
+    fromTierId: null,
+    fromSubscriptionId: null,
+    fromSessionId: null,
+    reason: '',
+  };
+
   if (tier.isRecurring) {
     const existingSub = await findActiveOrTrialingSubscription(
       stripe,
@@ -564,6 +1205,8 @@ export async function createProtectedCheckoutOrPortal(
           'You already have an active or trialing WashBizHub subscription on this email. Use the Billing Portal to manage, upgrade, or cancel without being billed twice.',
       };
     }
+
+    upgradeCredit = await findUpgradeCreditEligibility(stripe, customer.id, tier.id);
   }
 
   // 3. Build Checkout Session with dispute protection + idempotency key
@@ -580,11 +1223,13 @@ export async function createProtectedCheckoutOrPortal(
 
   const isTemplate = isTemplateTierId(tier.id);
   const refundPolicyUrl = `${baseUrl}/refund-policy`;
-  const submitMessage = tier.isRecurring
-    ? `Cancel anytime. 30-day money-back guarantee & billing terms: ${refundPolicyUrl}`
-    : isTemplate
-      ? `Instant PDF download. 30-day money-back guarantee & refund terms: ${refundPolicyUrl}`
-      : `One-time report. 30-day money-back guarantee & refund terms: ${refundPolicyUrl}`;
+  const submitMessage = upgradeCredit.eligible
+    ? `${upgradeCredit.reason} Cancel anytime. 30-day money-back guarantee: ${refundPolicyUrl}`
+    : tier.isRecurring
+      ? `Cancel anytime. 30-day money-back guarantee & billing terms: ${refundPolicyUrl}`
+      : isTemplate
+        ? `Instant PDF download. 30-day money-back guarantee & refund terms: ${refundPolicyUrl}`
+        : `One-time report. 30-day money-back guarantee & refund terms: ${refundPolicyUrl}`;
 
   const metadata: Record<string, string> = {
     orderId,
@@ -593,6 +1238,14 @@ export async function createProtectedCheckoutOrPortal(
     buyerName: safeName.slice(0, 120),
     address: safeAddress,
     statementDescriptor,
+    ...(upgradeCredit.eligible
+      ? {
+          upgradeCreditCents: String(upgradeCredit.creditCents),
+          upgradeFromTierId: upgradeCredit.fromTierId ?? '',
+          upgradeFromSubscriptionId: upgradeCredit.fromSubscriptionId ?? '',
+          upgradeFromSessionId: upgradeCredit.fromSessionId ?? '',
+        }
+      : {}),
   };
 
   const successUrl = isTemplate
@@ -606,6 +1259,30 @@ export async function createProtectedCheckoutOrPortal(
   const cancelUrl = isTemplate
     ? `${baseUrl}/templates?checkout=cancelled&tier=${encodeURIComponent(tier.id)}`
     : `${baseUrl}/?checkout=cancelled&tier=${encodeURIComponent(tier.id)}#pricing`;
+
+  let upgradeCouponId: string | null = null;
+  if (upgradeCredit.eligible && upgradeCredit.creditCents > 0 && stripe.coupons?.create) {
+    try {
+      const coupon = await stripe.coupons.create({
+        name:
+          upgradeCredit.fromTierId === 'acquisition_memo'
+            ? 'WashBizHub 100% Acquisition Memo Credit'
+            : 'WashBizHub 100% Service Guy AI Pro Upgrade Credit',
+        amount_off: upgradeCredit.creditCents,
+        currency: 'usd',
+        duration: 'once',
+        metadata: {
+          orderId,
+          upgradeFromTierId: upgradeCredit.fromTierId ?? '',
+          upgradeFromSubscriptionId: upgradeCredit.fromSubscriptionId ?? '',
+          platform: 'washbizhub',
+        },
+      });
+      upgradeCouponId = coupon.id;
+    } catch {
+      upgradeCouponId = null;
+    }
+  }
 
   const sessionPayload: Record<string, unknown> = {
     customer: customer.id,
@@ -634,7 +1311,9 @@ export async function createProtectedCheckoutOrPortal(
         message: submitMessage,
       },
     },
-    allow_promotion_codes: true,
+    ...(upgradeCouponId
+      ? { discounts: [{ coupon: upgradeCouponId }] }
+      : { allow_promotion_codes: true }),
     metadata,
     success_url: successUrl,
     cancel_url: cancelUrl,
@@ -668,6 +1347,13 @@ export async function createProtectedCheckoutOrPortal(
     customerReused: reused,
     unitAmountCents,
     idempotencyKey,
+    ...(upgradeCredit.eligible
+      ? {
+          upgradeCreditCents: upgradeCredit.creditCents,
+          upgradeFromTierId: upgradeCredit.fromTierId,
+          upgradeCreditNote: upgradeCredit.reason,
+        }
+      : {}),
   };
 }
 
@@ -771,6 +1457,20 @@ export interface StripeChargeRefundEvent {
   metadata: Record<string, string>;
 }
 
+export interface SubscriptionLifecycleEvent {
+  eventType:
+    | 'customer.subscription.created'
+    | 'customer.subscription.updated'
+    | 'customer.subscription.deleted';
+  subscriptionId: string;
+  customerId: string;
+  customerEmail: string;
+  tierId: OperatorProTierId | ServiceGuyTierId | null;
+  status: string;
+  cancelAtPeriodEnd: boolean;
+  currentPeriodEndIso: string | null;
+}
+
 export interface ExpiredStripeCheckoutSessionEvent {
   sessionId: string;
   customerEmail: string;
@@ -815,6 +1515,11 @@ function inferTierFromInvoice(invoice: Stripe.Invoice): PaidPricingTierId {
     (invoice.metadata?.tierId || rawLines[0]?.metadata?.tierId || '').trim();
   if (isPaidTierId(metaTier)) return metaTier;
 
+  const hasSubscription = Boolean(
+    (invoice as unknown as { subscription?: string | { id?: string } | null }).subscription ||
+      String(invoice.billing_reason ?? '').startsWith('subscription')
+  );
+
   const amountCents =
     rawLines[0]?.price?.unit_amount ??
     rawLines[0]?.amount ??
@@ -842,13 +1547,63 @@ function inferTierFromInvoice(invoice: Stripe.Invoice): PaidPricingTierId {
   if (amountCents === Math.round(PRICING_TIERS.acquisition_memo.priceDollars * 100)) {
     return 'acquisition_memo';
   }
-  if (amountCents === Math.round(PRICING_TIERS.full_cleanbi.priceDollars * 100)) {
-    return 'full_cleanbi';
+  if (amountCents === Math.round(PRICING_TIERS.service_guy_pro.priceDollars * 100)) {
+    return hasSubscription ? 'service_guy_pro' : 'full_cleanbi';
   }
   return 'pro_monthly';
 }
 
 export const STRIPE_WEBHOOK_REPLAY_TOLERANCE_SEC = 300;
+
+/**
+ * Thrown strictly for Stripe webhook signature, timestamp replay, or raw-body
+ * verification failures so the HTTP handler returns 400 ONLY for invalid signatures
+ * and 500 for downstream fulfillment failures (allowing Stripe to retry).
+ */
+export class StripeWebhookSignatureError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'StripeWebhookSignatureError';
+  }
+}
+
+export interface PaymentIntentFailedEvent {
+  paymentIntentId: string;
+  customerId: string;
+  customerEmail: string;
+  amountCents: number;
+  currency: string;
+  failureCode: string;
+  failureMessage: string;
+  metadata: Record<string, string>;
+}
+
+export interface ChargeDisputeCreatedEvent {
+  disputeId: string;
+  chargeId: string;
+  paymentIntentId: string;
+  amountCents: number;
+  currency: string;
+  reason: string;
+  status: string;
+  evidenceDueByIso: string | null;
+  metadata: Record<string, string>;
+}
+
+export interface StripeWebhookStageLog {
+  eventId: string;
+  eventType: string;
+  stage:
+    | 'verified'
+    | 'claimed_processing'
+    | 'fulfilled'
+    | 'failed_retryable'
+    | 'duplicate_skipped'
+    | 'skipped'
+    | 'ignored_unhandled';
+  dedupKey?: string;
+  detail?: string;
+}
 
 export async function verifyAndProcessStripeWebhook(
   stripe: StripeClientLike,
@@ -859,33 +1614,50 @@ export async function verifyAndProcessStripeWebhook(
     appBaseUrl: string;
     fulfilledSessionIds: Set<string>;
     claimEventKey?: (dedupKey: string, eventType: string) => Promise<{ claimed: boolean }>;
+    completeEventKey?: (dedupKey: string, eventType: string) => Promise<void>;
+    failEventKey?: (dedupKey: string, eventType: string, errorMessage?: string) => Promise<void>;
+    onStageLog?: (entry: StripeWebhookStageLog) => void;
     toleranceSeconds?: number;
     nowSec?: number;
     onFulfill: (order: FulfilledStripeOrder) => Promise<void>;
     onCreditPackFulfill?: (packOrder: FulfilledCreditPackOrder) => Promise<void>;
     onInvoicePaid?: (invoice: PaidStripeInvoiceEvent) => Promise<void>;
     onPaymentFailed?: (failed: FailedStripeInvoiceEvent) => Promise<void>;
+    onPaymentIntentFailed?: (failed: PaymentIntentFailedEvent) => Promise<void>;
     onChargeRefunded?: (refund: StripeChargeRefundEvent) => Promise<void>;
+    onChargeDisputeCreated?: (dispute: ChargeDisputeCreatedEvent) => Promise<void>;
     onSessionExpired?: (expired: ExpiredStripeCheckoutSessionEvent) => Promise<void>;
+    onSubscriptionLifecycle?: (lifecycle: SubscriptionLifecycleEvent) => Promise<void>;
   }
 ): Promise<{
   received: boolean;
+  eventId?: string;
   eventType: string;
   duplicate?: boolean;
   skippedReason?: string;
+  subscriptionId?: string;
   fulfilledOrderId?: string;
   creditPackFulfilled?: boolean;
   expiredSessionId?: string;
   invoiceId?: string;
   refundChargeId?: string;
+  paymentIntentId?: string;
+  disputeId?: string;
 }> {
   const tolerance = params.toleranceSeconds ?? STRIPE_WEBHOOK_REPLAY_TOLERANCE_SEC;
-  const event = stripe.webhooks.constructEvent(
-    params.rawBody,
-    params.signature,
-    params.webhookSecret,
-    tolerance
-  );
+  let event: Stripe.Event;
+  try {
+    event = stripe.webhooks.constructEvent(
+      params.rawBody,
+      params.signature,
+      params.webhookSecret,
+      tolerance
+    );
+  } catch (err) {
+    const message =
+      err instanceof Error ? err.message : 'Stripe webhook signature verification failed.';
+    throw new StripeWebhookSignatureError(message);
+  }
 
   // Explicit replay protection check on Stripe-Signature timestamp header when present (`t=...`)
   const tsMatch = params.signature.match(/(?:^|,)\s*t=(\d+)/);
@@ -893,25 +1665,77 @@ export async function verifyAndProcessStripeWebhook(
     const sigTimestampSec = Number.parseInt(tsMatch[1], 10);
     const nowSec = params.nowSec ?? Math.floor(Date.now() / 1000);
     if (!Number.isFinite(sigTimestampSec) || Math.abs(nowSec - sigTimestampSec) > tolerance) {
-      throw new Error('Stripe webhook timestamp outside replay tolerance window.');
+      throw new StripeWebhookSignatureError(
+        'Stripe webhook timestamp outside replay tolerance window.'
+      );
     }
   }
 
+  const eventId = event.id || `evt_unknown_${Date.now()}`;
   const baseUrl = params.appBaseUrl.replace(/\/+$/, '');
 
-  async function claimIdempotencyKey(dedupKey: string): Promise<boolean> {
+  const emitStage = (
+    stage: StripeWebhookStageLog['stage'],
+    dedupKey?: string,
+    detail?: string
+  ): void => {
+    params.onStageLog?.({
+      eventId,
+      eventType: event.type,
+      stage,
+      dedupKey,
+      detail,
+    });
+  };
+
+  emitStage('verified');
+
+  /**
+   * Executes fulfillment under a 3-state claim (`processing` -> `fulfilled` | `failed`).
+   * - Never marks `fulfilledSessionIds` until `work()` succeeds.
+   * - On failure, marks claim `failed` so Stripe retries succeed instead of locking out.
+   */
+  async function executeWithClaim<T>(
+    dedupKey: string,
+    work: () => Promise<T>
+  ): Promise<{ duplicate: true } | { duplicate: false; value: T }> {
     if (params.fulfilledSessionIds.has(dedupKey)) {
-      return false;
+      emitStage('duplicate_skipped', dedupKey, 'in_memory_fulfilled_cache');
+      return { duplicate: true };
     }
     if (params.claimEventKey) {
       const claim = await params.claimEventKey(dedupKey, event.type);
       if (!claim.claimed) {
-        params.fulfilledSessionIds.add(dedupKey);
-        return false;
+        emitStage('duplicate_skipped', dedupKey, 'persistent_claim_already_held');
+        return { duplicate: true };
       }
     }
-    params.fulfilledSessionIds.add(dedupKey);
-    return true;
+
+    emitStage('claimed_processing', dedupKey);
+    try {
+      const value = await work();
+      params.fulfilledSessionIds.add(dedupKey);
+      if (params.completeEventKey) {
+        await params.completeEventKey(dedupKey, event.type);
+      }
+      emitStage('fulfilled', dedupKey);
+      return { duplicate: false, value };
+    } catch (err) {
+      const safeDetail = (
+        err instanceof Error ? err.message : 'Fulfillment handler threw an error'
+      )
+        .replace(/(sk_|rk_|pk_|whsec_|re_)[A-Za-z0-9_]+/g, '[REDACTED]')
+        .slice(0, 240);
+      emitStage('failed_retryable', dedupKey, safeDetail);
+      if (params.failEventKey) {
+        try {
+          await params.failEventKey(dedupKey, event.type, safeDetail);
+        } catch {
+          // Never mask original fulfillment error
+        }
+      }
+      throw err;
+    }
   }
 
   if (
@@ -920,7 +1744,8 @@ export async function verifyAndProcessStripeWebhook(
   ) {
     const session = event.data.object as Stripe.Checkout.Session;
     if (params.fulfilledSessionIds.has(session.id)) {
-      return { received: true, eventType: event.type, duplicate: true };
+      emitStage('duplicate_skipped', session.id, 'in_memory_fulfilled_cache');
+      return { received: true, eventId, eventType: event.type, duplicate: true };
     }
 
     const meta = session.metadata ?? {};
@@ -936,8 +1761,10 @@ export async function verifyAndProcessStripeWebhook(
 
     if (isExplicitCreditPack || paymentLinkPack) {
       if (session.payment_status && session.payment_status !== 'paid') {
+        emitStage('skipped', session.id, 'awaiting_async_payment_settlement');
         return {
           received: true,
+          eventId,
           eventType: event.type,
           skippedReason: 'awaiting_async_payment_settlement',
         };
@@ -954,8 +1781,10 @@ export async function verifyAndProcessStripeWebhook(
         .toLowerCase();
 
       if (!resolvedUid && !buyerEmail) {
+        emitStage('skipped', session.id, 'missing_credit_pack_buyer_identity');
         return {
           received: true,
+          eventId,
           eventType: event.type,
           skippedReason: 'missing_credit_pack_buyer_identity',
         };
@@ -983,26 +1812,28 @@ export async function verifyAndProcessStripeWebhook(
           ? session.customer
           : session.customer?.id || '';
 
-      const claimed = await claimIdempotencyKey(session.id);
-      if (!claimed) {
-        return { received: true, eventType: event.type, duplicate: true };
-      }
+      const run = await executeWithClaim(session.id, async () => {
+        if (params.onCreditPackFulfill) {
+          await params.onCreditPackFulfill({
+            sessionId: session.id,
+            uid: resolvedUid,
+            packId,
+            creditsToAdd: serverCredits,
+            buyerEmail,
+            buyerName,
+            customerId,
+            amountTotalCents: session.amount_total ?? serverAmount,
+          });
+        }
+      });
 
-      if (params.onCreditPackFulfill) {
-        await params.onCreditPackFulfill({
-          sessionId: session.id,
-          uid: resolvedUid,
-          packId,
-          creditsToAdd: serverCredits,
-          buyerEmail,
-          buyerName,
-          customerId,
-          amountTotalCents: session.amount_total ?? serverAmount,
-        });
+      if (run.duplicate) {
+        return { received: true, eventId, eventType: event.type, duplicate: true };
       }
 
       return {
         received: true,
+        eventId,
         eventType: event.type,
         fulfilledOrderId: `CRED-${session.id.slice(-8).toUpperCase()}`,
         creditPackFulfilled: true,
@@ -1010,8 +1841,10 @@ export async function verifyAndProcessStripeWebhook(
     }
 
     if (session.payment_status === 'unpaid') {
+      emitStage('skipped', session.id, 'awaiting_async_payment_settlement');
       return {
         received: true,
+        eventId,
         eventType: event.type,
         skippedReason: 'awaiting_async_payment_settlement',
       };
@@ -1050,46 +1883,121 @@ export async function verifyAndProcessStripeWebhook(
           ? `${baseUrl}/?address=${encodeURIComponent(address)}`
           : `${baseUrl}/calculators`;
 
-    const claimed = await claimIdempotencyKey(session.id);
-    if (!claimed) {
-      return { received: true, eventType: event.type, duplicate: true };
-    }
+    const run = await executeWithClaim(session.id, async () => {
+      // If upgrading from Service Guy AI Pro -> Operator Pro / Broker Elite, cancel the
+      // superseded standalone subscription automatically so the customer is never double-billed.
+      const supersededSubId = (meta.upgradeFromSubscriptionId || '').trim();
+      if (supersededSubId && stripe.subscriptions.cancel) {
+        try {
+          await stripe.subscriptions.cancel(supersededSubId);
+        } catch {
+          // Non-fatal: already canceled or cleaned up by Stripe
+        }
+      }
 
-    await params.onFulfill({
-      sessionId: session.id,
-      orderId,
-      tierId,
-      isSubscription: Boolean(tier.isRecurring || session.mode === 'subscription'),
-      buyerEmail,
-      buyerName,
-      address,
-      customerId,
-      amountTotalCents: session.amount_total ?? unitAmountCents,
-      billingPortalUrl,
-      toolAccessUrl,
+      await params.onFulfill({
+        sessionId: session.id,
+        orderId,
+        tierId,
+        isSubscription: Boolean(tier.isRecurring || session.mode === 'subscription'),
+        buyerEmail,
+        buyerName,
+        address,
+        customerId,
+        amountTotalCents: session.amount_total ?? unitAmountCents,
+        billingPortalUrl,
+        toolAccessUrl,
+      });
     });
+
+    if (run.duplicate) {
+      return { received: true, eventId, eventType: event.type, duplicate: true };
+    }
 
     return {
       received: true,
+      eventId,
       eventType: event.type,
       fulfilledOrderId: orderId,
     };
   }
 
-  if (event.type === 'invoice.payment_succeeded') {
+  if (
+    event.type === 'customer.subscription.created' ||
+    event.type === 'customer.subscription.updated' ||
+    event.type === 'customer.subscription.deleted'
+  ) {
+    const sub = event.data.object as unknown as StripeSubscriptionLike;
+    const subscriptionId = sub.id || eventId;
+    const dedupKey = `sub_lifecycle:${event.id || `${event.type}:${subscriptionId}`}`;
+
+    const run = await executeWithClaim(dedupKey, async () => {
+      const customerId =
+        typeof sub.customer === 'string' ? sub.customer : sub.customer?.id || '';
+      let customerEmail = (sub.metadata?.buyerEmail || '').trim().toLowerCase();
+      if (!customerEmail && customerId) {
+        try {
+          const retrieved = await stripe.customers.retrieve(customerId);
+          if (!retrieved.deleted && retrieved.email) {
+            customerEmail = retrieved.email.trim().toLowerCase();
+          }
+        } catch {
+          // Non-fatal: continue with metadata/customerId only
+        }
+      }
+
+      const tierId = classifySubscriptionTier(sub);
+      const currentPeriodEndIso =
+        typeof sub.current_period_end === 'number' && sub.current_period_end > 0
+          ? new Date(sub.current_period_end * 1000).toISOString()
+          : null;
+
+      if (params.onSubscriptionLifecycle) {
+        await params.onSubscriptionLifecycle({
+          eventType: event.type,
+          subscriptionId,
+          customerId,
+          customerEmail,
+          tierId,
+          status:
+            sub.status ||
+            (event.type === 'customer.subscription.deleted' ? 'canceled' : 'active'),
+          cancelAtPeriodEnd: Boolean(sub.cancel_at_period_end),
+          currentPeriodEndIso,
+        });
+      }
+    });
+
+    if (run.duplicate) {
+      return { received: true, eventId, eventType: event.type, duplicate: true, subscriptionId };
+    }
+
+    return {
+      received: true,
+      eventId,
+      eventType: event.type,
+      subscriptionId,
+    };
+  }
+
+  if (event.type === 'invoice.payment_succeeded' || event.type === 'invoice.paid') {
     const invoice = event.data.object as Stripe.Invoice;
-    const invoiceId = invoice.id || event.id;
+    const invoiceId = invoice.id || eventId;
+    // Shared dedupKey across invoice.payment_succeeded and invoice.paid so double-delivery never sends 2 receipts
     const dedupKey = `invoice_paid:${invoiceId}`;
     if (params.fulfilledSessionIds.has(dedupKey)) {
-      return { received: true, eventType: event.type, duplicate: true, invoiceId };
+      emitStage('duplicate_skipped', dedupKey, 'in_memory_fulfilled_cache');
+      return { received: true, eventId, eventType: event.type, duplicate: true, invoiceId };
     }
 
     // Avoid sending a second duplicate receipt on initial checkout signup (checkout.session.completed already sends it)
     const billingReason = String(invoice.billing_reason ?? '');
     if (billingReason === 'subscription_create') {
       params.fulfilledSessionIds.add(dedupKey);
+      emitStage('skipped', dedupKey, 'initial_checkout_receipt_handled_by_checkout_session_completed');
       return {
         received: true,
+        eventId,
         eventType: event.type,
         invoiceId,
         skippedReason: 'initial_checkout_receipt_handled_by_checkout_session_completed',
@@ -1109,29 +2017,31 @@ export async function verifyAndProcessStripeWebhook(
       typeof subscriptionRaw === 'string' ? subscriptionRaw : subscriptionRaw?.id || '';
     const billingPortalUrl = await resolveBillingPortalLink(stripe, customerId, baseUrl);
 
-    const claimed = await claimIdempotencyKey(dedupKey);
-    if (!claimed) {
-      return { received: true, eventType: event.type, duplicate: true, invoiceId };
-    }
+    const run = await executeWithClaim(dedupKey, async () => {
+      if (params.onInvoicePaid) {
+        await params.onInvoicePaid({
+          invoiceId,
+          subscriptionId,
+          customerId,
+          customerEmail,
+          customerName,
+          tierId,
+          tierName: tier.name,
+          amountPaidCents: invoice.amount_paid ?? unitAmountCents,
+          billingReason,
+          billingPortalUrl,
+          toolAccessUrl: `${baseUrl}/calculators`,
+        });
+      }
+    });
 
-    if (params.onInvoicePaid) {
-      await params.onInvoicePaid({
-        invoiceId,
-        subscriptionId,
-        customerId,
-        customerEmail,
-        customerName,
-        tierId,
-        tierName: tier.name,
-        amountPaidCents: invoice.amount_paid ?? unitAmountCents,
-        billingReason,
-        billingPortalUrl,
-        toolAccessUrl: `${baseUrl}/calculators`,
-      });
+    if (run.duplicate) {
+      return { received: true, eventId, eventType: event.type, duplicate: true, invoiceId };
     }
 
     return {
       received: true,
+      eventId,
       eventType: event.type,
       invoiceId,
     };
@@ -1139,11 +2049,8 @@ export async function verifyAndProcessStripeWebhook(
 
   if (event.type === 'invoice.payment_failed') {
     const invoice = event.data.object as Stripe.Invoice;
-    const invoiceId = invoice.id || event.id;
+    const invoiceId = invoice.id || eventId;
     const dedupKey = `invoice_failed:${invoiceId}`;
-    if (params.fulfilledSessionIds.has(dedupKey)) {
-      return { received: true, eventType: event.type, duplicate: true, invoiceId };
-    }
 
     const customerId =
       typeof invoice.customer === 'string'
@@ -1165,45 +2072,91 @@ export async function verifyAndProcessStripeWebhook(
       lastPaymentError ||
       'Your card issuer declined the automatic renewal charge.';
 
-    const claimed = await claimIdempotencyKey(dedupKey);
-    if (!claimed) {
-      return { received: true, eventType: event.type, duplicate: true, invoiceId };
-    }
+    const run = await executeWithClaim(dedupKey, async () => {
+      if (params.onPaymentFailed) {
+        await params.onPaymentFailed({
+          invoiceId,
+          subscriptionId,
+          customerId,
+          customerEmail,
+          customerName,
+          tierId,
+          tierName: tier.name,
+          amountDueCents: invoice.amount_due ?? unitAmountCents,
+          failureReason,
+          billingPortalUrl,
+        });
+      }
+    });
 
-    if (params.onPaymentFailed) {
-      await params.onPaymentFailed({
-        invoiceId,
-        subscriptionId,
-        customerId,
-        customerEmail,
-        customerName,
-        tierId,
-        tierName: tier.name,
-        amountDueCents: invoice.amount_due ?? unitAmountCents,
-        failureReason,
-        billingPortalUrl,
-      });
+    if (run.duplicate) {
+      return { received: true, eventId, eventType: event.type, duplicate: true, invoiceId };
     }
 
     return {
       received: true,
+      eventId,
       eventType: event.type,
       invoiceId,
     };
   }
 
-  if (event.type === 'charge.refunded') {
-    const charge = event.data.object as Stripe.Charge;
-    const chargeId = charge.id || event.id;
-    const dedupKey = `charge_refunded:${chargeId}`;
-    if (params.fulfilledSessionIds.has(dedupKey)) {
+  if (event.type === 'payment_intent.payment_failed') {
+    const intent = event.data.object as Stripe.PaymentIntent;
+    const paymentIntentId = intent.id || eventId;
+    const dedupKey = `pi_failed:${paymentIntentId}`;
+
+    const customerId =
+      typeof intent.customer === 'string' ? intent.customer : intent.customer?.id || '';
+    const customerEmail = (
+      intent.receipt_email ||
+      intent.metadata?.buyerEmail ||
+      ''
+    )
+      .trim()
+      .toLowerCase();
+    const failureCode = String(intent.last_payment_error?.code || 'payment_failed');
+    const failureMessage = String(
+      intent.last_payment_error?.message || 'Payment intent failed at card issuer.'
+    );
+
+    const run = await executeWithClaim(dedupKey, async () => {
+      if (params.onPaymentIntentFailed) {
+        await params.onPaymentIntentFailed({
+          paymentIntentId,
+          customerId,
+          customerEmail,
+          amountCents: intent.amount ?? 0,
+          currency: intent.currency || 'usd',
+          failureCode,
+          failureMessage,
+          metadata: (intent.metadata as Record<string, string>) ?? {},
+        });
+      }
+    });
+
+    if (run.duplicate) {
       return {
         received: true,
+        eventId,
         eventType: event.type,
         duplicate: true,
-        refundChargeId: chargeId,
+        paymentIntentId,
       };
     }
+
+    return {
+      received: true,
+      eventId,
+      eventType: event.type,
+      paymentIntentId,
+    };
+  }
+
+  if (event.type === 'charge.refunded') {
+    const charge = event.data.object as Stripe.Charge;
+    const chargeId = charge.id || eventId;
+    const dedupKey = `charge_refunded:${chargeId}`;
 
     const paymentIntentId =
       typeof charge.payment_intent === 'string'
@@ -1224,53 +2177,96 @@ export async function verifyAndProcessStripeWebhook(
     const refundReason =
       rawRefunds?.[0]?.reason || 'requested_by_customer';
 
-    const claimed = await claimIdempotencyKey(dedupKey);
-    if (!claimed) {
+    const run = await executeWithClaim(dedupKey, async () => {
+      if (params.onChargeRefunded) {
+        await params.onChargeRefunded({
+          chargeId,
+          paymentIntentId,
+          customerId,
+          receiptEmail,
+          amountRefundedCents: charge.amount_refunded ?? charge.amount ?? 0,
+          currency: charge.currency || 'usd',
+          reason: String(refundReason),
+          metadata: (charge.metadata as Record<string, string>) ?? {},
+        });
+      }
+    });
+
+    if (run.duplicate) {
       return {
         received: true,
+        eventId,
         eventType: event.type,
         duplicate: true,
         refundChargeId: chargeId,
       };
     }
 
-    if (params.onChargeRefunded) {
-      await params.onChargeRefunded({
-        chargeId,
-        paymentIntentId,
-        customerId,
-        receiptEmail,
-        amountRefundedCents: charge.amount_refunded ?? charge.amount ?? 0,
-        currency: charge.currency || 'usd',
-        reason: String(refundReason),
-        metadata: (charge.metadata as Record<string, string>) ?? {},
-      });
-    }
-
     return {
       received: true,
+      eventId,
       eventType: event.type,
       refundChargeId: chargeId,
     };
   }
 
-  if (event.type === 'checkout.session.expired') {
-    const session = event.data.object as Stripe.Checkout.Session;
-    const sessionId = session.id || event.id;
-    const dedupKey = `session_expired:${sessionId}`;
-    if (params.fulfilledSessionIds.has(sessionId) || params.fulfilledSessionIds.has(dedupKey)) {
+  if (event.type === 'charge.dispute.created') {
+    const dispute = event.data.object as Stripe.Dispute;
+    const disputeId = dispute.id || eventId;
+    const dedupKey = `dispute_created:${disputeId}`;
+    const chargeId =
+      typeof dispute.charge === 'string' ? dispute.charge : dispute.charge?.id || '';
+    const paymentIntentId =
+      typeof dispute.payment_intent === 'string'
+        ? dispute.payment_intent
+        : dispute.payment_intent?.id || '';
+    const dueBy = dispute.evidence_details?.due_by;
+    const evidenceDueByIso =
+      typeof dueBy === 'number' && dueBy > 0 ? new Date(dueBy * 1000).toISOString() : null;
+
+    const run = await executeWithClaim(dedupKey, async () => {
+      if (params.onChargeDisputeCreated) {
+        await params.onChargeDisputeCreated({
+          disputeId,
+          chargeId,
+          paymentIntentId,
+          amountCents: dispute.amount ?? 0,
+          currency: dispute.currency || 'usd',
+          reason: String(dispute.reason || 'general'),
+          status: String(dispute.status || 'needs_response'),
+          evidenceDueByIso,
+          metadata: (dispute.metadata as Record<string, string>) ?? {},
+        });
+      }
+    });
+
+    if (run.duplicate) {
       return {
         received: true,
+        eventId,
         eventType: event.type,
         duplicate: true,
-        expiredSessionId: sessionId,
+        disputeId,
       };
     }
 
-    const claimed = await claimIdempotencyKey(dedupKey);
-    if (!claimed) {
+    return {
+      received: true,
+      eventId,
+      eventType: event.type,
+      disputeId,
+    };
+  }
+
+  if (event.type === 'checkout.session.expired') {
+    const session = event.data.object as Stripe.Checkout.Session;
+    const sessionId = session.id || eventId;
+    const dedupKey = `session_expired:${sessionId}`;
+    if (params.fulfilledSessionIds.has(sessionId) || params.fulfilledSessionIds.has(dedupKey)) {
+      emitStage('duplicate_skipped', dedupKey, 'in_memory_fulfilled_cache');
       return {
         received: true,
+        eventId,
         eventType: event.type,
         duplicate: true,
         expiredSessionId: sessionId,
@@ -1311,25 +2307,44 @@ export async function verifyAndProcessStripeWebhook(
         ? PRICING_TIERS[rawTierId].name
         : 'WashBizHub Order';
 
-    if (params.onSessionExpired) {
-      await params.onSessionExpired({
-        sessionId,
-        customerEmail,
-        customerName,
-        itemId,
-        itemName,
-        productType,
-        address: (meta.address || '').trim(),
-        amountTotalCents: session.amount_total ?? 0,
-      });
+    const run = await executeWithClaim(dedupKey, async () => {
+      if (params.onSessionExpired) {
+        await params.onSessionExpired({
+          sessionId,
+          customerEmail,
+          customerName,
+          itemId,
+          itemName,
+          productType,
+          address: (meta.address || '').trim(),
+          amountTotalCents: session.amount_total ?? 0,
+        });
+      }
+    });
+
+    if (run.duplicate) {
+      return {
+        received: true,
+        eventId,
+        eventType: event.type,
+        duplicate: true,
+        expiredSessionId: sessionId,
+      };
     }
 
     return {
       received: true,
+      eventId,
       eventType: event.type,
       expiredSessionId: sessionId,
     };
   }
 
-  return { received: true, eventType: event.type };
+  emitStage('ignored_unhandled', undefined, 'unhandled_event_type');
+  return {
+    received: true,
+    eventId,
+    eventType: event.type,
+    skippedReason: 'unhandled_event_type',
+  };
 }

@@ -25,6 +25,7 @@ import {
   createBlankBovInputForAddress,
   DEFAULT_BOV_VALUATION_INPUT,
   evaluateBovValuation,
+  formatMissingCoreInputsPrompt,
   isKnownExampleAddress,
   normalizeBovAddressKey,
   type BovHudUpsideLever,
@@ -41,6 +42,7 @@ import type { ConfidenceScoreBreakdown } from '../../shared/schemas/underwriting
 import type { BuyerSellerPricingResult } from '../engines/active-deal-pricing';
 import type { DealSimulatorProInput } from '../engines/deal-simulator-pro';
 import { trackAnalyticsEvent } from '../lib/firebase';
+import { trackValuationRunOnServer } from '../lib/valuationAccessClient';
 
 export type HeroWorkbenchTab = 'bov' | 'value_add' | 'red_flags';
 
@@ -209,11 +211,8 @@ export default function HeroUnderwritingWorkbench({
   const [leaseTermConfirmed, setLeaseTermConfirmed] = useState<boolean>(
     () => !heroAddress.trim() || isKnownExampleAddress(heroAddress)
   );
-  const [selectedValueAdds, setSelectedValueAdds] = useState<BovHudUpsideLever['id'][]>([
-    'vend_optimization',
-    'wdf_scale',
-    'lease_extension',
-  ]);
+  // Upside levers start UNCHECKED by default so assumed lifts never inflate a real store
+  const [selectedValueAdds, setSelectedValueAdds] = useState<BovHudUpsideLever['id'][]>([]);
   const [enrichment, setEnrichment] = useState<BovEnrichmentResponse | null>(null);
   const [enrichLoading, setEnrichLoading] = useState(false);
   const [equationOpen, setEquationOpen] = useState(false);
@@ -224,7 +223,10 @@ export default function HeroUnderwritingWorkbench({
 
   const effectiveAddress = isExampleMode
     ? DEFAULT_BOV_VALUATION_INPUT.locationQuery
-    : heroAddress.trim() || gradeResult?.normalizedAddress || '';
+    : heroAddress.trim() ||
+      (gradeResult?.normalizedAddress && !isKnownExampleAddress(gradeResult.normalizedAddress)
+        ? gradeResult.normalizedAddress
+        : '');
 
   const financialsEnteredForStore =
     isExampleMode || (annualGross > 0 && sellerSde > 0 && monthlyRent > 0);
@@ -293,9 +295,46 @@ export default function HeroUnderwritingWorkbench({
     setMonthlyRent(Math.round(DEFAULT_BOV_VALUATION_INPUT.annualRent / 12));
     setLeaseBand(DEFAULT_BOV_VALUATION_INPUT.leaseTermBand);
     setLeaseTermConfirmed(true);
+    setSelectedValueAdds([]);
     setEnrichment(null);
     lastEnrichedRef.current = '';
   }, [onAddressChange]);
+
+  // ZERO-LEAK RULE: Editing ANY financial number while in Dallas example mode immediately
+  // exits example mode, clears Dallas address/grade/rivals & other example numbers, and keeps
+  // ONLY the value the user just entered.
+  const exitExampleForUserEdit = useCallback(
+    (edited: 'gross' | 'sde' | 'rent' | 'lease', value: number | BovLeaseTermBand) => {
+      if (isExampleMode) {
+        setIsExampleMode(false);
+        setSelectedValueAdds([]);
+        setEnrichment(null);
+        lastEnrichedRef.current = '';
+        if (!heroAddress.trim() || isKnownExampleAddress(heroAddress)) {
+          onAddressChange('');
+          prevAddressKeyRef.current = '';
+        }
+        setAnnualGross(edited === 'gross' ? Number(value) : 0);
+        setSellerSde(edited === 'sde' ? Number(value) : 0);
+        setMonthlyRent(edited === 'rent' ? Number(value) : 0);
+        if (edited === 'lease') {
+          setLeaseBand(value as BovLeaseTermBand);
+          setLeaseTermConfirmed(true);
+        } else {
+          setLeaseTermConfirmed(false);
+        }
+        return;
+      }
+      if (edited === 'gross') setAnnualGross(Number(value));
+      else if (edited === 'sde') setSellerSde(Number(value));
+      else if (edited === 'rent') setMonthlyRent(Number(value));
+      else {
+        setLeaseBand(value as BovLeaseTermBand);
+        setLeaseTermConfirmed(true);
+      }
+    },
+    [isExampleMode, heroAddress, onAddressChange]
+  );
 
   const runSilentEnrich = useCallback(async (rawAddress: string) => {
     const trimmed = rawAddress.trim();
@@ -385,17 +424,68 @@ export default function HeroUnderwritingWorkbench({
     };
   }, [isExampleMode, effectiveAddress, annualGross, sellerSde, monthlyRent, leaseBand, leaseTermConfirmed]);
 
+  const matchedEnrichment = useMemo(() => {
+    if (!enrichment) return null;
+    const addrKey = normalizeBovAddressKey(effectiveAddress);
+    if (!addrKey) return null;
+    const enrichKey = normalizeBovAddressKey(enrichment.formattedAddress || '');
+    if (!isExampleMode && isKnownExampleAddress(enrichKey) && !isKnownExampleAddress(addrKey)) {
+      return null;
+    }
+    return enrichment;
+  }, [enrichment, effectiveAddress, isExampleMode]);
+
   const bovResult = useMemo(
-    () => evaluateBovValuation(bovInput, enrichment),
-    [bovInput, enrichment]
+    () => evaluateBovValuation(bovInput, matchedEnrichment),
+    [bovInput, matchedEnrichment]
   );
 
   // Sync canonical market & deal snapshot to ActiveDealContext so Homepage Briefing, CLEANBI, Deal Simulator, and PDFs match 100%
   useEffect(() => {
     if (!effectiveAddress.trim()) return;
-    syncCanonicalBovMarket(enrichment, bovResult.canonicalMarket);
-    syncCanonicalBovDeal(bovInput, bovResult, enrichment);
-  }, [effectiveAddress, enrichment, bovInput, bovResult, syncCanonicalBovMarket, syncCanonicalBovDeal]);
+    syncCanonicalBovMarket(matchedEnrichment, bovResult.canonicalMarket);
+    syncCanonicalBovDeal(bovInput, bovResult, matchedEnrichment);
+  }, [effectiveAddress, matchedEnrichment, bovInput, bovResult, syncCanonicalBovMarket, syncCanonicalBovDeal]);
+
+  const annualRent = monthlyRent * 12;
+  const dealStructure = bovInput.dealStructure;
+
+  const lastHeroTrackedSigRef = useRef<string>('');
+  useEffect(() => {
+    if (!bovResult.valuationReady || bovResult.isExample || effectiveAddress.trim().length < 3 || bovResult.asIsTarget <= 0) {
+      return;
+    }
+    const sig = `${effectiveAddress.trim().toLowerCase()}|${annualGross}|${sellerSde}|${annualRent}|${bovResult.asIsTarget}`;
+    if (lastHeroTrackedSigRef.current === sig) return;
+    const timer = window.setTimeout(() => {
+      lastHeroTrackedSigRef.current = sig;
+      void trackValuationRunOnServer({
+        address: effectiveAddress.trim(),
+        source: 'home_form',
+        dealStructure,
+        annualGrossRevenue: annualGross,
+        sellerReportedSde: sellerSde,
+        annualRent,
+        asIsTarget: bovResult.asIsTarget,
+        impliedMultiple: bovResult.impliedMultiple,
+        cleanbiGrade: bovResult.cleanbiGrade,
+        confidencePct: bovResult.explainableConfidence.scorePct,
+      });
+    }, 900);
+    return () => window.clearTimeout(timer);
+  }, [
+    bovResult.valuationReady,
+    bovResult.isExample,
+    bovResult.asIsTarget,
+    bovResult.impliedMultiple,
+    bovResult.cleanbiGrade,
+    bovResult.explainableConfidence.scorePct,
+    effectiveAddress,
+    dealStructure,
+    annualGross,
+    sellerSde,
+    annualRent,
+  ]);
 
   // HUD-Powered Vend-Price, WDF (115 lbs/shift), & Lease Upside Simulator calculation
   const valueAddSummary = useMemo(() => {
@@ -414,22 +504,41 @@ export default function HeroUnderwritingWorkbench({
     };
   }, [bovResult.valuationReady, bovResult.upsideSimulator.levers, bovResult.fixImpactCapMaxUsd, selectedValueAdds]);
 
-  // Buyer Red-Flag Audit deduction calculation
+  // Pillar 6: Buyer Red-Flag Audit deduction calculation — proportional to store SDE, capped at ≤35% of As-Is value,
+  // and strictly respects entered 10+ yr lease (never applies <10 yr lease trap when 10+ yrs entered!)
+  const leaseMeets10Yr =
+    dealStructure === 'business_and_real_estate' ||
+    (leaseTermConfirmed && (leaseBand === '10_15' || leaseBand === '15_plus'));
+
+  const computeProportionalFlagDeduction = (flag: OfferReducerFlag): number => {
+    const sdeBasis = Math.max(0, bovResult.equationAudit.recastSde || sellerSde);
+    if (sdeBasis <= 0 || bovResult.asIsTarget <= 0) return 0;
+    const scaled = Math.round((sdeBasis * flag.multipleHaircut) / 1_000) * 1_000;
+    return Math.max(1_000, Math.min(flag.deduction, scaled));
+  };
+
   const redFlagSummary = useMemo(() => {
-    if (!bovResult.valuationReady) {
-      return { count: 0, totalDeduction: 0, totalMultipleHaircut: 0 };
+    if (!bovResult.valuationReady || bovResult.asIsTarget <= 0) {
+      return { count: 0, totalDeduction: 0, rawDeduction: 0, cappedAt35Pct: false, totalMultipleHaircut: 0 };
     }
-    const active = HERO_OFFER_REDUCER_FLAGS.filter((f) => flaggedIds.includes(f.id));
+    const active = HERO_OFFER_REDUCER_FLAGS.filter(
+      (f) => flaggedIds.includes(f.id) && !(f.id === 'lease' && leaseMeets10Yr)
+    );
+    const rawDeduction = active.reduce((s, f) => s + computeProportionalFlagDeduction(f), 0);
+    const maxHaircutUsd = Math.round((bovResult.asIsTarget * 0.35) / 1_000) * 1_000;
+    const totalDeduction = Math.min(rawDeduction, maxHaircutUsd);
     return {
       count: active.length,
-      totalDeduction: active.reduce((s, f) => s + f.deduction, 0),
+      totalDeduction,
+      rawDeduction,
+      cappedAt35Pct: rawDeduction > maxHaircutUsd && maxHaircutUsd > 0,
       totalMultipleHaircut: active.reduce((s, f) => s + f.multipleHaircut, 0),
     };
-  }, [bovResult.valuationReady, flaggedIds]);
+  }, [bovResult.valuationReady, bovResult.asIsTarget, bovResult.equationAudit.recastSde, sellerSde, flaggedIds, leaseMeets10Yr]);
 
   const displayedExitTarget = !bovResult.valuationReady
     ? 0
-    : activeTab === 'value_add'
+    : activeTab === 'value_add' && selectedValueAdds.length > 0
       ? Math.min(
           bovResult.asIsTarget + bovResult.fixImpactCapMaxUsd,
           Math.max(bovResult.exitOptimizedTarget, bovResult.asIsTarget + valueAddSummary.exitPriceLiftUsd)
@@ -497,28 +606,29 @@ export default function HeroUnderwritingWorkbench({
                 A bank-ready value range in about a minute, built on published SBA 7(a) coverage
                 rules and real laundromat comps. Free to start, no signup.
               </p>
-              <ul
+              <p
                 aria-label="Why owners trust this valuation"
-                className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-300"
+                className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-slate-400"
               >
-                {['Free, no signup', 'Same published method on every deal', '30-day money-back on paid reports'].map(
-                  (point) => (
-                    <li key={point} className="inline-flex items-center gap-1.5">
-                      <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-[#C59B5F]" />
-                      {point}
-                    </li>
-                  )
-                )}
-              </ul>
+                <span>Free, no signup</span>
+                <span aria-hidden="true" className="text-slate-600">
+                  ·
+                </span>
+                <span>Same published method on every deal</span>
+                <span aria-hidden="true" className="text-slate-600">
+                  ·
+                </span>
+                <span>30-day money-back on paid reports</span>
+              </p>
             </div>
 
             {/* 3-TAB SELLER & DEAL INTERACTIVE WORKBENCH */}
-            <div className="rounded-xl bg-[#0B172B] border border-slate-700/80 shadow-xl overflow-hidden">
+            <div className="rounded-2xl bg-[#0B172B] ring-1 ring-white/10 shadow-[0_20px_48px_-24px_rgba(0,0,0,0.75)] overflow-hidden">
               {/* Tab Header */}
               <div
                 role="tablist"
                 aria-label="Broker Opinion of Value Workbench"
-                className="grid grid-cols-3 border-b border-slate-800 bg-[#081121]"
+                className="grid grid-cols-3 border-b border-white/10 bg-[#081121]"
               >
                 {[
                   { id: 'bov' as const, label: "What It's Worth" },
@@ -651,9 +761,9 @@ export default function HeroUnderwritingWorkbench({
                           id="hero-annual-gross"
                           type="text"
                           inputMode="numeric"
-                          placeholder="Enter gross"
+                          placeholder="e.g. 250,000"
                           value={annualGross > 0 ? annualGross.toLocaleString('en-US') : ''}
-                          onChange={(e) => setAnnualGross(parseCurrency(e.target.value))}
+                          onChange={(e) => exitExampleForUserEdit('gross', parseCurrency(e.target.value))}
                           className="w-full h-10 pl-7 pr-3 rounded-lg bg-[#081121] border border-slate-700 focus:border-[#C59B5F] font-mono text-sm font-bold text-white placeholder:text-slate-500 placeholder:font-sans placeholder:font-normal tabular-nums"
                         />
                       </div>
@@ -674,9 +784,9 @@ export default function HeroUnderwritingWorkbench({
                           id="hero-seller-sde"
                           type="text"
                           inputMode="numeric"
-                          placeholder="Enter SDE"
+                          placeholder="e.g. 85,000"
                           value={sellerSde > 0 ? sellerSde.toLocaleString('en-US') : ''}
-                          onChange={(e) => setSellerSde(parseCurrency(e.target.value))}
+                          onChange={(e) => exitExampleForUserEdit('sde', parseCurrency(e.target.value))}
                           className="w-full h-10 pl-7 pr-3 rounded-lg bg-[#081121] border border-slate-700 focus:border-[#C59B5F] font-mono text-sm font-bold text-white placeholder:text-slate-500 placeholder:font-sans placeholder:font-normal tabular-nums"
                         />
                       </div>
@@ -697,9 +807,9 @@ export default function HeroUnderwritingWorkbench({
                           id="hero-monthly-rent"
                           type="text"
                           inputMode="numeric"
-                          placeholder="Enter rent/mo"
+                          placeholder="e.g. 3,200"
                           value={monthlyRent > 0 ? monthlyRent.toLocaleString('en-US') : ''}
-                          onChange={(e) => setMonthlyRent(parseCurrency(e.target.value))}
+                          onChange={(e) => exitExampleForUserEdit('rent', parseCurrency(e.target.value))}
                           className="w-full h-10 pl-7 pr-3 rounded-lg bg-[#081121] border border-slate-700 focus:border-[#C59B5F] font-mono text-sm font-bold text-white placeholder:text-slate-500 placeholder:font-sans placeholder:font-normal tabular-nums"
                         />
                       </div>
@@ -710,7 +820,7 @@ export default function HeroUnderwritingWorkbench({
                   <div className="space-y-1.5">
                     <div className="flex items-center justify-between text-[11px] font-semibold text-slate-300">
                       <span>
-                        Guaranteed Lease Remaining (optional · +8% confidence)
+                        Guaranteed Lease Remaining (optional · +2% of +8% lease credit)
                         {!leaseTermConfirmed && (
                           <span className="ml-1.5 text-amber-300 font-bold">· Not provided</span>
                         )}
@@ -724,10 +834,7 @@ export default function HeroUnderwritingWorkbench({
                           <button
                             key={opt.value}
                             type="button"
-                            onClick={() => {
-                              setLeaseBand(opt.value);
-                              setLeaseTermConfirmed(true);
-                            }}
+                            onClick={() => exitExampleForUserEdit('lease', opt.value)}
                             className={`py-2 px-2 rounded-lg border text-xs font-bold transition-colors cursor-pointer min-w-0 ${
                               selected
                                 ? 'bg-[#C59B5F] text-[#0A1628] border-[#C59B5F]'
@@ -889,48 +996,73 @@ export default function HeroUnderwritingWorkbench({
 
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                         {HERO_OFFER_REDUCER_FLAGS.map((flag) => {
-                          const active = flaggedIds.includes(flag.id);
+                          const isLeaseProtected = flag.id === 'lease' && leaseMeets10Yr;
+                          const active = !isLeaseProtected && flaggedIds.includes(flag.id);
+                          const scaledDeduction = isLeaseProtected ? 0 : computeProportionalFlagDeduction(flag);
                           const Icon = flag.icon;
                           return (
                             <button
                               key={flag.id}
                               type="button"
-                              onClick={() => onToggleOfferFlag(flag.id)}
+                              disabled={isLeaseProtected}
+                              title={
+                                isLeaseProtected
+                                  ? 'Not applicable because you entered 10+ years of lease runway or owned real estate.'
+                                  : `Toggle ${flag.shortLabel} proportional buyer haircut`
+                              }
+                              onClick={() => {
+                                if (!isLeaseProtected) onToggleOfferFlag(flag.id);
+                              }}
                               aria-pressed={active}
-                              className={`p-2.5 rounded-lg border text-left transition-colors cursor-pointer flex items-start justify-between gap-2 ${
-                                active
-                                  ? 'bg-red-950/45 border-red-400/60 text-white'
-                                  : 'bg-[#081121] border-slate-700/80 text-slate-300 hover:border-slate-500'
+                              className={`p-2.5 rounded-lg border text-left transition-colors flex items-start justify-between gap-2 ${
+                                isLeaseProtected
+                                  ? 'bg-[#081121]/50 border-slate-800 text-slate-500 cursor-not-allowed'
+                                  : active
+                                    ? 'bg-red-950/45 border-red-400/60 text-white cursor-pointer'
+                                    : 'bg-[#081121] border-slate-700/80 text-slate-300 hover:border-slate-500 cursor-pointer'
                               }`}
                             >
                               <div className="flex items-start gap-2 min-w-0">
                                 <Icon
                                   className={`w-3.5 h-3.5 shrink-0 mt-0.5 ${
-                                    active ? 'text-red-300' : 'text-slate-400'
+                                    isLeaseProtected
+                                      ? 'text-emerald-500/70'
+                                      : active
+                                        ? 'text-red-300'
+                                        : 'text-slate-400'
                                   }`}
                                   aria-hidden="true"
                                 />
                                 <div className="min-w-0">
                                   <div className="text-xs font-bold truncate">{flag.shortLabel}</div>
                                   <div className="text-[11px] text-slate-400 leading-snug line-clamp-2">
-                                    {flag.detail}
+                                    {isLeaseProtected
+                                      ? 'Disabled: 10+ yr lease or owned real estate entered.'
+                                      : flag.detail}
                                   </div>
                                 </div>
                               </div>
-                              <span className="font-mono text-[11px] font-bold text-red-300 shrink-0 tabular-nums">
-                                -{fmtCompactUsd(flag.deduction)}
+                              <span
+                                className={`font-mono text-[11px] font-bold shrink-0 tabular-nums ${
+                                  isLeaseProtected ? 'text-emerald-400/80' : 'text-red-300'
+                                }`}
+                              >
+                                {isLeaseProtected ? 'Secured' : `-${fmtCompactUsd(scaledDeduction)}`}
                               </span>
                             </button>
                           );
                         })}
                       </div>
 
-                      <div className="flex items-center justify-between pt-2 border-t border-slate-800 text-xs">
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-800 text-xs">
                         <span className="text-slate-300">
                           Buyer-Adjusted Offer:{' '}
                           <strong className="font-mono text-amber-300 tabular-nums">
                             {fmtUsd(displayedRedFlagAdjustedPrice)}
                           </strong>
+                          {redFlagSummary.cappedAt35Pct && (
+                            <span className="ml-1.5 text-[10px] text-slate-400">(haircut capped at 35%)</span>
+                          )}
                         </span>
                         <button
                           type="button"
@@ -964,40 +1096,93 @@ export default function HeroUnderwritingWorkbench({
               data-testid="hero-bov-preview-card"
               className="flex-1 flex flex-col rounded-2xl bg-gradient-to-b from-[#13253F] to-[#0A1628] ring-1 ring-white/10 shadow-[0_24px_48px_-24px_rgba(0,0,0,0.8)] overflow-hidden"
             >
-              <div className="flex items-start justify-between gap-3 px-5 pt-4">
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2">
+              <div className="flex items-start justify-between gap-4 px-5 pt-5">
+                <div className="min-w-0 space-y-0.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
                     <span className="text-sm font-semibold text-white">
-                      {bovResult.isExample ? 'Example valuation' : 'Live valuation'}
+                      {bovResult.isExample
+                        ? 'Example valuation'
+                        : bovResult.valuationReady
+                          ? 'Preliminary estimate'
+                          : 'Valuation preview'}
                     </span>
                     {bovResult.isExample && (
-                      <span className="rounded bg-amber-500/20 border border-amber-400/50 px-1.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-amber-200">
-                        EXAMPLE
+                      <span className="text-[10px] font-bold tracking-wider uppercase text-amber-300">
+                        · EXAMPLE
+                      </span>
+                    )}
+                    {!bovResult.isExample && effectiveAddress.trim().length >= 3 && canonical.liveProvidersCount === 0 && (
+                      <span className="inline-flex items-center rounded bg-amber-500/20 border border-amber-400/40 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-200">
+                        BENCHMARK ESTIMATE (0 live sources)
                       </span>
                     )}
                   </div>
                   <div className="text-xs text-slate-400 truncate">
-                    {enrichment?.formattedAddress || bovResult.locationLabel}
+                    {!bovResult.isExample && !effectiveAddress.trim()
+                      ? 'Enter your store address above'
+                      : matchedEnrichment?.formattedAddress || bovResult.locationLabel}
                   </div>
                 </div>
-                <span
-                  data-testid="hero-canonical-grade"
-                  className="shrink-0 rounded-full bg-white/5 ring-1 ring-white/10 px-2.5 py-1 text-xs font-semibold text-[#E5C989] tabular-nums"
-                >
-                  {SCORE_NAME}™ {canonical.cleanbiGrade} ({canonical.cleanbiScore})
-                </span>
+                <div className="shrink-0 text-right">
+                  {!bovResult.cleanbiGradeReady || canonical.cleanbiScore === 0 ? (
+                    <>
+                      <div
+                        data-testid="hero-canonical-grade"
+                        className="text-xs font-bold text-slate-400 whitespace-nowrap"
+                      >
+                        {!bovResult.isExample && !effectiveAddress.trim()
+                          ? `${SCORE_NAME}™ pending`
+                          : canonical.cleanbiGradeLabel || 'Grade pending financials'}
+                      </div>
+                      <div className="mt-0.5 text-[11px] text-slate-500">
+                        {!bovResult.isExample && !effectiveAddress.trim()
+                          ? 'Address not provided'
+                          : bovResult.valuationReady
+                            ? 'Add lease & fleet in full calculator'
+                            : 'Enter Gross & SDE to score'}
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <div
+                        data-testid="hero-canonical-grade"
+                        title={
+                          bovResult.isExample
+                            ? 'Example market CLEANBI™ grade for the Dallas benchmark store. Enter any U.S. address to score your target location.'
+                            : 'Canonical CLEANBI™ location & trade-area grade synced with the full valuation calculator.'
+                        }
+                        className="text-xs font-bold text-[#E5C989] tabular-nums whitespace-nowrap"
+                      >
+                        {SCORE_NAME}™ {canonical.cleanbiGrade}{' '}
+                        <span className="text-slate-400 font-medium">({canonical.cleanbiScore}/100)</span>
+                      </div>
+                      <div className="mt-0.5 text-[11px] text-slate-400">
+                        {bovResult.isExample
+                          ? 'Dallas example market'
+                          : 'Settled store grade'}
+                      </div>
+                    </>
+                  )}
+                </div>
               </div>
 
               {/* Canonical market metadata bar (consistent across Hero, Briefing, Calculator) */}
-              <div className="px-5 pt-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
+              <div className="mx-5 mt-3 pt-2.5 border-t border-white/10 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
                 <span>
-                  {canonical.competitorsWithin1_5Miles !== null
-                    ? `${canonical.competitorsWithin1_5Miles} rivals (1.5 mi)`
-                    : 'Scanning rivals…'}{' '}
-                  · Band {canonical.multipleBandLabel}
+                  {!bovResult.isExample && !effectiveAddress.trim()
+                    ? 'No address entered — enter address to scan local rivals'
+                    : !bovResult.valuationReady || canonical.multipleBandLabel === '—'
+                      ? canonical.competitorsWithin1_5Miles !== null
+                        ? `${canonical.competitorsWithin1_5Miles} rivals (1.5 mi) · Band — (enter ${formatMissingCoreInputsPrompt(bovResult.readiness.missingFields)})`
+                        : `Band — (enter ${formatMissingCoreInputsPrompt(bovResult.readiness.missingFields)})`
+                      : canonical.competitorsWithin1_5Miles !== null
+                        ? `${canonical.competitorsWithin1_5Miles} rivals (1.5 mi) · Band ${canonical.multipleBandLabel}`
+                        : `Band ${canonical.multipleBandLabel} (BENCHMARK)`}
                 </span>
                 <span className="font-mono tabular-nums text-slate-300">
-                  {canonical.liveProvidersCount}/{canonical.totalProvidersChecked} sources live
+                  {!bovResult.isExample && !effectiveAddress.trim()
+                    ? '0 sources live'
+                    : `${canonical.liveProvidersCount}/${canonical.totalProvidersChecked} sources live`}
                 </span>
               </div>
 
@@ -1008,16 +1193,13 @@ export default function HeroUnderwritingWorkbench({
                 >
                   <div className="my-auto rounded-xl bg-black/30 border border-amber-500/35 p-5 text-center space-y-3">
                     <div className="text-base font-extrabold text-white">
-                      Enter this store&apos;s numbers to value it
+                      {bovResult.readiness.headline}
                     </div>
                     <p className="text-xs text-slate-300 leading-relaxed">
-                      Local market data ({SCORE_NAME}™ {canonical.cleanbiGrade}{' '}
-                      {canonical.cleanbiScore}/100
-                      {canonical.competitorsWithin1_5Miles !== null
-                        ? `, ${canonical.competitorsWithin1_5Miles} rivals within 1.5 mi`
-                        : ''}
-                      ) is loaded. Valuation, SBA financing limit, DSCR, and fix impact stay hidden
-                      until you enter this store&apos;s financials.
+                      {effectiveAddress.trim().length < 3
+                        ? 'Enter your store address plus annual gross revenue, SDE, and rent to run a real valuation. No grade, multiple, or dollar value is invented while fields are blank.'
+                        : canonical.locationBenchmarkNote ||
+                          'Location loaded. Valuation, store grade, multiple band, SBA financing limit, DSCR, and fix impact stay hidden until you enter this store\'s financials.'}
                     </p>
                     <div className="flex flex-wrap justify-center gap-1.5 pt-1">
                       {bovResult.readiness.missingFields.map((item) => {
@@ -1065,12 +1247,20 @@ export default function HeroUnderwritingWorkbench({
                       asIsTarget={bovResult.asIsTarget}
                       asIsHigh={bovResult.asIsHigh}
                       exitTarget={displayedExitTarget}
-                      sbaCeiling={bovResult.maxSbaSupportablePurchasePrice}
+                      sbaCeiling={bovResult.dscrMathAudit.loanAmountUsd}
                       className="mx-auto max-w-[260px]"
                     />
                   </div>
                   <div className="px-5 pt-3">
-                    <ValuePortholeLegend sbaCeiling={bovResult.maxSbaSupportablePurchasePrice} />
+                    <ValuePortholeLegend
+                      sbaCeiling={bovResult.dscrMathAudit.loanAmountUsd}
+                      sbaDownPayment={bovResult.dscrMathAudit.downPaymentUsd}
+                      cashFlowSupportNote={
+                        bovResult.dscrMathAudit.sbaLimitCappedByValue
+                          ? `Cash flow alone could support up to ${fmtUsd(bovResult.dscrMathAudit.dscrSupportablePurchasePriceUsd)} — lender caps at appraised value.`
+                          : null
+                      }
+                    />
                   </div>
 
                   <div className="p-5 flex-1 flex flex-col justify-end gap-3.5">
@@ -1084,16 +1274,51 @@ export default function HeroUnderwritingWorkbench({
                       <div className="px-2 py-3">
                         <dt className="text-[11px] text-slate-400">Bank coverage</dt>
                         <dd className={`mt-0.5 text-sm font-semibold tabular-nums ${sbaToneClass}`}>
-                          {bovResult.dscrAtTargetPrice.toFixed(2)}x DSCR
+                          {bovResult.dscrMathAudit.dscr.toFixed(2)}x DSCR
                         </dd>
                       </div>
                       <div className="px-2 py-3">
-                        <dt className="text-[11px] text-slate-400">After fixes</dt>
-                        <dd className="mt-0.5 text-sm font-semibold text-[#2BB5B2] tabular-nums">
-                          {fmtCompactUsd(displayedExitTarget)}
+                        <dt className="text-[11px] text-slate-400">Confidence</dt>
+                        <dd
+                          data-testid="hero-confidence-score"
+                          className="mt-0.5 text-sm font-semibold text-[#E5C989] tabular-nums"
+                        >
+                          {bovResult.explainableConfidence.scorePct}% · ±{bovResult.confidenceSpreadPct}%
                         </dd>
                       </div>
                     </dl>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-[11px] text-slate-300">
+                      <span className="font-mono tabular-nums">
+                        SBA Score:{' '}
+                        <strong className={sbaToneClass}>
+                          {bovResult.sbaBankabilityScore}/100
+                        </strong>{' '}
+                        ({bovResult.sbaBankabilityStatus})
+                      </span>
+                      <span className="font-mono tabular-nums text-slate-400">
+                        Est. {fmtUsd(bovResult.dscrMathAudit.monthlyPaymentUsd)}/mo
+                      </span>
+                    </div>
+
+                    {!bovResult.isExample && (
+                      <p
+                        data-testid="hero-preliminary-estimate-note"
+                        className="rounded-lg bg-amber-500/10 border border-amber-400/25 px-3 py-2 text-[11px] text-amber-100 leading-snug"
+                      >
+                        <strong>Preliminary estimate</strong> — add fleet mix, remodel cost, and
+                        utility/P&amp;L proof in the full calculator for the complete value.
+                      </p>
+                    )}
+
+                    {bovResult.rangeDriversNote && (
+                      <p
+                        data-testid="hero-range-drivers-note"
+                        className="text-[11px] text-amber-200/90 leading-snug px-1"
+                      >
+                        {bovResult.rangeDriversNote}
+                      </p>
+                    )}
 
                     {/* Sleek 1-Click Expandable BOV Equation Audit Toggle */}
                     <div className="rounded-lg bg-black/20 ring-1 ring-white/10 px-3.5 py-2">
@@ -1122,18 +1347,21 @@ export default function HeroUnderwritingWorkbench({
                           </div>
                           {bovResult.rentCap310Applied && (
                             <div className="text-amber-300">
-                              Rent &gt; 25% hard cap applied (capped at 3.10x).
+                              Rent &gt; 27% hard cap applied (capped at 3.10x).
                             </div>
                           )}
                         </div>
                       )}
                     </div>
 
-                    {bovResult.alerts[0] && (
+                    {((bovResult.inputSanityChecks ?? [])[0] || bovResult.alerts[0]) && (
                       <div className="rounded-md bg-amber-950/35 border border-amber-500/35 px-3 py-2 flex items-start gap-2 text-[11px] text-amber-200">
                         <AlertTriangle className="w-3.5 h-3.5 text-amber-400 shrink-0 mt-0.5" aria-hidden="true" />
                         <span className="line-clamp-2">
-                          <strong>{bovResult.alerts[0].title}:</strong> {bovResult.alerts[0].detail}
+                          <strong>
+                            {((bovResult.inputSanityChecks ?? [])[0] ?? bovResult.alerts[0]).title}:
+                          </strong>{' '}
+                          {((bovResult.inputSanityChecks ?? [])[0] ?? bovResult.alerts[0]).detail}
                         </span>
                       </div>
                     )}
@@ -1173,14 +1401,14 @@ export default function HeroUnderwritingWorkbench({
           </div>
         </div>
 
-        {/* One-line named distribution proof strip under the hero (sole homepage mention of 84k & 30,950+) */}
+        {/* One-line named distribution proof strip under the hero */}
         <div
           aria-label="WashBizHub operator distribution network"
-          className="mt-5 pt-3.5 border-t border-slate-800/80 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-xs text-slate-300"
+          className="mt-5 pt-3.5 border-t border-slate-800/80 flex flex-wrap items-center justify-between gap-x-5 gap-y-2 text-xs text-slate-300"
         >
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <span className="font-semibold text-[#E5C989] uppercase tracking-wider text-[11px]">
-              Community:
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
+            <span className="font-semibold text-[#E5C989] text-xs">
+              Operator community:
             </span>
             {DISTRIBUTION_GROUPS.map((group, idx) => (
               <span key={group.name} className="inline-flex items-center gap-x-2">
@@ -1189,17 +1417,21 @@ export default function HeroUnderwritingWorkbench({
                     ·
                   </span>
                 )}
-                <a
-                  href={group.href}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="font-medium text-white hover:text-[#E5C989] underline decoration-slate-600 hover:decoration-[#E5C989] underline-offset-4 transition-colors"
-                >
-                  {group.name}
+                <span className="inline-flex items-baseline gap-1.5">
+                  <a
+                    href={group.href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="font-medium text-white hover:text-[#E5C989] underline decoration-slate-600 hover:decoration-[#E5C989] underline-offset-4 transition-colors"
+                  >
+                    {group.name}
+                  </a>
                   {group.sizeLabel ? (
-                    <span className="text-slate-400 font-normal"> ({group.sizeLabel})</span>
+                    <span className="text-slate-400 font-normal tabular-nums text-[11px]">
+                      ({group.sizeLabel})
+                    </span>
                   ) : null}
-                </a>
+                </span>
               </span>
             ))}
           </div>

@@ -318,8 +318,7 @@ export function createTemplatesRouter(deps: {
       const session = await stripe.checkout.sessions.retrieve(sessionId);
       const isPaid =
         session.payment_status === 'paid' ||
-        session.payment_status === 'no_payment_required' ||
-        session.status === 'complete';
+        session.payment_status === 'no_payment_required';
 
       if (!isPaid) {
         res.status(402).json({
@@ -327,6 +326,34 @@ export function createTemplatesRouter(deps: {
           error: 'Payment for this Stripe session has not been completed yet.',
         });
         return;
+      }
+
+      const paymentIntentId =
+        typeof session.payment_intent === 'string'
+          ? session.payment_intent
+          : session.payment_intent?.id || '';
+      if (paymentIntentId && stripe.charges?.list) {
+        try {
+          const charges = await stripe.charges.list({
+            payment_intent: paymentIntentId,
+            limit: 5,
+          });
+          const wasRefunded = (charges.data ?? []).some(
+            (c) =>
+              Boolean(c.refunded) ||
+              (typeof c.amount_refunded === 'number' && c.amount_refunded > 0)
+          );
+          if (wasRefunded) {
+            res.status(402).json({
+              ok: false,
+              refunded: true,
+              error: 'This workbook order was refunded in Stripe. Download access has been closed.',
+            });
+            return;
+          }
+        } catch {
+          // Non-fatal if charges.list is unavailable on a mock client
+        }
       }
 
       const tierId = String(session.metadata?.tierId || '').trim();

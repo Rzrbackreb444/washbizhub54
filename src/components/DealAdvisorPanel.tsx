@@ -137,6 +137,9 @@ export default function DealAdvisorPanel({
     waterAudit,
     leaseAndTaxConfirmed,
     confidenceBreakdown,
+    financialsConfirmed,
+    canonicalMarket,
+    canonicalBovResult,
   } = useActiveDeal();
 
   const [mode, setMode] = useState<DealAdvisorMode>(
@@ -144,18 +147,52 @@ export default function DealAdvisorPanel({
   );
   const [copyStatus, setCopyStatus] = useState<'idle' | 'copied' | 'fallback'>('idle');
 
+  const activeAddressNorm = (
+    overrides?.propertyLabel ||
+    syncedLocation?.address ||
+    simProInput.propertyLabel ||
+    ''
+  )
+    .trim()
+    .toLowerCase();
+  const canonicalAddressNorm = (canonicalMarket?.address || '').trim().toLowerCase();
+  const canonicalMatchesActive =
+    Boolean(activeAddressNorm) &&
+    Boolean(canonicalAddressNorm) &&
+    activeAddressNorm === canonicalAddressNorm;
+
+  const hasConfirmedUnderwritingNumbers =
+    (canonicalMatchesActive && canonicalBovResult
+      ? canonicalBovResult.valuationReady
+      : financialsConfirmed) || pricing.verifiedAnnualSde > 0;
+
   const advisorInput = useMemo<DealAdvisorInput>(() => {
     const realEstateIncluded = levers.valueAddChips.includes('real_estate_included');
     const monthlyUtilities =
       Math.max(0, simProInput.monthlyWaterSewerBill) +
       Math.max(0, simProInput.monthlyGasElectricBill);
 
+    const reconciledScore =
+      canonicalMatchesActive && canonicalMarket
+        ? canonicalMarket.cleanbiScore
+        : syncedLocation?.score ?? null;
+    const reconciledGrade =
+      canonicalMatchesActive && canonicalMarket
+        ? canonicalMarket.cleanbiGrade
+        : syncedLocation?.grade ?? levers.cleanbiBand;
+    const reconciledAskingPrice =
+      simProInput.askingPrice > 0
+        ? simProInput.askingPrice
+        : pricing.recommendedAskingPrice > 0
+          ? pricing.recommendedAskingPrice
+          : 0;
+
     return {
       propertyLabel:
         syncedLocation?.address ||
         simProInput.propertyLabel?.trim() ||
         'Subject Laundromat',
-      askingPrice: simProInput.askingPrice,
+      askingPrice: reconciledAskingPrice,
       annualSde: pricing.verifiedAnnualSde,
       monthlyGrossRevenue: simProInput.monthlyGrossRevenue,
       monthlyRent: realEstateIncluded ? 0 : simProInput.monthlyRent,
@@ -174,8 +211,8 @@ export default function DealAdvisorPanel({
       maxSbaBankableOffer: pricing.maxSbaBankableOffer,
       sbaThresholdIfLeaseExtended: pricing.sbaThresholdIfLeaseExtended,
       effectiveDscr: pricing.effectiveDscr,
-      cleanbiScore: syncedLocation?.score ?? null,
-      cleanbiGrade: syncedLocation?.grade ?? levers.cleanbiBand,
+      cleanbiScore: reconciledScore,
+      cleanbiGrade: reconciledGrade,
       booksVerified:
         levers.booksVerification === 'card_verified' || leaseAndTaxConfirmed,
       waterAuditVariancePct: waterAudit?.variancePct ?? null,
@@ -197,6 +234,8 @@ export default function DealAdvisorPanel({
     waterAudit,
     leaseAndTaxConfirmed,
     confidenceBreakdown.totalPct,
+    canonicalMatchesActive,
+    canonicalMarket,
     overrides,
   ]);
 
@@ -403,6 +442,29 @@ export default function DealAdvisorPanel({
         </div>
       )}
 
+      {!hasConfirmedUnderwritingNumbers ? (
+        <div className="p-5 sm:p-6 space-y-3" data-testid="advisor-awaiting-financials">
+          <div className="rounded-lg border border-[#C8A661]/35 bg-[#0F172A] p-4 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#E5C989]">
+                <Sparkles className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span>Awaiting Store Financials — Zero-Invention Underwriting</span>
+              </span>
+              {advisorInput.cleanbiScore !== null && (
+                <span className="font-mono text-xs tabular-nums text-slate-300">
+                  Synced CLEANBI™ {advisorInput.cleanbiGrade} ({advisorInput.cleanbiScore}/100)
+                </span>
+              )}
+            </div>
+            <p className="text-xs text-slate-300 leading-relaxed">
+              Location intelligence for <strong className="text-white">{advisorInput.propertyLabel}</strong> is locked in. Enter this store&apos;s monthly gross revenue, annual SDE, and monthly rent in the valuation workbench to calculate defensible Low / Mid / High pricing bands, SDE multiple, and SBA 7(a) DSCR — WashBizHub never fabricates store financials.
+            </p>
+          </div>
+          <p className="rounded-lg border border-slate-800 bg-[#0F172A] px-3.5 py-2.5 text-[11px] leading-relaxed text-slate-400">
+            {GRAND_STAGE_COMPLIANCE_NOTICE}
+          </p>
+        </div>
+      ) : (
       <div className="p-4 sm:p-5 space-y-5">
         {/* Headline Verdict Banner */}
         <div
@@ -730,6 +792,7 @@ export default function DealAdvisorPanel({
           {GRAND_STAGE_COMPLIANCE_NOTICE}
         </p>
       </div>
+      )}
     </section>
   );
 }

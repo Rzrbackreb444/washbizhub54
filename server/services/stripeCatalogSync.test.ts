@@ -188,11 +188,14 @@ test('ensureStripeComebackPromoCode creates COMEBACK15 15% coupon and promo code
       }),
       create: async (params) => {
         promoCreateCount += 1;
+        const promoObj = params.promotion as { type?: string; coupon?: string } | undefined;
+        assert.equal(promoObj?.type, 'coupon');
+        assert.ok(promoObj?.coupon, 'Stripe v23 promotionCodes.create requires promotion.coupon');
         const created = {
           id: `promo_comeback_${promoCreateCount}`,
           code: String(params.code || COMEBACK_PROMO_CODE),
           active: true,
-          coupon: String(params.coupon || ''),
+          promotion: { type: 'coupon', coupon: String(promoObj?.coupon || '') },
         };
         promoCodes.push(created);
         return created;

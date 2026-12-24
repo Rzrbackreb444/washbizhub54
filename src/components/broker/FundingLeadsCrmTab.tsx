@@ -82,6 +82,21 @@ function formatUsd(amount: number | undefined | null): string {
   }).format(amount);
 }
 
+function buildLeadMailtoHref(lead: FundingLeadWithEmails): string {
+  const subject = `WashBizHub / Grand Stage Exits Funding Follow-Up — ${lead.partnerTag} (${lead.id})`;
+  const bodyLines = [
+    `Hi ${lead.name},`,
+    '',
+    `Following up on your ${lead.purpose} funding request (${formatUsd(lead.targetAmount)}) via WashBizHub (${lead.partnerTag}).`,
+    lead.propertyLabel ? `Subject Property: ${lead.propertyLabel}` : '',
+    '',
+    'Best regards,',
+    'Nicholas Kremers',
+    'Grand Stage Exits · WashBizHub',
+  ].filter(Boolean);
+  return `mailto:${encodeURIComponent(lead.email)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(bodyLines.join('\n'))}`;
+}
+
 function formatRelativeDate(iso?: string): string {
   if (!iso) return '—';
   const ts = Date.parse(iso);
@@ -800,7 +815,13 @@ export default function FundingLeadsCrmTab({
                           <td className="py-3.5 px-4 align-top">
                             <div className="font-semibold text-white">{lead.name}</div>
                             <div className="text-xs text-slate-400 mt-0.5 break-all">
-                              {lead.email}
+                              <a
+                                href={buildLeadMailtoHref(lead)}
+                                onClick={(e) => e.stopPropagation()}
+                                className="hover:text-[#E8CB8B] underline decoration-slate-600 hover:decoration-[#C8A661] underline-offset-2 transition-colors"
+                              >
+                                {lead.email}
+                              </a>
                               {lead.phone ? ` · ${lead.phone}` : ''}
                             </div>
                             {lead.propertyLabel && (
@@ -923,6 +944,15 @@ export default function FundingLeadsCrmTab({
                             onClick={(e) => e.stopPropagation()}
                           >
                             <div className="inline-flex items-center gap-1.5">
+                              <a
+                                href={buildLeadMailtoHref(lead)}
+                                data-testid={`funding-lead-mailto-${lead.id}`}
+                                aria-label={`Email ${lead.name}`}
+                                title={`Email ${lead.email}`}
+                                className="min-h-[34px] p-2 rounded-md border border-slate-700 bg-slate-900 text-slate-200 hover:border-[#C8A661] hover:text-[#E8CB8B] inline-flex items-center justify-center transition-colors"
+                              >
+                                <Mail className="w-3.5 h-3.5" aria-hidden="true" />
+                              </a>
                               <button
                                 type="button"
                                 data-testid={`funding-lead-open-calc-${lead.id}`}
@@ -965,8 +995,13 @@ export default function FundingLeadsCrmTab({
                             {lead.name}
                           </h3>
                           <div className="mt-0.5 flex items-center gap-1.5 text-xs text-slate-400 break-all">
-                            <Mail className="w-3 h-3 shrink-0 text-slate-500" aria-hidden="true" />
-                            <span>{lead.email}</span>
+                            <Mail className="w-3 h-3 shrink-0 text-[#C8A661]" aria-hidden="true" />
+                            <a
+                              href={buildLeadMailtoHref(lead)}
+                              className="text-slate-200 hover:text-[#E8CB8B] underline decoration-slate-600 underline-offset-2"
+                            >
+                              {lead.email}
+                            </a>
                           </div>
                           {lead.phone && (
                             <div className="mt-0.5 flex items-center gap-1.5 text-xs text-slate-400 font-mono">
@@ -1145,10 +1180,25 @@ export default function FundingLeadsCrmTab({
                   {activeLead.creditTier}
                 </div>
               </div>
-              <div className="col-span-2 rounded-md border border-slate-800 bg-[#090F1B] p-3 space-y-1.5">
-                <div className="text-slate-400">Contact</div>
+              <div className="col-span-2 rounded-md border border-slate-800 bg-[#090F1B] p-3 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="text-slate-400">Contact</div>
+                  <a
+                    href={buildLeadMailtoHref(activeLead)}
+                    data-testid="funding-lead-drawer-mailto"
+                    className="inline-flex items-center gap-1 rounded border border-[#C8A661]/50 bg-[#C8A661]/10 px-2 py-0.5 text-[11px] font-semibold text-[#E8CB8B] hover:bg-[#C8A661]/20 transition-colors"
+                  >
+                    <Mail className="w-3 h-3 shrink-0" aria-hidden="true" />
+                    <span>Email Applicant</span>
+                  </a>
+                </div>
                 <div className="text-slate-100 break-all">
-                  {activeLead.email}
+                  <a
+                    href={buildLeadMailtoHref(activeLead)}
+                    className="hover:text-[#E8CB8B] underline decoration-slate-600 hover:decoration-[#C8A661] underline-offset-2 transition-colors"
+                  >
+                    {activeLead.email}
+                  </a>
                   {activeLead.phone ? ` · ${activeLead.phone}` : ''}
                 </div>
                 {activeLead.propertyLabel && (

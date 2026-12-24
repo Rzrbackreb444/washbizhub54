@@ -55,6 +55,7 @@ import {
   buildMarketsHubJsonLd,
   buildMetroMarketJsonLd,
   buildPricingJsonLd,
+  buildStateMarketJsonLd,
   buildTemplatesJsonLd,
   buildTrustPageJsonLd,
   resolveBlogSocialImageUrl,
@@ -68,6 +69,7 @@ import {
   METRO_MARKET_GUIDES,
 } from '../../src/config/metro-markets.ts';
 import { STATE_DATA } from '../../src/data/state-laundromat-data.ts';
+import { getEiaStateBaseline } from '../../shared/data/eiaStateBaselines.ts';
 
 export const CANONICAL_ORIGIN = SITE_ORIGIN;
 
@@ -436,7 +438,7 @@ export function buildRssXml(
  */
 export function buildRobotsTxt(): string {
   const disallowed = [
-    'Disallow: /broker',
+    'Disallow: /broker$',
     'Disallow: /broker/',
     'Disallow: /api/',
     'Disallow: /auth/',
@@ -677,46 +679,227 @@ export function buildLlmsFullTxt(publishedPosts: readonly BlogPostRecord[]): str
  * Trailing-slash and case variants are normalized automatically in resolveLegacyRedirect().
  */
 export const LEGACY_INDEXED_301_REDIRECTS: Readonly<Record<string, string>> = {
-  // Short legacy route aliases
+  // Short legacy route aliases & homepage variants
+  '/home': '/',
+  '/hub': '/',
+  '/index': '/',
+  '/index.html': '/',
+  '/index.php': '/',
+  '/start': '/',
+  '/get-started': '/',
+  '/platform-directory': '/',
+  '/cleanbi': '/',
+  '/cleanbi-grader': '/',
+  '/cleanbi-explorer': '/',
+  '/cleanbi-map': '/',
+  '/cleanbi-reports': '/',
+  '/laundromat-location-analysis': '/',
+  '/competitor-radar': '/',
+  '/investor-quiz': '/',
   '/calculators': '/laundromat-valuation-calculator',
   '/simulator': '/laundromat-valuation-calculator',
   '/valuation': '/laundromat-valuation-calculator',
   '/valuation-calculator': '/laundromat-valuation-calculator',
+  '/laundromat-valuation': '/laundromat-valuation-calculator',
   '/sba-calculator': '/laundromat-valuation-calculator',
   '/laundromat-calculator': '/laundromat-valuation-calculator',
-  '/cleanbi': '/',
-  '/cleanbi-grader': '/',
+  '/tpd-calculator': '/laundromat-valuation-calculator',
+  '/oplbi-calculator': '/laundromat-valuation-calculator',
+  '/oplbi': '/laundromat-valuation-calculator',
+  '/free-laundromat-valuation-calculator-2025-value-in-60s':
+    '/laundromat-valuation-calculator',
+  '/analyze-listing': '/deal-analyzer',
   '/workbooks': '/templates',
   '/vault': '/templates',
   '/water-heater-sizing-calculator': '/laundromat-buildout-calculator',
   '/buildout-calculator': '/laundromat-buildout-calculator',
   '/laundromat-mechanical-calculator': '/laundromat-buildout-calculator',
+  '/laundromat-planner': '/laundromat-buildout-calculator',
   '/buyers': '/marketplace',
+  '/buy-laundromat': '/buy',
   '/listings': '/marketplace',
+  '/laundromat-listings': '/marketplace',
+  '/listings-hub': '/marketplace',
   '/for-sale': '/marketplace',
+  '/saved-listings': '/marketplace',
+  '/deals': '/marketplace',
   '/sellers': '/sell-your-laundromat',
   '/sell': '/sell-your-laundromat',
+  '/for-sellers': '/sell-your-laundromat',
+  '/list-your-laundromat': '/sell-your-laundromat',
+  '/seller-valuation': '/sell-your-laundromat',
+  '/consultation': '/sell-your-laundromat',
+  '/consulting-help': '/sell-your-laundromat',
+  '/ai-consultant': '/sell-your-laundromat',
+  '/washbizhub-consulting': '/sell-your-laundromat',
+  '/ask-larry': '/sell-your-laundromat',
   '/sba': '/funding',
+  '/sba-loans': '/funding',
   '/lenders': '/funding',
   '/financing': '/funding',
+  '/working-capital-financing': '/funding',
+  '/equipment-financing': '/funding',
+  '/fast-cash-funding': '/funding',
+  '/startup-funding': '/funding',
+  '/real-estate-funding': '/funding',
+  '/funding-help': '/funding',
+  '/qualify': '/funding',
+  '/sba-lender-pack': '/funding',
   '/resources': '/blog',
   '/articles': '/blog',
   '/guides': '/blog',
+  '/events': '/blog',
   '/privacy-policy': '/privacy',
   '/terms-of-service': '/tos',
   '/terms': '/tos',
+  '/legal-disclaimer': '/tos',
   '/refunds': '/refund-policy',
+  '/how-can-we-help': '/contact',
+  '/share-your-story': '/contact',
+  '/about-us': '/about',
+  '/author-nick-kremers': '/about',
+  '/founder-story': '/about',
+  '/success-stories': '/about',
+  '/methodology': '/about',
+  '/transparency': '/about',
   // Legacy indexed calculator, feature, partner, community & doctrine URLs
   '/downtime-cost-calculator': '/laundromat-valuation-calculator',
   '/laundromat-startup-cost-calculator': '/laundromat-valuation-calculator',
   '/utility-bill-auditor': '/utility-bill-scanner',
   '/operations': '/store-command',
+  '/for-owners': '/store-command',
+  '/pos': '/store-command',
+  '/sra': '/store-command',
+  '/activity': '/store-command',
+  '/delivery-route-optimizer': '/store-command',
   '/all-features': '/pricing',
+  '/features': '/pricing',
+  '/showcase': '/pricing',
+  '/broker-intelligence': '/pricing',
+  '/buyer-bundle': '/pricing',
+  '/acquisition-memo': '/pricing',
+  '/acquisition-memo-landing': '/pricing',
+  '/acquisition-memo-demo': '/pricing',
   '/aadvantage-equipment': '/equipment',
+  '/equipment-marketplace': '/equipment',
+  '/equipment-wizard': '/equipment',
+  '/retool-calculator': '/equipment',
+  '/kremers-laundry-equipment': '/equipment',
+  '/on-premise-laundry': '/equipment',
+  '/laundromat-equipment-comparison': '/equipment/compare/speed-queen-vs-maytag-commercial',
+  '/equipment-help': '/error-codes',
+  '/laundromat-equipment-repair': '/error-codes',
+  '/laundromat-bible': '/doctrine',
+  '/laundromat-industry-report-2026':
+    '/blog/how-much-does-a-laundromat-make-real-profit-margins-2026',
+  '/shop': '/store',
+  '/parts': '/store',
   '/facebook-group': '/buy-a-laundromat',
-  // Master Redirect Map: Nov 24–30, 2026 legacy blog slugs, equipment partner aliases & typos
+  // Master Redirect Map: Nov–Dec 2026 GSC recovery (legacy blog slugs, partners & typos)
   '/blog/laundromat-pricing-strategy-guide-2026': '/pricing',
   '/blog/15000-sq-ft-laundromat-startup-guide': '/templates',
+  '/blog/5000-sq-ft-laundromat-startup-guide':
+    '/blog/cost-to-open-a-laundromat-2026-buildout-budget-breakdown',
+  '/blog/laundromat-business-plan-ai-generator-2026': '/templates',
+  '/blog/laundromat-industry-trends-what-owners-must-know-2026':
+    '/blog/how-much-does-a-laundromat-make-real-profit-margins-2026',
+  '/blog/laundromat-profit-margin-what-to-expect-2026':
+    '/blog/how-much-does-a-laundromat-make-real-profit-margins-2026',
+  '/blog/attended-vs-unattended-laundromat-comparison-2026':
+    '/blog/how-much-does-a-laundromat-make-real-profit-margins-2026',
+  '/blog/laundromat-passive-income-honest-analysis-2026':
+    '/blog/how-much-does-a-laundromat-make-real-profit-margins-2026',
+  '/blog/is-buying-a-laundromat-worth-it-2025':
+    '/blog/how-much-does-a-laundromat-make-real-profit-margins-2026',
+  '/blog/is-a-laundromat-a-good-investment-2026':
+    '/blog/how-much-does-a-laundromat-make-real-profit-margins-2026',
+  '/blog/how-to-plan-and-build-a-new-laundromat-from-scratch':
+    '/blog/cost-to-open-a-laundromat-2026-buildout-budget-breakdown',
+  '/blog/laundromat-startup-costs-complete-guide-2026':
+    '/blog/cost-to-open-a-laundromat-2026-buildout-budget-breakdown',
+  '/blog/laundromat-startup-cost-breakdown-2026':
+    '/blog/cost-to-open-a-laundromat-2026-buildout-budget-breakdown',
+  '/blog/laundromat-remodel-cost-budget-renovation-2026':
+    '/blog/cost-to-open-a-laundromat-2026-buildout-budget-breakdown',
+  '/blog/laundromat-design-layout-guide-2026': '/laundromat-buildout-calculator',
+  '/blog/laundromat-valuation-multiplier-2026':
+    '/blog/how-to-value-a-laundromat-2026-sde-dscr-asset-floor',
+  '/blog/how-to-value-a-laundromat':
+    '/blog/how-to-value-a-laundromat-2026-sde-dscr-asset-floor',
+  '/blog/break-even-analysis-for-laundromats': '/laundromat-valuation-calculator',
+  '/blog/how-to-calculate-laundromat-roi': '/laundromat-valuation-calculator',
+  '/blog/laundromat-business-intelligence-complete-guide': '/',
+  '/blog/what-is-cleanbi-location-intelligence-guide': '/',
+  '/blog/cleanbi-explorer-pro-features-guide': '/',
+  '/blog/how-to-use-cleanbi-explorer-tutorial': '/',
+  '/blog/cleanbi-vs-traditional-site-selection': '/',
+  '/blog/score-laundromat-location-17-factors-cleanbi': '/',
+  '/blog/cleanbi-laundromat-buyers-due-diligence': '/due-diligence',
+  '/blog/laundromat-site-selection-complete-guide-2026':
+    '/blog/identifying-a-grade-laundromat-locations-renter-density-competition',
+  '/blog/ideal-laundromat-locations-what-makes-a-grade-site':
+    '/blog/identifying-a-grade-laundromat-locations-renter-density-competition',
+  '/blog/laundromat-operations-management-guide-2026': '/store-command',
+  '/blog/laundromat-preventive-maintenance-owner-guide-2026': '/store-command',
+  '/blog/laundromat-equipment-maintenance-schedule-prevent-breakdowns': '/store-command',
+  '/blog/laundromat-revenue-per-square-foot-optimization-2026': '/store-command',
+  '/blog/laundromat-financial-tracking-owners-playbook-2026': '/store-command',
+  '/blog/laundromat-first-year-operations-guide-2026': '/store-command',
+  '/blog/laundromat-security-camera-safety-guide-2026': '/store-command',
+  '/blog/laundromat-water-leak-diagnosis-repair-guide': '/utility-bill-scanner',
+  '/blog/laundromat-utility-cost-reduction-strategies-2026': '/utility-bill-scanner',
+  '/blog/laundromat-equipment-appraisal-fair-market-value':
+    '/blog/laundromat-equipment-depreciation-dexter-vs-speed-queen-retool-math',
+  '/blog/complete-laundromat-retool-guide-2026':
+    '/blog/laundromat-equipment-depreciation-dexter-vs-speed-queen-retool-math',
+  '/blog/laundromat-retool-roi-calculator-free-tool-2026': '/equipment',
+  '/blog/laundromat-equipment-made-simple-aadvantage-one-form-any-state': '/equipment',
+  '/blog/aadvantage-laundry-systems-dexter-distributor-review-2026': '/equipment',
+  '/blog/buy-used-laundromat-equipment-guide-new-vs-used': '/equipment',
+  '/blog/essential-guide-to-dexter-commercial-washers-in-houston': '/equipment',
+  '/blog/how-to-start-laundromat-new-york-city-2026': '/markets/new-york-ny',
+  '/blog/how-to-start-laundromat-chicago-illinois-2026': '/markets/chicago-il',
+  '/blog/smart-vending-machine-laundromat-haha-ai-review': '/store',
+  '/blog/coin-laundry-led-neon-sign-spellbrite-review': '/store',
+  '/blog/atm-placement-laundromat-honolulu': '/store',
+  '/blog/laundromat-vending-ancillary-revenue-guide-2026': '/store',
+  '/blog/cleanbi-score-laundromat-raleigh-nc-2025': '/markets/north-carolina',
+  '/blog/cleanbi-score-single-family-home-los-angeles-ca-2025': '/markets/los-angeles-ca',
+  '/blog/laundromat-landlord-prospectus-lease-negotiation':
+    '/blog/laundromat-lease-red-flags-clauses-that-kill-resale-value',
+  '/blog/working-capital-loans-restaurante-mexicano-san-antonio': '/funding',
+  '/blog/laundromat-no-credit-history-financing-2026': '/funding',
+  '/blog/laundromat-acquisition-financing-guide-2026': '/funding',
+  '/blog/laundromat-financing-complete-guide-2026': '/funding',
+  '/blog/laundromat-financing-loans-guide-2026': '/funding',
+  '/blog/laundromat-funding-marketplace-capital-guide-2026': '/funding',
+  '/blog/laundromat-deal-simulator-underwriting-guide': '/deal-analyzer',
+  '/blog/how-to-buy-a-laundromat-complete-guide':
+    '/blog/how-to-buy-a-laundromat-sba-7a-seller-financing-guide',
+  '/blog/laundromat-loyalty-program-customer-retention-2026':
+    '/blog/coin-vs-card-laundromat-payment-systems-roi-2026',
+  '/blog/wash-dry-fold-pricing-strategy-profit-guide-2026':
+    '/blog/wash-dry-fold-pricing-profit-margin-guide-laundromats',
+  '/blog/wash-dry-fold-order-management-2026':
+    '/blog/wash-dry-fold-pricing-profit-margin-guide-laundromats',
+  '/blog/laundromat-wdf-service-growth-2026':
+    '/blog/wash-dry-fold-pricing-profit-margin-guide-laundromats',
+  '/blog/laundromat-environmental-due-diligence-guide':
+    '/blog/laundromat-due-diligence-checklist-30-day-schedule',
+  '/blog/laundromat-due-diligence-2026':
+    '/blog/laundromat-due-diligence-checklist-30-day-schedule',
+  '/blog/laundromat-insurance-complete-guide-2026':
+    '/blog/laundromat-due-diligence-checklist-30-day-schedule',
+  '/blog/laundromat-insurance-coverage-guide-2026':
+    '/blog/laundromat-due-diligence-checklist-30-day-schedule',
+  '/blog/service-guy-ai-vs-traditional-repair-diagnosis': '/error-codes',
+  '/blog/complete-guide-commercial-washer-error-codes-2026': '/error-codes',
+  '/blog/commercial-washer-error-codes-troubleshooting-guide-2026': '/error-codes',
+  '/blog/dexter-laundry-error-codes-troubleshooting-2026': '/error-codes',
+  '/blog/speed-queen-error-codes-complete-list-troubleshooting': '/error-codes',
+  '/blog/larry-larsen-laundromat-consultant': '/doctrine',
+  '/blog/stroke-survivor-rebuilds-laundromat-empire-aadvantage-dexter-equipment': '/about',
+  '/blog/the-best-dexter-dryers-for-high-volume-texas-laundromats': '/equipment',
   '/blog/maytag-commercial-vs-competitors-the-best-washer-in-texas':
     '/equipment/compare/speed-queen-vs-maytag-commercial',
   '/unity-laundry': '/funding',
@@ -730,12 +913,171 @@ export const LEGACY_INDEXED_301_REDIRECTS: Readonly<Record<string, string>> = {
   '/sponsorships': '/advertise',
   '/media-kit': '/advertise',
   '/facebook-advertising': '/advertise',
+  // GSC Top Pages CSV recovery (high-impression legacy pages & top-click city portals)
+  '/laundromats-for-sale/albuquerque-nm': '/markets/albuquerque-nm',
+  '/laundromats-for-sale/oklahoma-city-ok': '/markets/oklahoma-city-ok',
+  '/blog/where-to-open-a-laundromat-site-selection-guide':
+    '/blog/identifying-a-grade-laundromat-locations-renter-density-competition',
+  '/blog/laundromat-business-tools-complete-guide': '/deal-analyzer',
+  '/laundromat-attendant-salary':
+    '/blog/how-much-does-a-laundromat-make-real-profit-margins-2026',
+  '/blog/how-much-do-laundromat-owners-make-2026':
+    '/blog/how-much-does-a-laundromat-make-real-profit-margins-2026',
+  '/blog/best-time-to-sell-your-laundromat-2026-exit-strategy':
+    '/insights/what-is-my-laundromat-worth-2026',
+  '/blog/laundromat-retool-roi-when-to-replace-equipment-2026':
+    '/blog/laundromat-equipment-depreciation-dexter-vs-speed-queen-retool-math',
+  '/blog/dexterlive-review-remote-laundromat-management-2026': '/store-command',
+  '/resources/equipment-replacement': '/equipment',
+  '/blog/laundromat-doctrine-dexter-continental-girbau-aadvantage-nick-kremers': '/doctrine',
+  '/blog/first-time-laundromat-buyer-mistakes-to-avoid':
+    '/blog/4-sba-7a-deal-killers-laundromat-buyers-must-check-before-loi',
+  '/laundromat-acquisition-system': '/deal-analyzer',
+  '/blog/rok-financial-laundromat-business-financing-review': '/funding',
 };
+
+/** Fast state lookup by full state slug (e.g. "colorado") or 2-letter abbr (e.g. "co", "tn", "nc"). */
+const STATE_SLUG_BY_TOKEN: ReadonlyMap<string, string> = (() => {
+  const map = new Map<string, string>();
+  for (const state of Object.values(STATE_DATA)) {
+    map.set(state.slug.toLowerCase(), state.slug);
+    map.set(state.abbr.toLowerCase(), state.slug);
+  }
+  return map;
+})();
+
+const STATE_ABBR_BY_SLUG: ReadonlyMap<string, string> = (() => {
+  const map = new Map<string, string>();
+  for (const state of Object.values(STATE_DATA)) {
+    map.set(state.slug.toLowerCase(), state.abbr.toLowerCase());
+  }
+  return map;
+})();
+
+/** Known commercial laundry OEM prefixes for recovering retired `/error-codes/:brand-*` URLs. */
+const LEGACY_OEM_ERROR_PREFIXES: readonly string[] = [
+  'speed-queen-',
+  'dexter-',
+  'huebsch-',
+  'maytag-',
+  'continental-girbau-',
+  'electrolux-',
+  'wascomat-',
+  'unimac-',
+  'milnor-',
+  'ipso-',
+  'primus-',
+  'alliance-',
+  'adc-',
+  'lg-',
+  'whirlpool-',
+  'smeg-',
+  'sea-lion-',
+  'fisher-paykel-',
+  'tolonuki-',
+  'domus-',
+  'miele-',
+  'yamamoto-',
+];
+
+/** Known commercial laundry OEM brand hub slugs retired under `/equipment/:brand`. */
+const LEGACY_EQUIPMENT_BRAND_SLUGS: ReadonlySet<string> = new Set([
+  'huebsch',
+  'dexter',
+  'continental-girbau',
+  'electrolux-professional',
+  'electrolux',
+  'speed-queen',
+  'maytag',
+  'maytag-commercial',
+  'wascomat',
+  'unimac',
+  'milnor',
+  'ipso',
+  'primus',
+  'lg-commercial',
+  'whirlpool',
+  'alliance',
+]);
+
+/** Legacy explorer/map/pack/tool routes whose noisy address/lat/lng/_v params should not pollute 301 targets. */
+const STRIP_LEGACY_QUERY_PATHS: ReadonlySet<string> = new Set([
+  '/cleanbi',
+  '/cleanbi-explorer',
+  '/cleanbi-map',
+  '/cleanbi-reports',
+  '/sba-lender-pack',
+  '/simulator',
+  '/buyer-bundle',
+  '/acquisition-memo',
+  '/acquisition-memo-landing',
+  '/acquisition-memo-demo',
+  '/listings-hub',
+  '/resources',
+  '/washbizhub-consulting',
+]);
+
+function resolveStateMarketDestination(stateToken: string, cityToken?: string): string {
+  const normalizedState = stateToken.trim().toLowerCase();
+  const stateSlug = STATE_SLUG_BY_TOKEN.get(normalizedState);
+  if (!stateSlug) {
+    return '/markets';
+  }
+  if (cityToken) {
+    const abbr = STATE_ABBR_BY_SLUG.get(stateSlug) ?? normalizedState;
+    const strippedCity = cityToken
+      .trim()
+      .toLowerCase()
+      .replace(new RegExp(`-${abbr}$`), '');
+    const metroCandidate = getMetroMarketBySlug(`${strippedCity}-${abbr}`);
+    if (metroCandidate) {
+      return `/markets/${metroCandidate.slug}`;
+    }
+  }
+  return `/markets/${stateSlug}`;
+}
+
+/**
+ * Identifies spam or malformed legacy crawl paths that should return HTTP 410 Gone
+ * (so Google drops them from the index without triggering Soft-404 or 404 Validation failures).
+ */
+export function resolveLegacyGonePath(pathname: string): boolean {
+  const clean = pathname.split('?')[0].toLowerCase().replace(/\/+$/, '') || '/';
+  if (clean.startsWith('/.') && !clean.startsWith('/.well-known/')) {
+    return true;
+  }
+  return (
+    clean === '/*' ||
+    clean === '/error-codes/null' ||
+    clean === '/rtcl_listing' ||
+    clean.startsWith('/rtcl_listing/') ||
+    clean === '/single-tag' ||
+    clean.startsWith('/single-tag/') ||
+    clean === '/single-category' ||
+    clean.startsWith('/single-category/') ||
+    clean === '/single-location' ||
+    clean.startsWith('/single-location/') ||
+    clean === '/places' ||
+    clean.startsWith('/places/') ||
+    clean === '/author-profile' ||
+    clean.startsWith('/author-profile/') ||
+    clean === '/search-result' ||
+    clean.startsWith('/search-result/') ||
+    clean === '/dashboard' ||
+    clean.startsWith('/dashboard/') ||
+    clean === '/equipment/business' ||
+    clean.startsWith('/equipment/business/') ||
+    clean === '/equipment/classified' ||
+    clean.startsWith('/equipment/classified/') ||
+    clean === '/equipment/car-sell' ||
+    clean.startsWith('/equipment/car-sell/')
+  );
+}
 
 /**
  * Resolves legacy URL paths (from previous WashBizHub structures and short aliases)
  * to HTTP 301 canonical keyword slugs so existing search equity and bookmarks never 404.
- * Matches both exact paths and trailing-slash variants (e.g. `/doctrine` and `/doctrine/`).
+ * Matches both exact paths and trailing-slash variants (e.g. `/home` and `/home/`).
  */
 export function resolveLegacyRedirect(pathname: string): string | null {
   const clean = pathname.split('?')[0].toLowerCase().replace(/\/+$/, '') || '/';
@@ -745,15 +1087,119 @@ export function resolveLegacyRedirect(pathname: string): string | null {
     return exactMatch;
   }
 
-  // Legacy WordPress / directory / template-vault crawl capture (exact + nested subpaths)
-  if (clean === '/laundromats-for-sale' || clean.startsWith('/laundromats-for-sale/')) {
+  // Legacy WordPress / directory / template-vault / listing crawl capture (exact + nested subpaths)
+  if (
+    clean === '/laundromats-for-sale' ||
+    clean.startsWith('/laundromats-for-sale/') ||
+    clean === '/listing' ||
+    clean.startsWith('/listing/') ||
+    clean.startsWith('/listings/') ||
+    clean.startsWith('/laundromat-listings/') ||
+    clean === '/atbdp_listing_types' ||
+    clean.startsWith('/atbdp_listing_types/')
+  ) {
     return '/marketplace';
+  }
+  if (clean === '/sell-laundromat' || clean.startsWith('/sell-laundromat/')) {
+    return '/sell-your-laundromat';
   }
   if (clean === '/insurance-partners' || clean.startsWith('/insurance-partners/')) {
     return '/pricing';
   }
   if (clean.startsWith('/t/')) {
     return '/templates';
+  }
+  if (clean.startsWith('/funding/')) {
+    return '/funding';
+  }
+  if (clean === '/resources' || clean.startsWith('/resources/')) {
+    return '/templates';
+  }
+  if (clean === '/forum' || clean.startsWith('/forum/')) {
+    return '/store-command';
+  }
+  if (clean === '/courses' || clean.startsWith('/courses/')) {
+    return '/doctrine';
+  }
+  if (clean === '/service-guy-ai' || clean.startsWith('/service-guy-ai/')) {
+    return '/error-codes';
+  }
+  if (clean === '/equipment/blog' || clean.startsWith('/equipment/blog/')) {
+    return '/blog/laundromat-equipment-depreciation-dexter-vs-speed-queen-retool-math';
+  }
+  if (
+    clean.startsWith('/equipment/compare/') &&
+    clean !== '/equipment/compare/speed-queen-vs-maytag-commercial'
+  ) {
+    return '/equipment/compare/speed-queen-vs-maytag-commercial';
+  }
+  if (clean.startsWith('/equipment/')) {
+    const brandSegment = clean.slice('/equipment/'.length);
+    if (!brandSegment.includes('/') && LEGACY_EQUIPMENT_BRAND_SLUGS.has(brandSegment)) {
+      return '/equipment';
+    }
+  }
+
+  // Legacy state statistics directory: `/laundromat-statistics/:state` -> `/markets/:stateSlug`
+  if (clean === '/laundromat-statistics') {
+    return '/markets';
+  }
+  if (clean.startsWith('/laundromat-statistics/')) {
+    const stateToken = clean.slice('/laundromat-statistics/'.length).split('/')[0] || '';
+    return resolveStateMarketDestination(stateToken);
+  }
+
+  // Legacy state/city directory: `/laundromats/:state/:city` -> matching metro or `/markets/:stateSlug`
+  if (clean === '/laundromats') {
+    return '/markets';
+  }
+  if (clean.startsWith('/laundromats/')) {
+    const parts = clean.slice('/laundromats/'.length).split('/').filter(Boolean);
+    return resolveStateMarketDestination(parts[0] || '', parts[1]);
+  }
+
+  // Legacy blog state archives & programmatic geo/equipment/funding/CLEANBI legacy blog posts
+  if (clean.startsWith('/blog/state/')) {
+    const stateToken = clean.slice('/blog/state/'.length).split('/')[0] || '';
+    return resolveStateMarketDestination(stateToken);
+  }
+  if (clean.startsWith('/blog/')) {
+    const blogSlug = clean.slice('/blog/'.length);
+    if (
+      blogSlug.startsWith('dexter-laundry-equipment-') ||
+      blogSlug.startsWith('dexter-t-') ||
+      blogSlug.startsWith('continental-girbau-') ||
+      blogSlug.startsWith('maytag-commercial-') ||
+      blogSlug.startsWith('whirlpool-commercial-')
+    ) {
+      return '/equipment';
+    }
+    if (
+      blogSlug.startsWith('pfrg-') ||
+      blogSlug.startsWith('sba-loan') ||
+      blogSlug.startsWith('equipment-financing-')
+    ) {
+      return '/funding';
+    }
+    if (blogSlug.startsWith('cleanbi-score-')) {
+      return '/';
+    }
+    if (blogSlug.startsWith('how-to-start-laundromat-')) {
+      return '/blog/cost-to-open-a-laundromat-2026-buildout-budget-breakdown';
+    }
+  }
+
+  // Legacy error-code brand hubs (`/error-codes/brand/:brand`) & retired OEM fault slugs
+  if (clean === '/error-codes/brand' || clean.startsWith('/error-codes/brand/')) {
+    return '/error-codes';
+  }
+  if (clean.startsWith('/error-codes/')) {
+    const codeSlug = clean.slice('/error-codes/'.length);
+    if (!codeSlug.includes('/') && !getErrorCodeBySlug(codeSlug)) {
+      if (LEGACY_OEM_ERROR_PREFIXES.some((prefix) => codeSlug.startsWith(prefix))) {
+        return '/error-codes';
+      }
+    }
   }
 
   return null;
@@ -769,16 +1215,51 @@ export function resolveTemporaryRedirect(pathname: string): string | null {
   return TEMPORARY_302_REDIRECTS[clean] ?? null;
 }
 
+function filterRedirectQuery(cleanPath: string, rawQuery: string): string {
+  if (!rawQuery) return '';
+  if (!STRIP_LEGACY_QUERY_PATHS.has(cleanPath)) return rawQuery;
+  const params = new URLSearchParams(rawQuery.startsWith('?') ? rawQuery.slice(1) : rawQuery);
+  for (const noisy of [
+    'address',
+    'lat',
+    'lng',
+    'zoom',
+    '_v',
+    'cleanbi',
+    'city',
+    'state',
+    'grade',
+    'score',
+    'from_grade',
+    'region',
+    'searchQuery',
+  ]) {
+    params.delete(noisy);
+  }
+  const serialized = params.toString();
+  return serialized ? `?${serialized}` : '';
+}
+
 /**
- * Express middleware that emits HTTP 302 temporary redirects and HTTP 301 legacy redirects
- * BEFORE the SPA catch-all route, preserving any query string parameters.
+ * Express middleware that emits canonical host 301s (`www.washbizhub.com` -> `https://washbizhub.com`),
+ * HTTP 410 Gone for retired spam/malformed URLs, HTTP 302 temporary redirects, and HTTP 301 legacy redirects
+ * BEFORE the SPA catch-all route, preserving clean query string parameters.
  */
 export function createLegacyRedirectMiddleware() {
   return (
-    req: { method: string; path: string; originalUrl: string },
+    req: {
+      method: string;
+      path: string;
+      originalUrl: string;
+      headers?: Record<string, string | string[] | undefined>;
+    },
     res: {
       redirect: (status: number, url: string) => void;
       setHeader?: (name: string, value: string) => void;
+      status?: (code: number) => {
+        type?: (contentType: string) => { send: (body: string) => void };
+        send: (body: string) => void;
+      };
     },
     next: () => void
   ): void => {
@@ -789,6 +1270,34 @@ export function createLegacyRedirectMiddleware() {
 
     const qIdx = req.originalUrl.indexOf('?');
     const rawQuery = qIdx >= 0 ? req.originalUrl.slice(qIdx) : '';
+    const cleanPath = req.path.split('?')[0].toLowerCase().replace(/\/+$/, '') || '/';
+
+    // Canonicalize `www.washbizhub.com` to apex `https://washbizhub.com` in a single 301 hop
+    const rawHostHeader = req.headers?.['x-forwarded-host'] ?? req.headers?.host;
+    const host = (Array.isArray(rawHostHeader) ? rawHostHeader[0] : rawHostHeader || '')
+      .split(',')[0]
+      .trim()
+      .toLowerCase()
+      .split(':')[0];
+    if (host === 'www.washbizhub.com') {
+      const legacyTarget = resolveLegacyRedirect(req.path);
+      const targetPath = legacyTarget ?? cleanPath;
+      const query = filterRedirectQuery(cleanPath, rawQuery);
+      res.redirect(301, `${CANONICAL_ORIGIN}${targetPath}${query}`);
+      return;
+    }
+
+    if (resolveLegacyGonePath(req.path) && res.status) {
+      res.setHeader?.('X-Robots-Tag', 'noindex, nofollow');
+      res.setHeader?.('Cache-Control', 'public, max-age=86400');
+      const statusChain = res.status(410);
+      if (statusChain.type) {
+        statusChain.type('text/plain; charset=utf-8').send('410 Gone');
+      } else {
+        statusChain.send('410 Gone');
+      }
+      return;
+    }
 
     const temporaryTarget = resolveTemporaryRedirect(req.path);
     if (temporaryTarget) {
@@ -801,8 +1310,20 @@ export function createLegacyRedirectMiddleware() {
 
     const redirectTarget = resolveLegacyRedirect(req.path);
     if (redirectTarget) {
-      res.redirect(301, `${redirectTarget}${rawQuery}`);
+      const query = filterRedirectQuery(cleanPath, rawQuery);
+      res.redirect(301, `${redirectTarget}${query}`);
       return;
+    }
+
+    // Strip legacy cache-buster `?_v=...` query parameter on public pages with a 301 redirect
+    if (rawQuery && !cleanPath.startsWith('/api/') && !cleanPath.startsWith('/assets/')) {
+      const params = new URLSearchParams(rawQuery.slice(1));
+      if (params.has('_v')) {
+        params.delete('_v');
+        const cleanedQuery = params.toString();
+        res.redirect(301, `${cleanPath}${cleanedQuery ? `?${cleanedQuery}` : ''}`);
+        return;
+      }
     }
     next();
   };
@@ -840,6 +1361,7 @@ export const VALID_SPA_ROUTES: ReadonlySet<string> = new Set([
   '/laundromat-buildout-calculator',
   '/marketplace',
   '/buy',
+  '/buyer-intake',
   '/buy-a-laundromat',
   '/sell-your-laundromat',
   '/funding',
@@ -1089,6 +1611,7 @@ export function resolveServerRouteSeo(
       if (state) {
         const { title, description } = buildStateMarketSeo(state);
         const stateCanonical = `${CANONICAL_ORIGIN}/markets/${encodeURIComponent(state.slug)}`;
+        const eia = getEiaStateBaseline(state.abbr as Parameters<typeof getEiaStateBaseline>[0]);
         return {
           title,
           description,
@@ -1098,39 +1621,7 @@ export function resolveServerRouteSeo(
           robots: 'index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1',
           isNotFound: false,
           modifiedTime: '2026-12-01',
-          jsonLd: {
-            '@context': 'https://schema.org',
-            '@graph': [
-              {
-                '@type': 'WebPage',
-                '@id': `${stateCanonical}#webpage`,
-                url: stateCanonical,
-                name: title,
-                description,
-                isPartOf: { '@id': `${CANONICAL_ORIGIN}/#website` },
-              },
-              {
-                '@type': 'BreadcrumbList',
-                itemListElement: [
-                  { '@type': 'ListItem', position: 1, name: 'Home', item: `${CANONICAL_ORIGIN}/` },
-                  { '@type': 'ListItem', position: 2, name: 'U.S. Markets', item: `${CANONICAL_ORIGIN}/markets` },
-                  { '@type': 'ListItem', position: 3, name: state.name, item: stateCanonical },
-                ],
-              },
-              ...(state.faq.length > 0
-                ? [
-                    {
-                      '@type': 'FAQPage',
-                      mainEntity: state.faq.map((pair) => ({
-                        '@type': 'Question',
-                        name: pair.q,
-                        acceptedAnswer: { '@type': 'Answer', text: pair.a },
-                      })),
-                    },
-                  ]
-                : []),
-            ],
-          },
+          jsonLd: buildStateMarketJsonLd(state, { title, description }, eia),
         };
       }
     }

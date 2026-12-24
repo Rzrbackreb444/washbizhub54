@@ -158,15 +158,18 @@ function drawHeaderFooter(
   p.rect(0, 728, 612, 64, NAVY);
   p.rect(0, 725, 612, 3, GOLD);
   p.text(36, 766, 'GRAND STAGE EXITS  x  WASHBIZHUB', { font: 'F2', size: 12, rgb: GOLD });
+  const isBuyerMode = modeLabel.toLowerCase().includes('buyer');
   p.text(
     36,
     748,
     isExample
-      ? 'EXAMPLE STORE (SAMPLE DATA) - BOV & 90 / 180 / 365-DAY EXIT PLAYBOOK'
-      : 'CONFIDENTIAL BOV & 90 / 180 / 365-DAY EXIT COUNTDOWN PLAYBOOK',
+      ? 'EXAMPLE STORE (SAMPLE DATA) - SELLER VALUATION PACKET & EXIT PLAYBOOK'
+      : isBuyerMode
+        ? 'BUYER UNDERWRITING PACKET - CONFIDENTIAL BOV & DEAL PLAYBOOK'
+        : 'SELLER VALUATION PACKET - CONFIDENTIAL BOV & 90/180/365-DAY EXIT PLAYBOOK',
     {
       font: 'F2',
-      size: 8.5,
+      size: 8.3,
       rgb: isExample ? GOLD : WHITE,
     }
   );
@@ -368,10 +371,16 @@ function buildBovPage1(
     ],
     [
       '24-Month Equipment CapEx Haircut',
-      result.retoolCapexDeduction > 0 ? `-${fmtUsd(result.retoolCapexDeduction)}` : result.estimatedMachineCount > 0 ? '$0 (Modern Fleet)' : '$0 (Machine Audit Not Provided)',
-      result.estimatedMachineCount > 0
+      result.retoolCapexDeduction > 0
+        ? `-${fmtUsd(result.retoolCapexDeduction)}`
+        : result.fleetRemainingLifePct > 0
+          ? '$0 (Verified Fleet Age)'
+          : '$0 (Fleet Age Not Provided)',
+      result.fleetRemainingLifePct > 0 && result.estimatedMachineCount > 0
         ? `~${result.fleetRemainingLifePct}% est. fleet life | ${result.estimatedMachineCount} machines`
-        : 'Machine count & age Not provided — verify on-site',
+        : result.estimatedMachineCount > 0
+          ? `${result.estimatedMachineCount} machines | Fleet age not provided - verify on-site`
+          : 'Machine count & age not provided - verify on-site',
     ],
   ];
 
@@ -419,17 +428,29 @@ function buildBovPage1(
   p.rect(46, 309, (520 * reach.exitOptimizedBuyerPoolPct) / 100, 8, EMERALD);
 
   p.line(46, 297, 566, 297, BORDER_LIGHT, 0.5);
+  const asIsCappedLoan = reach.asIsValueCappedMaxLoanUsd;
+  const exitCappedLoan = reach.exitOptimizedValueCappedMaxLoanUsd;
+  const pdfLtvPct = Math.max(0, Math.round(100 - result.dscrMathAudit.downPaymentPct));
+  const pdfCapTag = result.dscrMathAudit.sbaStatutoryCapApplied ? ', $5M Cap' : '';
+  const exitLtvPct =
+    result.exitOptimizedTarget > 0
+      ? Math.max(0, Math.min(90, Math.round((exitCappedLoan / result.exitOptimizedTarget) * 100)))
+      : pdfLtvPct;
+  const sbaCapSubNote =
+    result.dscrMathAudit.sbaLimitCappedByValue
+      ? ` | Cash flow supports up to ${fmtUsd(result.dscrMathAudit.dscrSupportablePurchasePriceUsd)} (lender caps at value)`
+      : '';
   p.text(
     46,
     281,
-    `As-Is Max SBA 7(a) Loan (${reach.sbaTermYears}-yr @ ${reach.sbaRatePct}%${input.sbaRuralFeeWaiver === true && reach.asIsMaxSbaLoan <= SBA_7A_FEE_WAIVER_MAX_LOAN_USD ? ', fee waived: rural' : ''}): ${fmtUsd(reach.asIsMaxSbaLoan)} (Price ${fmtUsd(reach.asIsMaxSbaPurchasePrice)})`,
-    { font: 'F2', size: 7.9, rgb: NAVY }
+    `As-Is Max SBA Loan (${pdfLtvPct}% LTV${pdfCapTag}, ${reach.sbaTermYears}-yr @ ${reach.sbaRatePct}%${input.sbaRuralFeeWaiver === true && asIsCappedLoan <= SBA_7A_FEE_WAIVER_MAX_LOAN_USD ? ', rural fee waived' : ''}): ${fmtUsd(asIsCappedLoan)} + ${fmtUsd(result.dscrMathAudit.downPaymentUsd)} down (${result.dscrMathAudit.downPaymentPct}%, ${result.dscrMathAudit.dscr.toFixed(2)}x DSCR)`,
+    { font: 'F2', size: 7.4, rgb: NAVY }
   );
   p.text(
     46,
     266,
-    `Exit-Optimized Max SBA Loan: ${fmtUsd(reach.exitOptimizedMaxSbaLoan)} (Price ${fmtUsd(reach.exitOptimizedMaxSbaPurchasePrice)}) | Target DSCR: ${result.dscrAtTargetPrice.toFixed(2)}x`,
-    { font: 'F2', size: 7.9, rgb: TEAL }
+    `Exit-Optimized Max SBA Loan (${exitLtvPct}% LTV${exitCappedLoan >= 5_000_000 ? ', $5M Cap' : ''}): ${fmtUsd(exitCappedLoan)}${sbaCapSubNote}`.slice(0, 106),
+    { font: 'F2', size: 7.3, rgb: TEAL }
   );
 
   // Market source triangulation, Aerial / Street View Recon & Telemetry Summary (Bottom of Page 1)
@@ -444,10 +465,18 @@ function buildBovPage1(
     cm.totalProvidersChecked > 0
       ? `${cm.liveProvidersCount}/${cm.totalProvidersChecked} LIVE`
       : 'BASELINE MODEL';
+  const pdfCleanbiHeadline =
+    result.cleanbiGradeReady && cm.cleanbiScore > 0
+      ? `CANONICAL CLEANBI ${cm.cleanbiGrade} (${cm.cleanbiScore}/100)`
+      : (cm.cleanbiGradeLabel || 'Grade pending financials').toUpperCase();
+  const pdfCleanbiInline =
+    result.cleanbiGradeReady && cm.cleanbiScore > 0
+      ? `CLEANBI ${cm.cleanbiGrade} (${cm.cleanbiScore}/100)`
+      : cm.cleanbiGradeLabel || 'Grade pending financials';
   p.text(
     46,
     227,
-    `CANONICAL CLEANBI ${cm.cleanbiGrade} (${cm.cleanbiScore}/100) | ${canonicalRivalsText.toUpperCase()} | BAND ${cm.multipleBandLabel} (${canonicalSourcesText})`,
+    `${pdfCleanbiHeadline} | ${canonicalRivalsText.toUpperCase()} | BAND ${cm.multipleBandLabel} (${canonicalSourcesText})`,
     { font: 'F2', size: 7.5, rgb: GOLD }
   );
 
@@ -469,7 +498,7 @@ function buildBovPage1(
       ? ([
           [
             'Demand, Rivals & Source Coverage',
-            `CLEANBI ${cm.cleanbiGrade} (${cm.cleanbiScore}/100) | ${canonicalRivalsText} | ${enrichment.signals.catchment.renterPct}% Renters | Median Inc ${fmtUsd(enrichment.signals.catchment.medianHouseholdIncome)} | Data ${cm.dataTimestampIso.slice(0, 10)}${cm.sourceDisagreementNote ? ` | SPREAD FLAG: ${cm.sourceDisagreementNote}` : ''}`,
+            `${pdfCleanbiInline} | ${canonicalRivalsText} | ${enrichment.signals.catchment.renterPct}% Renters | Median Inc ${fmtUsd(enrichment.signals.catchment.medianHouseholdIncome)} | Data ${cm.dataTimestampIso.slice(0, 10)}${cm.sourceDisagreementNote ? ` | SPREAD FLAG: ${cm.sourceDisagreementNote}` : ''}`,
           ],
           [
             'Utility, Solar & Building Footprint',
@@ -479,7 +508,7 @@ function buildBovPage1(
       : ([
           [
             'Canonical CLEANBI & Market Provenance',
-            `Grade ${cm.cleanbiGrade} (${cm.cleanbiScore}/100) | ${canonicalRivalsText} | Multiple Band ${cm.multipleBandLabel} | ${result.renterDensityPercent}% Renters | Median Inc ${fmtUsd(result.medianHouseholdIncome)} | Data ${cm.dataTimestampIso.slice(0, 10)}${cm.sourceDisagreementNote ? ` | SPREAD FLAG: ${cm.sourceDisagreementNote}` : ''}`,
+            `${pdfCleanbiInline} | ${canonicalRivalsText} | Multiple Band ${cm.multipleBandLabel} | ${result.renterDensityPercent}% Renters | Median Inc ${fmtUsd(result.medianHouseholdIncome)} | Data ${cm.dataTimestampIso.slice(0, 10)}${cm.sourceDisagreementNote ? ` | SPREAD FLAG: ${cm.sourceDisagreementNote}` : ''}`,
           ],
         ] as Array<[string, string]>)),
   ];
@@ -754,13 +783,15 @@ function buildBovPage3(
 function buildBovPage4ConsultantMemo(
   result: BovValuationResult,
   dossier: ConsultantDossierResult,
-  dateStr: string
+  dateStr: string,
+  pageNum = 4,
+  totalPages = 5
 ): string {
   const p = new PdfCanvas();
   drawHeaderFooter(
     p,
-    4,
-    4,
+    pageNum,
+    totalPages,
     dateStr,
     result.locationLabel,
     result.isExample,
@@ -947,6 +978,188 @@ function buildBovPage4ConsultantMemo(
   return p.toStream();
 }
 
+function buildBovAuditAndWalkAwayPage(
+  result: BovValuationResult,
+  dateStr: string,
+  pageNum: number,
+  totalPages: number
+): string {
+  const p = new PdfCanvas();
+  drawHeaderFooter(
+    p,
+    pageNum,
+    totalPages,
+    dateStr,
+    result.locationLabel,
+    result.isExample,
+    result.underwritingModeLabel,
+    result.explainableConfidence.scorePct
+  );
+
+  // Section 1: Seller Walk-Away & Buyer Monthly Payment at 3 Prices (Low / Mid / High)
+  const w = result.walkAwayMath;
+  const fallbackBrokerPct = 10;
+  const fallbackFee = (price: number) => Math.round((price * (fallbackBrokerPct / 100)) / 100) * 100;
+  const fallbackClose = (price: number) => Math.max(3_500, Math.round((price * 0.02) / 100) * 100);
+  const ratioPerDollar =
+    result.asIsTarget > 0 ? result.dscrMathAudit.monthlyPaymentUsd / result.asIsTarget : 0;
+  const walkData = w ?? {
+    salePriceLow: result.asIsLow,
+    salePriceTarget: result.asIsTarget,
+    salePriceHigh: result.asIsHigh,
+    loanPayoffUsd: 0,
+    estimatedBrokerFeeLow: fallbackFee(result.asIsLow),
+    estimatedBrokerFeeAtTarget: fallbackFee(result.asIsTarget),
+    estimatedBrokerFeeHigh: fallbackFee(result.asIsHigh),
+    estimatedClosingCostsLow: fallbackClose(result.asIsLow),
+    estimatedClosingCostsAtTarget: fallbackClose(result.asIsTarget),
+    estimatedClosingCostsHigh: fallbackClose(result.asIsHigh),
+    netWalkAwayLow: result.asIsLow - fallbackFee(result.asIsLow) - fallbackClose(result.asIsLow),
+    netWalkAwayTarget:
+      result.asIsTarget - fallbackFee(result.asIsTarget) - fallbackClose(result.asIsTarget),
+    netWalkAwayHigh:
+      result.asIsHigh - fallbackFee(result.asIsHigh) - fallbackClose(result.asIsHigh),
+    buyerDownPaymentLow: Math.round(result.asIsLow * (result.dscrMathAudit.downPaymentPct / 100)),
+    buyerDownPaymentTarget: result.dscrMathAudit.downPaymentUsd,
+    buyerDownPaymentHigh: Math.round(result.asIsHigh * (result.dscrMathAudit.downPaymentPct / 100)),
+    buyerMonthlyPaymentLow: Math.round(result.asIsLow * ratioPerDollar),
+    buyerMonthlyPaymentTarget: result.dscrMathAudit.monthlyPaymentUsd,
+    buyerMonthlyPaymentHigh: Math.round(result.asIsHigh * ratioPerDollar),
+    plainEnglishNote:
+      'Loan payoff not entered (shown at $0 payoff). Assumes 10% broker commission and ~2% closing costs.',
+    closingFeeEstimateNote: `Buyer payment reflects ${Math.max(0, Math.round(100 - result.dscrMathAudit.downPaymentPct))}% LTV${result.dscrMathAudit.sbaStatutoryCapApplied ? ' ($5M SBA 7(a) cap)' : ''} financing with ${result.dscrMathAudit.downPaymentPct}% down.`,
+  };
+
+  p.rect(36, 540, 540, 152, WHITE, BORDER_LIGHT, 0.9);
+  p.rect(36, 672, 540, 20, NAVY);
+  p.text(46, 679, 'SELLER WALK-AWAY & BUYER MONTHLY PAYMENT AT 3 PRICES (LOW / MID / HIGH)', {
+    font: 'F2',
+    size: 7.8,
+    rgb: GOLD,
+  });
+
+  p.rect(36, 654, 540, 18, BG_SOFT);
+  p.text(46, 660, 'Price Tier', { font: 'F2', size: 7.3, rgb: NAVY });
+  p.text(118, 660, 'Sale Price', { font: 'F2', size: 7.3, rgb: NAVY });
+  p.text(192, 660, 'Loan Payoff', { font: 'F2', size: 7.3, rgb: NAVY });
+  p.text(266, 660, 'Broker + Close', { font: 'F2', size: 7.3, rgb: NAVY });
+  p.text(350, 660, 'Seller Walk-Away', { font: 'F2', size: 7.3, rgb: NAVY });
+  p.text(438, 660, `Buyer ${result.dscrMathAudit.downPaymentPct}% Down`, { font: 'F2', size: 7.3, rgb: NAVY });
+  p.text(510, 660, 'Buyer Pmt/Mo', { font: 'F2', size: 7.3, rgb: NAVY });
+
+  const walkRows = [
+    {
+      label: 'Low',
+      sale: walkData.salePriceLow,
+      payoff: walkData.loanPayoffUsd,
+      fees: walkData.estimatedBrokerFeeLow + walkData.estimatedClosingCostsLow,
+      net: walkData.netWalkAwayLow,
+      down: walkData.buyerDownPaymentLow,
+      pmt: walkData.buyerMonthlyPaymentLow,
+    },
+    {
+      label: 'Mid (Target)',
+      sale: walkData.salePriceTarget,
+      payoff: walkData.loanPayoffUsd,
+      fees: walkData.estimatedBrokerFeeAtTarget + walkData.estimatedClosingCostsAtTarget,
+      net: walkData.netWalkAwayTarget,
+      down: walkData.buyerDownPaymentTarget,
+      pmt: walkData.buyerMonthlyPaymentTarget,
+    },
+    {
+      label: 'High',
+      sale: walkData.salePriceHigh,
+      payoff: walkData.loanPayoffUsd,
+      fees: walkData.estimatedBrokerFeeHigh + walkData.estimatedClosingCostsHigh,
+      net: walkData.netWalkAwayHigh,
+      down: walkData.buyerDownPaymentHigh,
+      pmt: walkData.buyerMonthlyPaymentHigh,
+    },
+  ];
+
+  walkRows.forEach((row, idx) => {
+    const y = 636 - idx * 24;
+    if (idx === 1) p.rect(37, y - 6, 538, 22, BG_SOFT);
+    p.text(46, y, row.label, { font: 'F2', size: 7.8, rgb: NAVY });
+    p.text(118, y, fmtUsd(row.sale), { font: 'F2', size: 7.8, rgb: NAVY });
+    p.text(192, y, `-${fmtUsd(row.payoff)}`, { font: 'F1', size: 7.6, rgb: SLATE_MUTED });
+    p.text(266, y, `-${fmtUsd(row.fees)}`, { font: 'F1', size: 7.6, rgb: SLATE_MUTED });
+    p.text(350, y, fmtUsd(row.net), {
+      font: 'F2',
+      size: 8.1,
+      rgb: row.net < 0 ? ROSE : EMERALD,
+    });
+    p.text(438, y, fmtUsd(row.down), { font: 'F1', size: 7.6, rgb: SLATE_DARK });
+    p.text(510, y, `${fmtUsd(row.pmt)}/mo`, { font: 'F2', size: 7.8, rgb: TEAL });
+    p.line(36, y - 7, 576, y - 7, BORDER_LIGHT, 0.4);
+  });
+
+  const walkNotes = wrapText(
+    `${walkData.plainEnglishNote} ${walkData.closingFeeEstimateNote} Range note: ${result.rangeDriversNote}`,
+    104
+  );
+  walkNotes.slice(0, 3).forEach((ln, idx) => {
+    p.text(46, 568 - idx * 10, ln, { font: 'F1', size: 6.9, rgb: SLATE_MUTED });
+  });
+
+  // Section 2: Audit Appendix (Tool Version, Timestamp, Source Provenance & Every Entered/Live/Assumed Tag)
+  p.rect(36, 62, 540, 464, WHITE, BORDER_LIGHT, 0.9);
+  p.rect(36, 506, 540, 20, NAVY_MID);
+  p.text(
+    46,
+    513,
+    `AUDIT APPENDIX - SOURCE PROVENANCE & REPRODUCIBILITY (${result.auditTrail.toolVersion.toUpperCase()})`,
+    { font: 'F2', size: 7.6, rgb: WHITE }
+  );
+
+  p.text(
+    46,
+    492,
+    `Generated UTC: ${result.auditTrail.generatedAtIso.replace('T', ' ').slice(0, 19)} UTC  |  Arithmetic Integrity: ${result.arithmeticIntegrity.passed ? 'PASSED' : 'REVIEW'}  |  ${result.arithmeticIntegrity.roundingRule}`,
+    { font: 'F2', size: 7.0, rgb: NAVY }
+  );
+  p.text(
+    46,
+    480,
+    `Single-Source SBA Math: ${fmtUsd(result.dscrMathAudit.loanAmountUsd)} loan (${Math.max(0, Math.round(100 - result.dscrMathAudit.downPaymentPct))}% LTV${result.dscrMathAudit.sbaStatutoryCapApplied ? ', $5M Cap' : ''}) + ${fmtUsd(result.dscrMathAudit.downPaymentUsd)} down (${result.dscrMathAudit.downPaymentPct}%) @ ${result.dscrMathAudit.ratePct}% / ${result.dscrMathAudit.termYears} yrs = ${fmtUsd(result.dscrMathAudit.monthlyPaymentUsd)}/mo (${result.dscrMathAudit.dscr.toFixed(2)}x DSCR)`,
+    { font: 'F1', size: 7.0, rgb: TEAL }
+  );
+
+  p.rect(36, 456, 540, 18, BG_SOFT);
+  p.text(46, 462, 'Input / Telemetry Field', { font: 'F2', size: 7.2, rgb: NAVY });
+  p.text(204, 462, 'Value Used in Model', { font: 'F2', size: 7.2, rgb: NAVY });
+  p.text(436, 462, 'Source Tag', { font: 'F2', size: 7.2, rgb: NAVY });
+  p.text(498, 462, 'Provenance', { font: 'F2', size: 7.2, rgb: NAVY });
+
+  const entries = result.auditTrail.entries.slice(0, 18);
+  entries.forEach((entry, idx) => {
+    const y = 442 - idx * 20;
+    const tagColor =
+      entry.sourceType === 'ENTERED' || entry.sourceType === 'LIVE'
+        ? EMERALD
+        : entry.sourceType === 'ASSUMED' || entry.sourceType === 'EXAMPLE'
+          ? ROSE
+          : TEAL;
+    p.text(46, y, entry.field.slice(0, 30), { font: 'F2', size: 6.9, rgb: NAVY });
+    p.text(204, y, entry.value.slice(0, 44), { font: 'F1', size: 6.8, rgb: SLATE_DARK });
+    p.text(436, y, `[${entry.sourceType}]`, { font: 'F2', size: 6.8, rgb: tagColor });
+    p.text(498, y, entry.sourceDetail.slice(0, 16), { font: 'F1', size: 6.6, rgb: SLATE_MUTED });
+    p.line(36, y - 6, 576, y - 6, BORDER_LIGHT, 0.35);
+  });
+
+  // Fix reconciliation footer inside Audit Appendix
+  const ledger = result.fixReconciliationLedger;
+  p.rect(46, 68, 520, 18, BG_SOFT, BORDER_LIGHT, 0.5);
+  p.text(
+    54,
+    74,
+    `Fix Ledger: Unscaled Confirmed +${fmtUsd(ledger.unscaledConfirmedSumUsd)} | Adj ${ledger.adjustmentUsd >= 0 ? '+' : '-'}${fmtUsd(Math.abs(ledger.adjustmentUsd))} = Confirmed Headline +${fmtUsd(ledger.confirmedHeadlineUpliftUsd)}${ledger.conditionalPotentialTotalUsd > 0 ? ` | Unconfirmed Conditional: up to +${fmtUsd(ledger.conditionalPotentialTotalUsd)}` : ''}`,
+    { font: 'F2', size: 6.7, rgb: NAVY }
+  );
+
+  return p.toStream();
+}
+
 export function generateBovDossierPdfBytes(
   input: BovValuationInput,
   result: BovValuationResult,
@@ -958,14 +1171,17 @@ export function generateBovDossierPdfBytes(
   const safeDate = Number.isNaN(baseDate.getTime()) ? new Date() : baseDate;
   const dateStr = safeDate.toISOString().slice(0, 10);
   const encoder = new TextEncoder();
-  const totalPages = dossier ? 4 : 3;
+  const totalPages = dossier ? 5 : 4;
   const pageStreams = [
     buildBovPage1(input, result, enrichment, dateStr, totalPages),
     buildBovPage2(input, result, dateStr, totalPages),
     buildBovPage3(input, result, safeDate, dateStr, totalPages),
   ];
   if (dossier) {
-    pageStreams.push(buildBovPage4ConsultantMemo(result, dossier, dateStr));
+    pageStreams.push(buildBovPage4ConsultantMemo(result, dossier, dateStr, 4, totalPages));
+    pageStreams.push(buildBovAuditAndWalkAwayPage(result, dateStr, 5, totalPages));
+  } else {
+    pageStreams.push(buildBovAuditAndWalkAwayPage(result, dateStr, 4, totalPages));
   }
 
   const pageKids = pageStreams.map((_, idx) => `${6 + idx} 0 R`).join(' ');
@@ -1048,7 +1264,11 @@ export function downloadBovDossierPdf(
       .replace(/[^a-z0-9]+/g, '-')
       .replace(/^-+|-+$/g, '')
       .slice(0, 36) || 'laundromat';
-  const filename = `GrandStageExits-WashBizHub-BOV-Playbook-${slug}-${dateStr}.pdf`;
+  const packetTypeSlug =
+    result.underwritingMode === 'buyer_underwriting'
+      ? 'Buyer-Underwriting-Packet'
+      : 'Seller-Valuation-Packet';
+  const filename = `GrandStageExits-WashBizHub-${packetTypeSlug}-${slug}-${dateStr}.pdf`;
   const bytes = generateBovDossierPdfBytes(input, result, enrichment, undefined, dossier);
 
   if (typeof window !== 'undefined' && typeof document !== 'undefined') {

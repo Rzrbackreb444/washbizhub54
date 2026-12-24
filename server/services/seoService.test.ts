@@ -15,6 +15,7 @@ import {
   resolveLegacyRedirect,
   resolveServerRouteSeo,
 } from './seoService.ts';
+import { buildSsrBodyHtml } from './ssrContentService.ts';
 import { SEEDED_BLOG_POSTS, type BlogPostRecord } from '../../src/config/blog-seed.ts';
 import {
   EXIT_STRATEGY_GUIDE_SLUGS,
@@ -27,8 +28,12 @@ import {
   buildBlogIndexJsonLd,
   buildBrokeragePageJsonLd,
   buildBuildoutCalculatorJsonLd,
+  buildBuyerIntakeJsonLd,
   buildCalculatorJsonLd,
+  buildDoctrineJsonLd,
   buildDueDiligenceJsonLd,
+  buildEquipmentComparisonJsonLd,
+  buildEquipmentRetoolJsonLd,
   buildErrorCodeDetailJsonLd,
   buildErrorCodesHubJsonLd,
   buildFundingJsonLd,
@@ -36,8 +41,11 @@ import {
   buildMarketsHubJsonLd,
   buildMetroMarketJsonLd,
   buildPricingJsonLd,
+  buildStoreCommandJsonLd,
+  buildSuperstoreJsonLd,
   buildTemplatesJsonLd,
   buildTrustPageJsonLd,
+  buildUtilityBillScannerJsonLd,
 } from '../../src/lib/seo-schemas.ts';
 
 test('buildSitemapXml emits valid XML covering all canonical routes + published posts while excluding drafts & /broker', () => {
@@ -689,4 +697,472 @@ test('Exhaustive Bing & Google Site Scan compliance: every route emits non-empty
   assert.ok(fallbackDesc && fallbackDesc[1].trim().length >= 50, 'Fallback meta description must never be empty');
 });
 
+test('GSC Dec 2026 141-URL 404 recovery: every retired URL resolves in 1 hop to a live 200 route (or 410 Gone for spam)', async () => {
+  const { isValidSpaRoute } = await import('./seoService.ts');
+  const gscRedirectExpectations: ReadonlyArray<readonly [string, string]> = [
+    ['/home/', '/'],
+    ['/hub', '/'],
+    ['/cleanbi-explorer', '/'],
+    ['/cleanbi-map', '/'],
+    ['/consultation', '/sell-your-laundromat'],
+    ['/washbizhub-consulting', '/sell-your-laundromat'],
+    ['/ask-larry', '/sell-your-laundromat'],
+    ['/seller-valuation', '/sell-your-laundromat'],
+    ['/sell-laundromat/kentucky', '/sell-your-laundromat'],
+    ['/analyze-listing', '/deal-analyzer'],
+    ['/legal-disclaimer', '/tos'],
+    ['/acquisition-memo-landing', '/pricing'],
+    ['/funding/small-business-loans', '/funding'],
+    ['/sba-lender-pack', '/funding'],
+    ['/equipment-marketplace', '/equipment'],
+    ['/equipment-wizard', '/equipment'],
+    ['/kremers-laundry-equipment', '/equipment'],
+    ['/on-premise-laundry', '/equipment'],
+    ['/equipment-help', '/error-codes'],
+    ['/how-can-we-help', '/contact'],
+    ['/share-your-story', '/contact'],
+    ['/author-nick-kremers', '/about'],
+    ['/transparency', '/about'],
+    ['/for-owners', '/store-command'],
+    ['/delivery-route-optimizer', '/store-command'],
+    ['/tpd-calculator', '/laundromat-valuation-calculator'],
+    ['/oplbi-calculator', '/laundromat-valuation-calculator'],
+    ['/oplbi', '/laundromat-valuation-calculator'],
+    ['/free-laundromat-valuation-calculator-2025-value-in-60s/', '/laundromat-valuation-calculator'],
+    ['/laundromat-planner', '/laundromat-buildout-calculator'],
+    ['/saved-listings', '/marketplace'],
+    ['/deals', '/marketplace'],
+    ['/listings', '/marketplace'],
+    ['/listing/lake-chelan-wa-2025', '/marketplace'],
+    ['/listing/fresh-coast-laundry-works-coos-bay', '/marketplace'],
+    ['/listing/1d2e8dd7-8e4f-4216-b8bf-bb03df57fcdb', '/marketplace'],
+    ['/listing/624c9622-79f9-4db3-af92-4e142a1c90e0', '/marketplace'],
+    ['/listings/00f6f1b2-ba34-4736-af14-cd91802134bf', '/marketplace'],
+    ['/listings/lake-chelan-laundromat-building-land-manson-wa', '/marketplace'],
+    ['/listings/dfab51a0-f703-48dc-b124-950f6b35dc27', '/marketplace'],
+    ['/atbdp_listing_types/businessinvestment/', '/marketplace'],
+    ['/atbdp_listing_types/all-type/', '/marketplace'],
+    ['/laundromats-for-sale/pittsburgh-pa', '/marketplace'],
+    ['/laundromats-for-sale/las-vegas-nv', '/marketplace'],
+    ['/laundromats-for-sale/ct', '/marketplace'],
+    ['/laundromats-for-sale/bloomington-mn', '/marketplace'],
+    ['/laundromats-for-sale/or', '/marketplace'],
+    ['/laundromats-for-sale/broken-arrow-ok', '/marketplace'],
+    ['/laundromats-for-sale/nevada', '/marketplace'],
+    ['/laundromats-for-sale/wi', '/marketplace'],
+    ['/laundromats-for-sale/ar', '/marketplace'],
+    ['/laundromats-for-sale/vt', '/marketplace'],
+    ['/laundromats-for-sale/dc', '/marketplace'],
+    ['/laundromats-for-sale/new-york/new-york-city', '/marketplace'],
+    ['/laundromat-statistics/colorado', '/markets/colorado'],
+    ['/laundromat-statistics/vermont', '/markets/vermont'],
+    ['/laundromat-statistics/tn', '/markets/tennessee'],
+    ['/laundromat-statistics/michigan', '/markets/michigan'],
+    ['/laundromat-statistics/louisiana', '/markets/louisiana'],
+    ['/laundromats/nc/southern-pines', '/markets/north-carolina'],
+    ['/laundromats/ar/russellville', '/markets/arkansas'],
+    ['/laundromats/nc/huntersville', '/markets/north-carolina'],
+    ['/laundromats/la/new-orleans', '/markets/louisiana'],
+    ['/laundromats/ms/jackson-ms', '/markets/mississippi'],
+    ['/laundromats/oh/fort-loramie', '/markets/ohio'],
+    ['/laundromats/wv/charleston-wv', '/markets/west-virginia'],
+    ['/laundromats/nc/grantsboro', '/markets/north-carolina'],
+    ['/laundromats/il/danville', '/markets/illinois'],
+    ['/laundromats/mo/8080-watson-road', '/markets/missouri'],
+    ['/laundromats/tn/chattanooga', '/markets/tennessee'],
+    ['/laundromats/il/lincoln', '/markets/illinois'],
+    ['/laundromats/md/baltimore', '/markets/maryland'],
+    ['/laundromats/oh/johnstown', '/markets/ohio'],
+    ['/laundromats/oh/etna', '/markets/ohio'],
+    ['/error-codes/speed-queen-declined', '/error-codes'],
+    ['/error-codes/speed-queen-pos', '/error-codes'],
+    ['/error-codes/electrolux-e2', '/error-codes'],
+    ['/error-codes/brand/milnor', '/error-codes'],
+    ['/error-codes/brand/sea-lion', '/error-codes'],
+    ['/error-codes/brand/alliance', '/error-codes'],
+    ['/error-codes/brand/smeg', '/error-codes'],
+    ['/error-codes/brand/dexter', '/error-codes'],
+    ['/error-codes/brand/fisher-paykel', '/error-codes'],
+    ['/error-codes/brand/tolonuki', '/error-codes'],
+    ['/forum/topic/preventive-maintenance-checklist-every-store-visit', '/store-command'],
+    ['/courses/academy-level-3/lessons/08cc5e67-3e19-4b9d-864c-4c5f6404b5dd', '/doctrine'],
+    [
+      '/equipment/blog/complete-laundromat-retool-guide-2025-costs-timeline-roi',
+      '/blog/laundromat-equipment-depreciation-dexter-vs-speed-queen-retool-math',
+    ],
+    ['/blog/state/nc', '/markets/north-carolina'],
+    ['/blog/laundromat-business-plan-ai-generator-2026', '/templates'],
+    [
+      '/blog/laundromat-industry-trends-what-owners-must-know-2026',
+      '/blog/how-much-does-a-laundromat-make-real-profit-margins-2026',
+    ],
+    ['/blog/dexter-laundry-equipment-florida-fl', '/equipment'],
+    ['/blog/dexter-laundry-equipment-wisconsin-wi', '/equipment'],
+    ['/blog/the-best-dexter-dryers-for-high-volume-texas-laundromats', '/equipment'],
+    [
+      '/blog/how-to-plan-and-build-a-new-laundromat-from-scratch',
+      '/blog/cost-to-open-a-laundromat-2026-buildout-budget-breakdown',
+    ],
+    [
+      '/blog/laundromat-startup-costs-complete-guide-2026',
+      '/blog/cost-to-open-a-laundromat-2026-buildout-budget-breakdown',
+    ],
+    ['/blog/laundromat-design-layout-guide-2026', '/laundromat-buildout-calculator'],
+    [
+      '/blog/laundromat-valuation-multiplier-2026',
+      '/blog/how-to-value-a-laundromat-2026-sde-dscr-asset-floor',
+    ],
+    ['/blog/how-to-value-a-laundromat', '/blog/how-to-value-a-laundromat-2026-sde-dscr-asset-floor'],
+    ['/blog/laundromat-business-intelligence-complete-guide', '/'],
+    [
+      '/blog/laundromat-site-selection-complete-guide-2026',
+      '/blog/identifying-a-grade-laundromat-locations-renter-density-competition',
+    ],
+    ['/blog/laundromat-operations-management-guide-2026', '/store-command'],
+    [
+      '/blog/laundromat-equipment-appraisal-fair-market-value',
+      '/blog/laundromat-equipment-depreciation-dexter-vs-speed-queen-retool-math',
+    ],
+    ['/blog/how-to-start-laundromat-new-york-city-2026', '/markets/new-york-ny'],
+    ['/blog/how-to-start-laundromat-chicago-illinois-2026', '/markets/chicago-il'],
+    ['/blog/smart-vending-machine-laundromat-haha-ai-review', '/store'],
+    ['/blog/coin-laundry-led-neon-sign-spellbrite-review', '/store'],
+    ['/blog/atm-placement-laundromat-honolulu', '/store'],
+    ['/blog/cleanbi-score-laundromat-raleigh-nc-2025', '/markets/north-carolina'],
+    ['/blog/cleanbi-score-single-family-home-los-angeles-ca-2025', '/markets/los-angeles-ca'],
+    [
+      '/blog/laundromat-landlord-prospectus-lease-negotiation',
+      '/blog/laundromat-lease-red-flags-clauses-that-kill-resale-value',
+    ],
+    ['/blog/working-capital-loans-restaurante-mexicano-san-antonio', '/funding'],
+    ['/blog/laundromat-deal-simulator-underwriting-guide', '/deal-analyzer'],
+    [
+      '/blog/how-to-buy-a-laundromat-complete-guide',
+      '/blog/how-to-buy-a-laundromat-sba-7a-seller-financing-guide',
+    ],
+    [
+      '/blog/laundromat-loyalty-program-customer-retention-2026',
+      '/blog/coin-vs-card-laundromat-payment-systems-roi-2026',
+    ],
+    [
+      '/blog/laundromat-environmental-due-diligence-guide',
+      '/blog/laundromat-due-diligence-checklist-30-day-schedule',
+    ],
+  ];
+
+  for (const [legacyPath, expectedDest] of gscRedirectExpectations) {
+    const resolved = resolveLegacyRedirect(legacyPath);
+    assert.equal(resolved, expectedDest, `Expected ${legacyPath} -> ${expectedDest}, got ${resolved}`);
+    assert.equal(
+      resolveLegacyRedirect(expectedDest),
+      null,
+      `Redirect chain detected: destination ${expectedDest} (from ${legacyPath}) also redirects`
+    );
+    assert.equal(
+      isValidSpaRoute(expectedDest, SEEDED_BLOG_POSTS),
+      true,
+      `Destination ${expectedDest} (from ${legacyPath}) is not a live HTTP 200 SPA route`
+    );
+  }
+
+  // Test middleware HTTP behavior: query stripping, 410 Gone, and www host canonicalization
+  const app = express();
+  app.use(createLegacyRedirectMiddleware());
+  app.use((_req, res) => res.status(200).send('OK'));
+
+  const server = http.createServer(app);
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+
+  try {
+    const addr = server.address();
+    assert.ok(addr && typeof addr !== 'string');
+    const baseUrl = `http://127.0.0.1:${addr.port}`;
+
+    // Legacy explorer & SBA lender pack strip noisy address/lat/lng/_v params
+    const explorerResp = await fetch(
+      `${baseUrl}/cleanbi-explorer?address=Atlanta+GA&_v=1783900804640`,
+      { redirect: 'manual' }
+    );
+    assert.equal(explorerResp.status, 301);
+    assert.equal(explorerResp.headers.get('location'), '/');
+
+    const mapResp = await fetch(
+      `${baseUrl}/cleanbi-map?lat=35.08&lng=-80.69&zoom=14&_v=1783641604710`,
+      { redirect: 'manual' }
+    );
+    assert.equal(mapResp.status, 301);
+    assert.equal(mapResp.headers.get('location'), '/');
+
+    const packResp = await fetch(
+      `${baseUrl}/sba-lender-pack?address=Birmingham,+AL,+USA&_v=1783641604640`,
+      { redirect: 'manual' }
+    );
+    assert.equal(packResp.status, 301);
+    assert.equal(packResp.headers.get('location'), '/funding');
+
+    // Spam & malformed legacy paths return HTTP 410 Gone + noindex
+    for (const gonePath of [
+      '/rtcl_listing/kids-dress/',
+      '/*',
+      '/error-codes/null',
+      '/single-tag/beauty/',
+      '/equipment/car-sell/ferrari-pininfarina-sergio/',
+      '/.IGV0hOcNusVJOgqoD1HuWTk0PssdueKB',
+    ]) {
+      const goneResp = await fetch(`${baseUrl}${gonePath}`, { redirect: 'manual' });
+      assert.equal(goneResp.status, 410, `Expected HTTP 410 Gone for ${gonePath}`);
+      assert.equal(goneResp.headers.get('x-robots-tag'), 'noindex, nofollow');
+    }
+
+    // Legacy /acquisition-memo-landing strips noisy city/state/grade/score query params
+    const memoResp = await fetch(
+      `${baseUrl}/acquisition-memo-landing?city=Jackson+MS&state=MS&grade=B&score=78`,
+      { redirect: 'manual' }
+    );
+    assert.equal(memoResp.status, 301);
+    assert.equal(memoResp.headers.get('location'), '/pricing');
+
+    // www.washbizhub.com canonicalizes to https://washbizhub.com in 1 hop
+    const wwwResult = await new Promise<{ status?: number; location?: string }>((resolve, reject) => {
+      const req = http.request(
+        {
+          hostname: '127.0.0.1',
+          port: addr.port,
+          path: '/home/',
+          method: 'GET',
+          headers: { Host: 'www.washbizhub.com' },
+        },
+        (res) => {
+          res.resume();
+          resolve({ status: res.statusCode, location: res.headers.location });
+        }
+      );
+      req.on('error', reject);
+      req.end();
+    });
+    assert.equal(wwwResult.status, 301);
+    assert.equal(wwwResult.location, 'https://washbizhub.com/');
+  } finally {
+    await new Promise<void>((resolve, reject) =>
+      server.close((err) => (err ? reject(err) : resolve()))
+    );
+  }
+});
+
+test('GSC Blocked by robots.txt, Soft 404, Crawled-not-indexed & Discovered-not-indexed coverage', async () => {
+  const { isValidSpaRoute } = await import('./seoService.ts');
+  const { buildSsrBodyHtml } = await import('./ssrContentService.ts');
+
+  // 1. robots.txt anchors /broker$ so /broker and /broker/* remain blocked while /broker-intelligence is crawlable
+  const robots = buildRobotsTxt();
+  assert.ok(robots.includes('Disallow: /broker$\n'), 'robots.txt must anchor /broker with $');
+  assert.ok(robots.includes('Disallow: /broker/\n'), 'robots.txt must disallow /broker/');
+  assert.ok(!robots.includes('Disallow: /broker\n'), 'robots.txt must NOT have unanchored Disallow: /broker');
+
+  // 2. Blocked / Soft 404 / Crawled-not-indexed legacy URLs all resolve in 1 hop to live HTTP 200 destinations
+  const extraLegacyRedirects: ReadonlyArray<readonly [string, string]> = [
+    ['/broker-intelligence', '/pricing'],
+    ['/equipment/lg-commercial', '/equipment'],
+    ['/equipment/huebsch', '/equipment'],
+    ['/equipment/compare/continental-girbau-vs-dexter', '/equipment/compare/speed-queen-vs-maytag-commercial'],
+    ['/service-guy-ai/guides/no-agitation-washer', '/error-codes'],
+    ['/error-codes/speed-queen-flowchart', '/error-codes'],
+    ['/error-codes/domus-e02', '/error-codes'],
+    ['/error-codes/miele-f066', '/error-codes'],
+    ['/blog/pfrg-startup-funding-personal-credit-indiana-in', '/funding'],
+    ['/blog/sba-loan-laundromat-guide-2026', '/funding'],
+    ['/laundromat-valuation', '/laundromat-valuation-calculator'],
+    ['/about-us', '/about'],
+    ['/laundromats-for-sale/albuquerque-nm', '/markets/albuquerque-nm'],
+    ['/laundromats-for-sale/oklahoma-city-ok', '/markets/oklahoma-city-ok'],
+    [
+      '/blog/where-to-open-a-laundromat-site-selection-guide',
+      '/blog/identifying-a-grade-laundromat-locations-renter-density-competition',
+    ],
+    ['/blog/laundromat-business-tools-complete-guide', '/deal-analyzer'],
+    ['/laundromat-attendant-salary', '/blog/how-much-does-a-laundromat-make-real-profit-margins-2026'],
+    ['/blog/how-much-do-laundromat-owners-make-2026', '/blog/how-much-does-a-laundromat-make-real-profit-margins-2026'],
+    ['/blog/best-time-to-sell-your-laundromat-2026-exit-strategy', '/insights/what-is-my-laundromat-worth-2026'],
+    ['/resources/equipment-replacement', '/equipment'],
+    ['/laundromat-acquisition-system', '/deal-analyzer'],
+  ];
+
+  // Live error codes must NOT redirect
+  assert.equal(resolveLegacyRedirect('/error-codes/domus-al01'), null);
+  assert.equal(isValidSpaRoute('/error-codes/domus-al01', SEEDED_BLOG_POSTS), true);
+
+  for (const [legacyPath, expectedDest] of extraLegacyRedirects) {
+    const resolved = resolveLegacyRedirect(legacyPath);
+    assert.equal(resolved, expectedDest, `Expected ${legacyPath} -> ${expectedDest}, got ${resolved}`);
+    assert.equal(resolveLegacyRedirect(expectedDest), null, `Redirect chain on ${expectedDest}`);
+    assert.equal(isValidSpaRoute(expectedDest, SEEDED_BLOG_POSTS), true);
+  }
+
+  // 3. Homepage SSR links directly to core money pages, all published guides, and top U.S. metro pages
+  const homeHtml = buildSsrBodyHtml('/', SEEDED_BLOG_POSTS, false);
+  for (const requiredLink of [
+    'href="/buy"',
+    'href="/sell-your-laundromat"',
+    'href="/funding"',
+    'href="/marketplace"',
+    'href="/templates"',
+    'href="/store-command"',
+    'href="/utility-bill-scanner"',
+    'href="/superstore"',
+    'href="/markets/los-angeles-ca"',
+    'href="/markets/new-york-ny"',
+    'href="/markets/dallas-fort-worth-tx"',
+    'href="/markets/houston-tx"',
+    'href="/markets/albuquerque-nm"',
+    'href="/markets/oklahoma-city-ok"',
+    'href="/blog/4-sba-7a-deal-killers-laundromat-buyers-must-check-before-loi"',
+    'href="/blog/how-to-value-a-laundromat-2026-sde-dscr-asset-floor"',
+  ]) {
+    assert.ok(homeHtml.includes(requiredLink), `Homepage SSR must include ${requiredLink}`);
+  }
+
+  // 4. Legacy ?_v= cache-buster param redirects cleanly to canonical path
+  const app = express();
+  app.use(createLegacyRedirectMiddleware());
+  app.use((_req, res) => res.status(200).send('OK'));
+  const server = http.createServer(app);
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+  try {
+    const addr = server.address();
+    assert.ok(addr && typeof addr !== 'string');
+    const resp = await fetch(`http://127.0.0.1:${addr.port}/?_v=1789531204640`, { redirect: 'manual' });
+    assert.equal(resp.status, 301);
+    assert.equal(resp.headers.get('location'), '/');
+  } finally {
+    await new Promise<void>((resolve, reject) =>
+      server.close((err) => (err ? reject(err) : resolve()))
+    );
+  }
+});
+
+test('Upgraded Schema.org JSON-LD, Breadcrumbs, Product/FAQ rich snippets & 3 new authority guides pass all SEO checks', () => {
+  type GraphNode = Record<string, unknown> & { '@type'?: string };
+  const getGraph = (ld: Record<string, unknown>): GraphNode[] =>
+    (JSON.parse(JSON.stringify(ld)) as { '@graph': GraphNode[] })['@graph'];
+
+  // 1. Homepage WebSite has SearchAction
+  const homeGraph = getGraph(buildHomepageJsonLd());
+  const website = homeGraph.find((n) => n['@type'] === 'WebSite');
+  assert.ok(website?.potentialAction, 'Homepage WebSite must include SearchAction');
+
+  // 2. Pricing & Templates Product offers include MerchantReturnPolicy, OfferShippingDetails, priceValidUntil + FAQPage
+  const pricingGraph = getGraph(buildPricingJsonLd());
+  assert.ok(pricingGraph.some((n) => n['@type'] === 'FAQPage'), 'Pricing must emit FAQPage');
+  const pricingProduct = pricingGraph.find((n) => n['@type'] === 'Product') as {
+    offers?: Array<Record<string, unknown>>;
+  };
+  assert.equal(pricingProduct?.offers?.length, 6);
+  for (const offer of pricingProduct?.offers ?? []) {
+    assert.ok(offer.hasMerchantReturnPolicy, 'Pricing Offer must include hasMerchantReturnPolicy');
+    assert.ok(offer.shippingDetails, 'Pricing Offer must include shippingDetails');
+    assert.equal(offer.priceValidUntil, '2026-12-31');
+  }
+
+  const templatesGraph = getGraph(buildTemplatesJsonLd());
+  const templatesCollection = templatesGraph.find((n) => n['@type'] === 'CollectionPage') as {
+    mainEntity?: { offers?: Array<Record<string, unknown>> };
+  };
+  assert.ok((templatesCollection?.mainEntity?.offers?.length ?? 0) >= 15);
+  for (const offer of templatesCollection?.mainEntity?.offers ?? []) {
+    assert.ok(offer.hasMerchantReturnPolicy, 'Templates Offer must include hasMerchantReturnPolicy');
+    assert.ok(offer.shippingDetails, 'Templates Offer must include shippingDetails');
+  }
+
+  // 3. Brokerage buyer JSON-LD uses canonical /marketplace URL + FAQPage
+  const buyerGraph = getGraph(buildBrokeragePageJsonLd('buyers'));
+  const buyerService = buyerGraph.find((n) => n['@type'] === 'Service');
+  assert.equal(buyerService?.url, 'https://washbizhub.com/marketplace');
+  assert.ok(buyerGraph.some((n) => n['@type'] === 'FAQPage'));
+  const buyerBreadcrumb = buyerGraph.find((n) => n['@type'] === 'BreadcrumbList') as {
+    itemListElement?: Array<{ item?: string }>;
+  };
+  assert.equal(buyerBreadcrumb?.itemListElement?.[1]?.item, 'https://washbizhub.com/marketplace');
+
+  // 4. Markets Hub emits all 27 metros + 50 states (77 items) + Dataset
+  const marketsHubGraph = getGraph(buildMarketsHubJsonLd());
+  const marketsCollection = marketsHubGraph.find((n) => n['@type'] === 'CollectionPage') as {
+    mainEntity?: { numberOfItems?: number };
+  };
+  assert.equal(marketsCollection?.mainEntity?.numberOfItems, 77);
+  assert.ok(marketsHubGraph.some((n) => n['@type'] === 'Dataset'));
+
+  // 5. Metro Market emits 4-level BreadcrumbList (Home -> U.S. Markets -> State -> City, ST)
+  const abqMetro = METRO_MARKET_GUIDES.find((m) => m.slug === 'albuquerque-nm');
+  assert.ok(abqMetro);
+  const abqGraph = getGraph(buildMetroMarketJsonLd(abqMetro));
+  const abqBc = abqGraph.find((n) => n['@type'] === 'BreadcrumbList') as {
+    itemListElement?: Array<{ position: number; name: string; item: string }>;
+  };
+  assert.equal(abqBc?.itemListElement?.length, 4);
+  assert.equal(abqBc?.itemListElement?.[2]?.name, 'New Mexico');
+  assert.equal(abqBc?.itemListElement?.[2]?.item, 'https://washbizhub.com/markets/new-mexico');
+  assert.equal(abqBc?.itemListElement?.[3]?.name, 'Albuquerque, NM');
+
+  // 6. State Market emits Organization + Dataset + BreadcrumbList + FAQPage
+  const nmSeo = resolveServerRouteSeo('/markets/new-mexico', SEEDED_BLOG_POSTS);
+  assert.ok(nmSeo.jsonLd);
+  const nmGraph = getGraph(nmSeo.jsonLd);
+  assert.ok(nmGraph.some((n) => n['@type'] === 'Organization'));
+  assert.ok(nmGraph.some((n) => n['@type'] === 'Dataset'));
+  assert.ok(nmGraph.some((n) => n['@type'] === 'BreadcrumbList'));
+  assert.ok(nmGraph.some((n) => n['@type'] === 'FAQPage'));
+
+  // 7. Equipment comparison breadcrumb points to /equipment (not /funding)
+  const eqCmpGraph = getGraph(buildEquipmentComparisonJsonLd());
+  const eqCmpBc = eqCmpGraph.find((n) => n['@type'] === 'BreadcrumbList') as {
+    itemListElement?: Array<{ item: string }>;
+  };
+  assert.equal(eqCmpBc?.itemListElement?.[1]?.item, 'https://washbizhub.com/equipment');
+
+  // 8. Doctrine Book emits absolute image URL, co-author, Offer, and FAQPage
+  const doctrineGraph = getGraph(buildDoctrineJsonLd('Book description'));
+  const book = doctrineGraph.find((n) => n['@type'] === 'Book') as {
+    image?: string;
+    author?: unknown[];
+    offers?: Record<string, unknown>;
+  };
+  assert.ok(typeof book?.image === 'string' && book.image.startsWith('https://washbizhub.com/'));
+  assert.equal(book?.author?.length, 2);
+  assert.ok(book?.offers?.hasMerchantReturnPolicy);
+  assert.ok(doctrineGraph.some((n) => n['@type'] === 'FAQPage'));
+
+  // 9. Error Codes Hub, Equipment, Superstore, Store Command, Utility Bill Scanner & Buy all emit FAQPage
+  for (const [label, ld] of [
+    ['error-codes', buildErrorCodesHubJsonLd()],
+    ['equipment', buildEquipmentRetoolJsonLd('Commercial laundry equipment')],
+    ['superstore', buildSuperstoreJsonLd('Laundromat parts & supplies')],
+    ['store-command', buildStoreCommandJsonLd('Operations dashboard')],
+    ['utility-bill-scanner', buildUtilityBillScannerJsonLd('Utility bill checker')],
+    ['buy', buildBuyerIntakeJsonLd('Buy a laundromat')],
+  ] as const) {
+    assert.ok(
+      getGraph(ld).some((n) => n['@type'] === 'FAQPage'),
+      `${label} JSON-LD must include FAQPage`
+    );
+  }
+
+  // 10. All 3 new high-volume authority blog guides are live in seed, sitemap, RSS, and homepage SSR
+  const newSlugs = [
+    'sba-7a-laundromat-loan-requirements-equipment-financing',
+    'laundromat-cap-rate-sde-valuation-multiples-guide',
+    'laundromat-operating-costs-insurance-attendant-payroll',
+  ];
+  const sitemapXml = buildSitemapXml(SEEDED_BLOG_POSTS);
+  const rssXml = buildRssXml(SEEDED_BLOG_POSTS);
+  const homeHtml = buildSsrBodyHtml('/', SEEDED_BLOG_POSTS, false);
+  for (const slug of newSlugs) {
+    assert.ok(
+      SEEDED_BLOG_POSTS.some((p) => p.slug === slug && p.status === 'published'),
+      `Missing published seeded post: ${slug}`
+    );
+    assert.ok(sitemapXml.includes(`/blog/${slug}</loc>`), `Sitemap missing /blog/${slug}`);
+    assert.ok(rssXml.includes(`/blog/${slug}`), `RSS missing /blog/${slug}`);
+    assert.ok(homeHtml.includes(`href="/blog/${slug}"`), `Homepage SSR missing /blog/${slug}`);
+  }
+});
 

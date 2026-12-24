@@ -125,7 +125,7 @@ export function buildBovExcelWorkbook(
     [
       'Address',
       address,
-      `CLEANBI™ ${cm.cleanbiGrade} (${cm.cleanbiScore}/100) · ${rivalsText} · Band ${cm.multipleBandLabel} · ${sourcesText}`,
+      `${result.cleanbiGradeReady && cm.cleanbiScore > 0 ? `CLEANBI™ ${cm.cleanbiGrade} (${cm.cleanbiScore}/100)` : cm.cleanbiGradeLabel} · ${rivalsText} · Band ${cm.multipleBandLabel} · ${sourcesText}`,
     ],
     [
       'Underwriting Mode',
@@ -187,14 +187,16 @@ export function buildBovExcelWorkbook(
       `${result.exitOptimizedMultiple.toFixed(2)}x (+${fmtUsd(result.totalEquityUplift)} uplift)`,
     ],
     [
-      'SBA 7(a) Max Supportable Loan (1.25x DSCR)',
-      result.maxSbaSupportableLoan,
-      `${result.sbaTermYears}-yr @ ${result.sbaRatePct.toFixed(2)}%`,
+      'SBA 7(a) Max Loan (90% LTV · Value-Capped)',
+      result.dscrMathAudit.loanAmountUsd,
+      `10% down ${fmtUsd(result.dscrMathAudit.downPaymentUsd)} · ${result.dscrMathAudit.dscr.toFixed(2)}x DSCR · ${result.dscrMathAudit.ratePct.toFixed(2)}% / ${result.dscrMathAudit.termYears}-yr`,
     ],
     [
-      'SBA 7(a) Max Purchase Price (90% LTV)',
+      'SBA Cash-Flow Support Ceiling (1.25x DSCR — Informational)',
       result.maxSbaSupportablePurchasePrice,
-      `${result.sbaBankabilityStatus} (${result.sbaBankabilityScore}/100)`,
+      result.dscrMathAudit.sbaLimitCappedByValue
+        ? `Cash flow alone could support up to ${fmtUsd(result.maxSbaSupportablePurchasePrice)} — lender caps at appraised value`
+        : `${result.sbaBankabilityStatus} (${result.sbaBankabilityScore}/100)`,
     ],
     [
       'Buyer Pool Reach (As-Is vs. Exit-Optimized)',
@@ -205,13 +207,13 @@ export function buildBovExcelWorkbook(
 
   if (result.sideBySideComparison) {
     const sbs = result.sideBySideComparison;
-    tab1Rows.push(
-      [
-        'Structure Comparison: Business Only (After Market Rent)',
-        sbs.businessOnly.businessValueTarget,
-        `${sbs.businessOnly.impliedMultiple.toFixed(2)}x SDE · DSCR ${sbs.businessOnly.dscrAtTarget.toFixed(2)}x · ${sbs.businessOnly.leaseAssumptionLabel}`,
-      ],
-      [
+    tab1Rows.push([
+      'Structure Comparison: Business Only (After Market Rent)',
+      sbs.businessOnly.businessValueTarget,
+      `${sbs.businessOnly.impliedMultiple.toFixed(2)}x SDE · DSCR ${sbs.businessOnly.dscrAtTarget.toFixed(2)}x · ${sbs.businessOnly.leaseAssumptionLabel}`,
+    ]);
+    if (sbs.businessAndBuilding) {
+      tab1Rows.push([
         'Structure Comparison: Business + Building (No Double-Count)',
         sbs.businessAndBuilding.realEstateComponentValue > 0
           ? sbs.businessAndBuilding.combinedTargetValue
@@ -219,8 +221,8 @@ export function buildBovExcelWorkbook(
         sbs.businessAndBuilding.realEstateComponentValue > 0
           ? `Business ${fmtUsd(sbs.businessAndBuilding.businessComponentValue)} + RE ${fmtUsd(sbs.businessAndBuilding.realEstateComponentValue)} (${fmtUsd(sbs.businessAndBuilding.marketRentNoiAnnual)} NOI @ ${sbs.businessAndBuilding.capRatePct}% cap) · ${sbs.businessAndBuilding.appraisalCaveat}`
           : `Business ${fmtUsd(sbs.businessAndBuilding.businessComponentValue)} + Building Not provided (enter NNN NOI or MAI appraisal)`,
-      ]
-    );
+      ]);
+    }
   }
 
   if (packet?.equipmentSchedule.totalReplacementCost && packet.equipmentSchedule.totalReplacementCost > 0) {
@@ -245,7 +247,7 @@ export function buildBovExcelWorkbook(
     [
       'Base CLEANBI™ Multiple',
       result.equationAudit.baseMultiple,
-      'Clamped 2.40x – 5.25x; hard-capped 3.10x if Rent > 25%',
+      'Clamped 2.40x – 5.25x; hard-capped 3.10x if Rent > 27%',
     ]
   );
 
@@ -498,15 +500,15 @@ export function buildBovExcelWorkbook(
       'Equipment Brand',
       packet?.storeProfile.equipmentBrand || (hasKnownMachines ? 'Commercial Laundry Fleet' : 'Not provided'),
       'Fleet Age Band',
-      hasKnownMachines
-        ? `${input.equipmentAgeBand.replace('_', '–').replace('plus', '+')} yrs (~${result.fleetRemainingLifePct}% remaining life)`
+      input.equipmentAgeConfirmed || input.isExample
+        ? `${input.equipmentAgeBand.replace('_', '–').replace('plus', '+')} yrs${result.fleetRemainingLifePct > 0 ? ` (~${result.fleetRemainingLifePct}% remaining life)` : ''}`
         : 'Not provided',
     ],
     [
       'Total Machines',
       packet?.storeProfile.totalMachines ?? (result.estimatedMachineCount > 0 ? result.estimatedMachineCount : 'Not provided'),
       '200G+ High-Speed Mix',
-      hasKnownMachines ? `${Math.round(input.highSpeed200GMixPct)}%` : 'Not provided',
+      input.highSpeedMixConfirmed || input.isExample ? `${Math.round(input.highSpeed200GMixPct)}%` : 'Not provided',
     ],
     [],
     ['REPLACEMENT COST ROLL-UP', 'AMOUNT ($)', 'NOTES'],
@@ -594,13 +596,13 @@ export function buildBovExcelWorkbook(
       'Subject Address',
       address,
       'Canonical CLEANBI™',
-      `${cm.cleanbiGrade} (${cm.cleanbiScore}/100) · ${rivalsText} · Band ${cm.multipleBandLabel} · ${sourcesText}`,
+      `${result.cleanbiGradeReady && cm.cleanbiScore > 0 ? `${cm.cleanbiGrade} (${cm.cleanbiScore}/100)` : cm.cleanbiGradeLabel} · ${rivalsText} · Band ${cm.multipleBandLabel} · ${sourcesText}`,
     ],
     [],
     ['INSTITUTIONAL INDEX', 'SCORE / VALUE', 'KEY TELEMETRY'],
     [
       'Demand & Pricing Power (Census ACS + HUD SAFMR + Walk Score)',
-      enrichment ? `${enrichment.signals.catchment.indexScore}/100` : `${result.cleanbiScore}/100`,
+      enrichment ? `${enrichment.signals.catchment.indexScore}/100` : 'Benchmark only',
       `${result.renterDensityPercent}% Renters · Median HH Income ${fmtUsd(result.medianHouseholdIncome)} · HUD 2BR FMR ${fmtUsd(result.upsideSimulator.hudTwoBrFmrUsed)}/mo`,
     ],
     [
@@ -638,7 +640,7 @@ export function buildBovExcelWorkbook(
     }
   } else {
     tab4Rows.push(
-      ['CLEANBI™ Engine', 'Composite Market Grade', `${result.cleanbiGrade} (${result.cleanbiScore}/100)`, 'BENCHMARK'],
+      ['CLEANBI™ Engine', 'Composite Market Grade', result.cleanbiGradeReady && cm.cleanbiScore > 0 ? `${result.cleanbiGrade} (${result.cleanbiScore}/100)` : cm.cleanbiGradeLabel, 'BENCHMARK'],
       ['U.S. Census ACS', 'Renter Density & Median Income', `${result.renterDensityPercent}% / ${fmtUsd(result.medianHouseholdIncome)}`, 'BENCHMARK'],
       ['HUD SAFMR', '2BR Fair Market Rent Pricing Power', `${fmtUsd(result.upsideSimulator.hudTwoBrFmrUsed)}/mo`, 'BENCHMARK'],
       ['NREL / EIA Tariff', 'Regional Utility Tariff Tier', result.utilityBenchmarkTier, 'BENCHMARK']
@@ -854,7 +856,7 @@ export function buildBovCsvContent(
       'Summary',
       'Store / Address',
       enrichment?.formattedAddress || result.locationLabel,
-      `CLEANBI ${cm.cleanbiGrade} (${cm.cleanbiScore}/100) | ${rivalsText} | Band ${cm.multipleBandLabel} | ${sourcesText}`,
+      `${result.cleanbiGradeReady && cm.cleanbiScore > 0 ? `CLEANBI ${cm.cleanbiGrade} (${cm.cleanbiScore}/100)` : cm.cleanbiGradeLabel} | ${rivalsText} | Band ${cm.multipleBandLabel} | ${sourcesText}`,
     ],
     [
       'Summary',
@@ -893,20 +895,24 @@ export function buildBovCsvContent(
             result.sideBySideComparison.businessOnly.businessValueTarget,
             `${result.sideBySideComparison.businessOnly.impliedMultiple.toFixed(2)}x SDE | DSCR ${result.sideBySideComparison.businessOnly.dscrAtTarget.toFixed(2)}x`,
           ],
-          [
-            'Structure Comparison',
-            'Business + Building (No Double-Count)',
-            result.sideBySideComparison.businessAndBuilding.realEstateComponentValue > 0
-              ? result.sideBySideComparison.businessAndBuilding.combinedTargetValue
-              : 'Building Not provided',
-            result.sideBySideComparison.businessAndBuilding.realEstateComponentValue > 0
-              ? `Business ${fmtUsd(result.sideBySideComparison.businessAndBuilding.businessComponentValue)} + RE ${fmtUsd(result.sideBySideComparison.businessAndBuilding.realEstateComponentValue)} | ${result.sideBySideComparison.businessAndBuilding.appraisalCaveat}`
-              : `Business ${fmtUsd(result.sideBySideComparison.businessAndBuilding.businessComponentValue)} + Building Not provided (enter NNN NOI or MAI appraisal)`,
-          ],
+          ...(result.sideBySideComparison.businessAndBuilding
+            ? [
+                [
+                  'Structure Comparison',
+                  'Business + Building (No Double-Count)',
+                  result.sideBySideComparison.businessAndBuilding.realEstateComponentValue > 0
+                    ? result.sideBySideComparison.businessAndBuilding.combinedTargetValue
+                    : 'Building Not provided',
+                  result.sideBySideComparison.businessAndBuilding.realEstateComponentValue > 0
+                    ? `Business ${fmtUsd(result.sideBySideComparison.businessAndBuilding.businessComponentValue)} + RE ${fmtUsd(result.sideBySideComparison.businessAndBuilding.realEstateComponentValue)} | ${result.sideBySideComparison.businessAndBuilding.appraisalCaveat}`
+                    : `Business ${fmtUsd(result.sideBySideComparison.businessAndBuilding.businessComponentValue)} + Building Not provided (enter NNN NOI or MAI appraisal)`,
+                ],
+              ]
+            : []),
         ]
       : []),
-    ['SBA 7(a)', 'Max Supportable Loan (1.25x DSCR)', result.maxSbaSupportableLoan, `${result.sbaTermYears} yrs @ ${result.sbaRatePct}%`],
-    ['SBA 7(a)', 'Max Purchase Price (90% LTV)', result.maxSbaSupportablePurchasePrice, result.sbaBankabilityStatus],
+    ['SBA 7(a)', 'Max SBA Loan (90% LTV · Value-Capped)', result.dscrMathAudit.loanAmountUsd, `${result.dscrMathAudit.dscr.toFixed(2)}x DSCR · 10% down ${fmtUsd(result.dscrMathAudit.downPaymentUsd)}`],
+    ['SBA 7(a)', 'Cash-Flow Support Ceiling (Informational)', result.maxSbaSupportablePurchasePrice, result.dscrMathAudit.sbaLimitCappedByValue ? 'Lender caps at appraised value' : result.sbaBankabilityStatus],
     ['Ratios', 'Rent / Gross %', `${result.rentToRevenuePct.toFixed(1)}%`, 'Doctrine target <= 20%'],
     ['Ratios', 'Utilities / Gross %', input.annualUtilities > 0 ? `${result.utilityToRevenuePct.toFixed(1)}%` : 'Not provided', 'Doctrine band 14%-25%'],
     ['Ratios', 'Payroll / Gross %', input.attendantPayrollAnnual > 0 ? `${result.payrollToRevenuePct.toFixed(1)}%` : 'Not provided', 'Attendant coverage'],

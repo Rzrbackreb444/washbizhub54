@@ -22,19 +22,31 @@ export const ENTITLEMENT_UPDATED_EVENT = 'wbh:entitlement-updated';
 export const FREE_UTILITY_OCR_LIMIT = 1;
 export const FREE_MONTHLY_FAULT_CODE_LOOKUPS = 2;
 
+export type EntitlementBillingState =
+  | 'active'
+  | 'trialing'
+  | 'past_due'
+  | 'canceled'
+  | 'refunded'
+  | 'none';
+
 export interface StoredSubscriptionEntitlement {
   email?: string;
   tierId?: string | null;
   serviceGuyTierId?: string | null;
   status?: string | null;
+  billingState?: EntitlementBillingState;
+  cancelAtPeriodEnd?: boolean;
+  currentPeriodEndIso?: string | null;
   hasActivePro?: boolean;
   hasServiceGuyPro?: boolean;
   verifiedAtIso?: string;
 }
 
 export interface StoredDealPassEntitlement {
-  tierId: 'acquisition_memo' | 'buyer_bundle';
+  tierId: 'full_cleanbi' | 'acquisition_memo' | 'buyer_bundle';
   orderId?: string;
+  sessionId?: string;
   unlockedAtIso: string;
 }
 
@@ -42,8 +54,11 @@ export interface JourneyEntitlements {
   isAdmin: boolean;
   hasOperatorPro: boolean;
   hasServiceGuyPro: boolean;
+  hasFullCleanbiReport: boolean;
   hasDealDeliverables: boolean;
   activeTierLabel: string | null;
+  billingState: EntitlementBillingState;
+  cancelAtPeriodEnd: boolean;
 }
 
 export interface FaultLookupMonthlyState {
@@ -79,6 +94,16 @@ function safeWriteStorage(key: string, value: string): void {
   }
 }
 
+function safeRemoveStorage(key: string): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.removeItem(key);
+    window.dispatchEvent(new CustomEvent(ENTITLEMENT_UPDATED_EVENT));
+  } catch {
+    // Ignore storage quota / private mode errors cleanly
+  }
+}
+
 export function readStoredEntitlement(): StoredSubscriptionEntitlement | null {
   const raw = safeReadStorage(PRO_ENTITLEMENT_STORAGE_KEY);
   if (!raw) return null;
@@ -100,6 +125,10 @@ export function saveStoredEntitlement(entitlement: StoredSubscriptionEntitlement
   );
 }
 
+export function clearStoredEntitlement(): void {
+  safeRemoveStorage(PRO_ENTITLEMENT_STORAGE_KEY);
+}
+
 export function readStoredDealPass(): StoredDealPassEntitlement | null {
   const raw = safeReadStorage(DEAL_PASS_STORAGE_KEY);
   if (!raw) return null;
@@ -107,7 +136,9 @@ export function readStoredDealPass(): StoredDealPassEntitlement | null {
     const parsed = JSON.parse(raw) as StoredDealPassEntitlement;
     if (
       parsed &&
-      (parsed.tierId === 'acquisition_memo' || parsed.tierId === 'buyer_bundle')
+      (parsed.tierId === 'full_cleanbi' ||
+        parsed.tierId === 'acquisition_memo' ||
+        parsed.tierId === 'buyer_bundle')
     ) {
       return parsed;
     }
@@ -118,17 +149,23 @@ export function readStoredDealPass(): StoredDealPassEntitlement | null {
 }
 
 export function saveStoredDealPass(
-  tierId: 'acquisition_memo' | 'buyer_bundle',
-  orderId?: string
+  tierId: 'full_cleanbi' | 'acquisition_memo' | 'buyer_bundle',
+  orderId?: string,
+  sessionId?: string
 ): void {
   safeWriteStorage(
     DEAL_PASS_STORAGE_KEY,
     JSON.stringify({
       tierId,
       orderId,
+      sessionId,
       unlockedAtIso: new Date().toISOString(),
     })
   );
+}
+
+export function clearStoredDealPass(): void {
+  safeRemoveStorage(DEAL_PASS_STORAGE_KEY);
 }
 
 /**
@@ -155,24 +192,45 @@ export function resolveJourneyEntitlements(params: {
       isAdmin: true,
       hasOperatorPro: true,
       hasServiceGuyPro: true,
+      hasFullCleanbiReport: true,
       hasDealDeliverables: true,
       activeTierLabel: 'Admin Full Access',
+      billingState: 'active',
+      cancelAtPeriodEnd: false,
     };
   }
 
   const sub = params.storedSub ?? null;
   const subStatus = sub?.status ?? (sub?.hasActivePro || sub?.hasServiceGuyPro ? 'active' : null);
+  const normalizedStatus = (subStatus ?? '').toLowerCase();
+  const isRevokedState =
+    normalizedStatus === 'canceled' ||
+    normalizedStatus === 'past_due' ||
+    normalizedStatus === 'unpaid' ||
+    sub?.billingState === 'canceled' ||
+    sub?.billingState === 'past_due' ||
+    sub?.billingState === 'refunded';
 
   const hasOperatorPro =
-    Boolean(sub?.hasActivePro) ||
-    isActiveProSubscription(sub?.tierId, subStatus);
+    !isRevokedState &&
+    (Boolean(sub?.hasActivePro) || isActiveProSubscription(sub?.tierId, subStatus));
 
   const hasServiceGuyPro =
     hasOperatorPro ||
-    Boolean(sub?.hasServiceGuyPro) ||
-    isActiveServiceGuySubscription(sub?.serviceGuyTierId ?? sub?.tierId, subStatus);
+    (!isRevokedState &&
+      (Boolean(sub?.hasServiceGuyPro) ||
+        isActiveServiceGuySubscription(sub?.serviceGuyTierId ?? sub?.tierId, subStatus)));
 
-  const hasDealDeliverables = hasOperatorPro || Boolean(params.storedDealPass);
+  const hasFullCleanbiReport =
+    hasOperatorPro ||
+    params.storedDealPass?.tierId === 'full_cleanbi' ||
+    params.storedDealPass?.tierId === 'acquisition_memo' ||
+    params.storedDealPass?.tierId === 'buyer_bundle';
+
+  const hasDealDeliverables =
+    hasOperatorPro ||
+    params.storedDealPass?.tierId === 'acquisition_memo' ||
+    params.storedDealPass?.tierId === 'buyer_bundle';
 
   let activeTierLabel: string | null = null;
   if (hasOperatorPro) {
@@ -186,15 +244,34 @@ export function resolveJourneyEntitlements(params: {
     activeTierLabel =
       params.storedDealPass.tierId === 'buyer_bundle'
         ? 'SBA Closing Bundle'
-        : 'Acquisition Memo';
+        : params.storedDealPass.tierId === 'acquisition_memo'
+          ? 'Acquisition Memo'
+          : 'Full CLEANBI Report';
   }
+
+  const billingState: EntitlementBillingState = sub?.billingState
+    ? sub.billingState
+    : hasOperatorPro || hasServiceGuyPro
+      ? normalizedStatus === 'trialing'
+        ? 'trialing'
+        : 'active'
+      : normalizedStatus === 'past_due' || normalizedStatus === 'unpaid'
+        ? 'past_due'
+        : normalizedStatus === 'canceled'
+          ? 'canceled'
+          : params.storedDealPass
+            ? 'active'
+            : 'none';
 
   return {
     isAdmin: false,
     hasOperatorPro,
     hasServiceGuyPro,
+    hasFullCleanbiReport,
     hasDealDeliverables,
     activeTierLabel,
+    billingState,
+    cancelAtPeriodEnd: Boolean(sub?.cancelAtPeriodEnd),
   };
 }
 

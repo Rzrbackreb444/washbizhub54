@@ -102,8 +102,8 @@ function clampFloat(val: number, min: number, max: number, decimals = 2): number
 }
 
 function clampStr(val: string | undefined | null, maxLen: number, fallback = ''): string {
-  const trimmed = (val ?? '').replace(/\s+/g, ' ').trim();
-  const safe = trimmed || fallback;
+  const stripped = (val ?? '').replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim();
+  const safe = stripped || fallback;
   return safe.slice(0, maxLen);
 }
 
@@ -304,9 +304,14 @@ export function buildSharedBovFirestorePayload(
       ? `[EXAMPLE] ${rawLocation}`
       : rawLocation;
 
+  const cleanbiSummaryStr =
+    result.cleanbiGradeReady && cm.cleanbiScore > 0
+      ? `CLEANBI™ ${cm.cleanbiGrade} ${cm.cleanbiScore}/100`
+      : cm.cleanbiGradeLabel || 'Grade pending full inputs';
+
   const worthRightNowSummary = clampStr(
     packet?.plainEnglishVerdict.worthRightNowSummary ||
-      `${result.isExample ? 'EXAMPLE STORE (SAMPLE DATA): ' : ''}[Mode: ${result.underwritingModeLabel}] Confidence ${result.explainableConfidence.scorePct}% (${result.explainableConfidence.tierLabel}). As-is target ${fmtUsd(result.asIsTarget)} (range ${fmtUsd(result.asIsLow)}–${fmtUsd(result.asIsHigh)}) on ${fmtUsd(result.sdeBreakdown.normalizedSde)}/yr recast SDE at ${result.impliedMultiple.toFixed(2)}x (CLEANBI™ ${cm.cleanbiGrade} ${cm.cleanbiScore}/100 · ${rivalsText} · band ${cm.multipleBandLabel} · ${sourcesText}). Water audit: ${result.waterPhysicsAudit ? `${result.waterPhysicsAudit.verifiedTurnsPerDay} TPD` : result.waterAuditStatusLabel}.${
+      `${result.isExample ? 'EXAMPLE STORE (SAMPLE DATA): ' : ''}[Mode: ${result.underwritingModeLabel}] Confidence ${result.explainableConfidence.scorePct}% (${result.explainableConfidence.tierLabel}). As-is target ${fmtUsd(result.asIsTarget)} (range ${fmtUsd(result.asIsLow)}–${fmtUsd(result.asIsHigh)}) on ${fmtUsd(result.sdeBreakdown.normalizedSde)}/yr recast SDE at ${result.impliedMultiple.toFixed(2)}x (${cleanbiSummaryStr} · ${rivalsText} · band ${cm.multipleBandLabel} · ${sourcesText}). Water audit: ${result.waterPhysicsAudit ? `${result.waterPhysicsAudit.verifiedTurnsPerDay} TPD` : result.waterAuditStatusLabel}.${
         result.underwritingMode === 'business_and_building_clean_exit'
           ? ` Business Bucket ${fmtUsd(result.businessValueTarget)} + Building Bucket ${result.realEstateValue > 0 ? fmtUsd(result.realEstateValue) : 'Not provided (MAI appraisal owed)'}.`
           : ''
@@ -356,8 +361,8 @@ export function buildSharedBovFirestorePayload(
     rentToRevenuePct: clampFloat(effectiveRentRatio, 0, 200, 1),
     utilityToRevenuePct: clampFloat(result.utilityToRevenuePct, 0, 200, 1),
     totalMachines: clampInt(result.estimatedMachineCount || input.totalMachines || 0, 0, 1000),
-    cleanbiGrade: clampStr(String(cm.cleanbiGrade), 16, 'B'),
-    cleanbiScore: clampInt(cm.cleanbiScore, 0, 100),
+    cleanbiGrade: clampStr(result.cleanbiGradeReady ? String(cm.cleanbiGrade) : '—', 16, '—'),
+    cleanbiScore: result.cleanbiGradeReady ? clampInt(cm.cleanbiScore, 0, 100) : 0,
     baseMultiple: clampFloat(result.baseMultiple, 0, 20, 2),
     impliedMultiple: clampFloat(result.impliedMultiple, 0, 20, 2),
     exitOptimizedMultiple: clampFloat(result.exitOptimizedMultiple, 0, 20, 2),
@@ -370,7 +375,11 @@ export function buildSharedBovFirestorePayload(
     exitOptimizedTarget: clampInt(result.exitOptimizedTarget, 0, 100_000_000),
     exitOptimizedHigh: clampInt(result.exitOptimizedHigh, 0, 100_000_000),
     totalEquityUplift: clampInt(result.totalEquityUplift, 0, 100_000_000),
-    maxSbaSupportableLoan: clampInt(result.maxSbaSupportableLoan, 0, 100_000_000),
+    maxSbaSupportableLoan: clampInt(
+      result.dscrMathAudit.loanAmountUsd || result.maxSbaSupportableLoan,
+      0,
+      100_000_000
+    ),
     maxSbaSupportablePurchasePrice: clampInt(result.maxSbaSupportablePurchasePrice, 0, 100_000_000),
     dscrAtTargetPrice: clampFloat(result.dscrAtTargetPrice, 0, 50, 2),
     sbaBankabilityScore: clampInt(result.sbaBankabilityScore, 0, 100),
@@ -398,6 +407,9 @@ export async function createSharedBovSnapshot(
 ): Promise<{ token: string; relativePath: string; absoluteUrl: string }> {
   if (!result.valuationReady) {
     throw new Error('Enter this store’s numbers before creating a shareable BOV link.');
+  }
+  if (result.blockingExportErrors && result.blockingExportErrors.length > 0) {
+    throw new Error(`Resolve validation errors before sharing: ${result.blockingExportErrors[0]}`);
   }
   const token = generateSharedBovToken();
   const payload = buildSharedBovFirestorePayload(token, input, result, packet);
@@ -444,6 +456,13 @@ export async function fetchSharedBovSnapshot(token: string): Promise<SharedBovSn
         : typeof createdAtRaw === 'string'
           ? createdAtRaw
           : new Date().toISOString();
+
+    // Enforce 30-day read-only link expiration without adding un-whitelisted Firestore fields
+    const createdMs = Date.parse(createdAtIso);
+    const MAX_SHARED_BOV_AGE_MS = 30 * 24 * 60 * 60 * 1000;
+    if (Number.isFinite(createdMs) && Date.now() - createdMs > MAX_SHARED_BOV_AGE_MS) {
+      return null;
+    }
 
     return {
       token: String(raw.token ?? token),

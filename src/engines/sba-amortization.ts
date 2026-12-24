@@ -47,6 +47,8 @@ export const SBA_BUSINESS_AMORT_MONTHS = 120;
 export const SBA_REAL_ESTATE_AMORT_MONTHS = 300;
 export const SBA_MIN_EQUITY_INJECTION_PCT = 10;
 export const SBA_TARGET_EQUITY_INJECTION_PCT = 15;
+/** SBA 7(a) statutory maximum gross loan amount ($5,000,000 per SBA SOP 50 10). */
+export const SBA_7A_MAX_STATUTORY_LOAN_USD = 5_000_000;
 
 export interface SbaGuarantyFeeBreakdown {
   baseLoanAmount: number;
@@ -90,6 +92,8 @@ export interface BlendedSba7aResult {
   equityInjectionTier: 'institutional_15_plus' | 'standard_10_to_15' | 'below_sba_10_floor';
   sellerNoteUsd: number;
   baseLoanPrincipalUsd: number;
+  /** True when the SBA 7(a) $5,000,000 statutory loan ceiling capped the loan principal */
+  sbaStatutoryCapApplied: boolean;
   guarantyFee: SbaGuarantyFeeBreakdown;
   /** True when the FY2027 0% fee waiver was requested and the base loan is $700,000 or less */
   guarantyFeeWaived: boolean;
@@ -275,9 +279,16 @@ export function calculateBlendedSba7aAmortization(input: BlendedSba7aInput): Ble
     Math.min(100 - equityInjectionPct, Number.isFinite(input.sellerNotePct) ? (input.sellerNotePct as number) : 0)
   );
 
-  const equityInjectionUsd = Math.round(totalProjectCost * (equityInjectionPct / 100));
+  const rawEquityInjectionUsd = Math.round(totalProjectCost * (equityInjectionPct / 100));
   const sellerNoteUsd = Math.round(totalProjectCost * (sellerNotePct / 100));
-  const baseLoanPrincipalUsd = Math.max(0, totalProjectCost - equityInjectionUsd - sellerNoteUsd);
+  const rawBaseLoanPrincipalUsd = Math.max(0, totalProjectCost - rawEquityInjectionUsd - sellerNoteUsd);
+  const sbaStatutoryCapApplied = rawBaseLoanPrincipalUsd > SBA_7A_MAX_STATUTORY_LOAN_USD;
+  const baseLoanPrincipalUsd = Math.min(rawBaseLoanPrincipalUsd, SBA_7A_MAX_STATUTORY_LOAN_USD);
+  const equityInjectionUsd = Math.max(0, totalProjectCost - baseLoanPrincipalUsd - sellerNoteUsd);
+  const effectiveEquityInjectionPct =
+    totalProjectCost > 0
+      ? Number(((equityInjectionUsd / totalProjectCost) * 100).toFixed(1))
+      : Number(equityInjectionPct.toFixed(1));
 
   const financeFee = input.financeGuarantyFee !== false;
   const guarantyFee = calculateSba7aGuarantyFee(baseLoanPrincipalUsd, {
@@ -328,9 +339,9 @@ export function calculateBlendedSba7aAmortization(input: BlendedSba7aInput): Ble
   }
 
   const equityInjectionTier: BlendedSba7aResult['equityInjectionTier'] =
-    equityInjectionPct >= SBA_TARGET_EQUITY_INJECTION_PCT
+    effectiveEquityInjectionPct >= SBA_TARGET_EQUITY_INJECTION_PCT
       ? 'institutional_15_plus'
-      : equityInjectionPct >= SBA_MIN_EQUITY_INJECTION_PCT
+      : effectiveEquityInjectionPct >= SBA_MIN_EQUITY_INJECTION_PCT
         ? 'standard_10_to_15'
         : 'below_sba_10_floor';
 
@@ -339,12 +350,13 @@ export function calculateBlendedSba7aAmortization(input: BlendedSba7aInput): Ble
     businessAndEquipmentValue,
     realEstateValue,
     realEstateSharePct: resolvedAmort.realEstateSharePct,
-    equityInjectionPct: Number(equityInjectionPct.toFixed(1)),
+    equityInjectionPct: effectiveEquityInjectionPct,
     equityInjectionUsd,
-    meetsMinimum10PctEquity: equityInjectionPct >= SBA_MIN_EQUITY_INJECTION_PCT,
+    meetsMinimum10PctEquity: effectiveEquityInjectionPct >= SBA_MIN_EQUITY_INJECTION_PCT,
     equityInjectionTier,
     sellerNoteUsd,
     baseLoanPrincipalUsd,
+    sbaStatutoryCapApplied,
     guarantyFee,
     guarantyFeeWaived,
     financedLoanPrincipalUsd,

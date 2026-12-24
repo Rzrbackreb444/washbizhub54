@@ -4,7 +4,10 @@ import {
   fundingInquirySchema,
   type FundingInquiryInput,
 } from '../../shared/schemas/fundingInquiry.ts';
-import { recordFundingInquiryInFirestore } from '../firestore-rest.ts';
+import {
+  recordEmailLogInFirestore,
+  recordFundingInquiryInFirestore,
+} from '../firestore-rest.ts';
 import {
   dispatchViaResend,
   getAdminAlertRecipients,
@@ -31,6 +34,7 @@ export interface FundingInquiryRouterDeps {
     inquiry: FundingInquiryInput;
     appBaseUrl: string;
   }) => Promise<EmailDispatchRecord>;
+  recordEmailLog?: (log: EmailDispatchRecord) => Promise<{ ok: boolean; error?: string }>;
   resolveAppBaseUrl?: (req: Request) => string;
   rateLimitMax?: number;
 }
@@ -100,9 +104,10 @@ async function defaultSendAdminEmail(params: {
  * Commercial Funding & Equipment Hub inquiry router.
  * Mounted at `/api/funding/inquiry` (handles `POST /`).
  *
- * Validates strictly via Zod (`fundingInquirySchema`), persists to Firestore
- * `fundingInquiries`, and dispatches a Resend alert to Nick. Fails loud on
- * validation errors (400) or persistence failures (502).
+ * Validates strictly via Zod (`fundingInquirySchema`), persists FIRST to Firestore
+ * `fundingInquiries`, then dispatches a Resend alert to n.kremers@grandstageexits.com
+ * (CC nick@washbizhub.com, rzrbackreb444@gmail.com; env-overridable), and logs
+ * delivery status to `email_logs`.
  */
 export function createFundingInquiryRouter(deps: FundingInquiryRouterDeps = {}): Router {
   const router = express.Router();
@@ -110,6 +115,7 @@ export function createFundingInquiryRouter(deps: FundingInquiryRouterDeps = {}):
   const maxRequests = deps.rateLimitMax ?? RATE_MAX_REQUESTS;
   const saveInquiry = deps.saveInquiry ?? recordFundingInquiryInFirestore;
   const sendAdminEmail = deps.sendAdminEmail ?? defaultSendAdminEmail;
+  const recordEmailLog = deps.recordEmailLog ?? recordEmailLogInFirestore;
   const resolveBaseUrl = deps.resolveAppBaseUrl ?? defaultResolveBaseUrl;
 
   router.post('/', async (req: Request, res: Response) => {
@@ -147,16 +153,10 @@ export function createFundingInquiryRouter(deps: FundingInquiryRouterDeps = {}):
     const appBaseUrl = resolveBaseUrl(req);
 
     try {
-      const emailLog = await sendAdminEmail({
-        inquiryId,
-        inquiry,
-        appBaseUrl,
-      });
-
+      // 1. Persist lead FIRST to Firestore `fundingInquiries` so no inquiry is ever lost
       const saved = await saveInquiry({
         inquiryId,
         inquiry,
-        emailLog,
       });
 
       if (!saved.ok) {
@@ -169,9 +169,29 @@ export function createFundingInquiryRouter(deps: FundingInquiryRouterDeps = {}):
         return;
       }
 
+      const persistedId = saved.docId || inquiryId;
+
+      // 2. Dispatch Resend notification (primary n.kremers@grandstageexits.com + CC)
+      const emailLog = await sendAdminEmail({
+        inquiryId: persistedId,
+        inquiry,
+        appBaseUrl,
+      });
+
+      // 3. Record delivery status in `email_logs`
+      await recordEmailLog({
+        ...emailLog,
+        inquiryId: persistedId,
+      }).catch((logErr) => {
+        console.warn(
+          '[POST /api/funding/inquiry email_logs WARN]',
+          logErr instanceof Error ? logErr.message : logErr
+        );
+      });
+
       res.status(201).json({
         ok: true,
-        inquiryId: saved.docId,
+        inquiryId: persistedId,
         partnerTag: inquiry.partnerTag,
         emailStatus: emailLog.status,
         message: `Your ${inquiry.partnerTag} inquiry has been logged and routed to Nicholas Kremers for direct lender introduction.`,

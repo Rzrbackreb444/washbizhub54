@@ -178,6 +178,15 @@ export function saveFunnelHandoffSession(patch: FunnelHandoffPayload): void {
   }
 }
 
+export function clearFunnelHandoffSession(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.sessionStorage.removeItem(FUNNEL_HANDOFF_SESSION_KEY);
+  } catch {
+    // Ignore storage restrictions
+  }
+}
+
 export function readFunnelHandoffSession(): FunnelHandoffPayload {
   if (typeof window === 'undefined') return {};
   try {

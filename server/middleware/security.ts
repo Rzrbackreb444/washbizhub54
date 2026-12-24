@@ -50,6 +50,50 @@ export function buildContentSecurityPolicy(options?: { isProduction?: boolean })
   return directives.join('; ');
 }
 
+const DEFAULT_ALLOWED_API_ORIGINS = [
+  'https://washbizhub.com',
+  'https://www.washbizhub.com',
+  'https://app.washbizhub.com',
+  'https://aistudio.google.com',
+];
+
+export function isAllowedApiOrigin(
+  origin: string | undefined,
+  options?: { isProduction?: boolean; host?: string; appUrl?: string }
+): boolean {
+  if (!origin) return true;
+  const trimmed = origin.trim();
+  if (!trimmed) return true;
+  const isProd = options?.isProduction ?? process.env.NODE_ENV === 'production';
+
+  try {
+    const parsed = new URL(trimmed);
+    if (options?.host && parsed.host.toLowerCase() === options.host.toLowerCase()) {
+      return true;
+    }
+    const configuredAppUrl = options?.appUrl ?? process.env.APP_URL;
+    if (configuredAppUrl) {
+      try {
+        if (parsed.origin === new URL(configuredAppUrl).origin) return true;
+      } catch {
+        // Ignore malformed APP_URL
+      }
+    }
+    if (DEFAULT_ALLOWED_API_ORIGINS.includes(parsed.origin)) {
+      return true;
+    }
+    if (parsed.protocol === 'https:' && (parsed.hostname.endsWith('.washbizhub.com') || parsed.hostname.endsWith('.googleusercontent.com') || parsed.hostname.endsWith('.run.app'))) {
+      return true;
+    }
+    if (!isProd && (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1')) {
+      return true;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
 export function createSecurityHeadersMiddleware(options?: { isProduction?: boolean }) {
   const isProd = options?.isProduction ?? process.env.NODE_ENV === 'production';
   const cspHeader = buildContentSecurityPolicy({ isProduction: isProd });
@@ -66,6 +110,34 @@ export function createSecurityHeadersMiddleware(options?: { isProduction?: boole
     const isDevIframePreview = !isProd && String(req.headers['sec-fetch-dest'] || '').toLowerCase() === 'iframe';
     if (!isDevIframePreview) {
       res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+    }
+
+    // Strict allowlisted CORS for /api/* (never wildcard '*')
+    if (req.path.startsWith('/api/')) {
+      const origin = typeof req.headers.origin === 'string' ? req.headers.origin : undefined;
+      res.setHeader('Vary', 'Origin');
+      if (origin) {
+        const allowed = isAllowedApiOrigin(origin, {
+          isProduction: isProd,
+          host: typeof req.headers.host === 'string' ? req.headers.host : undefined,
+        });
+        if (allowed) {
+          res.setHeader('Access-Control-Allow-Origin', origin);
+          res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
+          res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+          res.setHeader('Access-Control-Allow-Credentials', 'true');
+        } else if (
+          req.method.toUpperCase() === 'OPTIONS' ||
+          ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method.toUpperCase())
+        ) {
+          res.status(403).json({ ok: false, error: 'Cross-origin request blocked by CORS policy.' });
+          return;
+        }
+      }
+      if (req.method.toUpperCase() === 'OPTIONS') {
+        res.status(204).end();
+        return;
+      }
     }
 
     next();

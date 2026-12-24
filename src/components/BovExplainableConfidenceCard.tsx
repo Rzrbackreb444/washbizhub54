@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { AlertTriangle, CheckCircle2, Droplets, ShieldCheck } from 'lucide-react';
 import type {
   BovExplainableConfidence,
@@ -10,6 +11,7 @@ export interface BovExplainableConfidenceCardProps {
   waterAuditStatusLabel: string;
   waterPhysicsAudit: BovValuationResult['waterPhysicsAudit'];
   sourceDisagreementNote?: string | null;
+  enrichmentLoading?: boolean;
 }
 
 export default function BovExplainableConfidenceCard({
@@ -18,7 +20,10 @@ export default function BovExplainableConfidenceCard({
   waterAuditStatusLabel,
   waterPhysicsAudit,
   sourceDisagreementNote,
+  enrichmentLoading = false,
 }: BovExplainableConfidenceCardProps) {
+  const [showAllAsks, setShowAllAsks] = useState(false);
+
   const tierColors =
     confidence.scorePct >= 80
       ? 'bg-emerald-100 text-emerald-900 border-emerald-300'
@@ -33,6 +38,27 @@ export default function BovExplainableConfidenceCard({
         ? 'bg-amber-500'
         : 'bg-red-500';
 
+  const visibleAsks = showAllAsks
+    ? confidence.whatWouldMakeThisStronger
+    : confidence.whatWouldMakeThisStronger.slice(0, 3);
+  const hiddenAskCount = Math.max(0, confidence.whatWouldMakeThisStronger.length - 3);
+
+  function sourceTagClass(tag?: string): string {
+    switch (tag) {
+      case 'ENTERED':
+        return 'bg-emerald-100 text-emerald-900 border-emerald-200';
+      case 'LIVE':
+        return 'bg-sky-100 text-sky-900 border-sky-200';
+      case 'ASSUMED':
+        return 'bg-amber-100 text-amber-950 border-amber-300';
+      case 'EXAMPLE':
+        return 'bg-amber-200 text-[#0A1628] border-amber-400';
+      case 'BENCHMARK':
+      default:
+        return 'bg-slate-100 text-slate-700 border-slate-200';
+    }
+  }
+
   return (
     <div
       data-testid="bov-explainable-confidence-card"
@@ -44,12 +70,13 @@ export default function BovExplainableConfidenceCard({
           <div className="flex items-center gap-2">
             <ShieldCheck className="w-4 h-4 text-[#1D3461]" aria-hidden="true" />
             <h2 className="text-sm font-extrabold text-[#0A1628]">
-              Confidence {confidence.scorePct}% ({confidence.tierLabel})
+              Confidence {confidence.scorePct}% ({confidence.tierLabel}) · Max Reachable{' '}
+              {confidence.maxReachablePct ?? 100}%
             </h2>
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
             <span className={`rounded-md border px-2 py-0.5 text-[11px] font-bold ${tierColors}`}>
-              {confidence.scorePct}% · {confidence.tierLabel}
+              {confidence.scorePct}% / {confidence.maxReachablePct ?? 100}% · {confidence.tierLabel}
             </span>
             <span className="rounded-md bg-[#0A1628] px-2 py-0.5 text-[10px] font-bold text-[#E5C989]">
               Mode: {underwritingModeLabel}
@@ -129,22 +156,44 @@ export default function BovExplainableConfidenceCard({
             </span>
           </div>
           <ul className="space-y-1.5">
-            {confidence.whatWeUsed.map((item, idx) => (
-              <li
-                key={`${item.label}-${idx}`}
-                className="flex flex-col border-b border-slate-100 last:border-0 pb-1.5 last:pb-0"
-              >
-                <div className="flex items-baseline justify-between gap-2">
-                  <span className="font-bold text-[#0A1628]">{item.label}</span>
-                  <span className="font-mono text-[11px] font-semibold text-[#1B7A78] text-right">
-                    {item.value}
+            {confidence.whatWeUsed.map((item, idx) => {
+              const isAddressRow = item.label.startsWith('Store Address');
+              const displayLabel =
+                enrichmentLoading && isAddressRow ? 'Store Address' : item.label;
+              const displayValue =
+                enrichmentLoading && isAddressRow
+                  ? `${item.value.split(' · ')[0]} · CLEANBI™ Loading...`
+                  : item.value;
+              return (
+                <li
+                  key={`${item.label}-${idx}`}
+                  className="flex flex-col border-b border-slate-100 last:border-0 pb-1.5 last:pb-0"
+                >
+                  <div className="flex items-baseline justify-between gap-2">
+                    <span className="font-bold text-[#0A1628] inline-flex flex-wrap items-center gap-1.5">
+                      <span>{displayLabel}</span>
+                      {item.sourceTag && (
+                        <span
+                          className={`px-1.5 py-0.5 rounded border text-[9px] font-mono font-extrabold uppercase tracking-wider ${sourceTagClass(
+                            item.sourceTag
+                          )}`}
+                        >
+                          {item.sourceTag}
+                        </span>
+                      )}
+                    </span>
+                    <span className="font-mono text-[11px] font-semibold text-[#1B7A78] text-right">
+                      {displayValue}
+                    </span>
+                  </div>
+                  <span className="text-[10px] text-slate-500">
+                    {enrichmentLoading && isAddressRow
+                      ? 'Loading live market data...'
+                      : `${item.source} · ${item.date}`}
                   </span>
-                </div>
-                <span className="text-[10px] text-slate-500">
-                  {item.source} · {item.date}
-                </span>
-              </li>
-            ))}
+                </li>
+              );
+            })}
           </ul>
         </div>
 
@@ -155,10 +204,12 @@ export default function BovExplainableConfidenceCard({
           <div className="flex items-center justify-between gap-2 border-b border-amber-200/80 pb-1.5">
             <span className="font-extrabold text-[#0A1628] inline-flex items-center gap-1.5">
               <AlertTriangle className="w-3.5 h-3.5 text-amber-600" aria-hidden="true" />
-              <span>2. What would make this stronger</span>
+              <span>2. Top ways to raise confidence</span>
             </span>
             <span className="text-[10px] font-mono font-bold text-amber-900">
-              Ranked by impact
+              {showAllAsks
+                ? `All ${confidence.whatWouldMakeThisStronger.length} items`
+                : `Top ${Math.min(3, confidence.whatWouldMakeThisStronger.length)} by impact`}
             </span>
           </div>
           {confidence.whatWouldMakeThisStronger.length === 0 ? (
@@ -166,24 +217,37 @@ export default function BovExplainableConfidenceCard({
               All optional verification boxes are provided (100% confidence).
             </p>
           ) : (
-            <ul className="space-y-1.5">
-              {confidence.whatWouldMakeThisStronger.map((item) => (
-                <li
-                  key={item.id}
-                  className="flex flex-col border-b border-amber-200/60 last:border-0 pb-1.5 last:pb-0"
-                >
-                  <div className="flex items-baseline justify-between gap-2">
-                    <span className="font-bold text-[#0A1628]">{item.label}</span>
-                    <span className="rounded bg-red-100 border border-red-200 px-1.5 py-0.5 font-mono text-[10px] font-extrabold text-red-800 shrink-0">
-                      +{item.impactPct}%
+            <>
+              <ul className="space-y-1.5">
+                {visibleAsks.map((item) => (
+                  <li
+                    key={item.id}
+                    className="flex flex-col border-b border-amber-200/60 last:border-0 pb-1.5 last:pb-0"
+                  >
+                    <div className="flex items-baseline justify-between gap-2">
+                      <span className="font-bold text-[#0A1628]">{item.label}</span>
+                      <span className="rounded bg-red-100 border border-red-200 px-1.5 py-0.5 font-mono text-[10px] font-extrabold text-red-800 shrink-0">
+                        +{item.impactPct}%
+                      </span>
+                    </div>
+                    <span className="text-[11px] text-slate-700 leading-snug">
+                      {item.plainEnglishWhy}
                     </span>
-                  </div>
-                  <span className="text-[11px] text-slate-700 leading-snug">
-                    {item.plainEnglishWhy}
-                  </span>
-                </li>
-              ))}
-            </ul>
+                  </li>
+                ))}
+              </ul>
+              {hiddenAskCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setShowAllAsks((prev) => !prev)}
+                  className="pt-1 text-[11px] font-bold text-[#1D3461] hover:underline cursor-pointer"
+                >
+                  {showAllAsks
+                    ? 'Show top 3 only'
+                    : `Show ${hiddenAskCount} more optional item${hiddenAskCount === 1 ? '' : 's'}`}
+                </button>
+              )}
+            </>
           )}
         </div>
       </div>

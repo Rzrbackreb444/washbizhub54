@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type MutableRefObject } from 'react';
-import { MapPin } from 'lucide-react';
+import { MapPin, X } from 'lucide-react';
 import { useMapsAvailability } from './GoogleMapsProvider';
 import { useAutocompleteSuggestions } from '../hooks/useAutocompleteSuggestions';
 import type { ResolvedPlaceSelection } from '../lib/google-maps';
@@ -14,6 +14,9 @@ interface PlacesAddressInputProps {
   className?: string;
   showPinIcon?: boolean;
   ariaLabel?: string;
+  /** When true (e.g. showing an example address), focusing selects all text so typing replaces it immediately. */
+  selectAllOnFocus?: boolean;
+  onClear?: () => void;
 }
 
 function PlacesAutocompleteField({
@@ -26,6 +29,8 @@ function PlacesAutocompleteField({
   className,
   showPinIcon,
   ariaLabel,
+  selectAllOnFocus,
+  onClear,
 }: PlacesAddressInputProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [isOpen, setIsOpen] = useState(false);
@@ -127,7 +132,10 @@ function PlacesAutocompleteField({
           setActiveIndex(-1);
           onChange(e.target.value);
         }}
-        onFocus={() => {
+        onFocus={(e) => {
+          if (selectAllOnFocus && value.trim().length > 0) {
+            e.currentTarget.select();
+          }
           if (value.trim().length >= 3 && !suppressQuery) {
             setIsOpen(true);
           }
@@ -139,8 +147,25 @@ function PlacesAutocompleteField({
         aria-expanded={showDropdown}
         aria-controls={showDropdown ? listboxId : undefined}
         autoComplete="off"
-        className={className}
+        className={`${className ?? ''} ${value.trim().length > 0 ? 'pr-9' : ''}`.trim()}
       />
+
+      {value.trim().length > 0 && (
+        <button
+          type="button"
+          aria-label="Clear address"
+          onClick={() => {
+            setIsOpen(false);
+            setSuppressQuery(false);
+            onChange('');
+            onClear?.();
+            inputRef?.current?.focus();
+          }}
+          className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
+        >
+          <X className="w-3.5 h-3.5" aria-hidden="true" />
+        </button>
+      )}
 
       {showDropdown && (
         <ul
@@ -216,11 +241,30 @@ export default function PlacesAddressInput(props: PlacesAddressInputProps) {
         id={props.id}
         type="text"
         value={props.value}
+        onFocus={(e) => {
+          if (props.selectAllOnFocus && props.value.trim().length > 0) {
+            e.currentTarget.select();
+          }
+        }}
         onChange={(e) => props.onChange(e.target.value)}
         placeholder={props.placeholder}
         aria-label={props.ariaLabel}
-        className={props.className}
+        className={`${props.className ?? ''} ${props.value.trim().length > 0 ? 'pr-9' : ''}`.trim()}
       />
+      {props.value.trim().length > 0 && (
+        <button
+          type="button"
+          aria-label="Clear address"
+          onClick={() => {
+            props.onChange('');
+            props.onClear?.();
+            props.inputRef?.current?.focus();
+          }}
+          className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
+        >
+          <X className="w-3.5 h-3.5" aria-hidden="true" />
+        </button>
+      )}
     </div>
   );
 }

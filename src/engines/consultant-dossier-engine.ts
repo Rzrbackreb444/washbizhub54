@@ -13,7 +13,10 @@
 
 import type { BovValuationInput, BovValuationResult } from './bov-valuation-engine';
 import type { ListingForensicAudit } from './listing-forensic-parser';
-import { calculateMonthlyPaymentByMonths } from './sba-amortization';
+import {
+  calculateBlendedSba7aAmortization,
+  calculateMonthlyPaymentByMonths,
+} from './sba-amortization';
 
 export type ConsultantVerdictCode =
   | 'strong_buy'
@@ -56,8 +59,14 @@ export interface DealStructureComparison {
   downPaymentPct: number;
   downPaymentUsd: number;
   closingAndFeesUsd: number;
+  /** Out-of-pocket closing costs (excludes SBA guaranty fee when financed in loan) */
+  closingCostsOnlyUsd: number;
+  /** SBA 7(a) guaranty fee financed into the loan principal (0 for non-SBA structures) */
+  sbaGuaranteeFeeFinancedUsd: number;
   workingCapitalUsd: number;
   totalCashToCloseUsd: number;
+  /** Plain-English sum formula matching totalCashToCloseUsd to the exact dollar */
+  cashToCloseBreakdown: string;
   loanPrincipalUsd: number;
   interestRatePct: number;
   termYears: number;
@@ -176,18 +185,43 @@ function fmtMoney(n: number): string {
   }).format(Math.round(n));
 }
 
+/** Single-source SBA 7(a) DSCR calculator matching bov-valuation-engine.ts to the penny (Round 4 #1). */
+function computeSbaBlendedForPrice(
+  priceUsd: number,
+  realEstateValueUsd: number,
+  ratePct: number,
+  downPct = 10,
+  feeWaiverEligible = false
+) {
+  return calculateBlendedSba7aAmortization({
+    totalProjectCost: Math.max(0, Math.round(priceUsd)),
+    realEstateValue: Math.max(0, Math.min(Math.round(priceUsd), Math.round(realEstateValueUsd))),
+    equityInjectionPct: downPct,
+    annualRatePct: ratePct,
+    financeGuarantyFee: true,
+    feeWaiverEligible,
+  });
+}
+
 function computeDscrForPrice(
   priceUsd: number,
   recastSde: number,
   ratePct: number,
-  termYears: number,
-  downPct = 0.1
+  _termYears: number,
+  downPct = 0.1,
+  realEstateValueUsd = 0,
+  feeWaiverEligible = false
 ): number {
   if (priceUsd <= 0 || recastSde <= 0) return 0;
-  const principal = priceUsd * (1 - downPct);
-  const monthly = calculateMonthlyPaymentByMonths(principal, ratePct, termYears * 12);
-  if (monthly <= 0) return 0;
-  return Number((recastSde / (monthly * 12)).toFixed(2));
+  const audit = computeSbaBlendedForPrice(
+    priceUsd,
+    realEstateValueUsd,
+    ratePct,
+    Math.round(downPct * 100),
+    feeWaiverEligible
+  );
+  if (audit.annualDebtServiceUsd <= 0) return 0;
+  return Number((recastSde / audit.annualDebtServiceUsd).toFixed(2));
 }
 
 /** Approximate IRR via bisection on NPV(r) = 0 over 10-year cash flows + Year 10 terminal equity */
@@ -696,26 +730,54 @@ export function evaluateConsultantDossier(
     Math.min(targetPrice - 5_000, Math.round((result.asIsLow * openHaircutFactor) / 1_000) * 1_000)
   );
 
-  // Hard Walk-Away Ceiling: max of As-Is High or 1.25x DSCR ceiling, capped strictly at As-Is High
+  // Hard Walk-Away Ceiling: derived independently from 1.25x SBA DSCR ceiling and strategic discipline cap (+0.25x SDE / +8% max), NEVER blindly copying asIsHigh!
+  const dscr125Ceiling =
+    result.maxSbaSupportablePurchasePrice > 0
+      ? Math.round(result.maxSbaSupportablePurchasePrice / 1_000) * 1_000
+      : 0;
+  const strategicDisciplineCap = Math.round(
+    Math.min(
+      targetPrice + Math.round(recastSde * 0.25),
+      Math.round(targetPrice * 1.08)
+    ) / 1_000
+  ) * 1_000;
+  const rawWalkAway =
+    dscr125Ceiling > 0
+      ? Math.min(dscr125Ceiling, strategicDisciplineCap)
+      : strategicDisciplineCap;
   const walkAwayPrice = Math.max(
-    targetPrice + 5_000,
-    Math.round(
-      Math.min(
-        result.asIsHigh,
-        result.maxSbaSupportablePurchasePrice > 0
-          ? Math.max(result.asIsTarget * 1.06, result.maxSbaSupportablePurchasePrice)
-          : result.asIsHigh
-      ) / 1_000
-    ) * 1_000
+    targetPrice + 1_000,
+    Math.min(result.asIsHigh, Math.max(targetPrice, rawWalkAway))
   );
+  const walkAwayBoundByDscr = dscr125Ceiling > 0 && dscr125Ceiling <= strategicDisciplineCap;
 
   const openMultiple = Number(((openAtPrice - result.realEstateValue) / recastSde).toFixed(2));
   const targetMultiple = Number(((targetPrice - result.realEstateValue) / recastSde).toFixed(2));
   const walkAwayMultiple = Number(((walkAwayPrice - result.realEstateValue) / recastSde).toFixed(2));
 
-  const openDscr = computeDscrForPrice(openAtPrice, recastSde, sbaRate, sbaTerm, 0.1);
-  const targetDscr = computeDscrForPrice(targetPrice, recastSde, sbaRate, sbaTerm, 0.1);
-  const walkAwayDscr = computeDscrForPrice(walkAwayPrice, recastSde, sbaRate, sbaTerm, 0.1);
+  const debtCoverageCashFlow =
+    recastSde +
+    (input.dealStructure === 'business_and_real_estate'
+      ? Math.max(0, result.equationAudit.realEstateNoiUsed)
+      : 0);
+  const reValForSba = input.dealStructure === 'business_and_real_estate' ? result.realEstateValue : 0;
+  const ruralWaiver = input.sbaRuralFeeWaiver === true;
+
+  const openDscr = computeDscrForPrice(openAtPrice, debtCoverageCashFlow, sbaRate, sbaTerm, 0.1, reValForSba, ruralWaiver);
+  const targetDscr =
+    targetPrice === result.asIsTarget && result.dscrMathAudit.dscr > 0
+      ? result.dscrMathAudit.dscr
+      : computeDscrForPrice(targetPrice, debtCoverageCashFlow, sbaRate, sbaTerm, 0.1, reValForSba, ruralWaiver);
+  const walkAwayDscr = computeDscrForPrice(walkAwayPrice, debtCoverageCashFlow, sbaRate, sbaTerm, 0.1, reValForSba, ruralWaiver);
+  const walkAwayPlus10kDscr = computeDscrForPrice(
+    walkAwayPrice + 10_000,
+    debtCoverageCashFlow,
+    sbaRate,
+    sbaTerm,
+    0.1,
+    reValForSba,
+    ruralWaiver
+  );
 
   const discountPct = (offer: number): number | null =>
     askingPrice ? Number((((askingPrice - offer) / askingPrice) * 100).toFixed(1)) : null;
@@ -747,9 +809,13 @@ export function evaluateConsultantDossier(
     impliedMultiple: Math.max(0, targetMultiple),
     dscrAtPrice: targetDscr,
     discountFromAskPct: discountPct(targetPrice),
-    rationale: `Sweet spot where market-calibrated BOV meets SBA 1.25x DSCR bankability (${targetDscr.toFixed(2)}x DSCR at 10% down).`,
+    rationale: `Sweet spot where market-calibrated BOV meets SBA 1.25x DSCR bankability (${targetDscr.toFixed(2)}x DSCR at ${result.dscrMathAudit.downPaymentPct}% down).`,
     brokerScript: `"If the seller provides 12 months of municipal water bills, matching IRS tax returns, and a 10+ year assignable lease, we can stretch to our bankable clearing price of ${fmtMoney(targetPrice)}."`,
   };
+
+  const walkAwayDerivationFormula = walkAwayBoundByDscr
+    ? `Derived from 1.25x SBA DSCR ceiling (${fmtMoney(dscr125Ceiling)} max price on ${fmtMoney(debtCoverageCashFlow)}/yr cash flow @ ${sbaRate}% / ${sbaTerm} yrs) — tighter than +0.25x SDE discipline cap (${fmtMoney(strategicDisciplineCap)}).`
+    : `Derived as min(1.25x SBA DSCR ceiling ${dscr125Ceiling > 0 ? fmtMoney(dscr125Ceiling) : 'N/A'}, Target + 0.25x SDE / +8% discipline cap ${fmtMoney(strategicDisciplineCap)}) = ${fmtMoney(walkAwayPrice)} (${walkAwayDscr.toFixed(2)}x DSCR; +$10k drops DSCR to ${walkAwayPlus10kDscr.toFixed(2)}x).`;
 
   const walkAway: OfferLadderTier = {
     id: 'walk_away',
@@ -758,8 +824,8 @@ export function evaluateConsultantDossier(
     impliedMultiple: Math.max(0, walkAwayMultiple),
     dscrAtPrice: walkAwayDscr,
     discountFromAskPct: discountPct(walkAwayPrice),
-    rationale: `Absolute discipline line. Paying $1 above ${fmtMoney(walkAwayPrice)} compresses DSCR to ${walkAwayDscr.toFixed(2)}x and forces you to buy the seller's unexecuted upside.`,
-    brokerScript: `"Above ${fmtMoney(walkAwayPrice)}, the store fails underwriting math and we have cleaner acquisitions in our pipeline. Call us if the seller revisits terms."`,
+    rationale: `${walkAwayDerivationFormula} Paying above ${fmtMoney(walkAwayPrice)} (${Math.max(0, walkAwayMultiple).toFixed(2)}x Recast SDE) forces you to buy the seller's unexecuted upside.`,
+    brokerScript: `"Above ${fmtMoney(walkAwayPrice)}, the store fails our DSCR & underwriting discipline and we have cleaner acquisitions in our pipeline. Call us if the seller revisits terms."`,
   };
 
   // 2. Asking Price Reality Audit (when Asking Price is provided)
@@ -770,7 +836,15 @@ export function evaluateConsultantDossier(
     const askingMultiple = Number(
       (Math.max(0, askingPrice - result.realEstateValue) / recastSde).toFixed(2)
     );
-    const dscrAtAskingPrice = computeDscrForPrice(askingPrice, recastSde, sbaRate, sbaTerm, 0.1);
+    const dscrAtAskingPrice = computeDscrForPrice(
+      askingPrice,
+      debtCoverageCashFlow,
+      sbaRate,
+      sbaTerm,
+      0.1,
+      reValForSba,
+      ruralWaiver
+    );
 
     let verdictCode: ConsultantVerdictCode;
     let verdictLabel: string;
@@ -816,18 +890,26 @@ export function evaluateConsultantDossier(
   const sbaEligible = result.sbaBankabilityStatus !== 'Non-Bankable As-Is' && targetDscr >= 1.25;
   const workingCapital = Math.max(12_000, Math.round((input.annualRent + input.annualUtilities) / 6));
 
-  // Structure A: SBA 7(a) 10% Down
+  // Structure A: SBA 7(a) 10% Down — SINGLE SOURCE OF TRUTH matching main BOV dscrMathAudit to the exact dollar!
   const sbaDownPct = 10;
-  const sbaDownUsd = Math.round(targetPrice * 0.1);
-  const sbaPrincipal = targetPrice - sbaDownUsd;
-  const sbaGuaranteeFee = Math.round(sbaPrincipal * 0.03);
+  const sbaTargetAudit =
+    targetPrice === result.asIsTarget
+      ? result.sbaAmortizationAudit
+      : computeSbaBlendedForPrice(targetPrice, reValForSba, sbaRate, sbaDownPct, ruralWaiver);
+  const sbaDownUsd = Math.round(sbaTargetAudit.equityInjectionUsd);
+  const sbaPrincipal = Math.round(sbaTargetAudit.baseLoanPrincipalUsd);
+  const sbaGuaranteeFee = Math.round(sbaTargetAudit.guarantyFee.guarantyFeeUsd);
   const sbaClosingCosts = Math.max(8_000, Math.round(targetPrice * 0.02));
-  const sbaMonthly = calculateMonthlyPaymentByMonths(sbaPrincipal, sbaRate, sbaTerm * 12);
-  const sbaAnnualDebt = Math.round(sbaMonthly * 12);
-  const sbaYear1Fcf = recastSde - sbaAnnualDebt;
-  const sbaTotalCash = sbaDownUsd + sbaGuaranteeFee + sbaClosingCosts + workingCapital;
+  const sbaMonthly = sbaTargetAudit.monthlyPaymentUsd;
+  const sbaAnnualDebt = Math.round(sbaTargetAudit.annualDebtServiceUsd);
+  const sbaYear1Fcf = debtCoverageCashFlow - sbaAnnualDebt;
+  // Guaranty fee is financed in the loan (matching sbaTargetAudit), so buyer brings down + closing + working capital
+  const sbaTotalCash = sbaDownUsd + sbaClosingCosts + workingCapital;
   const sbaCoc = Number(((sbaYear1Fcf / Math.max(1, sbaTotalCash)) * 100).toFixed(1));
-  const sbaStructDscr = Number((recastSde / Math.max(1, sbaAnnualDebt)).toFixed(2));
+  const sbaStructDscr =
+    targetPrice === result.asIsTarget && result.dscrMathAudit.dscr > 0
+      ? result.dscrMathAudit.dscr
+      : Number((debtCoverageCashFlow / Math.max(1, sbaAnnualDebt)).toFixed(2));
 
   // Structure B: Seller-Financed Counter-Offer (25% Down, 7.5% interest, 10-yr amort, 5-yr balloon)
   // Often lets buyer pay slightly closer to seller's expectation while beating SBA monthly payment & skipping 3% SBA fee!
@@ -864,6 +946,7 @@ export function evaluateConsultantDossier(
       ? 'all_cash'
       : 'seller_finance';
 
+  const sbaEffectiveDownPct = sbaTargetAudit.equityInjectionPct;
   const structures: DealStructureComparison[] = [
     {
       id: 'sba_7a',
@@ -872,11 +955,14 @@ export function evaluateConsultantDossier(
       eligible: sbaEligible,
       recommended: recommendedStructureId === 'sba_7a',
       offerPriceUsd: targetPrice,
-      downPaymentPct: sbaDownPct,
+      downPaymentPct: sbaEffectiveDownPct,
       downPaymentUsd: sbaDownUsd,
-      closingAndFeesUsd: sbaGuaranteeFee + sbaClosingCosts,
+      closingAndFeesUsd: sbaClosingCosts,
+      closingCostsOnlyUsd: sbaClosingCosts,
+      sbaGuaranteeFeeFinancedUsd: sbaGuaranteeFee,
       workingCapitalUsd: workingCapital,
       totalCashToCloseUsd: sbaTotalCash,
+      cashToCloseBreakdown: `Down ${fmtMoney(sbaDownUsd)} + Closing ${fmtMoney(sbaClosingCosts)} + WC ${fmtMoney(workingCapital)} = ${fmtMoney(sbaTotalCash)} (SBA fee ${fmtMoney(sbaGuaranteeFee)} financed in loan)`,
       loanPrincipalUsd: sbaPrincipal,
       interestRatePct: sbaRate,
       termYears: sbaTerm,
@@ -887,7 +973,7 @@ export function evaluateConsultantDossier(
       cashOnCashRoiPct: sbaCoc,
       dscr: sbaStructDscr,
       consultantNote: sbaEligible
-        ? `Maximizes cash-on-cash ROI (${sbaCoc.toFixed(1)}%) with 10% down and ${sbaStructDscr.toFixed(2)}x DSCR cushion.`
+        ? `Maximizes cash-on-cash ROI (${sbaCoc.toFixed(1)}%) with ${sbaEffectiveDownPct}% down and ${sbaStructDscr.toFixed(2)}x DSCR cushion.`
         : sellerFinancingExcluded
           ? `Currently blocked as-is (${result.sbaBankabilityStatus}). Seller excluded seller financing — resolve bankability items or close all-cash / conventional.`
           : `Currently blocked as-is (${result.sbaBankabilityStatus}). Secure a 10+ yr lease extension and tax/water proof or pivot to Seller Financing.`,
@@ -906,8 +992,11 @@ export function evaluateConsultantDossier(
       downPaymentPct: sfDownPct,
       downPaymentUsd: sfDownUsd,
       closingAndFeesUsd: sfClosingCosts,
+      closingCostsOnlyUsd: sfClosingCosts,
+      sbaGuaranteeFeeFinancedUsd: 0,
       workingCapitalUsd: workingCapital,
       totalCashToCloseUsd: sfTotalCash,
+      cashToCloseBreakdown: `Down ${fmtMoney(sfDownUsd)} + Closing ${fmtMoney(sfClosingCosts)} + WC ${fmtMoney(workingCapital)} = ${fmtMoney(sfTotalCash)}`,
       loanPrincipalUsd: sfPrincipal,
       interestRatePct: sfRate,
       termYears: sfTermYrs,
@@ -933,8 +1022,11 @@ export function evaluateConsultantDossier(
       downPaymentPct: 100,
       downPaymentUsd: cashOfferPrice,
       closingAndFeesUsd: cashClosingCosts,
+      closingCostsOnlyUsd: cashClosingCosts,
+      sbaGuaranteeFeeFinancedUsd: 0,
       workingCapitalUsd: workingCapital,
       totalCashToCloseUsd: cashTotalCash,
+      cashToCloseBreakdown: `Price ${fmtMoney(cashOfferPrice)} + Closing ${fmtMoney(cashClosingCosts)} + WC ${fmtMoney(workingCapital)} = ${fmtMoney(cashTotalCash)}`,
       loanPrincipalUsd: 0,
       interestRatePct: 0,
       termYears: 0,
@@ -952,6 +1044,13 @@ export function evaluateConsultantDossier(
   const primaryStructure =
     structures.find((s) => s.id === recommendedStructureId) ?? structures[0];
 
+  const utilitiesEntered = Number.isFinite(input.annualUtilities) && input.annualUtilities > 0;
+  const effectiveAnnualUtilitiesForStress = utilitiesEntered
+    ? input.annualUtilities
+    : Math.round(Math.max(1, input.annualGrossRevenue) * 0.18);
+  const stressCashFlowBasis =
+    primaryStructure.id === 'sba_7a' ? debtCoverageCashFlow : recastSde;
+
   const revenueShocks = [0, -10, -15, -20] as const;
   const stressScenarios: readonly {
     id: DownsideStressCell['costRateScenarioId'];
@@ -960,11 +1059,20 @@ export function evaluateConsultantDossier(
     rateBumpPct: number;
   }[] = [
     { id: 'base', label: 'Base Rates & Utilities', utilBumpPct: 0, rateBumpPct: 0 },
-    { id: 'utilities_plus_20', label: 'Water/Gas +20% Spike', utilBumpPct: 0.2, rateBumpPct: 0 },
+    {
+      id: 'utilities_plus_20',
+      label: utilitiesEntered
+        ? 'Water/Gas +20% Spike'
+        : 'Water/Gas +20% (ASSUMED 18% Util)',
+      utilBumpPct: 0.2,
+      rateBumpPct: 0,
+    },
     { id: 'prime_plus_200bps', label: 'Prime Rate +2.00%', utilBumpPct: 0, rateBumpPct: 2.0 },
     {
       id: 'combined_shock',
-      label: 'Double Hit: Util +15% & Rate +1.5%',
+      label: utilitiesEntered
+        ? 'Double Hit: Util +15% & Rate +1.5%'
+        : 'Double Hit: Util +15% (18% Est.) & Rate +1.5%',
       utilBumpPct: 0.15,
       rateBumpPct: 1.5,
     },
@@ -974,26 +1082,37 @@ export function evaluateConsultantDossier(
   const grossContributionFactor = 0.78;
   const baseAnnualGross = Math.max(1, input.annualGrossRevenue);
   const baseDebt = Math.max(1, primaryStructure.annualDebtServiceUsd);
+  const stressPrincipalForPayment =
+    primaryStructure.id === 'sba_7a'
+      ? Math.round(sbaTargetAudit.financedLoanPrincipalUsd)
+      : primaryStructure.loanPrincipalUsd;
 
   const stressCells: DownsideStressCell[] = [];
   for (const sc of stressScenarios) {
-    const stressedMonthlyDebt =
-      primaryStructure.loanPrincipalUsd > 0 && primaryStructure.termYears > 0
-        ? calculateMonthlyPaymentByMonths(
-            primaryStructure.loanPrincipalUsd,
-            primaryStructure.interestRatePct + sc.rateBumpPct,
-            primaryStructure.termYears * 12
-          )
-        : 0;
-    const stressedDebtUsd = Math.round(stressedMonthlyDebt * 12);
-    const utilPenaltyUsd = Math.round(input.annualUtilities * sc.utilBumpPct);
+    const stressedDebtUsd =
+      sc.rateBumpPct === 0
+        ? primaryStructure.annualDebtServiceUsd
+        : stressPrincipalForPayment > 0 && primaryStructure.termYears > 0
+          ? Math.round(
+              calculateMonthlyPaymentByMonths(
+                stressPrincipalForPayment,
+                primaryStructure.interestRatePct + sc.rateBumpPct,
+                Math.round(primaryStructure.termYears * 12)
+              ) * 12
+            )
+          : 0;
+    const utilPenaltyUsd = Math.round(effectiveAnnualUtilitiesForStress * sc.utilBumpPct);
 
     for (const revShockPct of revenueShocks) {
       const lostGrossUsd = baseAnnualGross * (Math.abs(revShockPct) / 100);
       const sdeDropFromRev = Math.round(lostGrossUsd * grossContributionFactor);
-      const stressedSdeUsd = Math.max(0, recastSde - sdeDropFromRev - utilPenaltyUsd);
+      const stressedSdeUsd = Math.max(0, stressCashFlowBasis - sdeDropFromRev - utilPenaltyUsd);
       const cellDscr =
-        stressedDebtUsd > 0 ? Number((stressedSdeUsd / stressedDebtUsd).toFixed(2)) : 9.99;
+        sc.id === 'base' && revShockPct === 0 && primaryStructure.id === 'sba_7a'
+          ? primaryStructure.dscr
+          : stressedDebtUsd > 0
+            ? Number((stressedSdeUsd / stressedDebtUsd).toFixed(2))
+            : 9.99;
       const cellFcf = stressedSdeUsd - stressedDebtUsd;
       const status: DownsideStressCell['status'] =
         cellDscr >= 1.25 ? 'safe' : cellDscr >= 1.0 ? 'covenant_stress' : 'cash_call';
@@ -1012,8 +1131,8 @@ export function evaluateConsultantDossier(
   }
 
   // Exact analytical revenue drop % before crossing 1.25x SBA covenant & 1.00x cash-call line
-  const maxSdeLossBefore125 = Math.max(0, recastSde - baseDebt * 1.25);
-  const maxSdeLossBefore100 = Math.max(0, recastSde - baseDebt * 1.0);
+  const maxSdeLossBefore125 = Math.max(0, stressCashFlowBasis - baseDebt * 1.25);
+  const maxSdeLossBefore100 = Math.max(0, stressCashFlowBasis - baseDebt * 1.0);
   const maxRevenueDropBefore125xPct = Number(
     Math.min(60, (maxSdeLossBefore125 / (baseAnnualGross * grossContributionFactor)) * 100).toFixed(1)
   );
@@ -1165,7 +1284,7 @@ TO: Seller / Listing Broker
 RE: Commercial Laundromat Acquisition — ${result.locationLabel}
 FROM: ${buyer} ("Buyer")
 UNDERWRITING MODE: ${result.underwritingModeLabel}
-UNDERWRITING BASIS: CLEANBI™ ${cm.cleanbiGrade} (${cm.cleanbiScore}/100) | ${rivalsLine} | Multiple Band ${cm.multipleBandLabel} (${result.impliedMultiple.toFixed(2)}x implied) | ${sourcesLine}
+UNDERWRITING BASIS: ${result.cleanbiGradeReady && cm.cleanbiScore > 0 ? `CLEANBI™ ${cm.cleanbiGrade} (${cm.cleanbiScore}/100)` : cm.cleanbiGradeLabel} | ${rivalsLine} | Multiple Band ${cm.multipleBandLabel} (${result.impliedMultiple.toFixed(2)}x implied) | ${sourcesLine}
 EXPLAINABLE CONFIDENCE: ${conf.scorePct}% (${conf.tierLabel}) — ${conf.plainEnglishSummary}
 WATER AUDIT STATUS: ${result.waterPhysicsAudit ? `${result.waterPhysicsAudit.verifiedTurnsPerDay} TPD (${result.waterPhysicsAudit.variancePct}% variance)` : result.waterAuditStatusLabel}
 ${cleanExitNote}${cm.sourceCoverageNote ? `DATA COVERAGE NOTE: ${cm.sourceCoverageNote}\n` : ''}${cm.sourceDisagreementNote ? `SOURCE SPREAD FLAG: ${cm.sourceDisagreementNote}\n` : ''}
@@ -1236,7 +1355,7 @@ export function buildSellerFinanceProposalText(
   return `${exampleHeader}STRUCTURED SELLER-FINANCING ACQUISITION PROPOSAL
 Subject Store: ${result.locationLabel}
 Submitted By: ${buyer}
-Underwriting Basis: CLEANBI™ ${cm.cleanbiGrade} (${cm.cleanbiScore}/100) | Multiple Band ${cm.multipleBandLabel} (${result.impliedMultiple.toFixed(2)}x implied)
+Underwriting Basis: ${result.cleanbiGradeReady && cm.cleanbiScore > 0 ? `CLEANBI™ ${cm.cleanbiGrade} (${cm.cleanbiScore}/100)` : cm.cleanbiGradeLabel} | Multiple Band ${cm.multipleBandLabel} (${result.impliedMultiple.toFixed(2)}x implied)
 
 EXECUTIVE SUMMARY FOR SELLER & BROKER
 Our underwriting team has completed a full financial, utility, and SBA 7(a) bankability review of ${result.locationLabel}. Based on Recast SDE of ${fmtMoney(result.sdeBreakdown.normalizedSde)}/yr${input.leaseTermBand === 'under_7' && input.dealStructure === 'business_only' ? ' and the current sub-7-year lease horizon' : input.revenueVerification === 'unverified_cash' ? ' and the cash/unverified portion of revenue' : ''}, traditional SBA 7(a) financing faces strict bankability hurdles and 60–90 day closing friction.
@@ -1326,7 +1445,7 @@ ${result.sdeBreakdown.imputedMarketRentDeduction > 0 ? `- Less Recast Market Ren
 - Year-1 Post-Debt Free Cash Flow: ${fmtMoney(sba.year1FreeCashFlowUsd)}
 
 3. COLLATERAL, LEASE & FORENSIC AUDIT SUMMARY
-- CLEANBI™ Market Score: Grade ${cm.cleanbiGrade} (${cm.cleanbiScore}/100) · ${rivalsSummary} · Multiple Band ${cm.multipleBandLabel} (${result.impliedMultiple.toFixed(2)}x implied)
+- CLEANBI™ Market Score: ${result.cleanbiGradeReady && cm.cleanbiScore > 0 ? `Grade ${cm.cleanbiGrade} (${cm.cleanbiScore}/100)` : cm.cleanbiGradeLabel} · ${rivalsSummary} · Multiple Band ${cm.multipleBandLabel} (${result.impliedMultiple.toFixed(2)}x implied)
 - Data Provenance: ${sourcesSummary}${cm.sourceCoverageNote ? ` · ${cm.sourceCoverageNote}` : ''}${cm.sourceDisagreementNote ? ` · SOURCE SPREAD FLAG: ${cm.sourceDisagreementNote}` : ''}
 - Renter Density: ${result.renterDensityPercent}% Renter Density
 - Occupancy / Rent-to-Revenue: ${input.dealStructure === 'business_and_real_estate' ? 'Owner-Occupied Real Estate (Operating SDE valued after market rent; Building valued separately via NOI/Cap Rate)' : `${result.rentToRevenuePct.toFixed(1)}% of Gross (Target <= 20%)`}

@@ -7,7 +7,10 @@ import {
   createProtectedCheckoutOrPortal,
   getStatementDescriptor,
   resolveServerPricing,
+  ServerEntitlementStore,
+  StripeWebhookSignatureError,
   verifyAndProcessStripeWebhook,
+  verifyStripeCheckoutSession,
   type StripeClientLike,
   type StripeCustomerLike,
   type StripeSubscriptionLike,
@@ -580,6 +583,410 @@ test('checkActiveProSubscriptionForEmail distinguishes Service Guy AI Pro from f
   assert.equal(ent.tierId, null);
   assert.equal(ent.serviceGuyTierId, 'service_guy_pro');
 });
+
+test('Service Guy AI Pro ($49/mo) upgrading to Operator Pro ($149/mo) applies 100% credit coupon and cancels superseded sub on webhook completion', async () => {
+  const createdCoupons: Array<Record<string, unknown>> = [];
+  const canceledSubIds: string[] = [];
+
+  const { client, createdSessions } = makeMockStripe({
+    customers: [{ id: 'cus_upgrade_1', email: 'upgrade@example.com' }],
+    subscriptions: [
+      {
+        id: 'sub_service_guy_active',
+        customer: 'cus_upgrade_1',
+        status: 'active',
+        metadata: { tierId: 'service_guy_pro' },
+        items: { data: [{ price: { unit_amount: 4900, recurring: { interval: 'month' } } }] },
+      },
+    ],
+  });
+
+  client.coupons = {
+    create: async (params) => {
+      createdCoupons.push(params);
+      return { id: 'cpn_upgrade_4900' };
+    },
+  };
+  client.subscriptions.cancel = async (id) => {
+    canceledSubIds.push(id);
+    return { id, status: 'canceled' };
+  };
+
+  // 1. Upgrading from Service Guy AI Pro -> Operator Pro must NOT redirect to portal as duplicate;
+  //    it must create checkout with a $49 (4900c) one-time coupon and record upgradeFromSubscriptionId.
+  const outcome = await createProtectedCheckoutOrPortal(client, {
+    tierId: 'pro_monthly',
+    buyerEmail: 'upgrade@example.com',
+    buyerName: 'Upgrading Operator',
+    appBaseUrl: 'https://washbizhub.com',
+  });
+
+  assert.equal(outcome.action, 'checkout');
+  assert.equal(outcome.upgradeCreditCents, 4900);
+  assert.equal(outcome.upgradeFromTierId, 'service_guy_pro');
+  assert.equal(createdCoupons.length, 1);
+  assert.equal(createdCoupons[0].amount_off, 4900);
+  assert.equal(createdCoupons[0].duration, 'once');
+
+  const sessionParams = createdSessions[0].params;
+  assert.deepEqual(sessionParams.discounts, [{ coupon: 'cpn_upgrade_4900' }]);
+  assert.equal(sessionParams.allow_promotion_codes, undefined);
+  assert.equal(
+    (sessionParams.metadata as Record<string, string>).upgradeFromSubscriptionId,
+    'sub_service_guy_active'
+  );
+
+  // 2. When checkout.session.completed fires, the superseded Service Guy subscription is canceled
+  const store = new ServerEntitlementStore();
+  const payload = JSON.stringify({
+    id: 'evt_upgrade_done',
+    type: 'checkout.session.completed',
+    data: {
+      object: {
+        id: 'cs_upgrade_1',
+        customer: 'cus_upgrade_1',
+        customer_email: 'upgrade@example.com',
+        payment_status: 'paid',
+        amount_total: 10000,
+        subscription: 'sub_operator_pro_new',
+        metadata: {
+          tierId: 'pro_monthly',
+          orderId: 'WBH-UPG-1',
+          upgradeCreditCents: '4900',
+          upgradeFromTierId: 'service_guy_pro',
+          upgradeFromSubscriptionId: 'sub_service_guy_active',
+        },
+      },
+    },
+  });
+
+  const wh = await verifyAndProcessStripeWebhook(client, {
+    rawBody: payload,
+    signature: 'valid_sig',
+    webhookSecret: 'whsec_test',
+    appBaseUrl: 'https://washbizhub.com',
+    fulfilledSessionIds: new Set<string>(),
+    onFulfill: async (f) => {
+      store.recordCheckoutFulfilled(f);
+    },
+  });
+
+  assert.equal(wh.received, true);
+  assert.deepEqual(canceledSubIds, ['sub_service_guy_active']);
+  const ent = store.getByEmail('upgrade@example.com');
+  assert.equal(ent?.hasActivePro, true);
+  assert.equal(ent?.tierId, 'pro_monthly');
+});
+
+test('Webhook subscription lifecycle (updated/deleted) and charge.refunded update ServerEntitlementStore and revoke verifyStripeCheckoutSession', async () => {
+  const store = new ServerEntitlementStore();
+  const { client } = makeMockStripe({
+    customers: [{ id: 'cus_life_1', email: 'life@example.com' }],
+  });
+  client.customers.retrieve = async () => ({ id: 'cus_life_1', email: 'life@example.com' });
+  client.checkout.sessions.retrieve = async (id) => ({
+    id,
+    payment_status: 'paid',
+    status: 'complete',
+    amount_total: 12900,
+    customer_email: 'life@example.com',
+    payment_intent: 'pi_life_1',
+    metadata: { tierId: 'acquisition_memo', orderId: 'WBH-LIFE-1' },
+  });
+
+  // 1. Checkout verified while paid and unrefunded
+  const verifiedBefore = await verifyStripeCheckoutSession(client, 'cs_life_1', store);
+  assert.equal(verifiedBefore.verified, true);
+  assert.equal(verifiedBefore.refunded, false);
+  assert.equal(verifiedBefore.tierId, 'acquisition_memo');
+
+  // 2. Subscription created -> active, then updated -> past_due, then deleted -> canceled
+  const fulfilledSet = new Set<string>();
+  const sendSubEvent = (id: string, type: string, status: string, cancelAtPeriodEnd = false) =>
+    verifyAndProcessStripeWebhook(client, {
+      rawBody: JSON.stringify({
+        id,
+        type,
+        data: {
+          object: {
+            id: 'sub_life_1',
+            customer: 'cus_life_1',
+            status,
+            cancel_at_period_end: cancelAtPeriodEnd,
+            current_period_end: Math.floor(Date.now() / 1000) + 86400 * 30,
+            metadata: { tierId: 'pro_monthly' },
+            items: { data: [{ price: { unit_amount: 14900, recurring: { interval: 'month' } } }] },
+          },
+        },
+      }),
+      signature: 'valid_sig',
+      webhookSecret: 'whsec_test',
+      appBaseUrl: 'https://washbizhub.com',
+      fulfilledSessionIds: fulfilledSet,
+      onFulfill: async () => {},
+      onSubscriptionLifecycle: async (ev) => {
+        store.recordSubscriptionLifecycle(ev);
+      },
+    });
+
+  await sendSubEvent('evt_sub_1', 'customer.subscription.created', 'active');
+  assert.equal(store.getByEmail('life@example.com')?.hasActivePro, true);
+  assert.equal(store.getByEmail('life@example.com')?.billingState, 'active');
+
+  await sendSubEvent('evt_sub_2', 'customer.subscription.updated', 'past_due');
+  assert.equal(store.getByEmail('life@example.com')?.hasActivePro, false);
+  assert.equal(store.getByEmail('life@example.com')?.billingState, 'past_due');
+
+  await sendSubEvent('evt_sub_3', 'customer.subscription.deleted', 'canceled');
+  assert.equal(store.getByEmail('life@example.com')?.hasActivePro, false);
+  assert.equal(store.getByEmail('life@example.com')?.billingState, 'canceled');
+
+  // 3. charge.refunded revokes session verification immediately
+  await verifyAndProcessStripeWebhook(client, {
+    rawBody: JSON.stringify({
+      id: 'evt_refund_1',
+      type: 'charge.refunded',
+      data: {
+        object: {
+          id: 'ch_life_1',
+          payment_intent: 'pi_life_1',
+          amount_refunded: 12900,
+          receipt_email: 'life@example.com',
+          metadata: { orderId: 'WBH-LIFE-1', checkoutSessionId: 'cs_life_1' },
+        },
+      },
+    }),
+    signature: 'valid_sig',
+    webhookSecret: 'whsec_test',
+    appBaseUrl: 'https://washbizhub.com',
+    fulfilledSessionIds: fulfilledSet,
+    onFulfill: async () => {},
+    onChargeRefunded: async (ref) => {
+      store.recordChargeRefunded(ref);
+    },
+  });
+
+  const verifiedAfterRefund = await verifyStripeCheckoutSession(client, 'cs_life_1', store);
+  assert.equal(verifiedAfterRefund.verified, false);
+  assert.equal(verifiedAfterRefund.refunded, true);
+});
+
+test('V7 Fix 4: Stripe webhook releases claim on fulfillment failure for retry, distinguishes signature 400 vs fulfillment 500, and handles invoice.paid, payment_intent.payment_failed, charge.dispute.created, and unhandled events', async () => {
+  const { client } = makeMockStripe();
+  const states = new Map<string, 'processing' | 'fulfilled' | 'failed'>();
+  const stages: Array<{ eventId: string; eventType: string; stage: string }> = [];
+  const fulfilledSet = new Set<string>();
+
+  const claimCallbacks = {
+    claimEventKey: async (key: string) => {
+      const cur = states.get(key);
+      if (cur === 'fulfilled' || cur === 'processing') return { claimed: false };
+      states.set(key, 'processing');
+      return { claimed: true };
+    },
+    completeEventKey: async (key: string) => {
+      states.set(key, 'fulfilled');
+    },
+    failEventKey: async (key: string) => {
+      states.set(key, 'failed');
+    },
+    onStageLog: (entry: { eventId: string; eventType: string; stage: string }) => {
+      stages.push({ eventId: entry.eventId, eventType: entry.eventType, stage: entry.stage });
+    },
+  };
+
+  // 1. Bad signature throws StripeWebhookSignatureError (maps to HTTP 400)
+  await assert.rejects(
+    () =>
+      verifyAndProcessStripeWebhook(client, {
+        rawBody: '{}',
+        signature: 'bad_sig',
+        webhookSecret: 'whsec_test',
+        appBaseUrl: 'https://washbizhub.com',
+        fulfilledSessionIds: fulfilledSet,
+        onFulfill: async () => {},
+      }),
+    (err: unknown) => err instanceof StripeWebhookSignatureError
+  );
+
+  // 2. Simulated fulfillment failure marks claim failed (NOT StripeWebhookSignatureError -> maps to HTTP 500)
+  const checkoutPayload = JSON.stringify({
+    id: 'evt_chk_retry_1',
+    type: 'checkout.session.completed',
+    data: {
+      object: {
+        id: 'cs_retry_v7',
+        mode: 'payment',
+        payment_status: 'paid',
+        amount_total: 4900,
+        customer_email: 'buyer@example.com',
+        metadata: { tierId: 'full_cleanbi', orderId: 'WBH-RETRY-1' },
+      },
+    },
+  });
+
+  await assert.rejects(
+    () =>
+      verifyAndProcessStripeWebhook(client, {
+        rawBody: checkoutPayload,
+        signature: 'valid_sig',
+        webhookSecret: 'whsec_test',
+        appBaseUrl: 'https://washbizhub.com',
+        fulfilledSessionIds: fulfilledSet,
+        ...claimCallbacks,
+        onFulfill: async () => {
+          throw new Error('Simulated Firestore write outage');
+        },
+      }),
+    (err: unknown) => !(err instanceof StripeWebhookSignatureError)
+  );
+  assert.equal(states.get('cs_retry_v7'), 'failed');
+  assert.equal(fulfilledSet.has('cs_retry_v7'), false);
+
+  // 3. Stripe retry succeeds, marks fulfilled, and subsequent duplicate is skipped
+  let fulfillCalls = 0;
+  const retryRes = await verifyAndProcessStripeWebhook(client, {
+    rawBody: checkoutPayload,
+    signature: 'valid_sig',
+    webhookSecret: 'whsec_test',
+    appBaseUrl: 'https://washbizhub.com',
+    fulfilledSessionIds: fulfilledSet,
+    ...claimCallbacks,
+    onFulfill: async () => {
+      fulfillCalls += 1;
+    },
+  });
+  assert.equal(retryRes.received, true);
+  assert.equal(retryRes.duplicate, undefined);
+  assert.equal(fulfillCalls, 1);
+  assert.equal(states.get('cs_retry_v7'), 'fulfilled');
+
+  const dupRes = await verifyAndProcessStripeWebhook(client, {
+    rawBody: checkoutPayload,
+    signature: 'valid_sig',
+    webhookSecret: 'whsec_test',
+    appBaseUrl: 'https://washbizhub.com',
+    fulfilledSessionIds: fulfilledSet,
+    ...claimCallbacks,
+    onFulfill: async () => {
+      fulfillCalls += 1;
+    },
+  });
+  assert.equal(dupRes.duplicate, true);
+  assert.equal(fulfillCalls, 1);
+
+  // 4. invoice.paid + invoice.payment_succeeded share dedup key -> only 1 receipt
+  let invoiceReceipts = 0;
+  const invObj = {
+    id: 'in_v7_1',
+    billing_reason: 'subscription_cycle',
+    customer: 'cus_1',
+    customer_email: 'sub@example.com',
+    amount_paid: 14900,
+  };
+  await verifyAndProcessStripeWebhook(client, {
+    rawBody: JSON.stringify({ id: 'evt_inv_paid_1', type: 'invoice.paid', data: { object: invObj } }),
+    signature: 'valid_sig',
+    webhookSecret: 'whsec_test',
+    appBaseUrl: 'https://washbizhub.com',
+    fulfilledSessionIds: fulfilledSet,
+    ...claimCallbacks,
+    onFulfill: async () => {},
+    onInvoicePaid: async () => {
+      invoiceReceipts += 1;
+    },
+  });
+  const secondInv = await verifyAndProcessStripeWebhook(client, {
+    rawBody: JSON.stringify({ id: 'evt_inv_succ_1', type: 'invoice.payment_succeeded', data: { object: invObj } }),
+    signature: 'valid_sig',
+    webhookSecret: 'whsec_test',
+    appBaseUrl: 'https://washbizhub.com',
+    fulfilledSessionIds: fulfilledSet,
+    ...claimCallbacks,
+    onFulfill: async () => {},
+    onInvoicePaid: async () => {
+      invoiceReceipts += 1;
+    },
+  });
+  assert.equal(invoiceReceipts, 1);
+  assert.equal(secondInv.duplicate, true);
+
+  // 5. payment_intent.payment_failed & charge.dispute.created
+  let piFailedCount = 0;
+  let disputeCount = 0;
+  const piRes = await verifyAndProcessStripeWebhook(client, {
+    rawBody: JSON.stringify({
+      id: 'evt_pif_1',
+      type: 'payment_intent.payment_failed',
+      data: {
+        object: {
+          id: 'pi_fail_1',
+          amount: 12900,
+          currency: 'usd',
+          receipt_email: 'card@example.com',
+          last_payment_error: { code: 'card_declined', message: 'Insufficient funds' },
+        },
+      },
+    }),
+    signature: 'valid_sig',
+    webhookSecret: 'whsec_test',
+    appBaseUrl: 'https://washbizhub.com',
+    fulfilledSessionIds: fulfilledSet,
+    ...claimCallbacks,
+    onFulfill: async () => {},
+    onPaymentIntentFailed: async (f) => {
+      assert.equal(f.failureCode, 'card_declined');
+      piFailedCount += 1;
+    },
+  });
+  assert.equal(piRes.paymentIntentId, 'pi_fail_1');
+  assert.equal(piFailedCount, 1);
+
+  const dispRes = await verifyAndProcessStripeWebhook(client, {
+    rawBody: JSON.stringify({
+      id: 'evt_disp_1',
+      type: 'charge.dispute.created',
+      data: {
+        object: {
+          id: 'dp_v7_1',
+          charge: 'ch_v7_1',
+          payment_intent: 'pi_v7_1',
+          amount: 12900,
+          currency: 'usd',
+          reason: 'fraudulent',
+          status: 'needs_response',
+        },
+      },
+    }),
+    signature: 'valid_sig',
+    webhookSecret: 'whsec_test',
+    appBaseUrl: 'https://washbizhub.com',
+    fulfilledSessionIds: fulfilledSet,
+    ...claimCallbacks,
+    onFulfill: async () => {},
+    onChargeDisputeCreated: async (d) => {
+      assert.equal(d.reason, 'fraudulent');
+      disputeCount += 1;
+    },
+  });
+  assert.equal(dispRes.disputeId, 'dp_v7_1');
+  assert.equal(disputeCount, 1);
+
+  // 6. Unhandled event type returns 200 payload & logs ignored_unhandled
+  const unhandled = await verifyAndProcessStripeWebhook(client, {
+    rawBody: JSON.stringify({ id: 'evt_misc_1', type: 'account.updated', data: { object: {} } }),
+    signature: 'valid_sig',
+    webhookSecret: 'whsec_test',
+    appBaseUrl: 'https://washbizhub.com',
+    fulfilledSessionIds: fulfilledSet,
+    ...claimCallbacks,
+    onFulfill: async () => {},
+  });
+  assert.equal(unhandled.received, true);
+  assert.equal(unhandled.skippedReason, 'unhandled_event_type');
+  assert.ok(stages.some((s) => s.eventId === 'evt_misc_1' && s.stage === 'ignored_unhandled'));
+});
+
 
 
 

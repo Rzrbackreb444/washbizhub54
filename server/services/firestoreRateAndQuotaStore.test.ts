@@ -74,8 +74,43 @@ test('claimStripeWebhookKey atomically prevents duplicate webhook processing acr
 
   const first = await instanceA.claimStripeWebhookKey('evt_123456', 'checkout.session.completed');
   assert.equal(first.claimed, true);
+  assert.equal(first.status, 'processing');
 
-  // Second instance simulating restart or concurrent replica receives the same event
+  // Second instance simulating concurrent replica receives the same event while processing
   const second = await instanceB.claimStripeWebhookKey('evt_123456', 'checkout.session.completed');
   assert.equal(second.claimed, false);
+  assert.equal(second.status, 'processing');
+});
+
+test('Stripe webhook claim releases on failure for retry, reclaims stale processing (>5m), and locks forever once fulfilled', async () => {
+  const backend = createMockFirestoreBackend();
+  let now = Date.UTC(2026, 11, 23, 12, 0, 0);
+  const instanceA = new FirestoreRateAndQuotaStore({ backend, nowMs: () => now });
+  const instanceB = new FirestoreRateAndQuotaStore({ backend, nowMs: () => now });
+
+  // 1. Claim -> processing -> fail -> retry succeeds
+  const c1 = await instanceA.claimStripeWebhookKey('cs_retry_1', 'checkout.session.completed');
+  assert.equal(c1.claimed, true);
+  await instanceA.failStripeWebhookKey('cs_retry_1', 'checkout.session.completed', 'Transient Firestore timeout');
+
+  const retryClaim = await instanceB.claimStripeWebhookKey('cs_retry_1', 'checkout.session.completed');
+  assert.equal(retryClaim.claimed, true);
+  assert.equal(retryClaim.reclaimed, true);
+
+  // 2. Complete -> fulfilled -> never reclaimable even after 10 minutes
+  await instanceB.completeStripeWebhookKey('cs_retry_1', 'checkout.session.completed');
+  now += 10 * 60 * 1000;
+  const afterFulfill = await instanceA.claimStripeWebhookKey('cs_retry_1', 'checkout.session.completed');
+  assert.equal(afterFulfill.claimed, false);
+  assert.equal(afterFulfill.status, 'fulfilled');
+
+  // 3. Stale processing (>5 min) is reclaimable by another instance
+  const staleStart = await instanceA.claimStripeWebhookKey('cs_stale_1', 'checkout.session.completed');
+  assert.equal(staleStart.claimed, true);
+  now += 60 * 1000; // 1 min -> still locked
+  assert.equal((await instanceB.claimStripeWebhookKey('cs_stale_1', 'checkout.session.completed')).claimed, false);
+  now += 5 * 60 * 1000; // 6 min -> stale, reclaimable!
+  const reclaimed = await instanceB.claimStripeWebhookKey('cs_stale_1', 'checkout.session.completed');
+  assert.equal(reclaimed.claimed, true);
+  assert.equal(reclaimed.reclaimed, true);
 });

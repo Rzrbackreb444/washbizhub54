@@ -21,6 +21,7 @@ import {
 } from '../services/buyerMandateStore.ts';
 import {
   dispatchViaResend,
+  getAdminAlertRecipients,
   type EmailDispatchRecord,
 } from '../services/emailService.ts';
 import {
@@ -192,10 +193,12 @@ async function defaultSendAdminAlertEmail(
     .filter(Boolean)
     .join('\n');
 
+  const { to, cc } = getAdminAlertRecipients();
   return dispatchViaResend({
     templateKey: 'buyer_intake_admin_alert',
-    to: GRAND_STAGE_EXITS_NICK_EMAIL,
-    cc: [WASHBIZHUB_NICK_EMAIL],
+    inquiryId: mandateId,
+    to,
+    cc,
     replyTo: input.email,
     subject,
     html,
@@ -397,6 +400,15 @@ export function createBuyerIntakeRouter(deps: BuyerIntakeRouterDeps): Router {
     try {
       const geo = await geocodeArea(input.cityArea);
       const persisted = await persistIntake(input, geo);
+      if (!persisted.ok) {
+        res.status(502).json({
+          ok: false,
+          error:
+            persisted.error ||
+            'Could not save your buyer intake right now. Please try again or call Nick at (833) 473-9487 ext. 1008.',
+        });
+        return;
+      }
 
       const crmPayload: GrandStageLeadInput = {
         leadType: 'buyer_mandate',

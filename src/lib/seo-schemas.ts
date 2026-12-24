@@ -41,6 +41,49 @@ import {
   METRO_MARKET_GUIDES,
   type MetroMarketGuide,
 } from '../config/metro-markets.ts';
+import {
+  STATE_DATA,
+  type StateData,
+} from '../data/state-laundromat-data.ts';
+
+const MERCHANT_RETURN_POLICY: Record<string, unknown> = {
+  '@type': 'MerchantReturnPolicy',
+  applicableCountry: 'US',
+  returnPolicyCategory: 'https://schema.org/MerchantReturnFiniteReturnWindow',
+  merchantReturnDays: 30,
+  returnMethod: 'https://schema.org/ReturnByMail',
+  returnFees: 'https://schema.org/FreeReturn',
+};
+
+const DIGITAL_SHIPPING_DETAILS: Record<string, unknown> = {
+  '@type': 'OfferShippingDetails',
+  shippingRate: {
+    '@type': 'MonetaryAmount',
+    value: '0',
+    currency: 'USD',
+  },
+  shippingDestination: {
+    '@type': 'DefinedRegion',
+    addressCountry: 'US',
+  },
+  deliveryTime: {
+    '@type': 'ShippingDeliveryTime',
+    handlingTime: {
+      '@type': 'QuantitativeValue',
+      minValue: 0,
+      maxValue: 0,
+      unitCode: 'DAY',
+    },
+    transitTime: {
+      '@type': 'QuantitativeValue',
+      minValue: 0,
+      maxValue: 0,
+      unitCode: 'DAY',
+    },
+  },
+};
+
+const OFFER_PRICE_VALID_UNTIL = '2026-12-31';
 
 export const CANONICAL_SITE_URL = SITE_ORIGIN;
 export const BRAND_LOGO_URL = `${SITE_ORIGIN}/assets/aistudio/washbizhub_horizontal_trimmed.png`;
@@ -227,8 +270,11 @@ function buildCoreOffersArray(): Array<Record<string, unknown>> {
       price: String(tier.priceDollars),
       priceCurrency: 'USD',
       availability: 'https://schema.org/InStock',
+      priceValidUntil: OFFER_PRICE_VALID_UNTIL,
       url: `${CANONICAL_SITE_URL}/pricing`,
       description: tier.summary,
+      hasMerchantReturnPolicy: MERCHANT_RETURN_POLICY,
+      shippingDetails: DIGITAL_SHIPPING_DETAILS,
       ...(tier.isRecurring
         ? {
             priceSpecification: {
@@ -274,6 +320,14 @@ export function buildHomepageJsonLd(): Record<string, unknown> {
         url: `${CANONICAL_SITE_URL}/`,
         name: BRAND_NAME,
         publisher: { '@id': `${CANONICAL_SITE_URL}/#organization` },
+        potentialAction: {
+          '@type': 'SearchAction',
+          target: {
+            '@type': 'EntryPoint',
+            urlTemplate: `${CANONICAL_SITE_URL}/markets?q={search_term_string}`,
+          },
+          'query-input': 'required name=search_term_string',
+        },
       },
       {
         '@type': 'SoftwareApplication',
@@ -737,6 +791,24 @@ export function buildTrustPageJsonLd(
   };
 }
 
+export const PRICING_AEO_FAQS: readonly SchemaFaqPair[] = [
+  {
+    question: 'Is the WashBizHub CLEANBI™ location grader free to use?',
+    answer:
+      'Yes. You can run an instant CLEANBI™ location grade (0–100) and model deals in the Laundromat Valuation Calculator for free without entering a credit card.',
+  },
+  {
+    question: 'What is included in a paid CLEANBI™ Acquisition Report or Pro subscription?',
+    answer:
+      'Paid plans unlock full 1-to-1.5 mile Census ACS renter demographics, mapped competitor saturation, commercial utility benchmarks, SBA 7(a) 1.25x DSCR underwriting exports, and unlimited Deal Simulator Pro scenarios.',
+  },
+  {
+    question: 'Does WashBizHub offer a money-back guarantee and easy cancellation?',
+    answer:
+      'Yes. Every WashBizHub report, template workbook, and subscription is backed by a 30-day money-back guarantee, and recurring plans can be canceled anytime with no long-term lock-in.',
+  },
+];
+
 export function buildPricingJsonLd(): Record<string, unknown> {
   const pricingUrl = `${CANONICAL_SITE_URL}/pricing`;
   return {
@@ -756,6 +828,7 @@ export function buildPricingJsonLd(): Record<string, unknown> {
         },
         offers: buildCoreOffersArray(),
       },
+      buildFaqPageNode(`${pricingUrl}#faq`, PRICING_AEO_FAQS),
       {
         '@type': 'BreadcrumbList',
         itemListElement: [
@@ -787,8 +860,11 @@ export function buildTemplatesJsonLd(): Record<string, unknown> {
       price: String(tier.priceDollars),
       priceCurrency: 'USD',
       availability: 'https://schema.org/InStock',
+      priceValidUntil: OFFER_PRICE_VALID_UNTIL,
       url: templatesUrl,
       description: tier.summary,
+      hasMerchantReturnPolicy: MERCHANT_RETURN_POLICY,
+      shippingDetails: DIGITAL_SHIPPING_DETAILS,
     };
   });
 
@@ -800,8 +876,11 @@ export function buildTemplatesJsonLd(): Record<string, unknown> {
       price: String(wb.priceDollars),
       priceCurrency: 'USD',
       availability: 'https://schema.org/InStock',
+      priceValidUntil: OFFER_PRICE_VALID_UNTIL,
       url: `${templatesUrl}#excel-vault`,
       description: wb.blurb,
+      hasMerchantReturnPolicy: MERCHANT_RETURN_POLICY,
+      shippingDetails: DIGITAL_SHIPPING_DETAILS,
     })),
     ...EXCEL_VAULT_BUNDLES.map((bundle) => ({
       '@type': 'Offer',
@@ -810,8 +889,11 @@ export function buildTemplatesJsonLd(): Record<string, unknown> {
       price: String(bundle.priceDollars),
       priceCurrency: 'USD',
       availability: 'https://schema.org/InStock',
+      priceValidUntil: OFFER_PRICE_VALID_UNTIL,
       url: `${templatesUrl}#excel-vault`,
       description: bundle.pitch,
+      hasMerchantReturnPolicy: MERCHANT_RETURN_POLICY,
+      shippingDetails: DIGITAL_SHIPPING_DETAILS,
     })),
   ];
 
@@ -859,12 +941,48 @@ export function buildTemplatesJsonLd(): Record<string, unknown> {
   };
 }
 
+const MARKETPLACE_BUYER_FAQS: readonly SchemaFaqPair[] = [
+  {
+    question: 'How do I find off-market laundromats for sale near me?',
+    answer:
+      'Browse vetted listings in the WashBizHub Marketplace and submit your target metro, budget, and financing criteria on our Buyer Mandate desk to receive matched off-market opportunities scored with CLEANBI™.',
+  },
+  {
+    question: 'How should I verify a laundromat listing before submitting an LOI?',
+    answer:
+      'Cross-check 12 months of municipal water bills against reported gross revenue, inspect commercial lease remaining term (minimum 10 years for SBA 7(a)), decode equipment serial plates, and stress-test debt coverage at 1.25x DSCR.',
+  },
+  {
+    question: 'What multiple do laundromats for sale trade for in 2026?',
+    answer:
+      'Stabilized leased laundromats typically sell for 3.5x to 4.5x verified annual Seller Discretionary Earnings (SDE), with premium modern high-spin stores or real-estate-included deals commanding higher multiples.',
+  },
+];
+
+const SELLER_EXIT_FAQS: readonly SchemaFaqPair[] = [
+  {
+    question: 'How do I sell my laundromat confidentially without alerting staff or tenants?',
+    answer:
+      'WashBizHub × Grand Stage Exits prepares a blind teaser and Broker Opinion of Value (BOV) with no store name or address exposed, releasing financials only to NDA-signed buyers with verified liquidity or SBA pre-qualification.',
+  },
+  {
+    question: 'What increases a laundromat’s sale price most before going to market?',
+    answer:
+      'Securing at least 10+ years of transferable lease control, documenting 12 months of clean P&Ls and municipal utility bills, servicing non-working machines, and tracking wash-dry-fold margins separately maximize buyer multiples.',
+  },
+  {
+    question: 'How long does it take to sell a profitable laundromat?',
+    answer:
+      'Well-priced laundromats with verified financials and SBA-bankable leases typically go under LOI within 30 to 60 days and close within 60 to 90 days after SBA 7(a) underwriting and landlord lease assignment.',
+  },
+];
+
 export function buildBrokeragePageJsonLd(
   type: 'buyers' | 'sellers'
 ): Record<string, unknown> {
   const isBuyer = type === 'buyers';
-  const pageUrl = `${CANONICAL_SITE_URL}${isBuyer ? '/buy-a-laundromat' : '/sell-your-laundromat'}`;
-  const pageName = isBuyer ? 'Buy a Laundromat' : 'Sell Your Laundromat';
+  const pageUrl = `${CANONICAL_SITE_URL}${isBuyer ? '/marketplace' : '/sell-your-laundromat'}`;
+  const pageName = isBuyer ? 'Laundromats for Sale & Marketplace' : 'Sell Your Laundromat';
 
   return {
     '@context': 'https://schema.org',
@@ -874,15 +992,19 @@ export function buildBrokeragePageJsonLd(
         '@type': 'Service',
         '@id': `${pageUrl}#service`,
         name: isBuyer
-          ? 'WashBizHub Laundromat Buyer Acquisition Desk'
+          ? 'WashBizHub Laundromat Marketplace & Buyer Acquisition Desk'
           : 'WashBizHub Confidential Laundromat Valuation & Exit Advisory',
         provider: { '@id': `${CANONICAL_SITE_URL}/#organization` },
         areaServed: 'US',
         url: pageUrl,
         description: isBuyer
-          ? 'Off-market and vetted laundromat acquisition matching backed by CLEANBI™ scoring and SBA 7(a) pre-underwriting.'
+          ? 'Nationwide vetted and off-market laundromats for sale backed by CLEANBI™ location scoring and SBA 7(a) 1.25x DSCR pre-underwriting.'
           : 'Confidential laundromat Broker Opinion of Value (BOV), SDE underwriting, and pre-qualified buyer introductions.',
       },
+      buildFaqPageNode(
+        `${pageUrl}#faq`,
+        isBuyer ? MARKETPLACE_BUYER_FAQS : SELLER_EXIT_FAQS
+      ),
       {
         '@type': 'BreadcrumbList',
         itemListElement: [
@@ -1069,6 +1191,29 @@ export function buildBlogArticleJsonLd(post: BlogPostRecord): Record<string, unk
   };
 }
 
+export const ERROR_CODES_HUB_FAQS: readonly SchemaFaqPair[] = [
+  {
+    question: 'Why does a Speed Queen commercial washer or card reader show OFFLINE?',
+    answer:
+      'Speed Queen OFFLINE indicates the Quantum control board lost communication with the card reader or store network gateway. Power-cycle the machine at the breaker, reseat the RJ45 or RS-485 harness, and verify the store gateway router has active uplink.',
+  },
+  {
+    question: 'What do Speed Queen error codes EC03, 5L, and E2 mean?',
+    answer:
+      'EC03 (E:03) signals a drain timeout—clear the coin trap and inspect the 3-inch drain valve motor. 5L (SL) signals a door lock or latch fault—check strike alignment and lock solenoid resistance. E2 (E:02) points to a water-fill or temperature thermistor error—inspect inlet screens and test NTC resistance (~10kΩ at room temperature).',
+  },
+  {
+    question: 'How do you fix Dexter F2 / DF05 and ADC ROTATION dryer errors?',
+    answer:
+      'For Dexter F2, clear obstructions inside the drain valve diaphragm; for DF05, vacuum the lint compartment and verify exhaust airflow and the sail switch. For ADC ROTATION faults, inspect the drive belt, idler pulley, and basket rotation sensor magnet gap.',
+  },
+  {
+    question: 'When should a laundromat owner repair vs. replace a commercial washer?',
+    answer:
+      'If a single repair exceeds 30%–40% of fair-market residual value on a machine older than 10–12 years (such as rear drum bearings plus VFD inverter failure), compare replacement pricing in our Machine Scanner and Equipment Retool Builder before investing in major parts.',
+  },
+];
+
 export function buildErrorCodesHubJsonLd(): Record<string, unknown> {
   const hubUrl = `${CANONICAL_SITE_URL}/error-codes`;
   return {
@@ -1094,6 +1239,7 @@ export function buildErrorCodesHubJsonLd(): Record<string, unknown> {
           })),
         },
       },
+      buildFaqPageNode(`${hubUrl}#faq`, ERROR_CODES_HUB_FAQS),
       {
         '@type': 'BreadcrumbList',
         itemListElement: [
@@ -1177,6 +1323,18 @@ export function buildErrorCodeDetailJsonLd(item: PublicErrorCodeRecord): Record<
 
 export function buildMarketsHubJsonLd(): Record<string, unknown> {
   const hubUrl = `${CANONICAL_SITE_URL}/markets`;
+  const allStates = Object.values(STATE_DATA).sort((a, b) => a.name.localeCompare(b.name));
+  const combinedItems = [
+    ...METRO_MARKET_GUIDES.map((m) => ({
+      name: `${m.city}, ${m.state} Laundromat Market Guide`,
+      url: `${hubUrl}/${m.slug}`,
+    })),
+    ...allStates.map((s) => ({
+      name: `${s.name} Laundromat Valuation & Utility Guide`,
+      url: `${hubUrl}/${s.slug}`,
+    })),
+  ];
+
   return {
     '@context': 'https://schema.org',
     '@graph': [
@@ -1187,18 +1345,36 @@ export function buildMarketsHubJsonLd(): Record<string, unknown> {
         url: hubUrl,
         name: 'U.S. Laundromat Market Guides & Local Acquisition Benchmarks',
         description:
-          'Renter density, commercial rent/sq ft, utility tariffs, groundwater temperature, and SBA 7(a) 1.25x DSCR benchmarks across top U.S. laundromat acquisition markets.',
+          'Renter density, commercial rent/sq ft, U.S. EIA utility tariffs, groundwater temperature, and SBA 7(a) 1.25x DSCR benchmarks across 27 major metros and all 50 U.S. states.',
         isPartOf: { '@id': `${CANONICAL_SITE_URL}/#website` },
         mainEntity: {
           '@type': 'ItemList',
-          numberOfItems: METRO_MARKET_GUIDES.length,
-          itemListElement: METRO_MARKET_GUIDES.map((m, idx) => ({
+          numberOfItems: combinedItems.length,
+          itemListElement: combinedItems.map((entry, idx) => ({
             '@type': 'ListItem',
             position: idx + 1,
-            name: `${m.city}, ${m.state} Laundromat Market Guide`,
-            url: `${hubUrl}/${m.slug}`,
+            name: entry.name,
+            url: entry.url,
           })),
         },
+      },
+      {
+        '@type': 'Dataset',
+        '@id': `${hubUrl}#dataset`,
+        name: 'U.S. Laundromat Valuation, Renter Density & Commercial Utility Benchmark Dataset (2026)',
+        description:
+          'State-by-state and metro-level commercial laundromat acquisition data including SDE valuation multiples, Census ACS renter share, commercial lease $/sq ft, and U.S. EIA electricity and natural gas tariffs.',
+        url: hubUrl,
+        creator: { '@id': `${CANONICAL_SITE_URL}/#organization` },
+        spatialCoverage: { '@type': 'Country', name: 'United States' },
+        variableMeasured: [
+          'SDE Valuation Multiple',
+          'Renter-Occupied Household Share',
+          'Commercial Electricity Rate (cents/kWh)',
+          'Commercial Natural Gas Rate ($/Mcf)',
+          'Commercial Retail Lease Rate ($/sq ft)',
+        ],
+        isAccessibleForFree: true,
       },
       {
         '@type': 'BreadcrumbList',
@@ -1213,6 +1389,34 @@ export function buildMarketsHubJsonLd(): Record<string, unknown> {
 
 export function buildMetroMarketJsonLd(metro: MetroMarketGuide): Record<string, unknown> {
   const pageUrl = `${CANONICAL_SITE_URL}/markets/${metro.slug}`;
+  const parentState = Object.values(STATE_DATA).find(
+    (s) => s.abbr.toUpperCase() === metro.state.toUpperCase()
+  );
+
+  const breadcrumbItems: Array<Record<string, unknown>> = [
+    { '@type': 'ListItem', position: 1, name: 'Home', item: `${CANONICAL_SITE_URL}/` },
+    {
+      '@type': 'ListItem',
+      position: 2,
+      name: 'U.S. Markets',
+      item: `${CANONICAL_SITE_URL}/markets`,
+    },
+  ];
+  if (parentState) {
+    breadcrumbItems.push({
+      '@type': 'ListItem',
+      position: 3,
+      name: parentState.name,
+      item: `${CANONICAL_SITE_URL}/markets/${parentState.slug}`,
+    });
+  }
+  breadcrumbItems.push({
+    '@type': 'ListItem',
+    position: breadcrumbItems.length + 1,
+    name: `${metro.city}, ${metro.state}`,
+    item: pageUrl,
+  });
+
   return {
     '@context': 'https://schema.org',
     '@graph': [
@@ -1234,28 +1438,85 @@ export function buildMetroMarketJsonLd(metro: MetroMarketGuide): Record<string, 
             addressRegion: metro.state,
             addressCountry: 'US',
           },
+          ...(parentState
+            ? {
+                containedInPlace: {
+                  '@type': 'AdministrativeArea',
+                  name: parentState.name,
+                  url: `${CANONICAL_SITE_URL}/markets/${parentState.slug}`,
+                },
+              }
+            : {}),
         },
       },
       buildFaqPageNode(`${pageUrl}#faq`, metro.faqs),
       {
         '@type': 'BreadcrumbList',
-        itemListElement: [
-          { '@type': 'ListItem', position: 1, name: 'Home', item: `${CANONICAL_SITE_URL}/` },
-          {
-            '@type': 'ListItem',
-            position: 2,
-            name: 'U.S. Markets',
-            item: `${CANONICAL_SITE_URL}/markets`,
-          },
-          {
-            '@type': 'ListItem',
-            position: 3,
-            name: `${metro.city}, ${metro.state}`,
-            item: pageUrl,
-          },
-        ],
+        itemListElement: breadcrumbItems,
       },
     ],
+  };
+}
+
+export function buildStateMarketJsonLd(
+  state: StateData,
+  seo: { title: string; description: string },
+  eia?: { electricCentsPerKwh: number; gasDollarsPerMcf: number; period: string }
+): Record<string, unknown> {
+  const stateCanonical = `${CANONICAL_SITE_URL}/markets/${encodeURIComponent(state.slug)}`;
+  const faqs: SchemaFaqPair[] = (state.faq || []).map((pair) => ({
+    question: pair.q,
+    answer: pair.a,
+  }));
+
+  const graph: Array<Record<string, unknown>> = [
+    buildOrganizationNode(),
+    {
+      '@type': 'WebPage',
+      '@id': `${stateCanonical}#webpage`,
+      url: stateCanonical,
+      name: seo.title,
+      description: seo.description,
+      isPartOf: { '@id': `${CANONICAL_SITE_URL}/#website` },
+      about: {
+        '@type': 'AdministrativeArea',
+        name: state.name,
+      },
+    },
+    {
+      '@type': 'Dataset',
+      '@id': `${stateCanonical}#dataset`,
+      name: `${state.name} Laundromat Valuation & Commercial Utility Benchmarks (2026)`,
+      description: `Mapped laundromat counts (${state.laundromatCount}), average sale price (${state.avgSalePrice}), renter share (${state.demographics.renterPercentage}), and U.S. EIA commercial electricity${eia ? ` (${eia.electricCentsPerKwh.toFixed(2)}¢/kWh)` : ''} and natural gas${eia ? ` ($${eia.gasDollarsPerMcf.toFixed(2)}/Mcf)` : ''} benchmarks for ${state.name}.`,
+      url: stateCanonical,
+      creator: { '@id': `${CANONICAL_SITE_URL}/#organization` },
+      spatialCoverage: { '@type': 'AdministrativeArea', name: `${state.name}, United States` },
+      variableMeasured: [
+        'Mapped Laundromat Count',
+        'Average Laundromat Sale Price',
+        'Renter Household Share',
+        'Commercial Electricity Tariff (EIA)',
+        'Commercial Natural Gas Tariff (EIA)',
+      ],
+      isAccessibleForFree: true,
+    },
+    {
+      '@type': 'BreadcrumbList',
+      itemListElement: [
+        { '@type': 'ListItem', position: 1, name: 'Home', item: `${CANONICAL_SITE_URL}/` },
+        { '@type': 'ListItem', position: 2, name: 'U.S. Markets', item: `${CANONICAL_SITE_URL}/markets` },
+        { '@type': 'ListItem', position: 3, name: state.name, item: stateCanonical },
+      ],
+    },
+  ];
+
+  if (faqs.length > 0) {
+    graph.push(buildFaqPageNode(`${stateCanonical}#faq`, faqs));
+  }
+
+  return {
+    '@context': 'https://schema.org',
+    '@graph': graph,
   };
 }
 
@@ -1366,7 +1627,12 @@ export function buildEquipmentComparisonJsonLd(): Record<string, unknown> {
         '@type': 'BreadcrumbList',
         itemListElement: [
           { '@type': 'ListItem', position: 1, name: 'Home', item: `${CANONICAL_SITE_URL}/` },
-          { '@type': 'ListItem', position: 2, name: 'Equipment & Funding', item: `${CANONICAL_SITE_URL}/funding` },
+          {
+            '@type': 'ListItem',
+            position: 2,
+            name: 'Commercial Laundry Equipment',
+            item: `${CANONICAL_SITE_URL}/equipment`,
+          },
           {
             '@type': 'ListItem',
             position: 3,
@@ -1390,33 +1656,51 @@ function buildTwoLevelBreadcrumb(name: string, path: string): Record<string, unk
   };
 }
 
-/** Free in-browser tool pages (operations dashboard, utility bill checker). */
+/** Free in-browser tool pages (operations dashboard, utility bill checker, equipment retool). */
 export function buildToolPageJsonLd(params: {
   path: string;
   name: string;
   breadcrumbName: string;
   description: string;
+  faqs?: readonly SchemaFaqPair[];
 }): Record<string, unknown> {
   const pageUrl = `${CANONICAL_SITE_URL}${params.path}`;
+  const graph: Array<Record<string, unknown>> = [
+    buildOrganizationNode(),
+    {
+      '@type': 'WebApplication',
+      '@id': `${pageUrl}#webapp`,
+      name: params.name,
+      url: pageUrl,
+      applicationCategory: 'BusinessApplication',
+      operatingSystem: 'Web',
+      description: params.description,
+      creator: { '@id': `${CANONICAL_SITE_URL}/#organization` },
+      offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
+    },
+    buildTwoLevelBreadcrumb(params.breadcrumbName, params.path),
+  ];
+  if (params.faqs && params.faqs.length > 0) {
+    graph.push(buildFaqPageNode(`${pageUrl}#faq`, params.faqs));
+  }
   return {
     '@context': 'https://schema.org',
-    '@graph': [
-      buildOrganizationNode(),
-      {
-        '@type': 'WebApplication',
-        '@id': `${pageUrl}#webapp`,
-        name: params.name,
-        url: pageUrl,
-        applicationCategory: 'BusinessApplication',
-        operatingSystem: 'Web',
-        description: params.description,
-        creator: { '@id': `${CANONICAL_SITE_URL}/#organization` },
-        offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
-      },
-      buildTwoLevelBreadcrumb(params.breadcrumbName, params.path),
-    ],
+    '@graph': graph,
   };
 }
+
+const SUPERSTORE_AEO_FAQS: readonly SchemaFaqPair[] = [
+  {
+    question: 'What commercial laundry repair parts should every laundromat keep on site?',
+    answer:
+      'Keep spare dryer drive belts, 3-inch drain valve diaphragms, braided stainless steel water supply hoses, door lock switches, thermal fuses, and a True-RMS clamp multimeter in stock to avoid multi-day downtime.',
+  },
+  {
+    question: 'Does the WashBizHub Superstore stock parts for Speed Queen, Dexter, and Huebsch?',
+    answer:
+      'Yes. The Operator Superstore curates OEM and universal replacement parts, field technician diagnostic tools, single-load soap vending packs, and Wash-Dry-Fold scales and rolling carts for Speed Queen, Alliance, Dexter, and Huebsch fleets.',
+  },
+];
 
 /** Laundromat parts, tools and supplies catalog. */
 export function buildSuperstoreJsonLd(description: string): Record<string, unknown> {
@@ -1433,11 +1717,34 @@ export function buildSuperstoreJsonLd(description: string): Record<string, unkno
         description,
         isPartOf: { '@id': `${CANONICAL_SITE_URL}/#website` },
         publisher: { '@id': `${CANONICAL_SITE_URL}/#organization` },
+        mainEntity: {
+          '@type': 'OfferCatalog',
+          name: 'WashBizHub Laundromat Operator Superstore Catalog',
+          itemListElement: [
+            { '@type': 'OfferCatalog', name: 'OEM & Universal Commercial Laundry Repair Parts' },
+            { '@type': 'OfferCatalog', name: 'Field Technician Diagnostic Tools & Multimeters' },
+            { '@type': 'OfferCatalog', name: 'Wash-Dry-Fold (WDF) Scales, Carts & Soap Vending Supplies' },
+          ],
+        },
       },
+      buildFaqPageNode(`${pageUrl}#faq`, SUPERSTORE_AEO_FAQS),
       buildTwoLevelBreadcrumb('Parts & Supplies', '/superstore'),
     ],
   };
 }
+
+const BUYER_INTAKE_AEO_FAQS: readonly SchemaFaqPair[] = [
+  {
+    question: 'How much money do I need to buy a laundromat?',
+    answer:
+      'With SBA 7(a) financing, buyers typically put down around 10 to 20 percent of the purchase price plus working capital. Use the Deal Analyzer to model the exact down payment and 1.25x debt coverage for a specific store.',
+  },
+  {
+    question: 'Is WashBizHub a broker?',
+    answer:
+      'WashBizHub is independently owned by Nick Kremers, who is also an independently contracted broker with Grand Stage Exits and may earn a commission on its listings. The valuation tools apply the same published method to every deal.',
+  },
+];
 
 /** Buyer criteria intake page. */
 export function buildBuyerIntakeJsonLd(description: string): Record<string, unknown> {
@@ -1456,6 +1763,7 @@ export function buildBuyerIntakeJsonLd(description: string): Record<string, unkn
         publisher: { '@id': `${CANONICAL_SITE_URL}/#organization` },
         potentialAction: { '@type': 'CommunicateAction', target: pageUrl, name: 'Share buying criteria' },
       },
+      buildFaqPageNode(`${pageUrl}#faq`, BUYER_INTAKE_AEO_FAQS),
       buildTwoLevelBreadcrumb('Buy a Laundromat', '/buy'),
     ],
   };
@@ -1498,6 +1806,19 @@ export function buildInsightsIndexJsonLd(
   };
 }
 
+const STORE_COMMAND_AEO_FAQS: readonly SchemaFaqPair[] = [
+  {
+    question: 'What is a good revenue per square foot for a laundromat?',
+    answer:
+      'Strong stores often produce around $160 per square foot per year. The dashboard shows where your store sits against that benchmark and which levers close the gap.',
+  },
+  {
+    question: 'Is wash-dry-fold worth adding?',
+    answer:
+      'It depends on volume. The break-even calculator shows how many pounds per shift an attendant must process before the service adds profit instead of payroll.',
+  },
+];
+
 /** /store-command, shared by server render and client head so they never drift. */
 export function buildStoreCommandJsonLd(description: string): Record<string, unknown> {
   return buildToolPageJsonLd({
@@ -1505,8 +1826,22 @@ export function buildStoreCommandJsonLd(description: string): Record<string, unk
     name: 'WashBizHub Laundromat Operations and Profit Dashboard',
     breadcrumbName: 'Operations Dashboard',
     description,
+    faqs: STORE_COMMAND_AEO_FAQS,
   });
 }
+
+const UTILITY_BILL_SCANNER_AEO_FAQS: readonly SchemaFaqPair[] = [
+  {
+    question: 'What share of revenue should laundromat utilities be?',
+    answer:
+      'Combined water, sewer, gas and electricity commonly run in the high teens to mid twenties as a percentage of revenue. A store well outside that range deserves a closer look.',
+  },
+  {
+    question: "Can I check a seller's numbers with water bills?",
+    answer:
+      'Yes. Metered water use implies roughly how many loads ran. Comparing that with the reported revenue is one of the most reliable checks a buyer can make.',
+  },
+];
 
 /** /utility-bill-scanner, shared by server render and client head. */
 export function buildUtilityBillScannerJsonLd(description: string): Record<string, unknown> {
@@ -1515,12 +1850,29 @@ export function buildUtilityBillScannerJsonLd(description: string): Record<strin
     name: 'WashBizHub Laundromat Water and Utility Bill Checker',
     breadcrumbName: 'Utility Bill Checker',
     description,
+    faqs: UTILITY_BILL_SCANNER_AEO_FAQS,
   });
 }
+
+const DOCTRINE_AEO_FAQS: readonly SchemaFaqPair[] = [
+  {
+    question: 'What topics are covered in The Laundromat Doctrine (Revised & Expanded Edition)?',
+    answer:
+      'The 25-chapter, 312-page manual covers CLEANBI™ 0–100 location grading, 50 commercial lease red flags, SBA SOP 50 10 8.1 acquisition financing, municipal water-bill revenue verification, commercial equipment mix engineering, and the 100-Day Launch Plan.',
+  },
+  {
+    question: 'Who wrote The Laundromat Doctrine?',
+    answer:
+      'The Laundromat Doctrine was written by third-generation operator Nicholas Kremers with industry veteran Lawrence "Laundromat Larry" Larsen.',
+  },
+];
 
 /** /doctrine interactive 25-chapter book showcase. */
 export function buildDoctrineJsonLd(description: string): Record<string, unknown> {
   const pageUrl = `${CANONICAL_SITE_URL}/doctrine`;
+  const absoluteCoverUrl = /^https?:\/\//i.test(DOCTRINE_BOOK_COVER_URL)
+    ? DOCTRINE_BOOK_COVER_URL
+    : `${CANONICAL_SITE_URL}${DOCTRINE_BOOK_COVER_URL.startsWith('/') ? '' : '/'}${DOCTRINE_BOOK_COVER_URL}`;
   return {
     '@context': 'https://schema.org',
     '@graph': [
@@ -1529,30 +1881,68 @@ export function buildDoctrineJsonLd(description: string): Record<string, unknown
         '@type': 'Book',
         '@id': `${pageUrl}#book`,
         url: pageUrl,
-        name: DOCTRINE_EDITION.title,
-        alternateName: DOCTRINE_EDITION.subtitle,
+        name: `${DOCTRINE_EDITION.title}: ${DOCTRINE_EDITION.subtitle}`,
+        alternateName: DOCTRINE_EDITION.title,
         description,
         numberOfPages: DOCTRINE_EDITION.pageCount,
         bookEdition: DOCTRINE_EDITION.edition,
-        image: DOCTRINE_BOOK_COVER_URL,
-        author: {
-          '@type': 'Person',
-          name: OPERATOR_NAME,
+        inLanguage: 'en',
+        datePublished: '2026',
+        image: absoluteCoverUrl,
+        author: [
+          { '@id': `${CANONICAL_SITE_URL}/#founder` },
+          {
+            '@type': 'Person',
+            name: 'Lawrence "Laundromat Larry" Larsen',
+          },
+        ],
+        publisher: {
+          '@type': 'Organization',
+          name: 'Stroke Lyfe Publishing',
         },
-        publisher: { '@id': `${CANONICAL_SITE_URL}/#organization` },
+        offers: {
+          '@type': 'Offer',
+          url: pageUrl,
+          availability: 'https://schema.org/InStock',
+          priceValidUntil: OFFER_PRICE_VALID_UNTIL,
+          priceCurrency: 'USD',
+          price: '39',
+          hasMerchantReturnPolicy: MERCHANT_RETURN_POLICY,
+          shippingDetails: DIGITAL_SHIPPING_DETAILS,
+        },
       },
+      buildFaqPageNode(`${pageUrl}#faq`, DOCTRINE_AEO_FAQS),
       buildTwoLevelBreadcrumb('The Laundromat Doctrine', '/doctrine'),
     ],
   };
 }
 
+export const EQUIPMENT_RETOOL_AEO_FAQS: readonly SchemaFaqPair[] = [
+  {
+    question: 'How much does commercial laundromat equipment cost in 2026?',
+    answer:
+      'New commercial 20 lb front-load washers run roughly $7,500–$10,500, 40 lb washers $13,500–$17,500, 60 lb–80 lb mega-washers $22,000–$36,000, and 30 lb–45 lb stack dryers $8,500–$12,500 per stack before shipping, rigging, and tax.',
+  },
+  {
+    question: 'Dexter vs. Speed Queen vs. Continental Girbau vs. Maytag: which brand holds resale value best?',
+    answer:
+      'Dexter Laundry, Speed Queen, and Huebsch lead Tier 1 U.S. resale liquidity (58%–70% fair-market residual at Year 5) due to nationwide distributor parts availability and cast-iron bearing longevity, while Continental Girbau excels in high-G soft-mount extraction.',
+  },
+  {
+    question: 'Can I finance commercial laundry equipment and claim Section 179 depreciation?',
+    answer:
+      'Yes. Commercial laundry distributors and specialty lenders offer 60- to 84-month equipment financing with 0%–20% down, and qualifying new or used commercial washers and dryers placed in service during the tax year are eligible for Section 179 bonus depreciation (confirm with your CPA).',
+  },
+];
+
 /** /equipment interactive AAdvantage equipment retool builder. */
 export function buildEquipmentRetoolJsonLd(description: string): Record<string, unknown> {
   return buildToolPageJsonLd({
     path: '/equipment',
-    name: 'WashBizHub Commercial Laundry Equipment Retool Builder',
-    breadcrumbName: 'Equipment Retool Builder',
+    name: 'WashBizHub Commercial Laundry Equipment Prices & Retool Builder',
+    breadcrumbName: 'Commercial Laundry Equipment',
     description,
+    faqs: EQUIPMENT_RETOOL_AEO_FAQS,
   });
 }
 

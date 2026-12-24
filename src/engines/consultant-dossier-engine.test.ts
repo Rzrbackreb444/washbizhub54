@@ -167,3 +167,42 @@ test('runLiveBacktestProofBench executes evaluateBovValuation live across 5 clos
   assert.ok(proof.meanAbsoluteErrorPct < 10);
   assert.ok(proof.insideRangeCount >= 4);
 });
+
+test('Flag 5 & Flag 3: Walk-Away Ceiling derives independently from 1.25x SBA DSCR + discipline cap, and Financing Matrix itemizes True Cash to Close', () => {
+  const sfInput = {
+    ...DEFAULT_BOV_VALUATION_INPUT,
+    locationQuery: '1306 Ocean Ave, San Francisco, CA',
+    isExample: false,
+    annualGrossRevenue: 115_000,
+    sellerReportedSde: 50_000,
+    annualRent: 28_800,
+    sdeRentBasis: 'after_rent' as const,
+    leaseTermBand: '10_15' as const,
+    leaseTermConfirmed: true,
+    financialsConfirmed: true,
+  };
+  const bovResult = evaluateBovValuation(sfInput, null);
+  const dossier = evaluateConsultantDossier(sfInput, bovResult, null, null);
+
+  // Walk-away must be independently derived (NOT just echoing asIsHigh) and explain its DSCR ceiling formula
+  assert.notEqual(
+    dossier.offerLadder.walkAway.priceUsd,
+    bovResult.asIsHigh,
+    'Walk-Away price must not blindly copy asIsHigh'
+  );
+  assert.ok(dossier.offerLadder.walkAway.priceUsd > dossier.offerLadder.target.priceUsd);
+  assert.match(dossier.offerLadder.walkAway.rationale, /1\.25x SBA DSCR ceiling/i);
+  assert.match(dossier.offerLadder.walkAway.rationale, /target/i);
+
+  // SBA 7(a) Financing Matrix itemization: Down + Closing + WC === totalCashToCloseUsd, SBA fee financed in loan
+  const sba = dossier.structures.find((s) => s.id === 'sba_7a')!;
+  assert.ok(sba);
+  assert.equal(
+    sba.downPaymentUsd + sba.closingCostsOnlyUsd + sba.workingCapitalUsd,
+    sba.totalCashToCloseUsd,
+    'True Cash to Close must equal Down + Closing + Working Capital exactly'
+  );
+  assert.ok(sba.sbaGuaranteeFeeFinancedUsd >= 0);
+  assert.ok(sba.cashToCloseBreakdown.includes('Down') && sba.cashToCloseBreakdown.includes('WC'));
+});
+

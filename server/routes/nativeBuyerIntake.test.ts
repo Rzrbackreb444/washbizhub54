@@ -301,3 +301,105 @@ test('POST /api/intake/buyer enforces IP rate limiting with HTTP 429', async () 
     await srv.close();
   }
 });
+
+test('POST /api/intake/buyer accepts phone-only, email-only, and V7 buyer fields, and rejects missing both email and phone', async () => {
+  const saved: Array<Record<string, unknown>> = [];
+  const emailsSent: Array<{ subject: string; text: string; inquiryEmail: string }> = [];
+
+  const router = createNativeBuyerIntakeRouter({
+    rateLimitMax: 10,
+    saveBuyerIntake: async ({ inquiryId, inquiry }) => {
+      saved.push(inquiry as unknown as Record<string, unknown>);
+      return { ok: true, docId: inquiryId };
+    },
+    sendIntakeEmail: async ({ inquiryId, inquiry, toEmail, ccEmails, appBaseUrl }) => {
+      const rendered = renderNativeBuyerIntakeEmail({
+        inquiryId,
+        inquiry,
+        appBaseUrl,
+        primaryRecipient: toEmail,
+        secondaryRecipients: ccEmails,
+      });
+      emailsSent.push({
+        subject: rendered.subject,
+        text: rendered.text,
+        inquiryEmail: inquiry.email || '',
+      });
+      return {
+        id: `eml-${inquiryId}`,
+        inquiryId,
+        templateKey: 'buyer_intake_admin_alert',
+        to: toEmail,
+        subject: rendered.subject,
+        status: 'sent',
+        provider: 'resend',
+        providerMessageId: 're_v7_ok',
+        httpStatus: 200,
+        errorMessage: '',
+        metadataSummary: 'v7 test',
+        createdAtIso: new Date().toISOString(),
+      };
+    },
+    recordEmailLog: async () => ({ ok: true }),
+  });
+
+  const srv = await startTestServer(router);
+  try {
+    // 1. Neither email nor phone -> 400
+    const missingContact = await fetch(`${srv.baseUrl}/api/intake/buyer`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        fullName: 'Alex Buyer',
+        targetMarket: 'Austin, TX',
+        financingType: 'conventional',
+      }),
+    });
+    assert.equal(missingContact.status, 400);
+
+    // 2. Phone-only with all V7 fields -> 201
+    const phoneOnly = await fetch(`${srv.baseUrl}/api/intake/buyer`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        fullName: 'Casey Operator',
+        phone: '(512) 555-0199',
+        targetMarket: 'Austin, TX',
+        budgetRange: '$500k–$750k',
+        cashDownAvailable: '$100k–$200k',
+        financingType: 'conventional',
+        timeline: 'Within 1–3 months',
+        storeExperience: 'First laundromat',
+        notes: 'Looking for 2500+ sq ft corner strip store.',
+        sourceRoute: '/buyer-intake',
+      }),
+    });
+    assert.equal(phoneOnly.status, 201);
+    assert.equal(saved.length, 1);
+    assert.equal(saved[0].financingType, 'conventional');
+    assert.equal(saved[0].budgetRange, '$500k–$750k');
+    assert.equal(saved[0].cashDownAvailable, '$100k–$200k');
+    assert.equal(saved[0].timeline, 'Within 1–3 months');
+    assert.equal(saved[0].storeExperience, 'First laundromat');
+    assert.equal(emailsSent[0].inquiryEmail, '');
+    assert.ok(emailsSent[0].text.includes('Cash Down: $100k–$200k'));
+    assert.ok(emailsSent[0].text.includes('Timeline: Within 1–3 months'));
+    assert.ok(emailsSent[0].text.includes('Experience: First laundromat'));
+
+    // 3. Email-only (blank phone) -> 201
+    const emailOnly = await fetch(`${srv.baseUrl}/api/intake/buyer`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        fullName: 'Morgan Investor',
+        email: 'morgan@example.com',
+        targetMarket: 'Denver, CO',
+        financingType: 'cash',
+      }),
+    });
+    assert.equal(emailOnly.status, 201);
+    assert.equal(emailsSent[1].inquiryEmail, 'morgan@example.com');
+  } finally {
+    await srv.close();
+  }
+});

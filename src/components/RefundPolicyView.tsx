@@ -6,6 +6,7 @@ import {
   SCORE_NAME,
   SUPPORT_EMAIL,
 } from '../config/brand-constants';
+import { auth } from '../lib/firebase';
 import CompliancePageShell from './CompliancePageShell';
 
 interface RefundPolicyViewProps {
@@ -22,6 +23,7 @@ export default function RefundPolicyView({
   const [portalEmail, setPortalEmail] = useState(userEmail ?? '');
   const [portalLoading, setPortalLoading] = useState(false);
   const [portalUrl, setPortalUrl] = useState<string | null>(null);
+  const [portalMessage, setPortalMessage] = useState<string | null>(null);
   const [portalError, setPortalError] = useState<string | null>(null);
 
   async function handleOpenBillingPortal(e: React.FormEvent<HTMLFormElement>) {
@@ -36,25 +38,40 @@ export default function RefundPolicyView({
     setPortalLoading(true);
     setPortalError(null);
     setPortalUrl(null);
+    setPortalMessage(null);
     try {
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      const idToken = await auth.currentUser?.getIdToken().catch(() => null);
+      if (idToken) {
+        headers.Authorization = `Bearer ${idToken}`;
+      }
       const resp = await fetch('/api/billing/portal', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({ email: trimmed }),
       });
       const data = (await resp.json()) as {
         ok?: boolean;
+        deliveryMethod?: 'direct' | 'email';
         url?: string;
+        message?: string;
         error?: string;
       };
-      if (!resp.ok || !data.url) {
+      if (!resp.ok || !data.ok) {
         setPortalError(
           data.error ||
             `Unable to open Stripe Billing Portal. Email ${SUPPORT_EMAIL} for immediate help.`
         );
         return;
       }
-      setPortalUrl(data.url);
+      if (data.url) {
+        setPortalUrl(data.url);
+      } else {
+        setPortalMessage(
+          data.message ||
+            'If an active WashBizHub billing profile matches that email address, a secure Stripe Billing Portal link has been sent to your inbox.'
+        );
+      }
     } catch {
       setPortalError(
         `Could not reach the billing portal service. Email ${SUPPORT_EMAIL} and we will assist within 1 business day.`
@@ -243,6 +260,14 @@ export default function RefundPolicyView({
                     <span>Launch Stripe Billing Portal</span>
                     <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
                   </a>
+                </div>
+              )}
+              {portalMessage && !portalUrl && (
+                <div
+                  role="status"
+                  className="p-3 rounded bg-emerald-950/60 border border-emerald-500/40 text-xs text-emerald-100 leading-relaxed"
+                >
+                  {portalMessage}
                 </div>
               )}
             </form>

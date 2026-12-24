@@ -35,6 +35,7 @@ import {
 import {
   buildMarketsHubJsonLd,
   buildMetroMarketJsonLd,
+  buildStateMarketJsonLd,
 } from '../lib/seo-schemas';
 
 interface MetroMarketsPageProps {
@@ -197,20 +198,64 @@ export default function MetroMarketsPage({
         />
 
         <main className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-8 sm:py-12 space-y-8">
-          <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-xs text-slate-400">
-            <button
-              type="button"
-              onClick={() => onNavigate('/markets')}
-              className="inline-flex items-center gap-1.5 text-[#2BB5B2] hover:text-white font-semibold"
-            >
-              <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>All U.S. Laundromat Markets</span>
-            </button>
-            <span>/</span>
-            <span className="text-slate-300 font-mono">
-              {activeMetro.city}, {activeMetro.state}
-            </span>
-          </nav>
+          {(() => {
+            const parentState = Object.values(STATE_DATA).find(
+              (s) => s.abbr.toUpperCase() === activeMetro.state.toUpperCase()
+            );
+            return (
+              <nav aria-label="Breadcrumb" className="text-xs text-slate-400">
+                <ol className="flex flex-wrap items-center gap-2">
+                  <li>
+                    <a
+                      href="/"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        onNavigate('/');
+                      }}
+                      className="text-slate-400 hover:text-white transition-colors"
+                    >
+                      Home
+                    </a>
+                  </li>
+                  <li aria-hidden="true">/</li>
+                  <li>
+                    <a
+                      href="/markets"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        onNavigate('/markets');
+                      }}
+                      className="inline-flex items-center gap-1 text-[#2BB5B2] hover:text-white font-semibold"
+                    >
+                      <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>U.S. Markets</span>
+                    </a>
+                  </li>
+                  {parentState && (
+                    <>
+                      <li aria-hidden="true">/</li>
+                      <li>
+                        <a
+                          href={`/markets/${parentState.slug}`}
+                          onClick={(e) => {
+                            e.preventDefault();
+                            onNavigate(`/markets/${parentState.slug}`);
+                          }}
+                          className="text-[#2BB5B2] hover:text-white font-semibold"
+                        >
+                          {parentState.name}
+                        </a>
+                      </li>
+                    </>
+                  )}
+                  <li aria-hidden="true">/</li>
+                  <li aria-current="page" className="text-slate-300 font-mono">
+                    {activeMetro.city}, {activeMetro.state}
+                  </li>
+                </ol>
+              </nav>
+            );
+          })()}
 
           {/* Hero + Live Census / HUD SAFMR / NREL Benchmarks */}
           <section className="rounded-2xl bg-gradient-to-br from-[#0A1628] via-[#0F1B33] to-[#0A1628] border border-[#C8A661]/35 p-6 sm:p-8 space-y-6">
@@ -480,6 +525,11 @@ export default function MetroMarketsPage({
           title={stateSeo.title}
           description={stateSeo.description}
           canonicalPath={`/markets/${activeState.slug}`}
+          jsonLd={buildStateMarketJsonLd(
+            activeState,
+            stateSeo,
+            getEiaStateBaseline(activeState.abbr as UsStateCode)
+          )}
         />
         <Header
           activePath={`/markets/${activeState.slug}`}
@@ -489,19 +539,39 @@ export default function MetroMarketsPage({
         />
 
         <main className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-8 sm:py-12 space-y-8">
-          <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-xs text-slate-400">
-            <button
-              type="button"
-              onClick={() => onNavigate('/markets')}
-              className="inline-flex items-center gap-1.5 text-[#2BB5B2] hover:text-white font-semibold"
-            >
-              <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>All U.S. Laundromat Markets</span>
-            </button>
-            <span>/</span>
-            <span className="text-slate-300 font-mono">
-              {activeState.name} ({activeState.abbr})
-            </span>
+          <nav aria-label="Breadcrumb" className="text-xs text-slate-400">
+            <ol className="flex flex-wrap items-center gap-2">
+              <li>
+                <a
+                  href="/"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    onNavigate('/');
+                  }}
+                  className="text-slate-400 hover:text-white transition-colors"
+                >
+                  Home
+                </a>
+              </li>
+              <li aria-hidden="true">/</li>
+              <li>
+                <a
+                  href="/markets"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    onNavigate('/markets');
+                  }}
+                  className="inline-flex items-center gap-1 text-[#2BB5B2] hover:text-white font-semibold"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>U.S. Markets</span>
+                </a>
+              </li>
+              <li aria-hidden="true">/</li>
+              <li aria-current="page" className="text-slate-300 font-mono">
+                {activeState.name} ({activeState.abbr})
+              </li>
+            </ol>
           </nav>
 
           <section className="rounded-2xl bg-gradient-to-br from-[#0A1628] via-[#0F1B33] to-[#0A1628] border border-[#C8A661]/35 p-6 sm:p-8 space-y-6">

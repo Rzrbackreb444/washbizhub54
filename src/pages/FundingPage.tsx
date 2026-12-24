@@ -168,7 +168,15 @@ export default function FundingPage({
   emailVerified = false,
   userRole = null,
 }: FundingPageProps) {
-  const { syncedLocation, simProInput, pricing } = useActiveDeal();
+  const {
+    syncedLocation,
+    simProInput,
+    pricing,
+    canonicalBovResult,
+    isExample,
+    exampleLabel,
+    financialsConfirmed,
+  } = useActiveDeal();
 
   const queryPrefill = useMemo(
     () =>
@@ -178,23 +186,42 @@ export default function FundingPage({
     []
   );
 
+  const canonicalTarget =
+    canonicalBovResult?.valuationReady && canonicalBovResult.asIsTarget > 0
+      ? Math.round(canonicalBovResult.asIsTarget)
+      : 0;
+  const canonicalSbaSupport =
+    canonicalBovResult?.valuationReady &&
+    canonicalBovResult.dscrMathAudit.dscrSupportablePurchasePriceUsd > 0
+      ? Math.round(canonicalBovResult.dscrMathAudit.dscrSupportablePurchasePriceUsd)
+      : 0;
+
+  const activeAskingPrice = Math.max(
+    0,
+    Math.round(
+      queryPrefill.price ??
+        (simProInput.askingPrice > 0 ? simProInput.askingPrice : canonicalTarget)
+    )
+  );
+  const activeMaxSbaLoan = Math.max(
+    0,
+    Math.round(canonicalSbaSupport || pricing.maxSbaBankableOffer || 0)
+  );
+
   const hasActiveDeal = Boolean(
     queryPrefill.hasPrefill ||
-      syncedLocation?.address ||
-      simProInput.askingPrice > 0 ||
-      pricing.maxSbaBankableOffer > 0
+      (canonicalBovResult?.valuationReady && canonicalTarget > 0) ||
+      (isExample && activeAskingPrice > 0) ||
+      (financialsConfirmed && (activeAskingPrice > 0 || activeMaxSbaLoan > 0)) ||
+      (Boolean(syncedLocation?.address) && (activeAskingPrice > 0 || activeMaxSbaLoan > 0))
   );
 
   const activePropertyLabel =
     queryPrefill.address ||
+    (canonicalBovResult?.valuationReady ? canonicalBovResult.locationLabel : '') ||
     syncedLocation?.address ||
     simProInput.propertyLabel?.trim() ||
     'Active Deal Model';
-  const activeAskingPrice = Math.max(
-    0,
-    Math.round(queryPrefill.price ?? simProInput.askingPrice ?? 0)
-  );
-  const activeMaxSbaLoan = Math.max(0, Math.round(pricing.maxSbaBankableOffer || 0));
   const activeRetoolCapex = Math.max(
     0,
     Math.round(
@@ -504,9 +531,14 @@ export default function FundingPage({
           >
             <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
               <div className="space-y-1 min-w-0">
-                <div className="inline-flex items-center gap-1.5 text-[11px] font-mono uppercase tracking-wider text-[#C8A661] font-bold">
+                <div className="inline-flex flex-wrap items-center gap-1.5 text-[11px] font-mono uppercase tracking-wider text-[#C8A661] font-bold">
                   <Sparkles className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                  <span>Active Deal Synced from Deal Analyzer</span>
+                  <span>Active Deal Synced</span>
+                  {!queryPrefill.hasPrefill && isExample && (
+                    <span className="rounded bg-amber-300 px-1.5 py-0.5 text-[9px] font-extrabold text-[#0A1628]">
+                      {exampleLabel || 'EXAMPLE STORE'}
+                    </span>
+                  )}
                 </div>
                 <div className="text-sm font-bold text-white truncate">
                   {activePropertyLabel}
@@ -518,15 +550,21 @@ export default function FundingPage({
                   <div className="text-[10px] font-mono uppercase tracking-wider text-slate-400">
                     Asking Price
                   </div>
-                  <div className="text-[13px] sm:text-base font-extrabold font-mono tabular-nums text-white truncate">
+                  <div
+                    data-testid="funding-active-asking-price"
+                    className="text-[13px] sm:text-base font-extrabold font-mono tabular-nums text-white truncate"
+                  >
                     {fmtUsd(activeAskingPrice)}
                   </div>
                 </div>
                 <div className="min-w-0">
                   <div className="text-[10px] font-mono uppercase tracking-wider text-slate-400">
-                    SBA 1.25x Max Loan
+                    SBA 1.25x Support
                   </div>
-                  <div className="text-[13px] sm:text-base font-extrabold font-mono tabular-nums text-[#E5C989] truncate">
+                  <div
+                    data-testid="funding-active-sba-support"
+                    className="text-[13px] sm:text-base font-extrabold font-mono tabular-nums text-[#E5C989] truncate"
+                  >
                     {fmtUsd(activeMaxSbaLoan)}
                   </div>
                 </div>

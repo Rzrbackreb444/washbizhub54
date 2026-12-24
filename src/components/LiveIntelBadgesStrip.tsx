@@ -468,18 +468,22 @@ export default function LiveIntelBadgesStrip({
           </div>
         )}
 
-        {/* Explicit Fail-Loud Error Details (reserved for missing API key / invalid inputs / hard errors) */}
+        {/* Explicit Informational / Fallback Details (suppresses raw upstream HTTP 403/5xx strings) */}
         {(status.utilityError || status.censusError) && (
           <div className="border-t border-slate-800 pt-3 text-xs text-amber-200 space-y-1.5">
             {status.utilityError && (
-              <div className="flex items-start gap-2">
+              <div className="flex items-start gap-2" data-testid="eia-utility-fallback-notice">
                 <AlertTriangle
                   className="w-3.5 h-3.5 text-amber-400 shrink-0 mt-0.5"
                   aria-hidden="true"
                 />
                 <span>
                   <strong className="font-semibold text-amber-100">EIA Rates:</strong>{' '}
-                  {status.utilityError}
+                  {/HTTP\s*(401|403|429|5\d\d)|EIA API responded|EIA_API_KEY|forbidden|access denied/i.test(
+                    status.utilityError
+                  )
+                    ? 'Live federal EIA utility feed is temporarily unavailable — using published state commercial benchmarks. You can enter your actual utility bill rate above.'
+                    : status.utilityError}
                 </span>
               </div>
             )}

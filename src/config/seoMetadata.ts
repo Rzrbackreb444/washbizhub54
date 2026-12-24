@@ -101,9 +101,9 @@ export const SEO_METADATA: Record<SeoRouteKey, RouteSeoMetadata> = {
   home: {
     key: 'home',
     canonicalPath: '/',
-    title: 'Laundromat Valuation & CLEANBI™ Location Grades | WashBizHub',
+    title: 'Laundromat Valuation, Site Selection & CLEANBI™ | WashBizHub',
     description:
-      'Grade any U.S. laundromat address with CLEANBI™ (0-100), calculate SBA 7(a) DSCR and equipment depreciation, and underwrite deals before you sign an LOI.',
+      'Grade any U.S. laundromat location & demographics with CLEANBI™ (0-100), calculate SBA 7(a) DSCR, cap rate & profit, and underwrite deals before an LOI.',
     ogType: 'website',
     ogImage: DEFAULT_OG_IMAGE_URL,
   },
@@ -112,7 +112,7 @@ export const SEO_METADATA: Record<SeoRouteKey, RouteSeoMetadata> = {
     canonicalPath: '/laundromat-valuation-calculator',
     title: 'Free Laundromat Valuation Calculator | WashBizHub',
     description:
-      'Calculate max SBA-bankable laundromat offers at 1.25x DSCR, 11-brand equipment depreciation, Asset Floor value, and 4 SBA underwriting guardrails live.',
+      'Free laundromat valuation & profit calculator: model SDE multiples, cap rate, 1.25x SBA 7(a) DSCR, 11-brand equipment depreciation, and Asset Floor value.',
     ogType: 'website',
     ogImage: DEFAULT_OG_IMAGE_URL,
     directAnswerHeading: 'Direct Answer: How to Value a Laundromat for SBA 7(a) Financing',
@@ -185,9 +185,9 @@ export const SEO_METADATA: Record<SeoRouteKey, RouteSeoMetadata> = {
   buyers: {
     key: 'buyers',
     canonicalPath: '/marketplace',
-    title: 'Off-Market Laundromat Alerts & NDA Deal Flow | WashBizHub',
+    title: 'Laundromats for Sale & Off-Market Deals (2026) | WashBizHub',
     description:
-      'Register your state, budget, and financing criteria for off-market laundromat alerts, execute Mutual NDAs, and run 1.25x SBA DSCR underwriting live.',
+      'Browse laundromats for sale, coin laundries & confidential off-market NDA deals nationwide. Register your city & budget, and run 1.25x SBA DSCR live.',
     ogType: 'website',
     ogImage: DEFAULT_OG_IMAGE_URL,
     directAnswerHeading: 'Key Takeaway: Off-Market Alerts & Live Laundromat Underwriting',
@@ -209,9 +209,9 @@ export const SEO_METADATA: Record<SeoRouteKey, RouteSeoMetadata> = {
   funding: {
     key: 'funding',
     canonicalPath: '/funding',
-    title: 'Laundromat Financing: SBA 7(a) & Equipment | WashBizHub',
+    title: 'SBA Loans for Laundromats & Equipment Financing | WashBizHub',
     description:
-      'Compare vetted SBA 7(a) laundromat acquisition lenders, fast working capital lines, bridge loans, and 24–84 month commercial equipment financing.',
+      'Compare SBA 7(a) laundromat loans, commercial laundry equipment financing (24–84 mo), and working capital partners built for store acquisitions & retools.',
     ogType: 'website',
     ogImage: DEFAULT_OG_IMAGE_URL,
     directAnswerHeading: 'Direct Answer: Financing a Laundromat Acquisition or Retool',
@@ -263,9 +263,9 @@ export const SEO_METADATA: Record<SeoRouteKey, RouteSeoMetadata> = {
   equipment: {
     key: 'equipment',
     canonicalPath: '/equipment',
-    title: 'Commercial Laundry Equipment Retool Builder | WashBizHub',
+    title: 'Commercial Laundry Equipment: Prices & Retool | WashBizHub',
     description:
-      'Configure a Dexter, Continental Girbau, LG, or B&C commercial laundry retool, estimate CapEx and Section 179 tax savings, and export AAdvantage quotes.',
+      'Compare commercial laundry equipment costs & ROI across Dexter, Speed Queen, Continental Girbau, Huebsch & Maytag. Model CapEx, Section 179 & financing.',
     ogType: 'website',
     ogImage: DEFAULT_OG_IMAGE_URL,
   },
@@ -308,9 +308,9 @@ export const SEO_METADATA: Record<SeoRouteKey, RouteSeoMetadata> = {
   errorCodes: {
     key: 'errorCodes',
     canonicalPath: '/error-codes',
-    title: 'Commercial Laundry Error Codes & Fixes | WashBizHub',
+    title: 'Speed Queen & Dexter Error Codes: Fixes & Parts | WashBizHub',
     description:
-      'Free diagnostic lookup for 39 Speed Queen, Dexter, Huebsch, Continental Girbau, Electrolux, Wascomat, Maytag, LG, ADC & Nayax error codes with OEM parts.',
+      'Free commercial laundry error code lookup for Speed Queen, Dexter, Huebsch, Electrolux, Wascomat, Maytag, LG, ADC & Nayax washers & dryers with OEM parts.',
     ogType: 'website',
     ogImage: DEFAULT_OG_IMAGE_URL,
     directAnswerHeading: 'Direct Answer: Commercial Laundry Fault Code Diagnostics',
@@ -631,6 +631,7 @@ export function getRouteSeoMetadataByPath(pathname: string): RouteSeoMetadata {
     case '/laundromat-mechanical-calculator':
       return SEO_METADATA.buildout;
     case '/buy':
+    case '/buyer-intake':
       return SEO_METADATA.buy;
     case '/marketplace':
     case '/buy-a-laundromat':
@@ -707,8 +708,8 @@ export function buildMetroMarketSeo(metro: {
   avgCommercialRentSqFt: string;
 }): { title: string; description: string } {
   const titleCandidates = [
-    `Laundromats in ${metro.city}, ${metro.state}: 2026 Market Guide`,
-    `${metro.city}, ${metro.state} Laundromat Market Guide (2026)`,
+    `${metro.city}, ${metro.state} Laundromats for Sale & Data (2026)`,
+    `${metro.city}, ${metro.state} Laundromats for Sale & Market`,
     `${metro.city}, ${metro.state} Laundromat Market Guide`,
   ];
   return {
@@ -716,7 +717,7 @@ export function buildMetroMarketSeo(metro: {
       titleCandidates.find((candidate) => candidate.length <= SEO_TITLE_MAX_LENGTH) ?? titleCandidates[2]
     ),
     description: clampMetaDescription(
-      `2026 ${metro.city}, ${metro.state} laundromat market guide: ${metro.sdeMultipleBand}, ${metro.renterSharePct}% renter share, ${metro.avgCommercialRentSqFt} rent, and SBA 7(a) deal math.`
+      `Find laundromats for sale in ${metro.city}, ${metro.state} + 2026 market benchmarks: ${metro.sdeMultipleBand}, ${metro.renterSharePct}% renters, ${metro.avgCommercialRentSqFt} rent & SBA 7(a) math.`
     ),
   };
 }

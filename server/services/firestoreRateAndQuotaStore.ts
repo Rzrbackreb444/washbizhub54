@@ -30,6 +30,17 @@ export interface EmailQuotaRecord {
   unlockedAt: number;
 }
 
+export type StripeWebhookClaimStatus = 'processing' | 'fulfilled' | 'failed';
+
+export const STRIPE_WEBHOOK_STALE_PROCESSING_MS = 5 * 60 * 1000;
+
+interface LocalWebhookClaimState {
+  status: StripeWebhookClaimStatus;
+  eventType: string;
+  processedAtMs: number;
+  lastError?: string;
+}
+
 export interface PersistentQuotaBackend {
   getDocument(collection: string, docId: string): Promise<Record<string, FirestoreRestValue> | null>;
   upsertDocument(
@@ -151,6 +162,15 @@ function readInt(fields: Record<string, FirestoreRestValue> | null, key: string,
   return typeof raw === 'number' && Number.isFinite(raw) ? raw : fallback;
 }
 
+function readString(
+  fields: Record<string, FirestoreRestValue> | null,
+  key: string,
+  fallback = ''
+): string {
+  const val = fields?.[key]?.stringValue;
+  return typeof val === 'string' && val.length > 0 ? val : fallback;
+}
+
 function readStringArray(fields: Record<string, FirestoreRestValue> | null, key: string): string[] {
   const values = fields?.[key]?.arrayValue?.values;
   if (!Array.isArray(values)) return [];
@@ -166,7 +186,7 @@ export class FirestoreRateAndQuotaStore {
   private readonly fallbackRateBuckets = new Map<string, { count: number; resetAtMs: number }>();
   private readonly fallbackIpCounts = new Map<string, number>();
   private readonly fallbackEmailCounts = new Map<string, EmailQuotaRecord>();
-  private readonly fallbackWebhookEvents = new Set<string>();
+  private readonly fallbackWebhookStates = new Map<string, LocalWebhookClaimState>();
 
   constructor(options?: {
     backend?: PersistentQuotaBackend | null;
@@ -358,44 +378,176 @@ export class FirestoreRateAndQuotaStore {
   }
 
   /**
-   * Atomically claims a Stripe webhook event/session ID in `stripe_webhook_events/{docId}`
-   * using Firestore's `currentDocument: { exists: false }` precondition so duplicate
-   * deliveries (even after server restarts) are guaranteed to be skipped safely.
+   * Atomically claims a Stripe webhook event/session key in `stripe_webhook_events/{docId}`
+   * using a 3-state claim ledger (`processing` -> `fulfilled` | `failed`):
+   * - Fresh key: atomically created with `status: 'processing'` (`mustNotExist: true`).
+   * - Already `fulfilled`: rejected (`claimed: false`) forever.
+   * - Currently `processing` and fresh (<5 min): rejected (`claimed: false`) to prevent concurrent double-fulfillment.
+   * - `failed` OR stale `processing` (>=5 min): reclaimed cleanly to `processing` so Stripe retries succeed.
    */
-  async claimStripeWebhookKey(dedupKey: string, eventType: string): Promise<{ claimed: boolean }> {
+  async claimStripeWebhookKey(
+    dedupKey: string,
+    eventType: string
+  ): Promise<{ claimed: boolean; status?: StripeWebhookClaimStatus; reclaimed?: boolean }> {
     const docId = hashDocKey('swe', dedupKey);
-    if (this.fallbackWebhookEvents.has(docId)) {
-      return { claimed: false };
+    const now = this.nowMs();
+    const safeEventType = eventType.slice(0, 80);
+
+    const local = this.fallbackWebhookStates.get(docId);
+    if (local) {
+      if (local.status === 'fulfilled') {
+        return { claimed: false, status: 'fulfilled' };
+      }
+      if (
+        local.status === 'processing' &&
+        now - local.processedAtMs < STRIPE_WEBHOOK_STALE_PROCESSING_MS
+      ) {
+        return { claimed: false, status: 'processing' };
+      }
     }
 
     if (this.backend) {
-      const result = await this.backend.upsertDocument(
+      const createResult = await this.backend.upsertDocument(
         'stripe_webhook_events',
         docId,
         {
           id: { stringValue: docId },
-          eventType: { stringValue: eventType.slice(0, 80) },
-          processedAtMs: { integerValue: String(this.nowMs()) },
+          eventType: { stringValue: safeEventType },
+          status: { stringValue: 'processing' },
+          processedAtMs: { integerValue: String(now) },
         },
         { mustNotExist: true }
       );
-      if (result.alreadyExists) {
-        this.fallbackWebhookEvents.add(docId);
-        return { claimed: false };
+
+      if (createResult.ok) {
+        this.fallbackWebhookStates.set(docId, {
+          status: 'processing',
+          eventType: safeEventType,
+          processedAtMs: now,
+        });
+        return { claimed: true, status: 'processing' };
       }
-      if (result.ok) {
-        this.fallbackWebhookEvents.add(docId);
-        return { claimed: true };
-      }
-      // If Firestore returned an unexpected error, check if document already exists before proceeding
+
+      // Already exists (or transient write failure) — inspect current persisted state
       const existing = await this.backend.getDocument('stripe_webhook_events', docId);
       if (existing) {
-        this.fallbackWebhookEvents.add(docId);
-        return { claimed: false };
+        // Legacy docs written before status field existed are treated as immutable fulfilled
+        const rawStatus = readString(existing, 'status', 'fulfilled');
+        const existingStatus: StripeWebhookClaimStatus =
+          rawStatus === 'processing' || rawStatus === 'failed' || rawStatus === 'fulfilled'
+            ? rawStatus
+            : 'fulfilled';
+        const existingProcessedAtMs = readInt(existing, 'processedAtMs', 0);
+
+        if (existingStatus === 'fulfilled') {
+          this.fallbackWebhookStates.set(docId, {
+            status: 'fulfilled',
+            eventType: readString(existing, 'eventType', safeEventType),
+            processedAtMs: existingProcessedAtMs || now,
+          });
+          return { claimed: false, status: 'fulfilled' };
+        }
+
+        const isStaleProcessing =
+          existingStatus === 'processing' &&
+          existingProcessedAtMs > 0 &&
+          now - existingProcessedAtMs >= STRIPE_WEBHOOK_STALE_PROCESSING_MS;
+
+        if (existingStatus === 'processing' && !isStaleProcessing) {
+          this.fallbackWebhookStates.set(docId, {
+            status: 'processing',
+            eventType: readString(existing, 'eventType', safeEventType),
+            processedAtMs: existingProcessedAtMs || now,
+          });
+          return { claimed: false, status: 'processing' };
+        }
+
+        // Reclaim a `failed` or stale `processing` event so Stripe's retry can fulfill it
+        const reclaimResult = await this.backend.upsertDocument('stripe_webhook_events', docId, {
+          id: { stringValue: docId },
+          eventType: { stringValue: safeEventType },
+          status: { stringValue: 'processing' },
+          processedAtMs: { integerValue: String(now) },
+        });
+        if (reclaimResult.ok) {
+          this.fallbackWebhookStates.set(docId, {
+            status: 'processing',
+            eventType: safeEventType,
+            processedAtMs: now,
+          });
+          return { claimed: true, status: 'processing', reclaimed: true };
+        }
+        return { claimed: false, status: existingStatus };
       }
     }
 
-    this.fallbackWebhookEvents.add(docId);
-    return { claimed: true };
+    this.fallbackWebhookStates.set(docId, {
+      status: 'processing',
+      eventType: safeEventType,
+      processedAtMs: now,
+    });
+    return {
+      claimed: true,
+      status: 'processing',
+      reclaimed: Boolean(local && (local.status === 'failed' || local.status === 'processing')),
+    };
+  }
+
+  /**
+   * Transitions a claimed Stripe webhook key to `fulfilled` AFTER fulfillment succeeds.
+   */
+  async completeStripeWebhookKey(dedupKey: string, eventType: string): Promise<void> {
+    const docId = hashDocKey('swe', dedupKey);
+    const now = this.nowMs();
+    const safeEventType = eventType.slice(0, 80);
+
+    this.fallbackWebhookStates.set(docId, {
+      status: 'fulfilled',
+      eventType: safeEventType,
+      processedAtMs: now,
+    });
+
+    if (this.backend) {
+      await this.backend.upsertDocument('stripe_webhook_events', docId, {
+        id: { stringValue: docId },
+        eventType: { stringValue: safeEventType },
+        status: { stringValue: 'fulfilled' },
+        processedAtMs: { integerValue: String(now) },
+      });
+    }
+  }
+
+  /**
+   * Releases a claimed Stripe webhook key by marking it `failed` so Stripe retries
+   * will reclaim and execute fulfillment rather than being locked out.
+   */
+  async failStripeWebhookKey(
+    dedupKey: string,
+    eventType: string,
+    errorMessage?: string
+  ): Promise<void> {
+    const docId = hashDocKey('swe', dedupKey);
+    const now = this.nowMs();
+    const safeEventType = eventType.slice(0, 80);
+    const sanitizedError = (errorMessage || 'Fulfillment error')
+      .replace(/(sk_|rk_|pk_|whsec_|re_)[A-Za-z0-9_]+/g, '[REDACTED]')
+      .slice(0, 280);
+
+    this.fallbackWebhookStates.set(docId, {
+      status: 'failed',
+      eventType: safeEventType,
+      processedAtMs: now,
+      lastError: sanitizedError,
+    });
+
+    if (this.backend) {
+      await this.backend.upsertDocument('stripe_webhook_events', docId, {
+        id: { stringValue: docId },
+        eventType: { stringValue: safeEventType },
+        status: { stringValue: 'failed' },
+        processedAtMs: { integerValue: String(now) },
+        lastError: { stringValue: sanitizedError },
+      });
+    }
   }
 }

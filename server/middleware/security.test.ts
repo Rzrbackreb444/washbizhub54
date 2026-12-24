@@ -5,6 +5,7 @@ import {
   buildContentSecurityPolicy,
   createGlobalRateLimitMiddleware,
   createSecurityHeadersMiddleware,
+  isAllowedApiOrigin,
   isRateLimitedRequest,
 } from './security.ts';
 import { FirestoreRateAndQuotaStore } from '../services/firestoreRateAndQuotaStore.ts';
@@ -80,3 +81,40 @@ test('production CSP lets the SearchAtlas OTTO script load and reach its API, an
   assert.ok(!directive('script-src').includes("'unsafe-inline'"));
   assert.ok(!directive('script-src').includes("'unsafe-eval'"));
 });
+
+test('API CORS allowlist permits WashBizHub origins with Vary: Origin, never returns *, and rejects untrusted cross-origin preflights', async () => {
+  assert.equal(isAllowedApiOrigin('https://washbizhub.com'), true);
+  assert.equal(isAllowedApiOrigin('https://www.washbizhub.com'), true);
+  assert.equal(isAllowedApiOrigin('https://evil.example'), false);
+
+  const app = express();
+  app.use(createSecurityHeadersMiddleware({ isProduction: true }));
+  app.get('/api/health', (_req, res) => res.json({ ok: true }));
+
+  const server = await new Promise<import('node:http').Server>((resolve) => {
+    const s = app.listen(0, '127.0.0.1', () => resolve(s));
+  });
+
+  try {
+    const addr = server.address() as import('node:net').AddressInfo;
+    const base = `http://127.0.0.1:${addr.port}`;
+
+    const allowed = await fetch(`${base}/api/health`, {
+      headers: { Origin: 'https://washbizhub.com' },
+    });
+    assert.equal(allowed.status, 200);
+    assert.equal(allowed.headers.get('access-control-allow-origin'), 'https://washbizhub.com');
+    assert.notEqual(allowed.headers.get('access-control-allow-origin'), '*');
+    assert.ok(allowed.headers.get('vary')?.toLowerCase().includes('origin'));
+
+    const blockedPreflight = await fetch(`${base}/api/health`, {
+      method: 'OPTIONS',
+      headers: { Origin: 'https://evil.example' },
+    });
+    assert.equal(blockedPreflight.status, 403);
+    assert.equal(blockedPreflight.headers.get('access-control-allow-origin'), null);
+  } finally {
+    server.close();
+  }
+});
+

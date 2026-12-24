@@ -219,20 +219,28 @@ export default function PublicHomepageView({
     [userEmail, emailVerified, isAdmin, userRole, verifiedSub]
   );
 
-  // Stripe return banner (?checkout=success&order=...&tier=...)
+  // Progressive disclosure for heavy secondary CLEANBI grade breakdowns
+  const [showFullGradeBreakdown, setShowFullGradeBreakdown] = useState(false);
+
+  // Stripe return banner (?checkout=success&session_id=cs_...&order=...&tier=...)
+  // Never trusts client URL params to claim payment succeeded until verified server-side.
   const [stripeReturnBanner, setStripeReturnBanner] = useState<{
-    status: 'success' | 'cancelled';
+    status: 'verifying' | 'success' | 'cancelled' | 'refunded' | 'unverified';
     orderId: string;
     tierName: string;
+    sessionId: string;
+    detail?: string;
   } | null>(() => {
     const params = new URLSearchParams(window.location.search);
     const status = params.get('checkout');
     const orderId = params.get('order') ?? '';
+    const sessionId = params.get('session_id') ?? '';
     const tierKey = (params.get('tier') ?? '') as PricingTierId;
     if (status === 'success') {
       return {
-        status: 'success',
+        status: sessionId.startsWith('cs_') ? 'verifying' : 'unverified',
         orderId,
+        sessionId,
         tierName: PRICING_TIERS[tierKey]?.name || 'WashBizHub Order',
       };
     }
@@ -240,11 +248,89 @@ export default function PublicHomepageView({
       return {
         status: 'cancelled',
         orderId,
+        sessionId,
         tierName: PRICING_TIERS[tierKey]?.name || 'WashBizHub Order',
       };
     }
     return null;
   });
+
+  useEffect(() => {
+    if (!stripeReturnBanner || stripeReturnBanner.status !== 'verifying' || !stripeReturnBanner.sessionId) {
+      return;
+    }
+    let cancelled = false;
+    void (async () => {
+      try {
+        const res = await fetch(
+          `/api/stripe/verify-session?session_id=${encodeURIComponent(stripeReturnBanner.sessionId)}`,
+          { cache: 'no-store' }
+        );
+        const data = (await res.json().catch(() => ({}))) as {
+          verified?: boolean;
+          refunded?: boolean;
+          tierId?: string;
+          orderId?: string;
+          upgradeCreditCents?: number;
+          error?: string;
+        };
+        if (cancelled) return;
+        const resolvedTier =
+          (data.tierId && PRICING_TIERS[data.tierId as PricingTierId]?.name) ||
+          stripeReturnBanner.tierName;
+        const resolvedOrder = data.orderId || stripeReturnBanner.orderId;
+        if (data.refunded) {
+          setStripeReturnBanner({
+            status: 'refunded',
+            orderId: resolvedOrder,
+            sessionId: stripeReturnBanner.sessionId,
+            tierName: resolvedTier,
+            detail: 'This checkout session was refunded and paid access has been revoked.',
+          });
+          return;
+        }
+        if (res.ok && data.verified) {
+          const creditText =
+            typeof data.upgradeCreditCents === 'number' && data.upgradeCreditCents > 0
+              ? ` Your $${Math.round(data.upgradeCreditCents / 100)} upgrade credit was applied automatically.`
+              : '';
+          setStripeReturnBanner({
+            status: 'success',
+            orderId: resolvedOrder,
+            sessionId: stripeReturnBanner.sessionId,
+            tierName: resolvedTier,
+            detail: creditText,
+          });
+          return;
+        }
+        setStripeReturnBanner({
+          status: 'unverified',
+          orderId: resolvedOrder,
+          sessionId: stripeReturnBanner.sessionId,
+          tierName: resolvedTier,
+          detail:
+            data.error ||
+            'Payment is still settling with Stripe. Access unlocks automatically once payment is confirmed.',
+        });
+      } catch {
+        if (!cancelled) {
+          setStripeReturnBanner((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  status: 'unverified',
+                  detail:
+                    'Could not reach Stripe verification yet. Reload or check your email receipt in a moment.',
+                }
+              : null
+          );
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [stripeReturnBanner?.status, stripeReturnBanner?.sessionId]);
 
   // Free Grade Drip Email Enrollment
   const [dripEmail, setDripEmail] = useState('');
@@ -1119,7 +1205,7 @@ export default function PublicHomepageView({
     const initialFlags: PreviewTrapId[] =
       saved.previewFlags && saved.previewFlags.length > 0
         ? saved.previewFlags
-        : ['lease', 'water_pnl'];
+        : [];
     const selected = HERO_OFFER_REDUCER_FLAGS.filter((f) => initialFlags.includes(f.id));
     const totalDeduction = selected.reduce((sum, f) => sum + f.deduction, 0);
     const riskScore = Math.min(
@@ -1283,21 +1369,32 @@ export default function PublicHomepageView({
         {stripeReturnBanner && (
           <div
             role="status"
+            data-testid="stripe-return-banner"
             className={`border-b ${
               stripeReturnBanner.status === 'success'
                 ? 'bg-emerald-50 border-emerald-200 text-emerald-950'
-                : 'bg-amber-50 border-amber-200 text-amber-950'
+                : stripeReturnBanner.status === 'refunded'
+                  ? 'bg-rose-50 border-rose-200 text-rose-950'
+                  : 'bg-amber-50 border-amber-200 text-amber-950'
             }`}
           >
             <div className="max-w-6xl mx-auto px-4 sm:px-6 py-3 flex items-center justify-between gap-4 text-xs sm:text-sm">
               <div className="flex items-center gap-2">
                 <ShieldCheck className="w-4 h-4 shrink-0" aria-hidden="true" />
                 <span>
-                  {stripeReturnBanner.status === 'success'
-                    ? `Payment received for ${stripeReturnBanner.tierName}${
-                        stripeReturnBanner.orderId ? ` (${stripeReturnBanner.orderId})` : ''
-                      }. Your itemized receipt and Billing Portal link are being sent to your email.`
-                    : `Checkout cancelled for ${stripeReturnBanner.tierName}. No charge was made.`}
+                  {stripeReturnBanner.status === 'verifying'
+                    ? `Verifying Stripe payment for ${stripeReturnBanner.tierName}…`
+                    : stripeReturnBanner.status === 'success'
+                      ? `Payment verified for ${stripeReturnBanner.tierName}${
+                          stripeReturnBanner.orderId ? ` (${stripeReturnBanner.orderId})` : ''
+                        }.${stripeReturnBanner.detail || ''} Your itemized receipt and Billing Portal link are being sent to your email.`
+                      : stripeReturnBanner.status === 'refunded'
+                        ? stripeReturnBanner.detail ||
+                          `Order refunded for ${stripeReturnBanner.tierName}. Paid access has been revoked.`
+                        : stripeReturnBanner.status === 'unverified'
+                          ? stripeReturnBanner.detail ||
+                            `We could not verify a completed payment for ${stripeReturnBanner.tierName} from this link. If you were charged, sign in with your checkout email to sync entitlements.`
+                          : `Checkout cancelled for ${stripeReturnBanner.tierName}. No charge was made.`}
                 </span>
               </div>
               <button
@@ -1462,41 +1559,55 @@ export default function PublicHomepageView({
             aria-label="CLEANBI Free Grade Result"
             className="bg-[#F8FAFC] border-b border-slate-200"
           >
-            <div className="max-w-6xl mx-auto px-4 sm:px-6 py-10">
-              <div className="bg-white border border-slate-200 rounded-lg p-6 sm:p-8 space-y-6">
+            <div className="max-w-6xl mx-auto px-4 sm:px-6 py-10 sm:py-12">
+              <div className="bg-white border border-slate-200/90 rounded-2xl shadow-xs p-6 sm:p-8 space-y-7">
                 <div className="flex flex-col md:flex-row md:items-start justify-between gap-6 border-b border-slate-200 pb-6">
                   <div className="space-y-1.5">
-                    <div className="flex flex-wrap items-center gap-2 text-xs font-semibold uppercase tracking-wide text-[#2BB5B2]">
+                    <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs font-semibold text-[#1B7A78]">
                       <span>Instant {SCORE_NAME}™ Location Grade</span>
-                      {displayIsExample && (
-                        <span className="rounded bg-amber-100 border border-amber-300 px-1.5 py-0.5 text-[10px] font-extrabold text-amber-900">
-                          EXAMPLE
+                      <span aria-hidden="true" className="text-slate-300">
+                        ·
+                      </span>
+                      {displayIsExample ? (
+                        <span className="font-bold text-amber-800">
+                          Example store
+                        </span>
+                      ) : (
+                        <span className="font-medium text-slate-500">
+                          Synced with Valuation Engine
                         </span>
                       )}
                       {displayLiveCount !== null && displayTotalCount !== null && (
-                        <span className="font-mono text-[11px] font-semibold text-slate-500 normal-case">
-                          · {displayLiveCount}/{displayTotalCount} sources live
-                        </span>
+                        <>
+                          <span aria-hidden="true" className="text-slate-300">
+                            ·
+                          </span>
+                          <span className="font-mono text-[11px] font-medium text-slate-500 tabular-nums">
+                            {displayLiveCount}/{displayTotalCount} sources live
+                          </span>
+                        </>
                       )}
                     </div>
-                    <h2 className="text-xl sm:text-2xl font-bold text-[#0A1628]">
+                    <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-[#0A1628]">
                       {gradeResult.normalizedAddress}
                     </h2>
-                    <p className="text-sm text-slate-600 max-w-2xl">
+                    <p className="text-sm text-slate-600 max-w-2xl leading-relaxed">
                       {displayCoverageNote || gradeResult.marketSignal}
                     </p>
                   </div>
-                  <div className="flex flex-wrap items-center gap-3 shrink-0">
+                  <div className="flex flex-wrap items-center gap-4 shrink-0">
                     <DataConfidencePill
                       breakdown={confidenceBreakdown}
                       onJumpToTarget={handleConfidenceJump}
                     />
                     <div
-                      className={`px-4 py-3 rounded-lg border text-center shrink-0 ${gradeAccentClasses(
+                      className={`px-4 py-2.5 rounded-xl border text-center shrink-0 min-w-[104px] ${gradeAccentClasses(
                         displayGrade as FreeGradeResult['grade']
                       )}`}
                     >
-                      <div className="text-xs font-semibold uppercase tracking-wide">Grade</div>
+                      <div className="text-[11px] font-semibold">
+                        Location Grade
+                      </div>
                       <div className="text-3xl font-extrabold font-mono tabular-nums leading-tight">
                         {displayGrade}
                       </div>
@@ -1507,56 +1618,32 @@ export default function PublicHomepageView({
                   </div>
                 </div>
 
-                {/* Live Federal EIA Commercial Utility Rates & U.S. Census ACS Tract Demographics */}
-                <LiveIntelBadgesStrip
-                  utilityRates={utilityRates}
-                  censusDemographics={censusDemographics}
-                  status={intelStatus}
-                  onRetry={() => {
-                    void fetchLiveLocationIntel({
-                      address: gradeResult.normalizedAddress,
-                      coordinates:
-                        liveLookup?.coordinates ?? syncedLocation?.coordinates ?? null,
-                      forceRefresh: true,
-                      utilityOnly: Boolean(censusDemographics && !intelStatus.censusError),
-                    });
-                  }}
-                  onApplyBillRates={({ electricCentsPerKwh, gasDollarsPerMcf }) => {
-                    setCustomUtilityRates({
-                      electricCentsPerKwh,
-                      gasDollarsPerMcf,
-                      state: gradeResult.normalizedAddress,
-                    });
-                  }}
-                  onResetToEia={resetUtilityRatesToLive}
-                />
-
-                {/* Key Metrics Grid */}
-                <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-                  <div className="p-4 rounded-md bg-[#F8FAFC] border border-slate-200">
-                    <div className="text-xs text-slate-500">
+                {/* Key Metrics Strip — clean hairline-divided executive grid */}
+                <dl className="grid grid-cols-2 lg:grid-cols-4 gap-px bg-slate-200/80 rounded-xl overflow-hidden border border-slate-200/80">
+                  <div className="p-4 bg-[#F8FAFC]">
+                    <dt className="text-xs text-slate-500">
                       Renter Density
                       {!(gradeResult.renterIsLive ?? gradeResult.dataBasis === 'live') && !censusDemographics && (
                         <span className="ml-1 text-[10px] text-slate-400">(state avg)</span>
                       )}
-                    </div>
-                    <div className="mt-1 text-xl font-bold font-mono tabular-nums text-[#0A1628]">
+                    </dt>
+                    <dd className="mt-1 text-xl font-bold font-mono tabular-nums text-[#0A1628]">
                       {(gradeResult.renterIsLive ?? gradeResult.dataBasis === 'live')
                         ? `${gradeResult.renterDensityPercent}%`
                         : censusDemographics
                           ? `${censusDemographics.renterOccupiedPct.toFixed(1)}%`
                           : `${gradeResult.renterDensityPercent}%`}
-                    </div>
+                    </dd>
                   </div>
-                  <div className="p-4 rounded-md bg-[#F8FAFC] border border-slate-200">
-                    <div className="text-xs text-slate-500">
+                  <div className="p-4 bg-[#F8FAFC]">
+                    <dt className="text-xs text-slate-500">
                       Median Household Income
                       {!(gradeResult.incomeIsLive ?? gradeResult.dataBasis === 'live') &&
                         !(censusDemographics && censusDemographics.medianHouseholdIncome > 0) && (
                           <span className="ml-1 text-[10px] text-slate-400">(state avg)</span>
                         )}
-                    </div>
-                    <div className="mt-1 text-xl font-bold font-mono tabular-nums text-[#0A1628]">
+                    </dt>
+                    <dd className="mt-1 text-xl font-bold font-mono tabular-nums text-[#0A1628]">
                       {fmtUsd(
                         (gradeResult.incomeIsLive ?? gradeResult.dataBasis === 'live')
                           ? gradeResult.medianHouseholdIncome
@@ -1564,378 +1651,434 @@ export default function PublicHomepageView({
                             ? censusDemographics.medianHouseholdIncome
                             : gradeResult.medianHouseholdIncome
                       )}
-                    </div>
+                    </dd>
                   </div>
-                  <div className="p-4 rounded-md bg-[#F8FAFC] border border-slate-200">
-                    <div className="text-xs text-slate-500">
+                  <div className="p-4 bg-[#F8FAFC]">
+                    <dt className="text-xs text-slate-500">
                       Competitors (1.5 mi)
                       {displayRivals !== null && (
-                        <span className="ml-1 text-[10px] font-semibold text-[#2BB5B2]">
+                        <span className="ml-1 text-[10px] font-semibold text-[#1B7A78]">
                           Live
                         </span>
                       )}
-                    </div>
-                    <div className="mt-1 text-xl font-bold font-mono tabular-nums text-[#0A1628]">
+                    </dt>
+                    <dd className="mt-1 text-xl font-bold font-mono tabular-nums text-[#0A1628]">
                       {displayRivals !== null ? displayRivals : 'N/A'}
-                    </div>
+                    </dd>
                   </div>
-                  <div className="p-4 rounded-md bg-[#F8FAFC] border border-slate-200">
-                    <div className="text-xs text-slate-500">
+                  <div className="p-4 bg-[#F8FAFC]">
+                    <dt className="text-xs text-slate-500">
                       1-Mile Population
                       {gradeResult.estimatedPopulation1Mile !== null && (
-                        <span className="ml-1 text-[10px] font-semibold text-[#2BB5B2]">
+                        <span className="ml-1 text-[10px] font-semibold text-[#1B7A78]">
                           Census
                         </span>
                       )}
-                    </div>
-                    <div className="mt-1 text-xl font-bold font-mono tabular-nums text-[#0A1628]">
+                    </dt>
+                    <dd className="mt-1 text-xl font-bold font-mono tabular-nums text-[#0A1628]">
                       {gradeResult.estimatedPopulation1Mile !== null
                         ? gradeResult.estimatedPopulation1Mile.toLocaleString()
                         : 'N/A'}
-                    </div>
+                    </dd>
                   </div>
-                </div>
+                </dl>
 
-                {/* Plain-English Translation Layer for Graded Location Metrics */}
-                <div className="space-y-5">
-                  <PlainEnglishVerdictBox
-                    eyebrow="What This CLEANBI™ Grade Means in Plain English"
-                    verdictLabel={cleanbiPlain.verdictLabel}
-                    tone={cleanbiPlain.tone}
-                    verdictText={cleanbiPlain.plainEnglishVerdict}
-                    exactNextMove={cleanbiPlain.exactNextMove}
-                    testId="homepage-cleanbi-plain-english"
-                  />
-
-                  <PlainEnglishMetricGrid
-                    title="Plain-English Breakdown of Every Location Metric"
-                    subtitle="No Wall Street jargon—why each factor matters, the risk or upside it creates, and your exact next move."
-                    metrics={cleanbiPlain.metrics}
-                    testId="homepage-cleanbi-metric-grid"
-                  />
-
-                  <CompetitorIntelligencePanel
-                    input={{
-                      address: gradeResult.normalizedAddress,
-                      competitorsWithin1_5Miles: displayRivals,
-                      liveCompetitors: liveLookup?.competitors ?? null,
-                      radiusCounts: liveLookup?.radiusCounts ?? null,
-                      renterDensityPercent: activeRenterPct,
-                      medianHouseholdIncome: activeIncome,
-                    }}
-                    unlocked={fullCleanbiBreakdownUnlocked}
-                    onUnlockSingleReport={() =>
-                      openCheckout('full_cleanbi', gradeResult.normalizedAddress)
-                    }
-                    onUnlockMemo={() =>
-                      openCheckout('acquisition_memo', gradeResult.normalizedAddress)
-                    }
-                    onUnlockPro={() =>
-                      openProUpgradeModal(
-                        'Unlimited Competitor Vulnerability Matrix & Operator Pro',
-                        'pro_monthly'
-                      )
-                    }
-                    testId="homepage-competitor-intelligence"
-                  />
-
-                  <GatedActionPlanCard
-                    unlocked={actionPlanUnlocked}
-                    summary={cleanbiPlain}
-                    propertyLabel={gradeResult.normalizedAddress}
-                    onUnlockMemo={() =>
-                      openCheckout('acquisition_memo', gradeResult.normalizedAddress)
-                    }
-                    onUnlockBundle={() =>
-                      openCheckout('buyer_bundle', gradeResult.normalizedAddress)
-                    }
-                    onUnlockPro={() =>
-                      openProUpgradeModal(
-                        'Plain-English 5-Point Action Plan & Operator Pro',
-                        'pro_monthly'
-                      )
-                    }
-                    testId="homepage-cleanbi-action-plan"
-                  />
-                </div>
-
-                {/* Executive Deal Advisor Verdict & Low/Mid/High Valuation Bands */}
-                <DealAdvisorPanel
-                  overrides={{
-                    propertyLabel: gradeResult.normalizedAddress,
-                    cleanbiScore: displayScore,
-                    cleanbiGrade: displayGrade as FreeGradeResult['grade'],
-                  }}
+                {/* Primary Plain-English Verdict (always visible) */}
+                <PlainEnglishVerdictBox
+                  eyebrow="What This CLEANBI™ Grade Means in Plain English"
+                  verdictLabel={cleanbiPlain.verdictLabel}
+                  tone={cleanbiPlain.tone}
+                  verdictText={cleanbiPlain.plainEnglishVerdict}
+                  exactNextMove={cleanbiPlain.exactNextMove}
+                  testId="homepage-cleanbi-plain-english"
                 />
 
-                {/* Live Sync Confirmation Strip — Jump Directly to Simulator / Pro / Broker Dossier */}
-                <div className="rounded-md border border-[#1B365D]/15 bg-[#F4F7FA] px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div className="text-xs text-slate-700">
-                    <span className="font-bold text-[#1B365D]">Synced to Active Deal Engine:</span>{' '}
-                    CLEANBI™ {displayGrade} ({displayScore}/100)
-                    {displayRivals !== null ? ` · ${displayRivals} rivals (1.5 mi)` : ''}
-                    {displayMultipleBand ? ` · ${displayMultipleBand} SDE band` : ''} loaded in the Deal Simulator &amp; Pricing Band below.
-                  </div>
-                  <div className="flex flex-wrap items-center gap-x-4 gap-y-2 shrink-0 text-xs font-semibold">
-                    <a
-                      href="#simulator"
-                      className="min-h-[40px] md:min-h-0 inline-flex items-center text-[#1B365D] hover:text-[#2BB3A3] underline underline-offset-4 whitespace-nowrap"
-                    >
-                      Model in Simulator ↓
-                    </a>
-                    <button
-                      type="button"
-                      onClick={() => onNavigate('/laundromat-valuation-calculator')}
-                      className="min-h-[40px] md:min-h-0 text-[#1B365D] hover:text-[#2BB3A3] inline-flex items-center gap-1 whitespace-nowrap"
-                    >
-                      <span>Deal Simulator Pro</span>
-                      <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onNavigate('/broker?tab=deal-dossier')}
-                      className="min-h-[40px] md:min-h-0 text-[#1B365D] hover:text-[#2BB3A3] inline-flex items-center gap-1 whitespace-nowrap"
-                    >
-                      <span>Open in /broker Dossier</span>
-                      <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
-                    </button>
-                  </div>
-                </div>
-
-                {/* CLEANBI Quota Status Strip */}
-                {gradeGateDecision && (
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 bg-white border border-slate-200 rounded-md px-3.5 py-2">
-                    <span className="inline-flex items-center gap-1.5 font-medium text-[#0A1628]">
-                      {fullCleanbiBreakdownUnlocked ? (
-                        <ShieldCheck className="w-3.5 h-3.5 text-[#2BB3A3] shrink-0" aria-hidden="true" />
-                      ) : (
-                        <Lock className="w-3.5 h-3.5 text-[#C8A661] shrink-0" aria-hidden="true" />
-                      )}
-                      <span>{gradeGateDecision.statusBanner}</span>
-                    </span>
-                    {!fullCleanbiBreakdownUnlocked && (
-                      <button
-                        type="button"
-                        onClick={() => onNavigate('/pricing')}
-                        className="min-h-[40px] md:min-h-0 inline-flex items-center font-semibold text-[#1B365D] hover:text-[#2BB3A3] underline underline-offset-2 whitespace-nowrap"
-                      >
-                        Compare All Plans
-                      </button>
-                    )}
-                  </div>
-                )}
-
-                {/* Gated vs Unlocked 100-Point Breakdown & 1/3/5-Mile Competitor Map */}
-                {fullCleanbiBreakdownUnlocked ? (
-                  <>
-                    {/* Server-verified 1/3/5-mile Google Maps competitor enrichment */}
-                    {liveLookup && (
-                      <div className="rounded-md border border-slate-200 bg-[#F8FAFC] p-4 space-y-3">
-                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                          <span className="font-semibold text-[#0A1628]">
-                            {liveLookup.enrichmentMode === 'live_google_maps'
-                              ? 'Live Google Maps Competitor Audit (1 / 3 / 5 Miles)'
-                              : 'CLEANBI™ Location Data Status'}
-                          </span>
-                          {liveLookup.coordinates && (
-                            <span className="font-mono text-[11px] text-slate-500 tabular-nums">
-                              {liveLookup.coordinates.lat.toFixed(5)}, {liveLookup.coordinates.lng.toFixed(5)}
-                            </span>
-                          )}
-                        </div>
-                        <p className="text-xs text-slate-600">{liveLookup.statusMessage}</p>
-
-                        {liveLookup.radiusCounts && (
-                          <div className="grid grid-cols-3 gap-3 pt-1">
-                            <div className="bg-white border border-slate-200 rounded px-3 py-2">
-                              <div className="text-[11px] text-slate-500">Within 1 Mile</div>
-                              <div className="font-mono text-base font-bold text-[#0A1628] tabular-nums">
-                                {liveLookup.radiusCounts.within1Mile}
-                              </div>
-                            </div>
-                            <div className="bg-white border border-slate-200 rounded px-3 py-2">
-                              <div className="text-[11px] text-slate-500">Within 3 Miles</div>
-                              <div className="font-mono text-base font-bold text-[#0A1628] tabular-nums">
-                                {liveLookup.radiusCounts.within3Miles}
-                              </div>
-                            </div>
-                            <div className="bg-white border border-slate-200 rounded px-3 py-2">
-                              <div className="text-[11px] text-slate-500">Within 5 Miles</div>
-                              <div className="font-mono text-base font-bold text-[#0A1628] tabular-nums">
-                                {liveLookup.radiusCounts.within5Miles}
-                              </div>
-                            </div>
-                          </div>
-                        )}
-
-                        {liveLookup.competitors.length > 0 && (
-                          <div className="overflow-x-auto border border-slate-200 rounded bg-white">
-                            <table className="w-full text-left border-collapse text-xs">
-                              <thead>
-                                <tr className="border-b border-slate-200 bg-slate-50 text-slate-500">
-                                  <th className="py-2 px-3">Nearby Laundromat</th>
-                                  <th className="py-2 px-3">Distance</th>
-                                  <th className="py-2 px-3">Google Rating</th>
-                                  <th className="py-2 px-3 text-right">Underwrite</th>
-                                </tr>
-                              </thead>
-                              <tbody className="divide-y divide-slate-100">
-                                {liveLookup.competitors.slice(0, 6).map((comp) => (
-                                  <tr key={comp.placeId}>
-                                    <td className="py-2 px-3">
-                                      <div className="font-medium text-[#0A1628]">{comp.name}</div>
-                                      {comp.formattedAddress && (
-                                        <div className="text-[11px] text-slate-500 truncate max-w-xs">
-                                          {comp.formattedAddress}
-                                        </div>
-                                      )}
-                                    </td>
-                                    <td className="py-2 px-3 font-mono tabular-nums text-[#1D3461] whitespace-nowrap">
-                                      {comp.distanceMiles.toFixed(2)} mi
-                                    </td>
-                                    <td className="py-2 px-3 font-mono tabular-nums text-slate-600 whitespace-nowrap">
-                                      {comp.rating !== null
-                                        ? `${comp.rating.toFixed(1)} (${comp.userRatingCount ?? 0})`
-                                        : 'Unrated'}
-                                    </td>
-                                    <td className="py-2 px-3 text-right whitespace-nowrap">
-                                      <button
-                                        type="button"
-                                        disabled={gradeLoading}
-                                        onClick={() =>
-                                          void handleAnalyzeCompetitor({
-                                            id: comp.placeId,
-                                            name: comp.name,
-                                            address: comp.formattedAddress,
-                                            location: { lat: comp.lat, lng: comp.lng },
-                                            rating: comp.rating,
-                                            userRatingCount: comp.userRatingCount,
-                                            distanceMiles: comp.distanceMiles,
-                                            businessStatus: comp.businessStatus || null,
-                                            googleMapsURI: null,
-                                          })
-                                        }
-                                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-[#0A1628] hover:bg-[#1B365D] disabled:opacity-55 text-[#E5C989] text-[11px] font-bold transition-colors"
-                                      >
-                                        <span>
-                                          {analyzingCompetitorId === comp.placeId
-                                            ? 'Grading...'
-                                            : 'Analyze →'}
-                                        </span>
-                                      </button>
-                                    </td>
-                                  </tr>
-                                ))}
-                              </tbody>
-                            </table>
-                          </div>
-                        )}
-                      </div>
-                    )}
-
-                    {/* Live Interactive Google Maps Subject & Competitor Map */}
-                    <Suspense
-                      fallback={
-                        <div className="rounded-xl border border-slate-200 bg-slate-50 p-6 text-xs text-slate-500">
-                          Loading interactive competitor map...
-                        </div>
-                      }
-                    >
-                      <LaundromatCompetitorMap
-                        address={gradeResult.normalizedAddress}
-                        resolvedLocation={gradedLocation}
-                        radiusMiles={3}
-                        title={`Live ${SCORE_NAME}™ Location & Competitor Map`}
-                        onCompetitorsLoaded={(items) => setLiveCompetitorCount(items.length)}
-                        onAnalyzeCompetitor={(comp) => void handleAnalyzeCompetitor(comp)}
-                        analyzingCompetitorId={analyzingCompetitorId}
-                        creditActionLabel={
-                          hasUnlimitedCredits
-                            ? 'Analyze Competitor →'
-                            : cleanbiCredits > 0
-                              ? 'Grade This Store (1 Credit)'
-                              : 'Analyze Competitor →'
-                        }
-                        originalSubjectAddress={originalSubjectStore?.address ?? null}
-                        onReturnToOriginalSubject={handleReturnToOriginalSubject}
-                        comparedCount={comparedStores.length}
-                        onOpenComparisonDrawer={() => setComparisonDrawerOpen(true)}
-                      />
-                    </Suspense>
-                  </>
-                ) : (
-                  <div
-                    role="region"
-                    aria-label="Locked 100-Point CLEANBI Breakdown and 1/3/5-Mile Competitor Map"
-                    className="rounded-lg border border-[#C8A661]/55 bg-[#0A1628] text-white p-5 sm:p-6 space-y-4"
+                {/* Progressive Disclosure: Full Location, Utility & Competitor Deep-Dive */}
+                <div className="rounded-xl border border-slate-200 bg-[#F8FAFC] overflow-hidden">
+                  <button
+                    type="button"
+                    data-testid="homepage-toggle-full-breakdown"
+                    aria-expanded={showFullGradeBreakdown}
+                    onClick={() => setShowFullGradeBreakdown((prev) => !prev)}
+                    className="w-full px-5 py-4 flex items-center justify-between gap-4 text-left hover:bg-slate-100/70 transition-colors cursor-pointer"
                   >
-                    <div className="flex flex-col md:flex-row md:items-start justify-between gap-4">
-                      <div className="space-y-1.5 max-w-2xl">
-                        <div className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-[#C8A661]">
-                          <Lock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                          <span>Full 100-Point Factor Breakdown &amp; 1 / 3 / 5-Mile Map Locked</span>
-                        </div>
-                        <h3 className="text-base sm:text-lg font-bold text-white">
-                          Unlock full competitor saturation map &amp; 100-point CLEANBI™ underwriting breakdown
-                        </h3>
-                        <p className="text-xs text-slate-300 leading-relaxed">
-                          Your free grade shows the A–C score, renter density, median income, and 1.5-mile competitor count. Unlock the interactive 1 / 3 / 5-mile competitor map, rated rival table, target rent ceiling, and 100-point factor breakdown for{' '}
-                          <strong className="text-white">{gradeResult.normalizedAddress}</strong>.
-                        </p>
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="text-sm font-bold text-[#0A1628]">
+                        {showFullGradeBreakdown
+                          ? 'Hide full location, utility & competitor breakdown'
+                          : 'Explore full location, utility & competitor breakdown'}
                       </div>
-                      <div className="grid grid-cols-3 gap-2 shrink-0 text-center font-mono">
-                        {['1-Mi Map', '3-Mi Map', '5-Mi Map'].map((rad) => (
-                          <div
-                            key={rad}
-                            className="px-3 py-2 rounded bg-white/5 border border-white/15"
-                          >
-                            <Lock className="w-3.5 h-3.5 text-[#C8A661] mx-auto" aria-hidden="true" />
-                            <div className="text-[10px] text-slate-300 mt-1 whitespace-nowrap">
-                              {rad}
-                            </div>
-                          </div>
-                        ))}
-                      </div>
+                      <p className="text-xs text-slate-500">
+                        Federal EIA utility rates · 7-factor plain-English audit · 1/3/5-mile competitor map · deal advisor &amp; action plan
+                      </p>
                     </div>
+                    <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#1B365D] shrink-0 whitespace-nowrap">
+                      <span>{showFullGradeBreakdown ? 'Collapse' : 'Expand'}</span>
+                      <ChevronDown
+                        className={`w-4 h-4 text-[#C8A661] transition-transform duration-200 ${
+                          showFullGradeBreakdown ? 'rotate-180' : ''
+                        }`}
+                        aria-hidden="true"
+                      />
+                    </span>
+                  </button>
 
-                    <div className="flex flex-wrap items-center gap-2.5 pt-2 border-t border-white/10">
-                      <button
-                        type="button"
-                        onClick={() => openCreditPackModal()}
-                        className="min-h-[40px] px-4 py-2 rounded-md bg-[#C8A661] hover:bg-[#b8954d] text-[#0A1628] text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
-                      >
-                        <Coins className="w-3.5 h-3.5" aria-hidden="true" />
-                        <span>5-Grade Credit Pack ($49)</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => openCheckout('full_cleanbi', gradeResult.normalizedAddress)}
-                        className="min-h-[40px] px-4 py-2 rounded-md bg-white/10 hover:bg-white/20 text-white text-xs font-bold whitespace-nowrap transition-colors"
-                      >
-                        $49 Single Report
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onNavigate('/due-diligence')}
-                        className="min-h-[40px] px-4 py-2 rounded-md bg-[#2BB3A3] hover:bg-[#239a8c] text-[#0A1628] text-xs font-bold whitespace-nowrap transition-colors"
-                      >
-                        Full 19-Point Audit &amp; BOV Dossier
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
+                  {showFullGradeBreakdown && (
+                    <div className="border-t border-slate-200 bg-white p-5 sm:p-6 space-y-6">
+                      {/* Live Federal EIA Commercial Utility Rates & U.S. Census ACS Tract Demographics */}
+                      <LiveIntelBadgesStrip
+                        utilityRates={utilityRates}
+                        censusDemographics={censusDemographics}
+                        status={intelStatus}
+                        onRetry={() => {
+                          void fetchLiveLocationIntel({
+                            address: gradeResult.normalizedAddress,
+                            coordinates:
+                              liveLookup?.coordinates ?? syncedLocation?.coordinates ?? null,
+                            forceRefresh: true,
+                            utilityOnly: Boolean(censusDemographics && !intelStatus.censusError),
+                          });
+                        }}
+                        onApplyBillRates={({ electricCentsPerKwh, gasDollarsPerMcf }) => {
+                          setCustomUtilityRates({
+                            electricCentsPerKwh,
+                            gasDollarsPerMcf,
+                            state: gradeResult.normalizedAddress,
+                          });
+                        }}
+                        onResetToEia={resetUtilityRatesToLive}
+                      />
+
+                      <PlainEnglishMetricGrid
+                        title="Plain-English Breakdown of Every Location Metric"
+                        subtitle="No Wall Street jargon—why each factor matters, the risk or upside it creates, and your exact next move."
+                        metrics={cleanbiPlain.metrics}
+                        testId="homepage-cleanbi-metric-grid"
+                      />
+
+                      <CompetitorIntelligencePanel
+                        input={{
+                          address: gradeResult.normalizedAddress,
+                          competitorsWithin1_5Miles: displayRivals,
+                          liveCompetitors: liveLookup?.competitors ?? null,
+                          radiusCounts: liveLookup?.radiusCounts ?? null,
+                          renterDensityPercent: activeRenterPct,
+                          medianHouseholdIncome: activeIncome,
+                        }}
+                        unlocked={fullCleanbiBreakdownUnlocked}
+                        onUnlockSingleReport={() =>
+                          openCheckout('full_cleanbi', gradeResult.normalizedAddress)
+                        }
+                        onUnlockMemo={() =>
+                          openCheckout('acquisition_memo', gradeResult.normalizedAddress)
+                        }
+                        onUnlockPro={() =>
                           openProUpgradeModal(
-                            'Unlimited CLEANBI™ Breakdowns & 1/3/5-Mi Map',
+                            'Unlimited Competitor Vulnerability Matrix & Operator Pro',
                             'pro_monthly'
                           )
                         }
-                        className="min-h-[40px] px-4 py-2 rounded-md border border-white/25 hover:bg-white/10 text-white text-xs font-semibold whitespace-nowrap transition-colors"
-                      >
-                        Pro ($149/mo Unlimited)
-                      </button>
+                        testId="homepage-competitor-intelligence"
+                      />
+
+                      <GatedActionPlanCard
+                        unlocked={actionPlanUnlocked}
+                        summary={cleanbiPlain}
+                        propertyLabel={gradeResult.normalizedAddress}
+                        onUnlockMemo={() =>
+                          openCheckout('acquisition_memo', gradeResult.normalizedAddress)
+                        }
+                        onUnlockBundle={() =>
+                          openCheckout('buyer_bundle', gradeResult.normalizedAddress)
+                        }
+                        onUnlockPro={() =>
+                          openProUpgradeModal(
+                            'Plain-English 5-Point Action Plan & Operator Pro',
+                            'pro_monthly'
+                          )
+                        }
+                        testId="homepage-cleanbi-action-plan"
+                      />
+
+                      {/* Executive Deal Advisor Verdict & Low/Mid/High Valuation Bands */}
+                      <DealAdvisorPanel
+                        overrides={{
+                          propertyLabel: gradeResult.normalizedAddress,
+                          cleanbiScore: displayScore,
+                          cleanbiGrade: displayGrade as FreeGradeResult['grade'],
+                        }}
+                      />
+
+                      {/* Live Sync Confirmation Strip — Jump Directly to Simulator / Pro / Broker Dossier */}
+                      <div className="rounded-lg border border-[#1B365D]/15 bg-[#F4F7FA] px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div className="text-xs text-slate-700">
+                          <span className="font-bold text-[#1B365D]">Synced to Active Deal Engine:</span>{' '}
+                          CLEANBI™ {displayGrade} ({displayScore}/100)
+                          {displayRivals !== null ? ` · ${displayRivals} rivals (1.5 mi)` : ''}
+                          {displayMultipleBand ? ` · ${displayMultipleBand} SDE band` : ''} loaded in the calculator &amp; dossier.
+                        </div>
+                        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 shrink-0 text-xs font-semibold">
+                          <button
+                            type="button"
+                            onClick={() => onNavigate('/laundromat-valuation-calculator')}
+                            className="min-h-[40px] md:min-h-0 text-[#1B365D] hover:text-[#1B7A78] inline-flex items-center gap-1 whitespace-nowrap cursor-pointer"
+                          >
+                            <span>Open Valuation Calculator</span>
+                            <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onNavigate('/broker?tab=deal-dossier')}
+                            className="min-h-[40px] md:min-h-0 text-[#1B365D] hover:text-[#1B7A78] inline-flex items-center gap-1 whitespace-nowrap cursor-pointer"
+                          >
+                            <span>Open in /broker Dossier</span>
+                            <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* CLEANBI Quota Status Strip */}
+                      {gradeGateDecision && (
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 bg-slate-50 border border-slate-200 rounded-lg px-3.5 py-2.5">
+                          <span className="inline-flex items-center gap-1.5 font-medium text-[#0A1628]">
+                            {fullCleanbiBreakdownUnlocked ? (
+                              <ShieldCheck className="w-3.5 h-3.5 text-[#1B7A78] shrink-0" aria-hidden="true" />
+                            ) : (
+                              <Lock className="w-3.5 h-3.5 text-[#C8A661] shrink-0" aria-hidden="true" />
+                            )}
+                            <span>{gradeGateDecision.statusBanner}</span>
+                          </span>
+                          {!fullCleanbiBreakdownUnlocked && (
+                            <button
+                              type="button"
+                              onClick={() => onNavigate('/pricing')}
+                              className="min-h-[40px] md:min-h-0 inline-flex items-center font-semibold text-[#1B365D] hover:text-[#1B7A78] underline underline-offset-2 whitespace-nowrap cursor-pointer"
+                            >
+                              Compare All Plans
+                            </button>
+                          )}
+                        </div>
+                      )}
+
+                      {/* Gated vs Unlocked 100-Point Breakdown & 1/3/5-Mile Competitor Map */}
+                      {fullCleanbiBreakdownUnlocked ? (
+                        <>
+                          {liveLookup && (
+                            <div className="rounded-lg border border-slate-200 bg-[#F8FAFC] p-4 space-y-3">
+                              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                                <span className="font-semibold text-[#0A1628]">
+                                  {liveLookup.enrichmentMode === 'live_google_maps'
+                                    ? 'Live Google Maps Competitor Audit (1 / 3 / 5 Miles)'
+                                    : 'CLEANBI™ Location Data Status'}
+                                </span>
+                                {liveLookup.coordinates && (
+                                  <span className="font-mono text-[11px] text-slate-500 tabular-nums">
+                                    {liveLookup.coordinates.lat.toFixed(5)}, {liveLookup.coordinates.lng.toFixed(5)}
+                                  </span>
+                                )}
+                              </div>
+                              <p className="text-xs text-slate-600">{liveLookup.statusMessage}</p>
+
+                              {liveLookup.radiusCounts && (
+                                <div className="grid grid-cols-3 gap-3 pt-1">
+                                  <div className="bg-white border border-slate-200 rounded-md px-3 py-2">
+                                    <div className="text-[11px] text-slate-500">Within 1 Mile</div>
+                                    <div className="font-mono text-base font-bold text-[#0A1628] tabular-nums">
+                                      {liveLookup.radiusCounts.within1Mile}
+                                    </div>
+                                  </div>
+                                  <div className="bg-white border border-slate-200 rounded-md px-3 py-2">
+                                    <div className="text-[11px] text-slate-500">Within 3 Miles</div>
+                                    <div className="font-mono text-base font-bold text-[#0A1628] tabular-nums">
+                                      {liveLookup.radiusCounts.within3Miles}
+                                    </div>
+                                  </div>
+                                  <div className="bg-white border border-slate-200 rounded-md px-3 py-2">
+                                    <div className="text-[11px] text-slate-500">Within 5 Miles</div>
+                                    <div className="font-mono text-base font-bold text-[#0A1628] tabular-nums">
+                                      {liveLookup.radiusCounts.within5Miles}
+                                    </div>
+                                  </div>
+                                </div>
+                              )}
+
+                              {liveLookup.competitors.length > 0 && (
+                                <div className="overflow-x-auto border border-slate-200 rounded-md bg-white">
+                                  <table className="w-full text-left border-collapse text-xs">
+                                    <thead>
+                                      <tr className="border-b border-slate-200 bg-slate-50 text-slate-500">
+                                        <th className="py-2 px-3">Nearby Laundromat</th>
+                                        <th className="py-2 px-3">Distance</th>
+                                        <th className="py-2 px-3">Google Rating</th>
+                                        <th className="py-2 px-3 text-right">Underwrite</th>
+                                      </tr>
+                                    </thead>
+                                    <tbody className="divide-y divide-slate-100">
+                                      {liveLookup.competitors.slice(0, 6).map((comp) => (
+                                        <tr key={comp.placeId}>
+                                          <td className="py-2 px-3">
+                                            <div className="font-medium text-[#0A1628]">{comp.name}</div>
+                                            {comp.formattedAddress && (
+                                              <div className="text-[11px] text-slate-500 truncate max-w-xs">
+                                                {comp.formattedAddress}
+                                              </div>
+                                            )}
+                                          </td>
+                                          <td className="py-2 px-3 font-mono tabular-nums text-[#1D3461] whitespace-nowrap">
+                                            {comp.distanceMiles.toFixed(2)} mi
+                                          </td>
+                                          <td className="py-2 px-3 font-mono tabular-nums text-slate-600 whitespace-nowrap">
+                                            {comp.rating !== null
+                                              ? `${comp.rating.toFixed(1)} (${comp.userRatingCount ?? 0})`
+                                              : 'Unrated'}
+                                          </td>
+                                          <td className="py-2 px-3 text-right whitespace-nowrap">
+                                            <button
+                                              type="button"
+                                              disabled={gradeLoading}
+                                              onClick={() =>
+                                                void handleAnalyzeCompetitor({
+                                                  id: comp.placeId,
+                                                  name: comp.name,
+                                                  address: comp.formattedAddress,
+                                                  location: { lat: comp.lat, lng: comp.lng },
+                                                  rating: comp.rating,
+                                                  userRatingCount: comp.userRatingCount,
+                                                  distanceMiles: comp.distanceMiles,
+                                                  businessStatus: comp.businessStatus || null,
+                                                  googleMapsURI: null,
+                                                })
+                                              }
+                                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-[#0A1628] hover:bg-[#1B365D] disabled:opacity-55 text-[#E5C989] text-[11px] font-bold transition-colors cursor-pointer"
+                                            >
+                                              <span>
+                                                {analyzingCompetitorId === comp.placeId
+                                                  ? 'Grading...'
+                                                  : 'Analyze →'}
+                                              </span>
+                                            </button>
+                                          </td>
+                                        </tr>
+                                      ))}
+                                    </tbody>
+                                  </table>
+                                </div>
+                              )}
+                            </div>
+                          )}
+
+                          <Suspense
+                            fallback={
+                              <div className="rounded-xl border border-slate-200 bg-slate-50 p-6 text-xs text-slate-500">
+                                Loading interactive competitor map...
+                              </div>
+                            }
+                          >
+                            <LaundromatCompetitorMap
+                              address={gradeResult.normalizedAddress}
+                              resolvedLocation={gradedLocation}
+                              radiusMiles={3}
+                              title={`Live ${SCORE_NAME}™ Location & Competitor Map`}
+                              onCompetitorsLoaded={(items) => setLiveCompetitorCount(items.length)}
+                              onAnalyzeCompetitor={(comp) => void handleAnalyzeCompetitor(comp)}
+                              analyzingCompetitorId={analyzingCompetitorId}
+                              creditActionLabel={
+                                hasUnlimitedCredits
+                                  ? 'Analyze Competitor →'
+                                  : cleanbiCredits > 0
+                                    ? 'Grade This Store (1 Credit)'
+                                    : 'Analyze Competitor →'
+                              }
+                              originalSubjectAddress={originalSubjectStore?.address ?? null}
+                              onReturnToOriginalSubject={handleReturnToOriginalSubject}
+                              comparedCount={comparedStores.length}
+                              onOpenComparisonDrawer={() => setComparisonDrawerOpen(true)}
+                            />
+                          </Suspense>
+                        </>
+                      ) : (
+                        <div
+                          role="region"
+                          aria-label="Locked 100-Point CLEANBI Breakdown and 1/3/5-Mile Competitor Map"
+                          className="rounded-xl border border-[#C8A661]/45 bg-[#0A1628] text-white p-5 sm:p-6 space-y-4"
+                        >
+                          <div className="flex flex-col md:flex-row md:items-start justify-between gap-4">
+                            <div className="space-y-1.5 max-w-2xl">
+                              <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#E5C989]">
+                                <Lock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                                <span>Full 100-Point Factor Breakdown &amp; 1 / 3 / 5-Mile Map Locked</span>
+                              </div>
+                              <h3 className="text-base sm:text-lg font-bold text-white">
+                                Unlock full competitor saturation map &amp; 100-point CLEANBI™ underwriting breakdown
+                              </h3>
+                              <p className="text-xs text-slate-300 leading-relaxed">
+                                Your free grade shows the A–C score, renter density, median income, and 1.5-mile competitor count. Unlock the interactive 1 / 3 / 5-mile competitor map, rated rival table, target rent ceiling, and 100-point factor breakdown for{' '}
+                                <strong className="text-white">{gradeResult.normalizedAddress}</strong>.
+                              </p>
+                            </div>
+                            <div className="grid grid-cols-3 gap-2 shrink-0 text-center font-mono">
+                              {['1-Mi Map', '3-Mi Map', '5-Mi Map'].map((rad) => (
+                                <div
+                                  key={rad}
+                                  className="px-3 py-2 rounded-md bg-white/5 border border-white/15"
+                                >
+                                  <Lock className="w-3.5 h-3.5 text-[#C8A661] mx-auto" aria-hidden="true" />
+                                  <div className="text-[10px] text-slate-300 mt-1 whitespace-nowrap">
+                                    {rad}
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+
+                          <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-white/10">
+                            <div className="flex flex-wrap items-center gap-2.5">
+                              <button
+                                type="button"
+                                onClick={() => openCreditPackModal()}
+                                className="min-h-[40px] px-4 py-2 rounded-md bg-[#C8A661] hover:bg-[#b8954d] text-[#0A1628] text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer"
+                              >
+                                <Coins className="w-3.5 h-3.5" aria-hidden="true" />
+                                <span>5-Grade Credit Pack ($49)</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  openProUpgradeModal(
+                                    'Unlimited CLEANBI™ Breakdowns & 1/3/5-Mi Map',
+                                    'pro_monthly'
+                                  )
+                                }
+                                className="min-h-[40px] px-4 py-2 rounded-md border border-white/25 hover:bg-white/10 text-white text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer"
+                              >
+                                Operator Pro ($149/mo)
+                              </button>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => onNavigate('/due-diligence')}
+                              className="text-xs font-semibold text-[#2BB5B2] hover:text-white underline underline-offset-4 whitespace-nowrap transition-colors cursor-pointer"
+                            >
+                              Open 19-Point Field Audit →
+                            </button>
+                          </div>
+                        </div>
+                      )}
+
+                      <ContextualDealActionBar
+                        address={gradeResult.normalizedAddress}
+                        cleanbiGrade={displayGrade as FreeGradeResult['grade']}
+                        cleanbiScore={displayScore}
+                        askingPrice={simProInput.askingPrice}
+                        estimatedRetoolCapex={
+                          pricing.equipmentValuation.fiveYearRetoolCapexLiability || 150_000
+                        }
+                        userEmail={userEmail}
+                        onNavigate={onNavigate}
+                      />
                     </div>
-                  </div>
-                )}
+                  )}
+                </div>
 
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
                   {/* What to Verify Next */}
@@ -1999,7 +2142,7 @@ export default function PublicHomepageView({
                     </form>
                   </div>
 
-                  {/* Tighter Conversion Stack: $49 Full CLEANBI Report + $129 Memo + Custom Pre-Filled Booking Link */}
+                  {/* Consolidated Next-Step Conversion Card: Clear Primary CTA + Compact Secondary Options */}
                   <div
                     data-testid="cleanbi-card-conversion-box"
                     className="lg:col-span-5 rounded-lg border border-[#0A1628]/15 bg-[#0A1628] text-white p-6 space-y-4"
@@ -2012,10 +2155,10 @@ export default function PublicHomepageView({
                         {PRICING_TIERS.full_cleanbi.name} — {PRICING_TIERS.full_cleanbi.priceDisplay}
                       </h3>
                       <p className="text-xs text-slate-300 leading-relaxed">
-                        Prefilled for <span className="text-white font-medium">{gradeResult.normalizedAddress}</span>. Unlocks the 100-point factor breakdown, 1/3/5-mile competitor map, and rent-to-revenue ceiling.
+                        Prefilled for <span className="text-white font-medium">{gradeResult.normalizedAddress}</span>. Unlocks the 100-point factor breakdown, 1/3/5-mile rival map, and rent-to-revenue ceiling.
                       </p>
                     </div>
-                    <div className="space-y-2">
+                    <div className="space-y-2.5">
                       <button
                         type="button"
                         data-testid="cleanbi-card-upgrade-49-btn"
@@ -2031,7 +2174,7 @@ export default function PublicHomepageView({
                           type="button"
                           data-testid="cleanbi-card-upgrade-memo-btn"
                           onClick={() => openCheckout('acquisition_memo', gradeResult.normalizedAddress)}
-                          className="min-h-[40px] px-3 py-2 rounded-md border border-[#C8A661]/55 bg-[#11223D] hover:bg-[#172E52] text-[#E5C989] text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap"
+                          className="min-h-[38px] px-3 py-2 rounded-md border border-slate-700 bg-[#11223D] hover:border-[#C8A661]/60 text-slate-100 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap"
                         >
                           <span>$129 Acquisition Memo</span>
                         </button>
@@ -2039,9 +2182,9 @@ export default function PublicHomepageView({
                           type="button"
                           data-testid="cleanbi-card-upgrade-pro-btn"
                           onClick={() => onNavigate('/pricing')}
-                          className="min-h-[40px] px-3 py-2 rounded-md border border-slate-700 bg-[#0F1B30] hover:border-slate-500 text-slate-200 hover:text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap"
+                          className="min-h-[38px] px-3 py-2 rounded-md border border-slate-700 bg-[#0F1B30] hover:border-slate-500 text-slate-200 hover:text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap"
                         >
-                          <span>Operator Pro ($149/mo)</span>
+                          <span>All Plans &amp; Pro ($149/mo)</span>
                         </button>
                       </div>
 
@@ -2054,23 +2197,26 @@ export default function PublicHomepageView({
                           askingPrice: simProInput.askingPrice > 0 ? simProInput.askingPrice : null,
                         });
                         return (
-                          <a
-                            href={cleanbiBookingHref}
-                            data-testid="cleanbi-card-booking-link"
-                            onClick={(e) => {
-                              e.preventDefault();
-                              onNavigate(cleanbiBookingHref);
-                            }}
-                            className="w-full min-h-[42px] px-4 py-2 rounded-md border border-[#2BB5B2]/55 bg-[#1B7A78]/20 hover:bg-[#1B7A78]/35 text-white text-xs font-bold flex items-center justify-center gap-2 transition-colors whitespace-nowrap"
-                          >
-                            <Calendar className="w-3.5 h-3.5 text-[#2BB5B2] shrink-0" aria-hidden="true" />
-                            <span>Book Pre-Filled Deal Review Call</span>
-                          </a>
+                          <div className="pt-1 border-t border-white/10 flex items-center justify-between gap-2 text-xs">
+                            <span className="text-slate-400">Want broker feedback?</span>
+                            <a
+                              href={cleanbiBookingHref}
+                              data-testid="cleanbi-card-booking-link"
+                              onClick={(e) => {
+                                e.preventDefault();
+                                onNavigate(cleanbiBookingHref);
+                              }}
+                              className="inline-flex items-center gap-1.5 font-semibold text-[#2BB5B2] hover:text-white underline underline-offset-4 transition-colors whitespace-nowrap"
+                            >
+                              <Calendar className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                              <span>Book Deal Review Call</span>
+                            </a>
+                          </div>
                         );
                       })()}
                     </div>
-                    <p className="text-[11px] text-slate-300">
-                      30-day no-questions-asked refund guarantee · Booking form pre-fills your Grade {displayGrade} address automatically.
+                    <p className="text-[11px] text-slate-400 leading-relaxed">
+                      30-day money-back guarantee · Paid Memo credits 100% toward Operator Pro ($149/mo) within 30 days.
                     </p>
                   </div>
                 </div>
@@ -2126,18 +2272,6 @@ export default function PublicHomepageView({
                     {pdfDownloadNotice}
                   </div>
                 )}
-
-                <ContextualDealActionBar
-                  address={gradeResult.normalizedAddress}
-                  cleanbiGrade={displayGrade as FreeGradeResult['grade']}
-                  cleanbiScore={displayScore}
-                  askingPrice={simProInput.askingPrice}
-                  estimatedRetoolCapex={
-                    pricing.equipmentValuation.fiveYearRetoolCapexLiability || 150_000
-                  }
-                  userEmail={userEmail}
-                  onNavigate={onNavigate}
-                />
               </div>
             </div>
           </section>
@@ -2154,8 +2288,8 @@ export default function PublicHomepageView({
           data-testid="homepage-case-studies"
           className="bg-[#F8FAFC] border-b border-slate-200"
         >
-          <div className="max-w-6xl mx-auto px-4 sm:px-6 py-14 sm:py-16 space-y-8">
-            <div className="max-w-3xl space-y-2">
+          <div className="max-w-6xl mx-auto px-4 sm:px-6 py-16 sm:py-20 space-y-9">
+            <div className="max-w-3xl space-y-2.5">
               <h2
                 id="case-studies-heading"
                 className="text-3xl sm:text-4xl font-bold tracking-tight text-[#0A1628]"
@@ -2163,7 +2297,7 @@ export default function PublicHomepageView({
                 How three asking prices hold up
               </h2>
               <p className="text-sm sm:text-base text-slate-600 leading-relaxed">
-                See how real asking prices look once CLEANBI™ red-flag caps, SBA 1.25x DSCR math, and competitor weaknesses are applied—then load any deal straight into Deal Simulator Pro.
+                See how real asking prices look once CLEANBI™ red-flag caps, SBA 1.25x DSCR math, and competitor weaknesses are applied—then load any deal straight into the calculator.
               </p>
             </div>
 
@@ -2175,48 +2309,41 @@ export default function PublicHomepageView({
                     : study.tone === 'amber'
                       ? 'text-amber-700'
                       : 'text-emerald-700';
-                const gradeChipColor =
+                const gradeAccentBorder =
                   study.tone === 'danger'
-                    ? 'bg-rose-50 text-rose-800 border-rose-200'
+                    ? 'border-l-rose-500'
                     : study.tone === 'amber'
-                      ? 'bg-amber-50 text-amber-800 border-amber-200'
-                      : 'bg-emerald-50 text-emerald-800 border-emerald-200';
-                const verdictSurfaceColor =
-                  study.tone === 'danger'
-                    ? 'bg-rose-50/70 border-rose-200'
-                    : study.tone === 'amber'
-                      ? 'bg-amber-50/70 border-amber-200'
-                      : 'bg-emerald-50/70 border-emerald-200';
+                      ? 'border-l-amber-500'
+                      : 'border-l-emerald-600';
 
                 return (
                   <article
                     key={study.id}
                     data-testid={`case-study-card-${study.id}`}
-                    className="rounded-xl border border-slate-200 bg-white p-6 flex flex-col justify-between gap-5 shadow-xs"
+                    className="wbh-hover-elevate-card rounded-2xl border border-slate-200/90 bg-white p-6 flex flex-col justify-between gap-6 shadow-xs"
                   >
                     <div className="space-y-4">
                       <div className="flex items-start justify-between gap-3">
-                        <div className="space-y-1">
-                          <div
-                            className={`text-xs font-semibold ${verdictTextColor}`}
-                          >
+                        <div className="space-y-1 min-w-0">
+                          <div className={`text-xs font-semibold ${verdictTextColor}`}>
                             {study.verdictBadge}
                           </div>
                           <h3 className="text-lg font-extrabold text-[#0A1628] leading-snug">
                             {study.marketTitle}
                           </h3>
-                          <div className="text-xs font-mono font-semibold text-slate-600 tabular-nums">
+                          <div className="text-xs font-mono font-semibold text-slate-500 tabular-nums">
                             {study.askingPriceLabel}
                           </div>
                         </div>
-                        <div
-                          className={`px-2.5 py-1.5 rounded-md border font-mono text-sm font-extrabold tabular-nums shrink-0 ${gradeChipColor}`}
-                        >
-                          {study.cleanbiGrade} &middot; {study.cleanbiScore}
+                        <div className="text-right shrink-0">
+                          <div className={`font-mono text-base font-extrabold tabular-nums ${verdictTextColor}`}>
+                            {study.cleanbiGrade} · {study.cleanbiScore}
+                          </div>
+                          <div className="text-[11px] text-slate-400">CLEANBI™</div>
                         </div>
                       </div>
 
-                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-mono text-[#1D3461] tabular-nums border-y border-slate-100 py-2.5">
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-mono text-[#1D3461] tabular-nums border-y border-slate-100 py-3">
                         {study.keyMetrics.map((metric, idx) => (
                           <span key={metric} className="inline-flex items-center gap-2 whitespace-nowrap">
                             {idx > 0 && (
@@ -2229,8 +2356,8 @@ export default function PublicHomepageView({
                         ))}
                       </div>
 
-                      <div className={`rounded-lg border p-3.5 space-y-1 ${verdictSurfaceColor}`}>
-                        <div className="text-[11px] font-bold text-[#0A1628]">
+                      <div className={`border-l-2 pl-3.5 space-y-1 ${gradeAccentBorder}`}>
+                        <div className="text-[11px] font-semibold text-slate-500">
                           Plain-English Verdict
                         </div>
                         <p className="text-xs sm:text-sm text-slate-800 leading-relaxed font-medium">
@@ -2239,12 +2366,12 @@ export default function PublicHomepageView({
                       </div>
                     </div>
 
-                    <div className="space-y-2">
+                    <div className="space-y-2.5 pt-2 border-t border-slate-100">
                       <button
                         type="button"
                         data-testid={`case-study-load-${study.id}`}
                         onClick={() => handleLoadCaseStudyIntoSimulator(study)}
-                        className="w-full min-h-[44px] px-4 py-2.5 rounded-lg border border-slate-300 bg-white hover:border-[#0A1628] text-[#0A1628] text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C8A661]"
+                        className="w-full min-h-[44px] px-4 py-2.5 rounded-xl border border-slate-300 bg-white hover:border-[#0A1628] hover:bg-slate-50 text-[#0A1628] text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C8A661]"
                       >
                         <span>Run these numbers yourself</span>
                         <ArrowRight className="w-4 h-4 shrink-0" aria-hidden="true" />
@@ -2283,10 +2410,10 @@ export default function PublicHomepageView({
           data-testid="compact-operator-proof-bar"
           className="bg-white border-b border-slate-200"
         >
-          <div className="max-w-6xl mx-auto px-4 sm:px-6 py-10 sm:py-12">
-            <div className="rounded-xl border border-slate-200 bg-[#F8FAFC] p-5 sm:p-7 grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
+          <div className="max-w-6xl mx-auto px-4 sm:px-6 py-12 sm:py-16">
+            <div className="rounded-2xl border border-slate-200/90 bg-[#F8FAFC] p-6 sm:p-8 grid grid-cols-1 lg:grid-cols-12 gap-7 items-center">
               <div className="lg:col-span-3">
-                <div className="aspect-[16/10] lg:aspect-[4/3] w-full rounded-lg overflow-hidden border border-slate-200 bg-slate-100">
+                <div className="aspect-[16/10] lg:aspect-[4/3] w-full rounded-xl overflow-hidden border border-slate-200 bg-slate-100">
                   <img
                     src={heroLaundryPhoto}
                     alt="Modern high-spin commercial laundromat floor standard"
@@ -2300,7 +2427,7 @@ export default function PublicHomepageView({
                 </div>
               </div>
 
-              <div className="lg:col-span-5 space-y-2">
+              <div className="lg:col-span-5 space-y-2.5">
                 <h2
                   id="operator-proof-heading"
                   className="text-xl sm:text-2xl font-bold tracking-tight text-[#0A1628]"
@@ -2324,8 +2451,8 @@ export default function PublicHomepageView({
                 </div>
               </div>
 
-              <blockquote className="lg:col-span-4 lg:border-l lg:border-slate-200 lg:pl-6 space-y-2">
-                <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#9E7C38]">
+              <blockquote className="lg:col-span-4 lg:border-l lg:border-slate-200 lg:pl-7 space-y-2.5">
+                <div className="flex items-center gap-1.5 text-xs font-semibold text-[#9E7C38]">
                   <Quote className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                   <span>Endorsed by Laundromat Larry</span>
                 </div>
@@ -2644,8 +2771,10 @@ export default function PublicHomepageView({
                     </div>
                     {syncedLocation && (
                       <div className="text-[11px] text-slate-200 truncate">
-                        CLEANBI™ {syncedLocation.grade} ({syncedLocation.score}/100) ·{' '}
-                        {syncedLocation.address}
+                        {syncedLocation.score > 0
+                          ? `CLEANBI™ ${syncedLocation.grade} (${syncedLocation.score}/100)`
+                          : 'CLEANBI™ Grade pending full inputs'}{' '}
+                        · {syncedLocation.address}
                       </div>
                     )}
                     <div className="text-[11px] font-mono tabular-nums text-slate-300">

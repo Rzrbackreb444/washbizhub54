@@ -129,8 +129,14 @@ async function fetchJsonWithTimeout(
         await sleep(retryDelayMs * (attempt + 1));
         return fetchJsonWithTimeout(url, fetchImpl, timeoutMs, retryDelayMs, attempt + 1);
       }
+      if (res.status === 401 || res.status === 403) {
+        throw new EiaUtilityError(
+          'Live EIA API feed restricted (upstream access denied).',
+          502
+        );
+      }
       const upstreamMessage =
-        parsed?.error || `EIA API responded with HTTP ${res.status}.`;
+        parsed?.error || 'Live EIA commercial utility feed temporarily unavailable.';
       throw new EiaUtilityError(upstreamMessage, res.status === 429 ? 503 : 502);
     }
     if (!parsed || typeof parsed !== 'object') {
@@ -160,6 +166,9 @@ async function fetchJsonWithTimeout(
 function summarizeFailureReason(reason: unknown): string {
   if (reason instanceof Error) {
     if (/timed out/i.test(reason.message)) return 'Live EIA API timed out';
+    if (/HTTP 401|HTTP 403|access denied|restricted|forbidden|invalid.*api.?key/i.test(reason.message)) {
+      return 'Live EIA API feed temporarily restricted';
+    }
     if (/HTTP 5\d\d|HTTP 429/i.test(reason.message)) return 'Live EIA API temporarily overloaded';
     return reason.message.replace(/\.$/, '');
   }

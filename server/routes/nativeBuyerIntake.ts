@@ -127,7 +127,7 @@ export function renderNativeBuyerIntakeEmail(params: {
   const primaryRecipient = params.primaryRecipient || DEFAULT_BUYER_INTAKE_PRIMARY_EMAIL;
   const secondaryRecipients = params.secondaryRecipients ?? [];
   const financingLabel = NATIVE_BUYER_FINANCING_LABELS[inquiry.financingType];
-  const budgetStr = formatUsd(inquiry.targetBudget);
+  const budgetStr = inquiry.budgetRange || formatUsd(inquiry.targetBudget);
   const sourceRoute = inquiry.sourceRoute?.trim() || '/buy';
   const ccDisplay = secondaryRecipients.join(', ');
   const subject = `Buyer Intake: ${inquiry.fullName} — ${inquiry.targetMarket} (${budgetStr})`;
@@ -150,11 +150,26 @@ export function renderNativeBuyerIntakeEmail(params: {
             : ''
         }
         <tr><td style="padding:8px 12px;color:#64748B;font-weight:600;border-bottom:1px solid #E2E8F0;">Full Name</td><td style="padding:8px 12px;font-weight:700;border-bottom:1px solid #E2E8F0;">${escapeEmailHtml(inquiry.fullName)}</td></tr>
-        <tr><td style="padding:8px 12px;color:#64748B;font-weight:600;border-bottom:1px solid #E2E8F0;">Email</td><td style="padding:8px 12px;border-bottom:1px solid #E2E8F0;"><a href="mailto:${escapeEmailHtml(inquiry.email)}" style="color:#0A1628;">${escapeEmailHtml(inquiry.email)}</a></td></tr>
-        <tr><td style="padding:8px 12px;color:#64748B;font-weight:600;border-bottom:1px solid #E2E8F0;">Phone</td><td style="padding:8px 12px;border-bottom:1px solid #E2E8F0;">${escapeEmailHtml(inquiry.phone)}</td></tr>
+        <tr><td style="padding:8px 12px;color:#64748B;font-weight:600;border-bottom:1px solid #E2E8F0;">Email</td><td style="padding:8px 12px;border-bottom:1px solid #E2E8F0;">${inquiry.email ? `<a href="mailto:${escapeEmailHtml(inquiry.email)}" style="color:#0A1628;">${escapeEmailHtml(inquiry.email)}</a>` : 'Not provided (contact by phone)'}</td></tr>
+        <tr><td style="padding:8px 12px;color:#64748B;font-weight:600;border-bottom:1px solid #E2E8F0;">Phone</td><td style="padding:8px 12px;border-bottom:1px solid #E2E8F0;">${escapeEmailHtml(inquiry.phone || 'Not provided')}</td></tr>
         <tr><td style="padding:8px 12px;color:#64748B;font-weight:600;border-bottom:1px solid #E2E8F0;">Target Market</td><td style="padding:8px 12px;border-bottom:1px solid #E2E8F0;">${escapeEmailHtml(inquiry.targetMarket)}</td></tr>
         <tr><td style="padding:8px 12px;color:#64748B;font-weight:600;border-bottom:1px solid #E2E8F0;">Target Budget</td><td style="padding:8px 12px;font-weight:700;color:#0F766E;border-bottom:1px solid #E2E8F0;">${escapeEmailHtml(budgetStr)}</td></tr>
+        ${
+          inquiry.cashDownAvailable
+            ? `<tr><td style="padding:8px 12px;color:#64748B;font-weight:600;border-bottom:1px solid #E2E8F0;">Cash Down Available</td><td style="padding:8px 12px;border-bottom:1px solid #E2E8F0;">${escapeEmailHtml(inquiry.cashDownAvailable)}</td></tr>`
+            : ''
+        }
         <tr><td style="padding:8px 12px;color:#64748B;font-weight:600;border-bottom:1px solid #E2E8F0;">Financing Type</td><td style="padding:8px 12px;border-bottom:1px solid #E2E8F0;">${escapeEmailHtml(financingLabel)}</td></tr>
+        ${
+          inquiry.timeline
+            ? `<tr><td style="padding:8px 12px;color:#64748B;font-weight:600;border-bottom:1px solid #E2E8F0;">Timeline</td><td style="padding:8px 12px;border-bottom:1px solid #E2E8F0;">${escapeEmailHtml(inquiry.timeline)}</td></tr>`
+            : ''
+        }
+        ${
+          inquiry.storeExperience
+            ? `<tr><td style="padding:8px 12px;color:#64748B;font-weight:600;border-bottom:1px solid #E2E8F0;">Store Experience</td><td style="padding:8px 12px;border-bottom:1px solid #E2E8F0;">${escapeEmailHtml(inquiry.storeExperience)}</td></tr>`
+            : ''
+        }
         <tr><td style="padding:8px 12px;color:#64748B;font-weight:600;border-bottom:1px solid #E2E8F0;">Source Route</td><td style="padding:8px 12px;border-bottom:1px solid #E2E8F0;"><code>${escapeEmailHtml(sourceRoute)}</code></td></tr>
         <tr><td style="padding:8px 12px;color:#64748B;font-weight:600;border-bottom:1px solid #E2E8F0;">Confidentiality Ack</td><td style="padding:8px 12px;border-bottom:1px solid #E2E8F0;">Confirmed (Grand Stage Exits NDA policy)</td></tr>
       </table>
@@ -179,11 +194,14 @@ export function renderNativeBuyerIntakeEmail(params: {
     `Primary Desk: ${primaryRecipient}`,
     `CC Copies: ${ccDisplay}`,
     `Name: ${inquiry.fullName}`,
-    `Email: ${inquiry.email}`,
-    `Phone: ${inquiry.phone}`,
+    `Email: ${inquiry.email || 'Not provided'}`,
+    `Phone: ${inquiry.phone || 'Not provided'}`,
     `Market: ${inquiry.targetMarket}`,
     `Budget: ${budgetStr}`,
+    ...(inquiry.cashDownAvailable ? [`Cash Down: ${inquiry.cashDownAvailable}`] : []),
     `Financing: ${inquiry.financingType}`,
+    ...(inquiry.timeline ? [`Timeline: ${inquiry.timeline}`] : []),
+    ...(inquiry.storeExperience ? [`Experience: ${inquiry.storeExperience}`] : []),
     `Source: ${sourceRoute}`,
     `Notes: ${inquiry.notes || 'None'}`,
   ].join('\n');
@@ -213,13 +231,13 @@ async function defaultSendIntakeEmail(params: {
     to: [params.toEmail],
     cc: params.ccEmails,
     fromEmailOverride: params.fromEmail,
-    replyTo: params.inquiry.email,
+    ...(params.inquiry.email ? { replyTo: params.inquiry.email } : {}),
     subject: rendered.subject,
     html: rendered.html,
     text: rendered.text,
-    metadataSummary: `Buyer Intake (${params.inquiry.targetMarket}) | ${formatUsd(
-      params.inquiry.targetBudget
-    )} | ${params.inquiry.financingType} | ${params.inquiryId}`,
+    metadataSummary: `Buyer Intake (${params.inquiry.targetMarket}) | ${
+      params.inquiry.budgetRange || formatUsd(params.inquiry.targetBudget)
+    } | ${params.inquiry.financingType} | ${params.inquiryId}`,
   });
 }
 

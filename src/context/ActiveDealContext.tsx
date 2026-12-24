@@ -75,6 +75,7 @@ import {
   type BovValuationResult,
 } from '../engines/bov-valuation-engine';
 import type { BovEnrichmentResponse } from '../../shared/schemas/bovEnrichment';
+import { clearFunnelHandoffSession } from '../lib/funnel-handoff';
 
 const STORAGE_KEY = 'wbh_active_deal_v1';
 const COMPARED_STORES_SESSION_KEY = 'wbh_compared_stores_v1';
@@ -294,8 +295,10 @@ function loadPersistedState(): PersistedActiveDealState {
     if (!raw) return fallback;
     const parsed = JSON.parse(raw) as Partial<PersistedActiveDealState>;
 
-    // Upgrade untouched legacy empty default state to the verified 94% Fort Smith showcase
+    // Upgrade untouched legacy empty default state to the verified 94% Fort Smith showcase,
+    // EXCEPT when the user explicitly cleared to a Blank Store (isExample === false).
     const isUntouchedLegacyDefault =
+      parsed.isExample !== false &&
       !parsed.syncedLocation &&
       !parsed.financialsVerified &&
       !parsed.machineMixVerified &&
@@ -575,17 +578,99 @@ export interface ActiveDealContextValue {
     bovResult: BovValuationResult,
     enrichment?: BovEnrichmentResponse | null
   ) => void;
+  clearCanonicalBovDeal: () => void;
 }
 
 const ActiveDealContext = createContext<ActiveDealContextValue | null>(null);
 
-export function ActiveDealProvider({ children }: { children: ReactNode }) {
-  const [state, setState] = useState<PersistedActiveDealState>(loadPersistedState);
-  const [comparedStores, setComparedStores] = useState<ComparedStoreRecord[]>(
-    loadSessionComparedStores
+function reconcilePersistedStateWithCanonical(
+  persisted: PersistedActiveDealState,
+  session: CanonicalMarketSessionPayload
+): PersistedActiveDealState {
+  const bovInput = session.bovInput;
+  const bovResult = session.bovResult;
+  if (!bovInput || !bovResult || !bovResult.valuationReady || bovResult.isExample) {
+    return persisted;
+  }
+  const address = bovResult.locationLabel || bovInput.locationQuery.trim();
+  const canonicalAddrKey = normalizeBovAddressKey(address);
+  const persistedAddrKey = normalizeBovAddressKey(
+    persisted.syncedLocation?.address || persisted.simProInput.propertyLabel || ''
   );
+  const mode = resolveBovUnderwritingMode(bovInput);
+  const isCleanExit = mode === 'business_and_building_clean_exit';
+  const expectedAsk =
+    mode === 'buyer_underwriting' && bovResult.buyerAskingPrice
+      ? bovResult.buyerAskingPrice
+      : isCleanExit && bovResult.sellerMinimumPrice
+        ? bovResult.sellerMinimumPrice
+        : Math.round(bovResult.asIsTarget);
+  const needsReconcile =
+    persisted.isExample ||
+    persisted.simProInput.askingPrice <= 0 ||
+    (canonicalAddrKey && persistedAddrKey !== canonicalAddrKey);
+  if (!needsReconcile) {
+    return persisted;
+  }
+  const monthlyGross =
+    bovInput.annualGrossRevenue > 0
+      ? Number((bovInput.annualGrossRevenue / 12).toFixed(4))
+      : 0;
+  const monthlyRent =
+    !isCleanExit && bovInput.annualRent > 0 ? Math.round(bovInput.annualRent / 12) : 0;
+  const monthlyUtilitiesTotal =
+    bovInput.annualUtilities > 0 ? Math.round(bovInput.annualUtilities / 12) : 0;
+  const explicitWaterBill =
+    typeof bovInput.optionalAuditInputs?.waterSewerBillMonthly === 'number' &&
+    bovInput.optionalAuditInputs.waterSewerBillMonthly > 0
+      ? Math.round(bovInput.optionalAuditInputs.waterSewerBillMonthly)
+      : 0;
+  const monthlyPayroll =
+    bovInput.attendantPayrollAnnual > 0 ? Math.round(bovInput.attendantPayrollAnnual / 12) : 0;
+
+  return {
+    ...persisted,
+    isExample: false,
+    exampleLabel: null,
+    financialsConfirmed: true,
+    financialsAddressKey: canonicalAddrKey || null,
+    financialsVerified: true,
+    underwritingMode: mode,
+    sdeRentBasis: bovInput.sdeRentBasis ?? 'after_rent',
+    sellerReportedAnnualSde:
+      bovInput.sellerReportedSde > 0 ? Math.round(bovInput.sellerReportedSde) : null,
+    sellerMinimumPrice: bovResult.sellerMinimumPrice,
+    noSellerFinancing: bovResult.noSellerFinancing,
+    simProInput: {
+      ...createBlankSimProInputForAddress(address, persisted.syncedLocation?.regionalWaterCostPerKGal),
+      askingPrice: expectedAsk,
+      monthlyGrossRevenue: monthlyGross,
+      wdfMonthlyRevenue:
+        typeof bovInput.optionalAuditInputs?.wdfAnnualRevenue === 'number' &&
+        bovInput.optionalAuditInputs.wdfAnnualRevenue > 0
+          ? Math.round(bovInput.optionalAuditInputs.wdfAnnualRevenue / 12)
+          : 0,
+      monthlyRent,
+      monthlyWaterSewerBill: explicitWaterBill,
+      monthlyGasElectricBill: Math.max(0, monthlyUtilitiesTotal - explicitWaterBill),
+      monthlyPayroll,
+      canonicalAnnualSdeOverride: Math.round(bovResult.sdeBreakdown.normalizedSde),
+      realEstateValue: isCleanExit ? bovResult.realEstateValue : 0,
+      sbaTermYears: isCleanExit ? REAL_ESTATE_SBA_TERM_YEARS : 10,
+      sellerNotePercent: bovResult.noSellerFinancing ? 0 : persisted.simProInput.sellerNotePercent,
+    },
+  };
+}
+
+export function ActiveDealProvider({ children }: { children: ReactNode }) {
   const [canonicalSession, setCanonicalSession] = useState<CanonicalMarketSessionPayload>(
     loadSessionCanonicalMarket
+  );
+  const [state, setState] = useState<PersistedActiveDealState>(() =>
+    reconcilePersistedStateWithCanonical(loadPersistedState(), loadSessionCanonicalMarket())
+  );
+  const [comparedStores, setComparedStores] = useState<ComparedStoreRecord[]>(
+    loadSessionComparedStores
   );
   const [comparisonDrawerOpen, setComparisonDrawerOpen] = useState<boolean>(false);
   const [portfolioLocations, setPortfolioLocations] = useState<LocationRecord[]>([]);
@@ -732,12 +817,55 @@ export function ActiveDealProvider({ children }: { children: ReactNode }) {
     []
   );
 
+  const clearCanonicalBovDeal = useCallback(() => {
+    clearFunnelHandoffSession();
+    setCanonicalSession({
+      enrichment: null,
+      market: null,
+      bovInput: null,
+      bovResult: null,
+    });
+    if (typeof window !== 'undefined') {
+      try {
+        window.sessionStorage.removeItem(CANONICAL_MARKET_SESSION_KEY);
+      } catch {
+        // Ignore storage errors
+      }
+    }
+    setState((prev) => ({
+      ...prev,
+      syncedLocation: null,
+      utilityRates: null,
+      censusDemographics: null,
+      waterAudit: null,
+      waterAuditAddressKey: null,
+      isExample: false,
+      exampleLabel: null,
+      financialsConfirmed: false,
+      financialsAddressKey: null,
+      financialsVerified: false,
+      machineMixVerified: false,
+      leaseAndTaxConfirmed: false,
+      underwritingMode: 'business_only',
+      sdeRentBasis: 'after_rent',
+      sellerReportedAnnualSde: null,
+      sellerMinimumPrice: null,
+      noSellerFinancing: false,
+      simProInput: createBlankSimProInputForAddress(''),
+      levers: {
+        ...DEFAULT_DEAL_LEVERS,
+      },
+    }));
+  }, []);
+
   const syncCanonicalBovDeal = useCallback(
     (
       bovInput: BovValuationInput,
       bovResult: BovValuationResult,
       enrichment?: BovEnrichmentResponse | null
     ) => {
+      // Clear stale funnel handoff session so navigating to /deal-analyzer always reflects this active store
+      clearFunnelHandoffSession();
       setCanonicalSession({
         enrichment: enrichment ?? null,
         market: bovResult.canonicalMarket,
@@ -750,7 +878,10 @@ export function ActiveDealProvider({ children }: { children: ReactNode }) {
       const mode = resolveBovUnderwritingMode(bovInput);
       const isCleanExit = mode === 'business_and_building_clean_exit';
       const nextBand = gradeToCleanbiBand(bovResult.cleanbiGrade as SyncedCleanbiLocation['grade']);
-      const monthlyGross = bovInput.annualGrossRevenue > 0 ? Math.round(bovInput.annualGrossRevenue / 12) : 0;
+      const monthlyGross =
+        bovInput.annualGrossRevenue > 0
+          ? Number((bovInput.annualGrossRevenue / 12).toFixed(4))
+          : 0;
       const monthlyRent =
         !isCleanExit && bovInput.annualRent > 0 ? Math.round(bovInput.annualRent / 12) : 0;
       const monthlyUtilitiesTotal =
@@ -813,7 +944,14 @@ export function ActiveDealProvider({ children }: { children: ReactNode }) {
             ? bovResult.buyerAskingPrice
             : isCleanExit && bovResult.sellerMinimumPrice
               ? bovResult.sellerMinimumPrice
-              : 0;
+              : bovResult.valuationReady && bovResult.asIsTarget > 0
+                ? bovResult.asIsTarget
+                : 0;
+
+        const canonicalAnnualSdeOverride =
+          bovResult.valuationReady && bovResult.sdeBreakdown.normalizedSde > 0
+            ? Math.round(bovResult.sdeBreakdown.normalizedSde)
+            : undefined;
 
         return {
           ...prev,
@@ -846,6 +984,7 @@ export function ActiveDealProvider({ children }: { children: ReactNode }) {
             monthlyWaterSewerBill: explicitWaterBill,
             monthlyGasElectricBill: Math.max(0, monthlyUtilitiesTotal - explicitWaterBill),
             monthlyPayroll,
+            canonicalAnnualSdeOverride,
             realEstateValue: isCleanExit ? bovResult.realEstateValue : 0,
             sbaTermYears: isCleanExit ? REAL_ESTATE_SBA_TERM_YEARS : 10,
             sellerNotePercent: bovResult.noSellerFinancing ? 0 : prev.simProInput.sellerNotePercent,
@@ -1035,7 +1174,10 @@ export function ActiveDealProvider({ children }: { children: ReactNode }) {
     const canonicalTarget = Math.round(canonicalRes.asIsTarget);
     const canonicalLow = Math.round(canonicalRes.asIsLow);
     const canonicalHigh = Math.round(canonicalRes.asIsHigh);
-    const canonicalMaxSba = Math.round(canonicalRes.maxSbaSupportablePurchasePrice);
+    const canonicalMaxSba = Math.round(
+      canonicalRes.dscrMathAudit.dscrSupportablePurchasePriceUsd ||
+        canonicalRes.maxSbaSupportablePurchasePrice
+    );
     const canonicalMultiple = canonicalRes.impliedMultiple;
 
     const hasExplicitAsk = state.simProInput.askingPrice > 0;
@@ -1298,8 +1440,14 @@ export function ActiveDealProvider({ children }: { children: ReactNode }) {
               if (reqSeq !== eiaRequestSeqRef.current) return;
 
               if (!resp.ok || !payload?.ok || !payload.data) {
-                const errMsg =
+                const rawErr =
                   payload?.error || `EIA utility rate lookup failed (HTTP ${resp.status}).`;
+                const errMsg =
+                  /HTTP\s*(401|403|429|5\d\d)|EIA API responded|EIA_API_KEY|forbidden|access denied/i.test(
+                    rawErr
+                  )
+                    ? 'Live federal EIA utility feed is temporarily unavailable — using published state commercial benchmarks. You can enter your actual utility bill rate anytime.'
+                    : rawErr;
                 setState((prev) => ({
                   ...prev,
                   utilityRates:
@@ -1701,6 +1849,17 @@ export function ActiveDealProvider({ children }: { children: ReactNode }) {
   const updateSimProInput = useCallback((patch: Partial<DealSimulatorProInput>) => {
     setState((prev) => {
       const nextSim: DealSimulatorProInput = { ...prev.simProInput, ...patch };
+      const editedOperatingLine =
+        'monthlyGrossRevenue' in patch ||
+        'wdfMonthlyRevenue' in patch ||
+        'monthlyRent' in patch ||
+        'monthlyWaterSewerBill' in patch ||
+        'monthlyGasElectricBill' in patch ||
+        'monthlyPayroll' in patch ||
+        'maintenancePercentOfGross' in patch;
+      if (editedOperatingLine && !('canonicalAnnualSdeOverride' in patch)) {
+        nextSim.canonicalAnnualSdeOverride = undefined;
+      }
       if (typeof nextSim.askingPrice === 'number') {
         nextSim.askingPrice = Math.min(MAX_ASKING_PRICE, Math.max(0, nextSim.askingPrice));
       }
@@ -2145,6 +2304,7 @@ export function ActiveDealProvider({ children }: { children: ReactNode }) {
       canonicalBovResult: canonicalSession.bovResult ?? null,
       syncCanonicalBovMarket,
       syncCanonicalBovDeal,
+      clearCanonicalBovDeal,
     }),
     [
       state.syncedLocation,
@@ -2212,6 +2372,7 @@ export function ActiveDealProvider({ children }: { children: ReactNode }) {
       canonicalSession.bovResult,
       syncCanonicalBovMarket,
       syncCanonicalBovDeal,
+      clearCanonicalBovDeal,
     ]
   );
 

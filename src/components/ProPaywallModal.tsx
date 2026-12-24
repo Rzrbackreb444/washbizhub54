@@ -200,6 +200,9 @@ export default function ProPaywallModal({
         tierId?: 'pro_monthly' | 'pro_annual' | 'broker_elite' | 'broker_elite_annual' | null;
         serviceGuyTierId?: 'service_guy_pro' | 'service_guy_pro_annual' | null;
         status?: string | null;
+        billingState?: 'active' | 'trialing' | 'past_due' | 'canceled' | 'refunded' | 'none';
+        cancelAtPeriodEnd?: boolean;
+        currentPeriodEndIso?: string | null;
         message?: string;
         error?: string;
       };
@@ -221,6 +224,9 @@ export default function ProPaywallModal({
           hasActivePro: Boolean(data.hasActivePro),
           hasServiceGuyPro: Boolean(data.hasServiceGuyPro || data.hasActivePro),
           status: data.status || 'active',
+          billingState: data.billingState || 'active',
+          cancelAtPeriodEnd: Boolean(data.cancelAtPeriodEnd),
+          currentPeriodEndIso: data.currentPeriodEndIso ?? null,
         });
         if (onVerifiedSubscription && data.hasActivePro) {
           const normalizedTier: 'pro_monthly' | 'broker_elite' =
@@ -235,6 +241,25 @@ export default function ProPaywallModal({
           });
         }
         onClose();
+        return;
+      }
+
+      if (data.billingState === 'past_due') {
+        setVerifyMessage(
+          'Your Stripe subscription is currently past due. Update your payment method on /refund-policy#manage-billing to restore instant access.'
+        );
+        return;
+      }
+      if (data.billingState === 'canceled') {
+        setVerifyMessage(
+          'Your previous WashBizHub subscription is canceled in Stripe. Choose a plan above to reactivate anytime.'
+        );
+        return;
+      }
+      if (data.billingState === 'refunded') {
+        setVerifyMessage(
+          'Your previous order was refunded in Stripe. Choose a plan above if you would like to unlock access again.'
+        );
         return;
       }
 

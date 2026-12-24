@@ -211,24 +211,50 @@ export default function ValuePorthole({
 }
 
 /** Legend row explaining the dial's colors. */
-export function ValuePortholeLegend({ sbaCeiling, tone = 'dark' }: { sbaCeiling?: number | null; tone?: 'dark' | 'light' }) {
+export function ValuePortholeLegend({
+  sbaCeiling,
+  sbaDownPayment,
+  sbaDownPaymentPct = 10,
+  sbaStatutoryCapApplied = false,
+  cashFlowSupportNote,
+  tone = 'dark',
+}: {
+  sbaCeiling?: number | null;
+  sbaDownPayment?: number | null;
+  sbaDownPaymentPct?: number;
+  sbaStatutoryCapApplied?: boolean;
+  cashFlowSupportNote?: string | null;
+  tone?: 'dark' | 'light';
+}) {
   const text = tone === 'dark' ? 'text-slate-300' : 'text-slate-600';
+  const ltvPct = Math.max(0, Math.round(100 - sbaDownPaymentPct));
   return (
-    <ul className={`flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 text-xs ${text}`}>
-      <li className="inline-flex items-center gap-1.5">
-        <span aria-hidden="true" className="h-1.5 w-4 rounded-full bg-[#C8A661]" />
-        Defensible range
-      </li>
-      <li className="inline-flex items-center gap-1.5">
-        <span aria-hidden="true" className="h-1.5 w-4 rounded-full bg-[#2BB5B2]" />
-        After fixes
-      </li>
-      {sbaCeiling ? (
+    <div className="space-y-1.5">
+      <ul className={`flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 text-xs ${text}`}>
         <li className="inline-flex items-center gap-1.5">
-          <span aria-hidden="true" className={`h-3 w-0.5 rounded-full ${tone === 'dark' ? 'bg-white' : 'bg-[#0A1628]'}`} />
-          Bank financing limit {fmtCompact(sbaCeiling)}
+          <span aria-hidden="true" className="h-1.5 w-4 rounded-full bg-[#C8A661]" />
+          Defensible range
         </li>
+        <li className="inline-flex items-center gap-1.5">
+          <span aria-hidden="true" className="h-1.5 w-4 rounded-full bg-[#2BB5B2]" />
+          After confirmed fixes
+        </li>
+        {sbaCeiling ? (
+          <li className="inline-flex items-center gap-1.5" data-testid="porthole-sba-loan-legend">
+            <span aria-hidden="true" className={`h-3 w-0.5 rounded-full ${tone === 'dark' ? 'bg-white' : 'bg-[#0A1628]'}`} />
+            Max SBA loan ({ltvPct}% LTV{sbaStatutoryCapApplied ? ' · $5M Cap' : ''}) {fmtCompact(sbaCeiling)}
+            {sbaDownPayment && sbaDownPayment > 0 ? ` · ${sbaDownPaymentPct}% down ${fmtCompact(sbaDownPayment)}` : ''}
+          </li>
+        ) : null}
+      </ul>
+      {cashFlowSupportNote ? (
+        <p
+          data-testid="porthole-sba-cap-note"
+          className={`text-center text-[11px] leading-snug ${tone === 'dark' ? 'text-slate-400' : 'text-slate-500'}`}
+        >
+          {cashFlowSupportNote}
+        </p>
       ) : null}
-    </ul>
+    </div>
   );
 }

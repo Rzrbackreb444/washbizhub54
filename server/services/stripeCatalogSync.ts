@@ -8,9 +8,16 @@ import { resolveCreditPackStripePriceId } from './creditLedgerService.ts';
 export const RECOMMENDED_STRIPE_WEBHOOK_EVENTS = [
   'checkout.session.completed',
   'checkout.session.async_payment_succeeded',
+  'checkout.session.expired',
+  'customer.subscription.created',
+  'customer.subscription.updated',
+  'customer.subscription.deleted',
   'invoice.payment_succeeded',
+  'invoice.paid',
   'invoice.payment_failed',
+  'payment_intent.payment_failed',
   'charge.refunded',
+  'charge.dispute.created',
 ] as const;
 
 export interface StripeProductRecord {
@@ -59,7 +66,7 @@ export interface StripeCatalogClientLike {
     }) => Promise<StripePriceRecord>;
   };
   coupons?: {
-    list: (params?: { limit?: number }) => Promise<{
+    list?: (params?: { limit?: number }) => Promise<{
       data: Array<{
         id: string;
         name?: string | null;
@@ -77,7 +84,13 @@ export interface StripeCatalogClientLike {
   };
   promotionCodes?: {
     list: (params?: { code?: string; active?: boolean; limit?: number }) => Promise<{
-      data: Array<{ id: string; code: string; active?: boolean; coupon?: { id?: string } | string }>;
+      data: Array<{
+        id: string;
+        code: string;
+        active?: boolean;
+        coupon?: { id?: string } | string;
+        promotion?: { type?: string; coupon?: { id?: string } | string | null };
+      }>;
     }>;
     create: (params: Record<string, unknown>) => Promise<{ id: string; code: string; active?: boolean }>;
   };
@@ -388,7 +401,7 @@ export async function ensureStripeComebackPromoCode(
     };
   }
 
-  if (!stripe.coupons || !stripe.promotionCodes) {
+  if (!stripe.coupons?.list || !stripe.promotionCodes) {
     return {
       code: COMEBACK_PROMO_CODE,
       percentOff: COMEBACK_PROMO_PERCENT_OFF,
@@ -422,10 +435,11 @@ export async function ensureStripeComebackPromoCode(
   );
   if (activePromo) {
     promoSyncedModes.add(mode);
+    const rawCoupon = activePromo.promotion?.coupon ?? activePromo.coupon;
     const couponId =
-      typeof activePromo.coupon === 'string'
-        ? activePromo.coupon
-        : activePromo.coupon?.id ?? null;
+      typeof rawCoupon === 'string'
+        ? rawCoupon
+        : rawCoupon?.id ?? null;
     return {
       code: COMEBACK_PROMO_CODE,
       percentOff: COMEBACK_PROMO_PERCENT_OFF,
@@ -460,7 +474,10 @@ export async function ensureStripeComebackPromoCode(
   }
 
   const createdPromo = await stripe.promotionCodes.create({
-    coupon: coupon.id,
+    promotion: {
+      type: 'coupon',
+      coupon: coupon.id,
+    },
     code: COMEBACK_PROMO_CODE,
     active: true,
     metadata: {

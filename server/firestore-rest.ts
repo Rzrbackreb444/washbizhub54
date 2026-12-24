@@ -23,6 +23,7 @@ import {
 } from '../src/config/blog-seed.ts';
 import type { FundingInquiryInput } from '../shared/schemas/fundingInquiry.ts';
 import type { BrokerDealReviewInput } from '../shared/schemas/brokerDealReview.ts';
+import type { BrokerInquiryPayload } from '../shared/schemas/brokerInquiry.ts';
 import {
   NATIVE_BUYER_FINANCING_LABELS,
   type NativeBuyerIntakeInput,
@@ -633,7 +634,10 @@ export async function recordNativeBuyerIntakeInFirestore(params: {
     return { ok: false, docId, error: 'Firebase applet config missing.' };
   }
 
-  const budget = Math.min(100_000_000, Math.max(1, Math.round(params.inquiry.targetBudget)));
+  const budget = Math.min(
+    100_000_000,
+    Math.max(1, Math.round(params.inquiry.targetBudget || 500_000))
+  );
   const minPrice = Math.max(0, Math.round(budget * 0.6));
   const targetStates = extractTargetStateCodes(params.inquiry.targetMarket);
   const financingMap: Record<
@@ -641,15 +645,48 @@ export async function recordNativeBuyerIntakeInFirestore(params: {
     { types: string[]; plan: string }
   > = {
     sba_7a: { types: ['sba_7a'], plan: 'SBA loan' },
+    conventional: { types: ['sba_7a'], plan: 'Conventional / bank loan' },
     cash: { types: ['all_cash'], plan: 'Cash purchase' },
     seller_finance: { types: ['seller_financing'], plan: 'Seller financing preferred' },
     equipment_combo: { types: ['sba_7a', 'equipment_financing'], plan: 'Conventional / bank loan' },
   };
-  const fin = financingMap[params.inquiry.financingType];
-  const financingLabel = NATIVE_BUYER_FINANCING_LABELS[params.inquiry.financingType];
+  const fin = financingMap[params.inquiry.financingType] ?? financingMap.sba_7a;
+  const financingLabel = NATIVE_BUYER_FINANCING_LABELS[params.inquiry.financingType] ?? 'SBA 7(a) Acquisition Loan';
   const sourceTag = params.inquiry.sourceRoute || '/buyer-intake';
+  const timelineCodeMap: Record<string, string> = {
+    'Ready now': 'immediate_30d',
+    'Within 1–3 months': '1_3_months',
+    'Within 3–6 months': '3_6_months',
+    '6+ months out': '6_12_months',
+    'Just researching for now': '6_12_months',
+  };
+  const timelineCode =
+    (params.inquiry.timeline && timelineCodeMap[params.inquiry.timeline]) || '1_3_months';
+  const liquidCapital = (() => {
+    switch (params.inquiry.cashDownAvailable) {
+      case 'Under $50k':
+        return 40_000;
+      case '$50k–$100k':
+        return 75_000;
+      case '$100k–$200k':
+        return 150_000;
+      case '$200k–$400k':
+        return 300_000;
+      case 'Over $400k':
+        return 500_000;
+      case 'Paying cash in full':
+        return budget;
+      default:
+        return Math.round(budget * 0.25);
+    }
+  })();
+
   const combinedNotes = [
-    `[Source: ${sourceTag} | Financing: ${financingLabel} | NDA Ack: Confirmed]`,
+    `[Source: ${sourceTag} | Financing: ${financingLabel}${
+      params.inquiry.budgetRange ? ` | Budget: ${params.inquiry.budgetRange}` : ''
+    }${params.inquiry.cashDownAvailable ? ` | Cash Down: ${params.inquiry.cashDownAvailable}` : ''}${
+      params.inquiry.timeline ? ` | Timeline: ${params.inquiry.timeline}` : ''
+    }${params.inquiry.storeExperience ? ` | Experience: ${params.inquiry.storeExperience}` : ''} | NDA Ack: Confirmed]`,
     params.inquiry.notes?.trim() || '',
   ]
     .filter(Boolean)
@@ -661,8 +698,8 @@ export async function recordNativeBuyerIntakeInFirestore(params: {
     workspaceScope: { stringValue: 'broker_admin' },
     ownerUid: { stringValue: '' },
     buyerName: { stringValue: params.inquiry.fullName.trim().slice(0, 120) },
-    buyerEmail: { stringValue: params.inquiry.email.trim().toLowerCase().slice(0, 160) },
-    buyerPhone: { stringValue: params.inquiry.phone.trim().slice(0, 40) },
+    buyerEmail: { stringValue: (params.inquiry.email || '').trim().toLowerCase().slice(0, 160) },
+    buyerPhone: { stringValue: (params.inquiry.phone || '').trim().slice(0, 40) },
     archetypes: { arrayValue: { values: [{ stringValue: 'modernized_high_spin' }] } },
     minPrice: { doubleValue: minPrice },
     maxPrice: { doubleValue: budget },
@@ -682,12 +719,24 @@ export async function recordNativeBuyerIntakeInFirestore(params: {
         values: fin.types.map((ft) => ({ stringValue: ft })),
       },
     },
-    liquidCapital: { doubleValue: Math.round(budget * 0.25) },
-    timeline: { stringValue: '1_3_months' },
+    liquidCapital: { doubleValue: liquidCapital },
+    timeline: { stringValue: timelineCode },
     preApproved: { booleanValue: false },
     customNotes: { stringValue: combinedNotes },
     source: { stringValue: 'grand_stage_exits_buy_portal' },
     targetCityArea: { stringValue: params.inquiry.targetMarket.trim().slice(0, 180) },
+    ...(params.inquiry.budgetRange
+      ? { purchaseBudgetTier: { stringValue: params.inquiry.budgetRange } }
+      : {}),
+    ...(params.inquiry.cashDownAvailable
+      ? { cashDownTier: { stringValue: params.inquiry.cashDownAvailable } }
+      : {}),
+    ...(params.inquiry.timeline
+      ? { timelineLabel: { stringValue: params.inquiry.timeline } }
+      : {}),
+    ...(params.inquiry.storeExperience
+      ? { experience: { stringValue: params.inquiry.storeExperience } }
+      : {}),
     financingPlan: { stringValue: fin.plan },
     status: { stringValue: 'new' },
     teaserCount: { integerValue: '0' },
@@ -698,6 +747,110 @@ export async function recordNativeBuyerIntakeInFirestore(params: {
       update: {
         name: `${db.dbPath}/documents/buyer_mandates/${docId}`,
         fields: mandateFields,
+      },
+      updateTransforms: [
+        { fieldPath: 'createdAt', setToServerValue: 'REQUEST_TIME' },
+        { fieldPath: 'updatedAt', setToServerValue: 'REQUEST_TIME' },
+      ],
+    },
+  ];
+
+  const result = await commitFirestoreWrites(writes);
+  return { ...result, docId };
+}
+
+/**
+ * Persists a validated POST /api/broker/inquiry confidential seller inquiry FIRST
+ * into Firestore `seller_deals/{id}` matching firestore.rules `isValidSellerDeal`
+ * and `isValidPublicSellerIntake` so every seller lead appears in `/broker`.
+ */
+export async function recordBrokerInquirySellerDealInFirestore(params: {
+  inquiryId: string;
+  payload: BrokerInquiryPayload;
+}): Promise<{ ok: boolean; docId: string; error?: string }> {
+  const db = getDbBase();
+  const docId = sanitizeDocId('gse', params.inquiryId.replace(/^gse-/, ''));
+  if (!db) {
+    return { ok: false, docId, error: 'Firebase applet config missing.' };
+  }
+
+  const loc = params.payload.storeLocation.trim();
+  const stateCodes = extractTargetStateCodes(loc);
+  const state = stateCodes[0] && stateCodes[0].length === 2 ? stateCodes[0] : 'US';
+  const parts = loc.split(',').map((p) => p.trim()).filter(Boolean);
+  const city = (parts.length >= 2 ? parts[parts.length - 2] : parts[0] || 'Confidential').slice(0, 100);
+  const realEstateIncluded = params.payload.propertyType === 'store_plus_real_estate';
+  const archetype = realEstateIncluded ? 'real_estate_included' : 'modernized_high_spin';
+  const timelineMap: Record<BrokerInquiryPayload['exitTimeline'], string> = {
+    ready_now: 'immediate_30d',
+    '3_6_months': '3_6_months',
+    '6_12_plus_months': '6_18_months',
+    confidential_valuation: 'exploring',
+  };
+  const sellingTimeline = timelineMap[params.payload.exitTimeline] ?? 'exploring';
+  const snap = params.payload.bovSnapshot;
+  const askingPrice = Math.min(
+    100_000_000,
+    Math.max(0, Math.round(snap?.asIsTarget ?? params.payload.annualCashFlow * 3.5))
+  );
+  const annualGross = Math.min(100_000_000, Math.max(0, Math.round(params.payload.annualGross)));
+  const annualSde = Math.min(100_000_000, Math.max(0, Math.round(params.payload.annualCashFlow)));
+  const cleanbiScore = Math.min(100, Math.max(0, Math.round(snap?.cleanbiScore ?? 75)));
+  const codeName = `Confidential ${city} ${realEstateIncluded ? 'Store + Real Estate' : 'Laundromat'}`.slice(
+    0,
+    140
+  );
+  const notesText = [
+    `[Source: ${params.payload.sourceRoute}]`,
+    params.payload.notes?.trim() || '',
+    snap ? `BOV Target: $${Math.round(snap.asIsTarget).toLocaleString('en-US')} | CLEANBI ${snap.cleanbiGrade} (${snap.cleanbiScore})` : '',
+  ]
+    .filter(Boolean)
+    .join('\n')
+    .slice(0, 2000);
+
+  const fields: Record<string, unknown> = {
+    id: { stringValue: docId },
+    workspaceScope: { stringValue: 'broker_admin' },
+    codeName: { stringValue: codeName },
+    city: { stringValue: city },
+    state: { stringValue: state },
+    address: { stringValue: loc.slice(0, 220) },
+    archetype: { stringValue: archetype },
+    stage: { stringValue: 'fb_lead' },
+    crmSyncStatus: { stringValue: 'washbizhub_only' },
+    gseDealId: { stringValue: '' },
+    askingPrice: { doubleValue: askingPrice },
+    needValuation: { booleanValue: params.payload.exitTimeline === 'confidential_valuation' },
+    annualGross: { doubleValue: annualGross },
+    annualSde: { doubleValue: annualSde },
+    monthlyRent: { doubleValue: 0 },
+    leaseYearsRemaining: { doubleValue: 0 },
+    machineCount: { integerValue: '0' },
+    sqFt: { integerValue: '0' },
+    cleanbiScore: { integerValue: String(cleanbiScore) },
+    coBrokerName: { stringValue: '' },
+    realEstateIncluded: { booleanValue: realEstateIncluded },
+    sellerName: { stringValue: params.payload.ownerName.trim().slice(0, 120) },
+    sellerEmail: { stringValue: params.payload.email.trim().toLowerCase().slice(0, 160) },
+    sellerPhone: { stringValue: params.payload.phone.trim().slice(0, 40) },
+    sellingTimeline: { stringValue: sellingTimeline },
+    sellerInterests: { arrayValue: { values: [{ stringValue: 'confidential_listing' }] } },
+    motivatedSeller: {
+      booleanValue:
+        params.payload.exitTimeline === 'ready_now' || params.payload.exitTimeline === '3_6_months',
+    },
+    source: { stringValue: 'public_intake' },
+    emailDeliveryStatus: { stringValue: 'pending' },
+    emailDeliveryError: { stringValue: '' },
+    notes: { stringValue: notesText },
+  };
+
+  const writes: unknown[] = [
+    {
+      update: {
+        name: `${db.dbPath}/documents/seller_deals/${docId}`,
+        fields,
       },
       updateTransforms: [
         { fieldPath: 'createdAt', setToServerValue: 'REQUEST_TIME' },

@@ -8,10 +8,18 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import {
+  NATIVE_BUYER_BUDGET_RANGES,
+  NATIVE_BUYER_CASH_DOWN_RANGES,
+  NATIVE_BUYER_EXPERIENCE_OPTIONS,
   NATIVE_BUYER_FINANCING_LABELS,
   NATIVE_BUYER_FINANCING_TYPES,
+  NATIVE_BUYER_TIMELINES,
   nativeBuyerIntakeSchema,
+  type NativeBuyerBudgetRange,
+  type NativeBuyerCashDownRange,
+  type NativeBuyerExperience,
   type NativeBuyerFinancingType,
+  type NativeBuyerTimeline,
 } from '../../shared/schemas/nativeBuyerIntake';
 import { BROKER_DISCLOSURE_SHORT } from '../config/grand-stage-exits';
 
@@ -28,8 +36,11 @@ interface FormFieldErrors {
   email?: string;
   phone?: string;
   targetMarket?: string;
-  targetBudget?: string;
+  budgetRange?: string;
+  cashDownAvailable?: string;
   financingType?: string;
+  timeline?: string;
+  storeExperience?: string;
   notes?: string;
   confidentialityAck?: string;
 }
@@ -38,16 +49,21 @@ interface SubmissionSuccess {
   inquiryId: string;
   fullName: string;
   targetMarket: string;
-  targetBudget: number;
+  budgetDisplay: string;
+  cashDownAvailable: string;
   financingType: NativeBuyerFinancingType;
+  timeline: string;
+  storeExperience: string;
 }
 
-function fmtUsd(value: number): string {
-  return new Intl.NumberFormat('en-US', {
-    style: 'currency',
-    currency: 'USD',
-    maximumFractionDigits: 0,
-  }).format(Math.round(value));
+function mapDefaultBudgetToRange(amount?: number): NativeBuyerBudgetRange {
+  if (!amount || !Number.isFinite(amount) || amount <= 0) return '$300k–$500k';
+  if (amount < 150_000) return 'Under $150k';
+  if (amount <= 300_000) return '$150k–$300k';
+  if (amount <= 500_000) return '$300k–$500k';
+  if (amount <= 750_000) return '$500k–$750k';
+  if (amount <= 1_000_000) return '$750k–$1,000,000';
+  return 'Over $1,000,000';
 }
 
 export default function BuyerIntakeForm({
@@ -65,12 +81,17 @@ export default function BuyerIntakeForm({
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
   const [targetMarket, setTargetMarket] = useState(defaultMarket);
-  const [targetBudgetRaw, setTargetBudgetRaw] = useState(
-    defaultBudget && defaultBudget > 0 ? String(Math.round(defaultBudget)) : ''
+  const [budgetRange, setBudgetRange] = useState<NativeBuyerBudgetRange>(() =>
+    mapDefaultBudgetToRange(defaultBudget)
   );
+  const [cashDownAvailable, setCashDownAvailable] =
+    useState<NativeBuyerCashDownRange>('$100k–$200k');
   const [financingType, setFinancingType] = useState<NativeBuyerFinancingType>('sba_7a');
+  const [timeline, setTimeline] = useState<NativeBuyerTimeline>('Within 1–3 months');
+  const [storeExperience, setStoreExperience] =
+    useState<NativeBuyerExperience>('First laundromat');
   const [notes, setNotes] = useState('');
-  const [confidentialityAck, setConfidentialityAck] = useState(false);
+  const [confidentialityAck, setConfidentialityAck] = useState(true);
   const [website, setWebsite] = useState('');
 
   const [fieldErrors, setFieldErrors] = useState<FormFieldErrors>({});
@@ -92,15 +113,16 @@ export default function BuyerIntakeForm({
     setSubmitError(null);
     setFieldErrors({});
 
-    const cleanedBudget = Number(targetBudgetRaw.replace(/[$,\s]/g, ''));
-
     const payload = {
       fullName: fullName.trim(),
       email: email.trim(),
       phone: phone.trim(),
       targetMarket: targetMarket.trim(),
-      targetBudget: Number.isFinite(cleanedBudget) ? cleanedBudget : 0,
+      budgetRange,
+      cashDownAvailable,
       financingType,
+      timeline,
+      storeExperience,
       notes: notes.trim(),
       confidentialityAck: confidentialityAck ? (true as const) : (false as unknown as true),
       sourceRoute: resolvedSourceRoute,
@@ -160,8 +182,11 @@ export default function BuyerIntakeForm({
         inquiryId: body.inquiryId || 'CONFIRMED',
         fullName: parsed.data.fullName,
         targetMarket: parsed.data.targetMarket,
-        targetBudget: parsed.data.targetBudget,
+        budgetDisplay: parsed.data.budgetRange || `$${Math.round(parsed.data.targetBudget).toLocaleString('en-US')}`,
+        cashDownAvailable: parsed.data.cashDownAvailable || cashDownAvailable,
         financingType: parsed.data.financingType,
+        timeline: parsed.data.timeline || timeline,
+        storeExperience: parsed.data.storeExperience || storeExperience,
       });
     } catch (err) {
       setSubmitError(
@@ -182,10 +207,13 @@ export default function BuyerIntakeForm({
     setEmail('');
     setPhone('');
     setTargetMarket(defaultMarket);
-    setTargetBudgetRaw(defaultBudget && defaultBudget > 0 ? String(Math.round(defaultBudget)) : '');
+    setBudgetRange(mapDefaultBudgetToRange(defaultBudget));
+    setCashDownAvailable('$100k–$200k');
     setFinancingType('sba_7a');
+    setTimeline('Within 1–3 months');
+    setStoreExperience('First laundromat');
     setNotes('');
-    setConfidentialityAck(false);
+    setConfidentialityAck(true);
     setWebsite('');
   }
 
@@ -206,16 +234,16 @@ export default function BuyerIntakeForm({
               Confidential Buyer Mandate Logged
             </div>
             <h3 className="text-lg sm:text-xl font-extrabold tracking-tight text-white">
-              Received, {success.fullName}. Nick&rsquo;s desk has your criteria.
+              Thank you, {success.fullName}. Nick&rsquo;s desk has your criteria.
             </h3>
             <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-              Your buy-box has been logged under strict Grand Stage Exits confidentiality and routed
-              for off-market and SBA-ready store matching.
+              Your buy-box is stored securely on WashBizHub under Grand Stage Exits confidentiality
+              and routed to Nick Kremers for off-market and SBA-ready store matching.
             </p>
           </div>
         </div>
 
-        <dl className="grid grid-cols-1 sm:grid-cols-3 gap-3 rounded-lg bg-[#081121] border border-slate-800 p-4 text-xs">
+        <dl className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 rounded-lg bg-[#081121] border border-slate-800 p-4 text-xs">
           <div>
             <dt className="text-slate-400">Reference ID</dt>
             <dd className="font-mono font-bold text-[#E5C989] mt-0.5 break-all">
@@ -223,13 +251,19 @@ export default function BuyerIntakeForm({
             </dd>
           </div>
           <div>
-            <dt className="text-slate-400">Target Market</dt>
+            <dt className="text-slate-400">Target Area</dt>
             <dd className="font-semibold text-white mt-0.5">{success.targetMarket}</dd>
           </div>
           <div>
-            <dt className="text-slate-400">Budget &amp; Structure</dt>
+            <dt className="text-slate-400">Budget &amp; Cash Down</dt>
             <dd className="font-semibold text-white mt-0.5 tabular-nums">
-              {fmtUsd(success.targetBudget)} · {NATIVE_BUYER_FINANCING_LABELS[success.financingType]}
+              {success.budgetDisplay} · {success.cashDownAvailable}
+            </dd>
+          </div>
+          <div>
+            <dt className="text-slate-400">Financing &amp; Timeline</dt>
+            <dd className="font-semibold text-white mt-0.5">
+              {NATIVE_BUYER_FINANCING_LABELS[success.financingType]} · {success.timeline}
             </dd>
           </div>
         </dl>
@@ -267,8 +301,9 @@ export default function BuyerIntakeForm({
             Register Your Laundromat Acquisition Criteria
           </h3>
           <p className="text-xs sm:text-sm text-slate-300 max-w-2xl leading-relaxed">
-            Share your target market, budget, and financing plan. Qualified buyers receive off-market
-            and pre-underwritten SBA-ready deals directly from Nick Kremers&rsquo; desk.
+            Share your target area, budget, cash down, and financing plan. Qualified buyers receive
+            off-market and pre-underwritten SBA-ready deals directly from Nick Kremers&rsquo; desk.
+            Required: Name, Email or Phone, and Target Area.
           </p>
         </div>
       </div>
@@ -329,16 +364,41 @@ export default function BuyerIntakeForm({
           )}
         </div>
 
+        {/* Target Market / Area */}
+        <div className="space-y-1.5">
+          <label htmlFor="buyer-target-market" className="block text-xs font-semibold text-slate-200">
+            Target Area (City + State or Metro) <span className="text-[#C8A661]">*</span>
+          </label>
+          <input
+            id="buyer-target-market"
+            name="targetMarket"
+            type="text"
+            required
+            minLength={2}
+            maxLength={180}
+            placeholder="Dallas-Fort Worth, TX or within 40 miles of Phoenix, AZ"
+            value={targetMarket}
+            onChange={(e) => {
+              setTargetMarket(e.target.value);
+              clearFieldError('targetMarket');
+            }}
+            aria-invalid={Boolean(fieldErrors.targetMarket)}
+            className="w-full min-h-[42px] rounded-lg bg-[#081121] border border-slate-700 focus:border-[#C8A661] focus:outline-none focus:ring-2 focus:ring-[#C8A661]/30 px-3 py-2 text-sm text-white placeholder:text-slate-500"
+          />
+          {fieldErrors.targetMarket && (
+            <p className="text-[11px] text-red-300">{fieldErrors.targetMarket}</p>
+          )}
+        </div>
+
         {/* Email */}
         <div className="space-y-1.5">
           <label htmlFor="buyer-email" className="block text-xs font-semibold text-slate-200">
-            Email Address <span className="text-[#C8A661]">*</span>
+            Email Address <span className="text-slate-400 font-normal">(Email or Phone required)</span>
           </label>
           <input
             id="buyer-email"
             name="email"
             type="email"
-            required
             maxLength={160}
             autoComplete="email"
             placeholder="jordan@example.com"
@@ -356,14 +416,12 @@ export default function BuyerIntakeForm({
         {/* Phone */}
         <div className="space-y-1.5">
           <label htmlFor="buyer-phone" className="block text-xs font-semibold text-slate-200">
-            Direct Phone <span className="text-[#C8A661]">*</span>
+            Direct Phone <span className="text-slate-400 font-normal">(Email or Phone required)</span>
           </label>
           <input
             id="buyer-phone"
             name="phone"
             type="tel"
-            required
-            minLength={7}
             maxLength={40}
             autoComplete="tel"
             placeholder="(512) 555-0194"
@@ -371,6 +429,7 @@ export default function BuyerIntakeForm({
             onChange={(e) => {
               setPhone(e.target.value);
               clearFieldError('phone');
+              clearFieldError('email');
             }}
             aria-invalid={Boolean(fieldErrors.phone)}
             className="w-full min-h-[42px] rounded-lg bg-[#081121] border border-slate-700 focus:border-[#C8A661] focus:outline-none focus:ring-2 focus:ring-[#C8A661]/30 px-3 py-2 text-sm text-white placeholder:text-slate-500"
@@ -378,66 +437,50 @@ export default function BuyerIntakeForm({
           {fieldErrors.phone && <p className="text-[11px] text-red-300">{fieldErrors.phone}</p>}
         </div>
 
-        {/* Target Market */}
+        {/* Budget Range */}
         <div className="space-y-1.5">
-          <label htmlFor="buyer-target-market" className="block text-xs font-semibold text-slate-200">
-            Target Market (City, Metro, or State) <span className="text-[#C8A661]">*</span>
+          <label htmlFor="buyer-budget-range" className="block text-xs font-semibold text-slate-200">
+            Target Budget Range
           </label>
-          <input
-            id="buyer-target-market"
-            name="targetMarket"
-            type="text"
-            required
-            minLength={2}
-            maxLength={180}
-            placeholder="Dallas-Fort Worth, TX or within 40 miles of Phoenix"
-            value={targetMarket}
+          <select
+            id="buyer-budget-range"
+            name="budgetRange"
+            value={budgetRange}
             onChange={(e) => {
-              setTargetMarket(e.target.value);
-              clearFieldError('targetMarket');
+              setBudgetRange(e.target.value as NativeBuyerBudgetRange);
+              clearFieldError('budgetRange');
             }}
-            aria-invalid={Boolean(fieldErrors.targetMarket)}
-            className="w-full min-h-[42px] rounded-lg bg-[#081121] border border-slate-700 focus:border-[#C8A661] focus:outline-none focus:ring-2 focus:ring-[#C8A661]/30 px-3 py-2 text-sm text-white placeholder:text-slate-500"
-          />
-          {fieldErrors.targetMarket && (
-            <p className="text-[11px] text-red-300">{fieldErrors.targetMarket}</p>
-          )}
+            className="w-full min-h-[42px] rounded-lg bg-[#081121] border border-slate-700 focus:border-[#C8A661] focus:outline-none focus:ring-2 focus:ring-[#C8A661]/30 px-3 py-2 text-sm text-white"
+          >
+            {NATIVE_BUYER_BUDGET_RANGES.map((opt) => (
+              <option key={opt} value={opt} className="bg-[#0A1628] text-white">
+                {opt}
+              </option>
+            ))}
+          </select>
         </div>
 
-        {/* Target Budget */}
+        {/* Cash Down Available */}
         <div className="space-y-1.5">
-          <label htmlFor="buyer-target-budget" className="block text-xs font-semibold text-slate-200">
-            Target Purchase Budget (USD) <span className="text-[#C8A661]">*</span>
+          <label htmlFor="buyer-cash-down" className="block text-xs font-semibold text-slate-200">
+            Cash Down Available
           </label>
-          <div className="relative">
-            <span
-              aria-hidden="true"
-              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm font-mono text-slate-400"
-            >
-              $
-            </span>
-            <input
-              id="buyer-target-budget"
-              name="targetBudget"
-              type="number"
-              inputMode="numeric"
-              min={1}
-              max={100000000}
-              step={1000}
-              required
-              placeholder="550000"
-              value={targetBudgetRaw}
-              onChange={(e) => {
-                setTargetBudgetRaw(e.target.value);
-                clearFieldError('targetBudget');
-              }}
-              aria-invalid={Boolean(fieldErrors.targetBudget)}
-              className="w-full min-h-[42px] rounded-lg bg-[#081121] border border-slate-700 focus:border-[#C8A661] focus:outline-none focus:ring-2 focus:ring-[#C8A661]/30 pl-7 pr-3 py-2 text-sm font-mono tabular-nums text-white placeholder:text-slate-500"
-            />
-          </div>
-          {fieldErrors.targetBudget && (
-            <p className="text-[11px] text-red-300">{fieldErrors.targetBudget}</p>
-          )}
+          <select
+            id="buyer-cash-down"
+            name="cashDownAvailable"
+            value={cashDownAvailable}
+            onChange={(e) => {
+              setCashDownAvailable(e.target.value as NativeBuyerCashDownRange);
+              clearFieldError('cashDownAvailable');
+            }}
+            className="w-full min-h-[42px] rounded-lg bg-[#081121] border border-slate-700 focus:border-[#C8A661] focus:outline-none focus:ring-2 focus:ring-[#C8A661]/30 px-3 py-2 text-sm text-white"
+          >
+            {NATIVE_BUYER_CASH_DOWN_RANGES.map((opt) => (
+              <option key={opt} value={opt} className="bg-[#0A1628] text-white">
+                {opt}
+              </option>
+            ))}
+          </select>
         </div>
 
         {/* Financing Type */}
@@ -446,7 +489,7 @@ export default function BuyerIntakeForm({
             htmlFor="buyer-financing-type"
             className="block text-xs font-semibold text-slate-200"
           >
-            Financing Structure <span className="text-[#C8A661]">*</span>
+            Financing Type
           </label>
           <select
             id="buyer-financing-type"
@@ -469,13 +512,59 @@ export default function BuyerIntakeForm({
             <p className="text-[11px] text-red-300">{fieldErrors.financingType}</p>
           )}
         </div>
+
+        {/* Timeline */}
+        <div className="space-y-1.5">
+          <label htmlFor="buyer-timeline" className="block text-xs font-semibold text-slate-200">
+            Acquisition Timeline
+          </label>
+          <select
+            id="buyer-timeline"
+            name="timeline"
+            value={timeline}
+            onChange={(e) => {
+              setTimeline(e.target.value as NativeBuyerTimeline);
+              clearFieldError('timeline');
+            }}
+            className="w-full min-h-[42px] rounded-lg bg-[#081121] border border-slate-700 focus:border-[#C8A661] focus:outline-none focus:ring-2 focus:ring-[#C8A661]/30 px-3 py-2 text-sm text-white"
+          >
+            {NATIVE_BUYER_TIMELINES.map((opt) => (
+              <option key={opt} value={opt} className="bg-[#0A1628] text-white">
+                {opt}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        {/* First Store vs Additional Store */}
+        <div className="space-y-1.5 md:col-span-2">
+          <label htmlFor="buyer-store-experience" className="block text-xs font-semibold text-slate-200">
+            First Store vs. Additional Store
+          </label>
+          <select
+            id="buyer-store-experience"
+            name="storeExperience"
+            value={storeExperience}
+            onChange={(e) => {
+              setStoreExperience(e.target.value as NativeBuyerExperience);
+              clearFieldError('storeExperience');
+            }}
+            className="w-full min-h-[42px] rounded-lg bg-[#081121] border border-slate-700 focus:border-[#C8A661] focus:outline-none focus:ring-2 focus:ring-[#C8A661]/30 px-3 py-2 text-sm text-white"
+          >
+            {NATIVE_BUYER_EXPERIENCE_OPTIONS.map((opt) => (
+              <option key={opt} value={opt} className="bg-[#0A1628] text-white">
+                {opt}
+              </option>
+            ))}
+          </select>
+        </div>
       </div>
 
       {/* Notes */}
       <div className="space-y-1.5">
         <div className="flex items-center justify-between gap-2">
           <label htmlFor="buyer-notes" className="block text-xs font-semibold text-slate-200">
-            Acquisition Notes, Store Size, or Timeline (Optional)
+            Acquisition Notes, Store Size, or Must-Haves (Optional)
           </label>
           <span className="text-[11px] font-mono text-slate-400 tabular-nums">
             {notes.length}/2000
@@ -486,7 +575,7 @@ export default function BuyerIntakeForm({
           name="notes"
           rows={compact ? 3 : 4}
           maxLength={2000}
-          placeholder="Minimum lease runway, preferred equipment age, semi-absentee vs. WDF expansion, liquid down payment ready..."
+          placeholder="Minimum lease runway, preferred equipment age, semi-absentee vs. WDF expansion, real estate preference..."
           value={notes}
           onChange={(e) => {
             setNotes(e.target.value);
@@ -516,8 +605,7 @@ export default function BuyerIntakeForm({
           <span className="text-xs text-slate-300 leading-relaxed">
             I acknowledge that all buyer inquiries and off-market store teasers are handled under{' '}
             <strong className="text-white">Grand Stage Exits</strong> confidentiality protocols and
-            will not be shared with third parties without executed NDA clearance.{' '}
-            <span className="text-[#C8A661]">*</span>
+            will not be shared with third parties without executed NDA clearance.
           </span>
         </label>
         {fieldErrors.confidentialityAck && (

@@ -870,6 +870,126 @@ export const METRO_MARKET_GUIDES: readonly MetroMarketGuide[] = [
     ],
     updatedAt: '2026-12-01',
   },
+  {
+    slug: 'albuquerque-nm',
+    city: 'Albuquerque',
+    state: 'NM',
+    stateName: 'New Mexico',
+    metroLabel: 'Albuquerque / Rio Grande Corridor',
+    region: 'Southwest',
+    renterSharePct: 48,
+    medianHouseholdIncome: 63900,
+    avgCommercialRentSqFt: '$1.35–$2.35/sq ft/mo NNN',
+    typicalAskingRange: '$185,000–$795,000',
+    sdeMultipleBand: '3.4x–4.4x SDE',
+    commercialElectricCentsKwh: 12.1,
+    commercialGasPerMcf: 8.6,
+    groundwaterTempF: 60,
+    avgVendWash20lb: '$3.25–$4.50',
+    wdfRatePerLb: '$1.65–$2.15/lb',
+    targetCorridors: [
+      'Nob Hill & UNM / University Corridor',
+      'International District & Central Ave',
+      'Northeast Heights & Uptown',
+      'Westside & Rio Rancho Commuter Strip',
+    ],
+    localUnderwritingNotes: [
+      'Albuquerque combines high apartment renter share (48% citywide, 60%+ near UNM and Central Ave) with affordable commercial rents ($16–$28/sq ft/yr) and low PNM electric / NM Gas utility tariffs.',
+      'ABCWUA tiered commercial water and sewer surcharges reward 200G high-spin front-load washers—verify 24 months of water bills against claimed turns before waiving due diligence.',
+      'Dry desert climate and rapid dryer times reduce natural gas per dry cycle compared to humid coastal states, boosting net SDE margins into the 26%–34% band.',
+      'Many legacy Albuquerque coin laundromats still run older 1990s–2000s hard-mount fleets, creating immediate value-add upside via card/tap-to-pay conversion and 60 lb–80 lb big-load washers.',
+    ],
+    sampleSbaDeal: {
+      askingPrice: 365000,
+      annualGross: 285000,
+      annualSde: 102000,
+      monthlyRent: 3450,
+      maxSbaOffer125Dscr: 416000,
+    },
+    faqs: [
+      {
+        question: 'How much do laundromats for sale in Albuquerque, NM cost?',
+        answer:
+          'Established Albuquerque laundromats typically list between $185,000 and $795,000, trading at 3.4x–4.4x verified annual SDE depending on remaining lease length (10+ years for SBA 7(a)), equipment age, and card/coin mix.',
+      },
+      {
+        question: 'Which Albuquerque neighborhoods have the best laundromat demographics?',
+        answer:
+          'UNM / Nob Hill, Central Avenue / International District, Northeast Heights multifamily pockets, and Westside commuter corridors combine high renter density with strong big-load family demand.',
+      },
+      {
+        question: 'Can I finance an Albuquerque coin laundry with an SBA 7(a) loan?',
+        answer:
+          'Yes—provided trailing tax-verified SDE covers debt service at 1.25x DSCR, total occupancy stays at or below 20% of gross revenue, and your landlord grants 10+ years of transferable lease control.',
+      },
+      {
+        question: 'What utility costs should Albuquerque laundromat buyers expect?',
+        answer:
+          'Affordable PNM commercial electric (~12.1¢/kWh) and New Mexico Gas tariffs (~$8.60/Mcf) keep modern 200G Albuquerque stores inside 17%–21% utility-to-revenue.',
+      },
+    ],
+    updatedAt: '2026-12-22',
+  },
+  {
+    slug: 'oklahoma-city-ok',
+    city: 'Oklahoma City',
+    state: 'OK',
+    stateName: 'Oklahoma',
+    metroLabel: 'Oklahoma City (OKC) Metro',
+    region: 'Southwest',
+    renterSharePct: 45,
+    medianHouseholdIncome: 65800,
+    avgCommercialRentSqFt: '$1.15–$2.10/sq ft/mo NNN',
+    typicalAskingRange: '$165,000–$725,000',
+    sdeMultipleBand: '3.2x–4.2x SDE',
+    commercialElectricCentsKwh: 10.4,
+    commercialGasPerMcf: 9.2,
+    groundwaterTempF: 62,
+    avgVendWash20lb: '$3.00–$4.25',
+    wdfRatePerLb: '$1.55–$2.05/lb',
+    targetCorridors: [
+      'South OKC & Capitol Hill / SW 29th',
+      'NW 23rd, Penn Square & Warr Acres',
+      'Midwest City & Del City (Tinker AFB Corridor)',
+      'Norman & Moore Multifamily Strips',
+    ],
+    localUnderwritingNotes: [
+      'Oklahoma City delivers some of the lowest commercial electricity (~10.4¢/kWh via OG&E) and strip-center rents ($14–$25/sq ft/yr) in the United States, producing resilient cash-on-cash yields.',
+      'South OKC, Warr Acres, and the Tinker AFB corridor (Midwest City / Del City) maintain dense year-round renter occupancy and heavy family wash volume.',
+      'Real-estate-included laundromats remain widely attainable under $750k, unlocking 25-year SBA 7(a) / 504 blended amortization and eliminating third-party rent risk.',
+      'Audit municipal water/sewer meters and storm-drain condition during escrow, and budget for card/app payment readers to capture underserved convenience demand.',
+    ],
+    sampleSbaDeal: {
+      askingPrice: 325000,
+      annualGross: 265000,
+      annualSde: 94000,
+      monthlyRent: 2950,
+      maxSbaOffer125Dscr: 383000,
+    },
+    faqs: [
+      {
+        question: 'How much do laundromats for sale in Oklahoma City cost?',
+        answer:
+          'Oklahoma City coin laundries generally sell between $165,000 and $725,000 at 3.2x–4.2x verified SDE, with real-estate-included properties commanding 25-year SBA financing.',
+      },
+      {
+        question: 'Why is OKC a high cash-flow laundromat market?',
+        answer:
+          'Ultra-low OG&E commercial electricity (~10.4¢/kWh), affordable NNN rents under $2.10/sq ft/mo, and strong family renter corridors around South OKC, Warr Acres, and Tinker AFB drive strong net margins.',
+      },
+      {
+        question: 'What rent-to-revenue ratio should OKC buyers target?',
+        answer:
+          'Target total occupancy cost (Base Rent + NNN) under 16%–18% of gross revenue in OKC; anything above 22% is overpriced for local retail strip inventory.',
+      },
+      {
+        question: 'How much cash down is needed to buy an OKC laundromat?',
+        answer:
+          'On a typical $325,000 OKC store using SBA 7(a) financing, budget 10%–15% down ($32,500–$48,750) plus ~$20,000 for closing costs and working capital.',
+      },
+    ],
+    updatedAt: '2026-12-22',
+  },
 ];
 
 const METRO_BY_SLUG = new Map<string, MetroMarketGuide>(

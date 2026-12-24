@@ -38,7 +38,6 @@ import {
   verifyCronSecretHeader,
   type DripSequenceRecord,
 } from './server/services/dripQueueService.ts';
-import { ADMIN_ALERT_EMAIL } from './src/config/brand-constants.ts';
 import { PRICING_TIERS, type PricingTierId } from './src/config/pricing.ts';
 import { isAdminUser, isVerifiedAdminUser } from './src/lib/admin-access.ts';
 import {
@@ -51,11 +50,14 @@ import {
   runLiveCleanbiLookup,
 } from './server/cleanbi-maps.ts';
 import {
+  ServerEntitlementStore,
+  StripeWebhookSignatureError,
   checkActiveProSubscriptionForEmail,
   createCustomerBillingPortal,
   createProtectedCheckoutOrPortal,
   createStripeClient,
   verifyAndProcessStripeWebhook,
+  verifyStripeCheckoutSession,
 } from './server/stripe-billing.ts';
 import {
   createDripSequenceInFirestore,
@@ -136,6 +138,7 @@ import {
 } from './server/routes/templates.ts';
 import { createAmazonPartsRouter } from './server/routes/amazonParts.ts';
 import { createBovEnrichmentRouter } from './server/routes/bovEnrichment.ts';
+import { createValuationAccessRouter } from './server/routes/valuationAccess.ts';
 import { createDealPacketRouter } from './server/routes/dealPacket.ts';
 import { createOtpAuthRouter } from './server/routes/otpAuth.ts';
 import {
@@ -201,7 +204,10 @@ function resolveServerPort(): number {
 }
 
 const PORT = resolveServerPort();
-const ALERT_RECIPIENT = process.env.ALERT_EMAIL_TO || ADMIN_ALERT_EMAIL;
+const ALERT_RECIPIENT =
+  process.env.BUYER_INTAKE_PRIMARY_EMAIL ||
+  process.env.ALERT_EMAIL_TO ||
+  'n.kremers@grandstageexits.com';
 
 function readFirebaseServerConfig(): {
   projectId: string;
@@ -759,6 +765,7 @@ const dossierStrategizeSchema = z.object({
 });
 
 const fulfilledStripeSessionIds = new Set<string>();
+const serverEntitlementStore = new ServerEntitlementStore();
 const cleanbiCreditStore = new InMemoryCreditLedgerStore({
   readRemoteBalance: fetchUserCleanbiCreditsFromFirestore,
   persistGrant: async (tx, nextBalance, authToken) => {
@@ -843,11 +850,12 @@ async function handleBuyerIntakeEmail(req: Request, res: Response) {
     notes: lead.notes,
   };
 
-  // 1. Admin Lead Alert -> thelaundromatfb@gmail.com (CC nick@washbizhub.com)
+  // 1. Admin Lead Alert -> n.kremers@grandstageexits.com (CC nick@washbizhub.com, rzrbackreb444@gmail.com; env-overridable)
   const adminRendered = renderBuyerIntakeAdminAlert(buyerEmailPayload, appBaseUrl);
 
   const adminLog = await dispatchViaResend({
     templateKey: 'buyer_intake_admin_alert',
+    inquiryId: lead.buyerId,
     to: alertRecipient,
     cc: alertCc,
     subject: adminRendered.subject,
@@ -864,6 +872,7 @@ async function handleBuyerIntakeEmail(req: Request, res: Response) {
     const buyerRendered = renderBuyerIntakeAutoResponder(buyerEmailPayload, appBaseUrl);
     const buyerLog = await dispatchViaResend({
       templateKey: 'buyer_intake_autoresponder',
+      inquiryId: lead.buyerId,
       to: validEmail.data,
       subject: buyerRendered.subject,
       html: buyerRendered.html,
@@ -873,6 +882,16 @@ async function handleBuyerIntakeEmail(req: Request, res: Response) {
     });
     logs.push(buyerLog);
   }
+
+  // Persist Resend delivery logs server-side to Firestore `email_logs`
+  await Promise.allSettled(
+    logs.map((entry) =>
+      recordEmailLogInFirestore({
+        ...entry,
+        inquiryId: lead.buyerId,
+      })
+    )
+  );
 
   // 3. Optional custom HTTPS webhook forwarding (Zapier, Make, CRM)
   const webhookResult =
@@ -1014,11 +1033,12 @@ async function handleSellerIntakeEmail(req: Request, res: Response) {
     notes: lead.notes,
   };
 
-  // 1. Admin Seller Lead Alert -> thelaundromatfb@gmail.com (CC nick@washbizhub.com)
+  // 1. Admin Seller Lead Alert -> n.kremers@grandstageexits.com (CC nick@washbizhub.com, rzrbackreb444@gmail.com; env-overridable)
   const adminRendered = renderSellerIntakeAdminAlert(sellerEmailPayload, appBaseUrl);
 
   const adminLog = await dispatchViaResend({
     templateKey: 'seller_intake_admin_alert',
+    inquiryId: lead.dealId,
     to: alertRecipient,
     cc: alertCc,
     subject: adminRendered.subject,
@@ -1034,6 +1054,7 @@ async function handleSellerIntakeEmail(req: Request, res: Response) {
 
   const sellerLog = await dispatchViaResend({
     templateKey: 'seller_intake_autoresponder',
+    inquiryId: lead.dealId,
     to: lead.sellerEmail,
     subject: sellerRendered.subject,
     html: sellerRendered.html,
@@ -1042,6 +1063,16 @@ async function handleSellerIntakeEmail(req: Request, res: Response) {
     metadataSummary: `Seller confirmation for ${lead.sellerName} | ${lead.city}, ${lead.state}`,
   });
   logs.push(sellerLog);
+
+  // Persist Resend delivery logs server-side to Firestore `email_logs`
+  await Promise.allSettled(
+    logs.map((entry) =>
+      recordEmailLogInFirestore({
+        ...entry,
+        inquiryId: lead.dealId,
+      })
+    )
+  );
 
   // 3. Optional custom HTTPS webhook forwarding
   const webhookResult =
@@ -1135,11 +1166,15 @@ async function startServer() {
   const app = express();
   app.disable('x-powered-by');
   app.use(createSecurityHeadersMiddleware());
+  app.use('/api', (_req, res, next) => {
+    res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+    next();
+  });
 
   // Verified Stripe Webhook MUST receive the raw Buffer before express.json() parses the body
   app.post(
     '/api/stripe/webhook',
-    express.raw({ type: 'application/json', limit: '256kb' }),
+    express.raw({ type: 'application/json', limit: '1mb' }),
     async (req, res) => {
       const secretKey = process.env.STRIPE_SECRET_KEY?.trim();
       const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET?.trim();
@@ -1157,9 +1192,11 @@ async function startServer() {
         return;
       }
 
-      const rawBody = Buffer.isBuffer(req.body)
-        ? req.body
-        : Buffer.from(typeof req.body === 'string' ? req.body : JSON.stringify(req.body ?? {}));
+      if (!Buffer.isBuffer(req.body) || req.body.length === 0) {
+        res.status(400).json({ error: 'Stripe webhook requires a non-empty raw JSON request body.' });
+        return;
+      }
+      const rawBody = req.body;
 
       try {
         const stripe = createStripeClient(secretKey);
@@ -1173,7 +1210,24 @@ async function startServer() {
           fulfilledSessionIds: fulfilledStripeSessionIds,
           claimEventKey: (dedupKey, eventType) =>
             persistentQuotaStore.claimStripeWebhookKey(dedupKey, eventType),
+          completeEventKey: (dedupKey, eventType) =>
+            persistentQuotaStore.completeStripeWebhookKey(dedupKey, eventType),
+          failEventKey: (dedupKey, eventType, errorMessage) =>
+            persistentQuotaStore.failStripeWebhookKey(dedupKey, eventType, errorMessage),
+          onStageLog: (entry) => {
+            console.log(
+              JSON.stringify({
+                timestamp: new Date().toISOString(),
+                event: 'stripe_webhook_stage',
+                eventId: entry.eventId,
+                eventType: entry.eventType,
+                stage: entry.stage,
+                ...(entry.detail ? { detail: entry.detail } : {}),
+              })
+            );
+          },
           onFulfill: async (order) => {
+            serverEntitlementStore.recordCheckoutFulfilled(order);
             const tierMeta = PRICING_TIERS[order.tierId];
             const amountDisplay = order.amountTotalCents
               ? formatCentsUsd(order.amountTotalCents)
@@ -1224,26 +1278,27 @@ async function startServer() {
                   createdAtIso: new Date().toISOString(),
                 };
 
-            await recordWebhookFulfillmentInFirestore({
-              orderId: order.orderId,
-              tierId: order.tierId,
-              address: order.address,
-              sessionId: order.sessionId,
-              emailLog,
-              includeFunnelEvent: true,
-            });
-
-            await trackCheckoutCompleted({
-              stripeSessionId: order.sessionId,
-              customerEmail: order.buyerEmail,
-              customerName: order.buyerName,
-              itemId: order.tierId,
-              itemName: tierMeta.name,
-              productType: order.tierId.startsWith('template_') ? 'template' : 'pricing_tier',
-              amountCents: order.amountTotalCents || Math.round(tierMeta.priceDollars * 100),
-              address: order.address,
-              appBaseUrl,
-            });
+            await Promise.all([
+              recordWebhookFulfillmentInFirestore({
+                orderId: order.orderId,
+                tierId: order.tierId,
+                address: order.address,
+                sessionId: order.sessionId,
+                emailLog,
+                includeFunnelEvent: true,
+              }),
+              trackCheckoutCompleted({
+                stripeSessionId: order.sessionId,
+                customerEmail: order.buyerEmail,
+                customerName: order.buyerName,
+                itemId: order.tierId,
+                itemName: tierMeta.name,
+                productType: order.tierId.startsWith('template_') ? 'template' : 'pricing_tier',
+                amountCents: order.amountTotalCents || Math.round(tierMeta.priceDollars * 100),
+                address: order.address,
+                appBaseUrl,
+              }),
+            ]);
           },
           onCreditPackFulfill: async (packOrder) => {
             let grantedOrQueued = false;
@@ -1397,6 +1452,7 @@ async function startServer() {
                   createdAtIso: new Date().toISOString(),
                 };
 
+            serverEntitlementStore.recordPaymentFailed(failed);
             await recordWebhookFulfillmentInFirestore({
               orderId: failed.invoiceId,
               tierId: failed.tierId,
@@ -1406,7 +1462,14 @@ async function startServer() {
               includeFunnelEvent: false,
             });
           },
+          onSubscriptionLifecycle: async (lifecycle) => {
+            serverEntitlementStore.recordSubscriptionLifecycle(lifecycle);
+            console.log(
+              `[Stripe Subscription Lifecycle] ${lifecycle.eventType} sub=${lifecycle.subscriptionId} status=${lifecycle.status} tier=${lifecycle.tierId ?? 'unknown'}`
+            );
+          },
           onChargeRefunded: async (refund) => {
+            serverEntitlementStore.recordChargeRefunded(refund);
             const amountDisplay = formatCentsUsd(refund.amountRefundedCents);
             await recordEmailLogInFirestore({
               id: `eml-ref-${Date.now()}`,
@@ -1414,12 +1477,40 @@ async function startServer() {
               to: refund.receiptEmail || ALERT_RECIPIENT,
               subject: `Stripe Refund Processed — ${amountDisplay} (${refund.chargeId})`,
               status: 'sent',
-              provider: 'stripe_webhook',
+              provider: 'resend',
               providerMessageId: refund.paymentIntentId || refund.chargeId,
               errorMessage: '',
-              metadataSummary: `Stripe charge.refunded ${refund.chargeId} | ${amountDisplay} | Reason: ${refund.reason}`,
+              metadataSummary: `[Stripe Webhook] charge.refunded ${refund.chargeId} | ${amountDisplay} | Reason: ${refund.reason}`,
               createdAtIso: new Date().toISOString(),
             });
+          },
+          onPaymentIntentFailed: async (failed) => {
+            const amountDisplay = formatCentsUsd(failed.amountCents);
+            await recordEmailLogInFirestore({
+              id: `eml-pif-${Date.now()}`,
+              templateKey: 'payment_failed_dunning',
+              to: failed.customerEmail || ALERT_RECIPIENT,
+              subject: `Stripe Payment Failed — ${amountDisplay} (${failed.paymentIntentId})`,
+              status: 'failed',
+              provider: 'resend',
+              providerMessageId: failed.paymentIntentId,
+              errorMessage: `${failed.failureCode}: ${failed.failureMessage}`.slice(0, 280),
+              metadataSummary: `[Stripe Webhook] payment_intent.payment_failed ${failed.paymentIntentId} | ${amountDisplay} | Code: ${failed.failureCode}`,
+              createdAtIso: new Date().toISOString(),
+            });
+          },
+          onChargeDisputeCreated: async (dispute) => {
+            const amountDisplay = formatCentsUsd(dispute.amountCents);
+            const emailLog = await dispatchViaResend({
+              templateKey: 'payment_failed_dunning',
+              to: ALERT_RECIPIENT,
+              subject: `[URGENT] Stripe Dispute Opened — ${amountDisplay} (${dispute.disputeId})`,
+              html: `<p><strong>Stripe charge dispute opened</strong></p><p>Dispute ID: ${dispute.disputeId}<br/>Charge ID: ${dispute.chargeId}<br/>Amount: ${amountDisplay} (${dispute.currency.toUpperCase()})<br/>Reason: ${dispute.reason}<br/>Status: ${dispute.status}${dispute.evidenceDueByIso ? `<br/>Evidence Due: ${dispute.evidenceDueByIso}` : ''}</p>`,
+              text: `Stripe charge dispute opened\nDispute ID: ${dispute.disputeId}\nCharge ID: ${dispute.chargeId}\nAmount: ${amountDisplay} (${dispute.currency.toUpperCase()})\nReason: ${dispute.reason}\nStatus: ${dispute.status}${dispute.evidenceDueByIso ? `\nEvidence Due: ${dispute.evidenceDueByIso}` : ''}`,
+              replyTo: 'nick@washbizhub.com',
+              metadataSummary: `[Stripe Webhook] charge.dispute.created ${dispute.disputeId} | ${amountDisplay} | Reason: ${dispute.reason}`,
+            });
+            await recordEmailLogInFirestore(emailLog);
           },
           onSessionExpired: async (expired) => {
             await trackCheckoutExpired({
@@ -1438,10 +1529,32 @@ async function startServer() {
 
         res.json(result);
       } catch (err) {
-        const message =
-          err instanceof Error ? err.message : 'Stripe webhook verification failed.';
-        console.error('[Stripe Webhook FAIL]', message);
-        res.status(400).json({ error: message });
+        const rawMsg =
+          err instanceof Error ? err.message : 'Stripe webhook processing failed.';
+        const safeMsg = rawMsg.replace(/(sk_|rk_|pk_|whsec_|re_)[A-Za-z0-9_]+/g, '[REDACTED]');
+
+        if (err instanceof StripeWebhookSignatureError) {
+          console.error(
+            JSON.stringify({
+              timestamp: new Date().toISOString(),
+              event: 'stripe_webhook_signature_rejected',
+              detail: safeMsg.slice(0, 240),
+            })
+          );
+          res.status(400).json({ error: safeMsg });
+          return;
+        }
+
+        console.error(
+          JSON.stringify({
+            timestamp: new Date().toISOString(),
+            event: 'stripe_webhook_fulfillment_error',
+            detail: safeMsg.slice(0, 240),
+          })
+        );
+        res.status(500).json({
+          error: 'Stripe webhook fulfillment failed; claim released for automatic Stripe retry.',
+        });
       }
     }
   );
@@ -1457,8 +1570,8 @@ async function startServer() {
         const secretKey = process.env.STRIPE_SECRET_KEY?.trim();
         if (!secretKey || !email) return false;
         const stripe = createStripeClient(secretKey);
-        const ent = await checkActiveProSubscriptionForEmail(stripe, email);
-        return ent.hasActivePro;
+        const ent = await checkActiveProSubscriptionForEmail(stripe, email, serverEntitlementStore);
+        return Boolean(ent.hasActivePro || ent.hasServiceGuyPro);
       },
     })
   );
@@ -2025,14 +2138,21 @@ async function startServer() {
 
     const secretKey = process.env.STRIPE_SECRET_KEY?.trim();
     if (!secretKey) {
+      const localWebhookState = serverEntitlementStore.getByEmail(parsed.data.email);
       res.json({
         ok: true,
         stripeConfigured: false,
-        hasActivePro: false,
-        hasServiceGuyPro: false,
-        tierId: null,
-        serviceGuyTierId: null,
-        status: null,
+        hasActivePro: localWebhookState?.hasActivePro ?? false,
+        hasServiceGuyPro: localWebhookState?.hasServiceGuyPro ?? false,
+        tierId: localWebhookState?.tierId ?? null,
+        serviceGuyTierId: localWebhookState?.serviceGuyTierId ?? null,
+        status: localWebhookState?.status ?? null,
+        billingState: localWebhookState?.billingState ?? 'none',
+        cancelAtPeriodEnd: localWebhookState?.cancelAtPeriodEnd ?? false,
+        currentPeriodEndIso: localWebhookState?.currentPeriodEndIso ?? null,
+        dealPasses: localWebhookState?.dealPasses ?? [],
+        refunded: Boolean(localWebhookState?.lastRefundedAtIso),
+        lastRefundedAtIso: localWebhookState?.lastRefundedAtIso ?? null,
         message:
           'Stripe subscription verification requires STRIPE_SECRET_KEY on the server. Authorized brokers can sign in with Google for immediate access.',
       });
@@ -2041,13 +2161,25 @@ async function startServer() {
 
     try {
       const stripe = createStripeClient(secretKey);
-      const result = await checkActiveProSubscriptionForEmail(stripe, parsed.data.email);
+      const result = await checkActiveProSubscriptionForEmail(
+        stripe,
+        parsed.data.email,
+        serverEntitlementStore
+      );
       res.json({
         ok: true,
         stripeConfigured: true,
         hasActivePro: result.hasActivePro,
+        hasServiceGuyPro: result.hasServiceGuyPro,
         tierId: result.tierId,
+        serviceGuyTierId: result.serviceGuyTierId,
         status: result.status,
+        billingState: result.billingState,
+        cancelAtPeriodEnd: result.cancelAtPeriodEnd,
+        currentPeriodEndIso: result.currentPeriodEndIso,
+        dealPasses: result.dealPasses,
+        refunded: result.refunded,
+        lastRefundedAtIso: result.lastRefundedAtIso,
       });
     } catch (err) {
       const message =
@@ -2056,14 +2188,71 @@ async function startServer() {
       res.status(502).json({
         ok: false,
         hasActivePro: false,
+        hasServiceGuyPro: false,
         tierId: null,
+        serviceGuyTierId: null,
         status: null,
+        billingState: 'none',
+        dealPasses: [],
         error: message,
       });
     }
   });
 
-  // One-click Stripe Billing Portal session
+  // Server-side verification of a completed Stripe Checkout Session ID (prevents client URL spoofing)
+  app.get('/api/stripe/verify-session', async (req, res) => {
+    const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
+    if (!(await checkRateLimit(clientIp, 40, 'stripe_verify_session'))) {
+      res.status(429).json({
+        ok: false,
+        verified: false,
+        error: 'Too many verification requests. Please wait a moment.',
+      });
+      return;
+    }
+
+    const sessionId = typeof req.query.session_id === 'string' ? req.query.session_id.trim() : '';
+    if (!/^cs_(test_|live_)?[a-zA-Z0-9_]{8,120}$/.test(sessionId)) {
+      res.status(400).json({
+        ok: false,
+        verified: false,
+        error: 'A valid Stripe Checkout session_id is required.',
+      });
+      return;
+    }
+
+    const secretKey = process.env.STRIPE_SECRET_KEY?.trim();
+    if (!secretKey) {
+      res.status(503).json({
+        ok: false,
+        verified: false,
+        stripeConfigured: false,
+        error: 'Stripe verification is not configured on this server.',
+      });
+      return;
+    }
+
+    try {
+      const stripe = createStripeClient(secretKey);
+      const result = await verifyStripeCheckoutSession(stripe, sessionId, serverEntitlementStore);
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({
+        ok: true,
+        ...result,
+      });
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : 'Unable to verify Stripe checkout session.';
+      console.error('[Stripe Verify Session FAIL]', message);
+      res.status(502).json({
+        ok: false,
+        verified: false,
+        error: message,
+      });
+    }
+  });
+
+  // Stripe Billing Portal session (authenticated users get direct portal link; unauthenticated email requests receive a secure emailed link)
   app.post('/api/billing/portal', async (req, res) => {
     const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
     if (!(await checkRateLimit(clientIp, 20, 'billing_portal'))) {
@@ -2094,19 +2283,87 @@ async function startServer() {
     try {
       const stripe = createStripeClient(secretKey);
       const appBaseUrl = resolveAppBaseUrl(req);
-      const result = await createCustomerBillingPortal(stripe, {
-        email: parsed.data.email,
-        stripeCustomerId: parsed.data.stripeCustomerId,
-        returnUrl: `${appBaseUrl}/refund-policy#manage-billing`,
-      });
-      if (!result.ok) {
-        res.status(result.status).json({ ok: false, error: result.error });
+      const returnUrl = `${appBaseUrl}/refund-policy#manage-billing`;
+
+      // Check if caller carries a verified user or admin Bearer token
+      const hasAuthHeader = Boolean(req.headers.authorization?.trim());
+      if (hasAuthHeader) {
+        const verifiedUser = await verifyUserBearerToken(req);
+        if (!verifiedUser.ok) {
+          res.status(verifiedUser.status).json({ ok: false, error: verifiedUser.error });
+          return;
+        }
+        const adminCheck = await resolveOptionalVerifiedAdmin(req);
+        const authedEmail = (verifiedUser.user.email || '').trim().toLowerCase();
+        const requestedEmail = (parsed.data.email || authedEmail).trim().toLowerCase();
+        if (
+          !adminCheck.isAdmin &&
+          requestedEmail &&
+          authedEmail &&
+          requestedEmail !== authedEmail
+        ) {
+          res.status(403).json({
+            ok: false,
+            error: 'Sign in with the billing email address to open this Stripe Billing Portal directly.',
+          });
+          return;
+        }
+        const result = await createCustomerBillingPortal(stripe, {
+          email: requestedEmail || authedEmail,
+          stripeCustomerId: adminCheck.isAdmin ? parsed.data.stripeCustomerId : undefined,
+          returnUrl,
+        });
+        if (!result.ok) {
+          res.status(result.status).json({ ok: false, error: result.error });
+          return;
+        }
+        res.setHeader('Cache-Control', 'no-store');
+        res.json({
+          ok: true,
+          deliveryMethod: 'direct',
+          url: result.url,
+          customerId: result.customerId,
+        });
         return;
       }
+
+      // Unauthenticated request: NEVER return a live Stripe Billing Portal URL in HTTP JSON.
+      // Email the verified portal link via Resend and return a generic non-enumerating confirmation.
+      const requestedEmail = (parsed.data.email || '').trim().toLowerCase();
+      if (!requestedEmail) {
+        res.status(400).json({
+          ok: false,
+          error: 'Enter the email address used at checkout.',
+        });
+        return;
+      }
+
+      const portalResult = await createCustomerBillingPortal(stripe, {
+        email: requestedEmail,
+        returnUrl,
+      });
+
+      if (portalResult.ok) {
+        const subject = 'Your Secure WashBizHub Stripe Billing Portal Link';
+        const html = `<p>Use the secure link below to manage your WashBizHub subscription, update your card, download invoices, or cancel anytime:</p><p><a href="${portalResult.url}" style="display:inline-block;padding:10px 18px;background:#0A1628;color:#C8A661;font-weight:700;text-decoration:none;border-radius:6px;">Open Stripe Billing Portal</a></p><p style="font-size:12px;color:#64748b;">If you did not request this link, you can safely ignore this email. Need help? Reply to nick@washbizhub.com.</p>`;
+        const text = `Manage your WashBizHub subscription in the Stripe Billing Portal:\n${portalResult.url}\n\nIf you did not request this link, you can safely ignore this email.`;
+        await dispatchViaResend({
+          templateKey: 'purchase_receipt',
+          to: requestedEmail,
+          subject,
+          html,
+          text,
+          replyTo: 'nick@washbizhub.com',
+          metadataSummary: `Self-serve Stripe Billing Portal link dispatched to ${requestedEmail}`,
+        }).catch(() => undefined);
+      }
+
+      res.setHeader('Cache-Control', 'no-store');
       res.json({
         ok: true,
-        url: result.url,
-        customerId: result.customerId,
+        deliveryMethod: 'email',
+        message:
+          'If an active WashBizHub billing profile matches that email address, we have sent a secure Stripe Billing Portal link to your inbox. Check your email (or sign in above for instant access).',
       });
     } catch (err) {
       const message =
@@ -3694,6 +3951,23 @@ async function startServer() {
   // Silent Multi-API BOV Market Enrichment Pipeline (CLEANBI, Census, Walk Score, Places, Distance Matrix, Solar, EIA, ATTOM)
   app.use('/api/bov', createBovEnrichmentRouter({ checkRateLimit }));
 
+  // IP Abuse Protection, Automatic Grace Run, Bot Blocking & Server Lead Signal Logging
+  app.use(
+    '/api/bov',
+    createValuationAccessRouter({
+      verifyAdmin: async (req) => {
+        const result = await verifyAdminBearerToken(req);
+        if (!result.ok) {
+          return { isAdmin: false, email: null };
+        }
+        return {
+          isAdmin: result.role === 'admin' || result.role === 'master',
+          email: result.email || null,
+        };
+      },
+    })
+  );
+
   // Explicit JSON HTTP 404 catch-all for any unregistered /api/* route
   app.use('/api', createApiNotFoundMiddleware());
 
@@ -3756,8 +4030,10 @@ async function startServer() {
         const routeSeo = resolveServerRouteSeo(req.path, publishedPosts);
         const ssrBodyHtml = buildSsrBodyHtml(req.path, publishedPosts, routeSeo.isNotFound);
         const finalHtml = injectRouteSeoIntoHtml(transformed, routeSeo, ssrBodyHtml);
-        if (routeSeo.isNotFound) {
+        if (routeSeo.isNotFound || routeSeo.robots.includes('noindex')) {
           res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+        } else if (routeSeo.canonicalUrl) {
+          res.setHeader('Link', `<${routeSeo.canonicalUrl}>; rel="canonical"`);
         }
         res
           .status(routeSeo.isNotFound ? 404 : 200)
@@ -3809,8 +4085,10 @@ async function startServer() {
         const routeSeo = resolveServerRouteSeo(req.path, publishedPosts);
         const ssrBodyHtml = buildSsrBodyHtml(req.path, publishedPosts, routeSeo.isNotFound);
         const finalHtml = injectRouteSeoIntoHtml(rawHtml, routeSeo, ssrBodyHtml);
-        if (routeSeo.isNotFound) {
+        if (routeSeo.isNotFound || routeSeo.robots.includes('noindex')) {
           res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+        } else if (routeSeo.canonicalUrl) {
+          res.setHeader('Link', `<${routeSeo.canonicalUrl}>; rel="canonical"`);
         }
         res
           .status(routeSeo.isNotFound ? 404 : 200)
@@ -3926,6 +4204,12 @@ async function startServer() {
     }
   });
 }
+
+process.on('unhandledRejection', (reason) => {
+  logStructured('warn', 'unhandled_promise_rejection', {
+    message: reason instanceof Error ? reason.message : String(reason),
+  });
+});
 
 startServer().catch((err) => {
   console.error('Server startup failed:', err);

@@ -449,6 +449,7 @@ function buildStandaloneConfidence(args: {
 
   return {
     scorePct,
+    maxReachablePct: 100,
     tierLabel,
     plainEnglishSummary,
     whatWeUsed: usedItems,

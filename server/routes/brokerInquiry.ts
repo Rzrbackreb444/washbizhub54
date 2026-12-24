@@ -10,6 +10,10 @@ import {
   type EmailDispatchRecord,
 } from '../services/emailService.ts';
 import {
+  recordBrokerInquirySellerDealInFirestore,
+  recordEmailLogInFirestore,
+} from '../firestore-rest.ts';
+import {
   extractStateCodeFromAddress,
   forwardLeadToGrandStageCrm,
   type GrandStageLeadInput,
@@ -62,11 +66,16 @@ function getClientIp(req: Request): string {
 }
 
 export interface BrokerInquiryRouterDeps {
+  saveSellerInquiry?: (params: {
+    inquiryId: string;
+    payload: BrokerInquiryPayload;
+  }) => Promise<{ ok: boolean; docId: string; error?: string }>;
   sendAdminEmail?: (inquiryId: string, payload: BrokerInquiryPayload) => Promise<EmailDispatchRecord>;
   sendSellerReceiptEmail?: (
     inquiryId: string,
     payload: BrokerInquiryPayload
   ) => Promise<EmailDispatchRecord>;
+  recordEmailLog?: (log: EmailDispatchRecord) => Promise<{ ok: boolean; error?: string }>;
   forwardToCrm?: (input: GrandStageLeadInput) => Promise<GrandStageWebhookDispatchResult>;
   rateLimitMax?: number;
 }
@@ -202,6 +211,7 @@ async function defaultSendAdminEmail(
 
   return dispatchViaResend({
     templateKey: 'grand_stage_exits_broker_inquiry',
+    inquiryId,
     to,
     cc,
     replyTo: payload.email,
@@ -282,6 +292,7 @@ async function defaultSendSellerReceiptEmail(
 
   return dispatchViaResend({
     templateKey: 'grand_stage_exits_seller_receipt',
+    inquiryId,
     to: [payload.email],
     replyTo: 'nick@washbizhub.com',
     subject,
@@ -302,8 +313,10 @@ export function createBrokerInquiryRouter(deps: BrokerInquiryRouterDeps = {}): R
   const router = express.Router();
   const buckets = new Map<string, RateBucket>();
   const maxRequests = deps.rateLimitMax ?? RATE_MAX_REQUESTS;
+  const saveSellerInquiry = deps.saveSellerInquiry ?? recordBrokerInquirySellerDealInFirestore;
   const sendAdminEmail = deps.sendAdminEmail ?? defaultSendAdminEmail;
   const sendSellerReceiptEmail = deps.sendSellerReceiptEmail ?? defaultSendSellerReceiptEmail;
+  const recordEmailLog = deps.recordEmailLog ?? recordEmailLogInFirestore;
   const forwardToCrm = deps.forwardToCrm ?? forwardLeadToGrandStageCrm;
 
   router.post('/', async (req: Request, res: Response) => {
@@ -337,12 +350,17 @@ export function createBrokerInquiryRouter(deps: BrokerInquiryRouterDeps = {}): R
       payload.inquiryId || `gse-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`;
 
     try {
+      // 1. Persist seller lead FIRST to Firestore `seller_deals` so it always surfaces in /broker
+      const saved = await saveSellerInquiry({ inquiryId, payload });
+      const persistedId = saved.docId || inquiryId;
+
+      // 2. Dispatch admin alert (primary n.kremers@grandstageexits.com + CC) + seller receipt + CRM forward
       const [adminEmailResult, sellerReceiptResult, webhookResult] = await Promise.all([
-        sendAdminEmail(inquiryId, payload),
-        sendSellerReceiptEmail(inquiryId, payload),
+        sendAdminEmail(persistedId, payload),
+        sendSellerReceiptEmail(persistedId, payload),
         forwardToCrm({
           leadType: 'seller_valuation',
-          leadId: inquiryId,
+          leadId: persistedId,
           source: `washbizhub:${payload.sourceRoute}`,
           name: payload.ownerName,
           email: payload.email,
@@ -363,9 +381,16 @@ export function createBrokerInquiryRouter(deps: BrokerInquiryRouterDeps = {}): R
         }),
       ]);
 
+      // 3. Log Resend delivery status to Firestore `email_logs`
+      await Promise.allSettled([
+        recordEmailLog({ ...adminEmailResult, inquiryId: persistedId }),
+        recordEmailLog({ ...sellerReceiptResult, inquiryId: persistedId }),
+      ]);
+
       res.status(200).json({
         ok: true,
-        inquiryId,
+        inquiryId: persistedId,
+        firestorePersisted: saved.ok,
         emailStatus: adminEmailResult.status,
         sellerReceiptStatus: sellerReceiptResult.status,
         webhookStatus: webhookResult.status,

@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   Database,
   Loader2,
+  MapPin,
   Plus,
   Scale,
   X,
@@ -37,6 +38,7 @@ export interface BovClosedCompsCardProps {
   recastSde: number;
   impliedMultiple: number;
   leaseYearsRemaining: number;
+  totalMachines?: number;
 }
 
 function fmtUsd(val: number): string {
@@ -53,6 +55,61 @@ function fmtCompactUsd(val: number): string {
   return fmtUsd(val);
 }
 
+/** Approximate geographic coordinates [lat, lng] by state code for Comp Map plotting. */
+const STATE_COORDS: Record<string, [number, number]> = {
+  AL: [32.8, -86.8], AK: [64.0, -152.0], AZ: [33.5, -112.1], AR: [34.8, -92.3],
+  CA: [36.8, -119.7], CO: [39.7, -105.0], CT: [41.6, -72.7], DE: [39.1, -75.5],
+  FL: [27.9, -81.6], GA: [33.7, -84.4], HI: [21.3, -157.8], ID: [43.6, -116.2],
+  IL: [41.8, -87.7], IN: [39.8, -86.2], IA: [41.6, -93.6], KS: [38.9, -95.2],
+  KY: [38.2, -85.7], LA: [30.0, -90.1], ME: [44.3, -69.8], MD: [39.3, -76.6],
+  MA: [42.3, -71.1], MI: [42.4, -83.1], MN: [44.9, -93.3], MS: [32.3, -90.2],
+  MO: [38.6, -90.2], MT: [46.6, -112.0], NE: [41.2, -96.0], NV: [36.2, -115.1],
+  NH: [43.2, -71.5], NJ: [40.7, -74.2], NM: [35.1, -106.6], NY: [40.7, -74.0],
+  NC: [35.2, -80.8], ND: [46.8, -100.8], OH: [39.9, -83.0], OK: [35.5, -97.5],
+  OR: [45.5, -122.7], PA: [40.0, -75.2], RI: [41.8, -71.4], SC: [34.0, -81.0],
+  SD: [43.5, -96.7], TN: [36.1, -86.8], TX: [30.3, -97.7], UT: [40.7, -111.9],
+  VT: [44.3, -72.6], VA: [37.5, -77.4], WA: [47.6, -122.3], WV: [38.3, -81.6],
+  WI: [43.0, -87.9], WY: [41.1, -104.8], DC: [38.9, -77.0], US: [39.5, -98.3],
+};
+
+function projectUsCoord(stateCode: string, metroHint?: string): { x: number; y: number } {
+  const hint = (metroHint ?? '').toLowerCase();
+  let [lat, lng] = STATE_COORDS[stateCode.toUpperCase()] ?? STATE_COORDS.US;
+  if (hint.includes('san francisco') || hint.includes('oakland') || hint.includes('bay')) {
+    [lat, lng] = [37.77, -122.42];
+  } else if (hint.includes('los angeles') || hint.includes('orange') || hint.includes('anaheim')) {
+    [lat, lng] = [34.05, -118.24];
+  } else if (hint.includes('san diego')) {
+    [lat, lng] = [32.72, -117.16];
+  } else if (hint.includes('seattle')) {
+    [lat, lng] = [47.61, -122.33];
+  } else if (hint.includes('austin')) {
+    [lat, lng] = [30.27, -97.74];
+  } else if (hint.includes('dallas') || hint.includes('fort worth')) {
+    [lat, lng] = [32.78, -96.8];
+  } else if (hint.includes('houston')) {
+    [lat, lng] = [29.76, -95.37];
+  } else if (hint.includes('miami') || hint.includes('fort lauderdale')) {
+    [lat, lng] = [25.76, -80.19];
+  } else if (hint.includes('new york') || hint.includes('brooklyn') || hint.includes('queens') || hint.includes('nyc')) {
+    [lat, lng] = [40.71, -74.01];
+  } else if (hint.includes('chicago')) {
+    [lat, lng] = [41.88, -87.63];
+  } else if (hint.includes('atlanta')) {
+    [lat, lng] = [33.75, -84.39];
+  } else if (hint.includes('phoenix')) {
+    [lat, lng] = [33.45, -112.07];
+  } else if (hint.includes('denver')) {
+    [lat, lng] = [39.74, -104.99];
+  }
+  // Linear equirectangular projection over contiguous U.S. bounds (lng -125..-66, lat 24..50)
+  const clampedLng = Math.max(-125, Math.min(-66, lng));
+  const clampedLat = Math.max(24, Math.min(50, lat));
+  const x = 36 + ((clampedLng - -125) / (-66 - -125)) * 488;
+  const y = 26 + ((50 - clampedLat) / (50 - 24)) * 168;
+  return { x, y };
+}
+
 export default function BovClosedCompsCard({
   locationQuery,
   dealStructure,
@@ -60,6 +117,7 @@ export default function BovClosedCompsCard({
   recastSde,
   impliedMultiple,
   leaseYearsRemaining,
+  totalMachines,
 }: BovClosedCompsCardProps) {
   const [liveComps, setLiveComps] = useState<ClosedDealComp[]>([]);
   const [loadingComps, setLoadingComps] = useState(true);
@@ -68,6 +126,7 @@ export default function BovClosedCompsCard({
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [formSuccess, setFormSuccess] = useState<string | null>(null);
+  const [selectedCompId, setSelectedCompId] = useState<string | null>(null);
 
   const calibration = useMemo(
     () => getStateMarketCalibration(locationQuery),
@@ -134,6 +193,7 @@ export default function BovClosedCompsCard({
         annualSde: recastSde,
         impliedMultiple,
         leaseYearsRemaining,
+        machineCount: totalMachines,
         liveFirestoreComps: liveComps,
       }),
     [
@@ -143,6 +203,7 @@ export default function BovClosedCompsCard({
       recastSde,
       impliedMultiple,
       leaseYearsRemaining,
+      totalMachines,
       liveComps,
     ]
   );
@@ -188,9 +249,11 @@ export default function BovClosedCompsCard({
   const alignmentTone =
     summary.alignmentLabel === 'Aligned with Closed Comps'
       ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-      : summary.alignmentLabel === 'Above Closed Comps'
-        ? 'bg-amber-50 text-amber-900 border-amber-200'
-        : 'bg-sky-50 text-sky-900 border-sky-200';
+      : summary.alignmentLabel === 'No Close Comps'
+        ? 'bg-amber-100 text-amber-950 border-amber-300'
+        : summary.alignmentLabel === 'Above Closed Comps'
+          ? 'bg-amber-50 text-amber-900 border-amber-200'
+          : 'bg-sky-50 text-sky-900 border-sky-200';
 
   return (
     <div
@@ -205,7 +268,9 @@ export default function BovClosedCompsCard({
             <span>Market comps</span>
           </div>
           <h3 className="text-sm sm:text-base font-extrabold text-white leading-snug mt-0.5">
-            How three similar stores price
+            {summary.hasCloseComps
+              ? `How ${summary.matches.length} comparable ${summary.matches.length === 1 ? 'store prices' : 'stores price'}`
+              : `No close comps — ${summary.matches.length} larger ${summary.matches.length === 1 ? 'store' : 'stores'} shown for context only`}
           </h3>
         </div>
 
@@ -245,7 +310,9 @@ export default function BovClosedCompsCard({
           <span className="text-slate-600">
             Median Comp Multiple:{' '}
             <strong className="font-mono text-[#0A1628] tabular-nums">
-              {summary.medianCompMultiple !== null ? `${summary.medianCompMultiple.toFixed(2)}x` : '—'}
+              {summary.medianCompMultiple !== null
+                ? `${summary.medianCompMultiple.toFixed(2)}x`
+                : 'Not applied (no close comps)'}
             </strong>
           </span>
           <span className="text-slate-600">
@@ -268,6 +335,208 @@ export default function BovClosedCompsCard({
         <span className={`px-2 py-0.5 rounded border text-[11px] font-bold ${alignmentTone}`}>
           {summary.alignmentLabel}
         </span>
+      </div>
+
+      {summary.noCloseCompsNote && (
+        <div
+          data-testid="comps-no-close-match-banner"
+          className="px-4 sm:px-5 py-2.5 bg-amber-50 border-b border-amber-200 text-xs text-amber-950 font-semibold leading-relaxed"
+        >
+          {summary.noCloseCompsNote}
+        </div>
+      )}
+
+      {/* Interactive Comp Map — Subject Store vs. Source-Tagged Comps */}
+      <div
+        data-testid="bov-comp-map"
+        className="px-4 sm:px-5 py-3.5 bg-[#0A1628]/[0.03] border-b border-slate-200 space-y-2.5"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 text-xs font-extrabold text-[#0A1628]">
+            <MapPin className="w-3.5 h-3.5 text-[#1B7A78]" aria-hidden="true" />
+            <span>
+              Comp Map — Subject Store + {summary.matches.length} Mapped{' '}
+              {summary.matches.length === 1 ? 'Comp' : 'Comps'}
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 text-[10px] font-mono">
+            <span className="inline-flex items-center gap-1 text-[#0A1628]">
+              <span className="w-2.5 h-2.5 rounded-full bg-[#C8A661] border border-[#0A1628]" />
+              Subject Store
+            </span>
+            <span className="inline-flex items-center gap-1 text-emerald-800">
+              <span className="w-2.5 h-2.5 rounded-full bg-emerald-600" />
+              LIVE Closing
+            </span>
+            <span className="inline-flex items-center gap-1 text-sky-800">
+              <span className="w-2.5 h-2.5 rounded-full bg-[#1B7A78]" />
+              BENCHMARK (Comparable)
+            </span>
+            <span className="inline-flex items-center gap-1 text-amber-800">
+              <span className="w-2.5 h-2.5 rounded-full bg-amber-500" />
+              NOT COMPARABLE
+            </span>
+          </div>
+        </div>
+
+        <div className="rounded-lg border border-slate-200 bg-[#0A1628] p-2.5 overflow-hidden">
+          {(() => {
+            const subjectPt = projectUsCoord(calibration?.stateCode ?? 'US', locationQuery);
+            const plottedComps = summary.matches.map((comp, idx) => {
+              const raw = projectUsCoord(comp.stateCode, comp.metroName || comp.regionLabel);
+              const jitterX = (idx - 1) * 8;
+              const jitterY = idx === 1 ? -6 : 5;
+              const meta = getClosedCompDisplayMeta(comp);
+              return { comp, meta, x: raw.x + jitterX, y: raw.y + jitterY };
+            });
+            const activeComp =
+              plottedComps.find((p) => p.comp.id === selectedCompId) ?? plottedComps[0] ?? null;
+
+            return (
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-center">
+                <div className="lg:col-span-8">
+                  <svg
+                    viewBox="0 0 560 220"
+                    role="img"
+                    aria-label="Interactive U.S. map plotting the subject laundromat and matched comparable stores"
+                    className="w-full h-auto block"
+                  >
+                    {/* Subtle lat/lng graticule */}
+                    {[60, 110, 160].map((gy) => (
+                      <line key={`h-${gy}`} x1={24} y1={gy} x2={536} y2={gy} stroke="#1E3354" strokeWidth={0.75} strokeDasharray="3 4" />
+                    ))}
+                    {[120, 220, 320, 420, 500].map((gx) => (
+                      <line key={`v-${gx}`} x1={gx} y1={16} x2={gx} y2={204} stroke="#1E3354" strokeWidth={0.75} strokeDasharray="3 4" />
+                    ))}
+                    {/* Stylized contiguous U.S. silhouette */}
+                    <path
+                      d="M 48 40 L 145 34 L 245 34 L 348 44 L 448 52 L 516 42 L 528 66 L 494 96 L 478 134 L 456 176 L 434 198 L 414 166 L 368 164 L 328 176 L 284 198 L 254 172 L 194 162 L 122 152 L 62 126 L 40 82 Z"
+                      fill="#12233E"
+                      stroke="#2B466E"
+                      strokeWidth={1.25}
+                    />
+                    {/* Connecting sightlines from subject store to each comp */}
+                    {plottedComps.map(({ comp, x, y }) => (
+                      <line
+                        key={`line-${comp.id}`}
+                        x1={subjectPt.x}
+                        y1={subjectPt.y}
+                        x2={x}
+                        y2={y}
+                        stroke={comp.sizeComparable ? '#2BB5B2' : '#F59E0B'}
+                        strokeOpacity={0.38}
+                        strokeWidth={1.1}
+                        strokeDasharray="3 3"
+                      />
+                    ))}
+                    {/* Comp pins */}
+                    {plottedComps.map(({ comp, meta, x, y }, idx) => {
+                      const isSelected = activeComp?.comp.id === comp.id;
+                      const fill = !comp.sizeComparable
+                        ? '#F59E0B'
+                        : !meta.isModeled
+                          ? '#10B981'
+                          : '#2BB5B2';
+                      return (
+                        <g
+                          key={comp.id}
+                          onClick={() => setSelectedCompId(comp.id)}
+                          className="cursor-pointer"
+                        >
+                          {isSelected && (
+                            <circle cx={x} cy={y} r={12} fill={fill} fillOpacity={0.22} />
+                          )}
+                          <circle
+                            cx={x}
+                            cy={y}
+                            r={isSelected ? 6.5 : 5.2}
+                            fill={fill}
+                            stroke="#FFFFFF"
+                            strokeWidth={isSelected ? 2 : 1.2}
+                          />
+                          <text
+                            x={x}
+                            y={y - 9}
+                            textAnchor="middle"
+                            fill="#E2E8F0"
+                            fontSize={9}
+                            fontWeight={700}
+                          >
+                            #{idx + 1} {comp.stateCode} · {comp.multiplePaid.toFixed(1)}x
+                          </text>
+                        </g>
+                      );
+                    })}
+                    {/* Subject Store pin */}
+                    <g>
+                      <circle cx={subjectPt.x} cy={subjectPt.y} r={13} fill="#C8A661" fillOpacity={0.25} />
+                      <circle
+                        cx={subjectPt.x}
+                        cy={subjectPt.y}
+                        r={6.5}
+                        fill="#C8A661"
+                        stroke="#FFFFFF"
+                        strokeWidth={2}
+                      />
+                      <text
+                        x={subjectPt.x}
+                        y={subjectPt.y + 18}
+                        textAnchor="middle"
+                        fill="#F4E2B5"
+                        fontSize={9.5}
+                        fontWeight={800}
+                      >
+                        Subject ({calibration?.stateCode ?? 'US'})
+                      </text>
+                    </g>
+                  </svg>
+                </div>
+
+                {/* Selected pin readout */}
+                <div className="lg:col-span-4 rounded-md bg-white/[0.06] border border-white/15 p-3 text-white space-y-1.5">
+                  <div className="text-[10px] font-mono uppercase tracking-wider text-[#E5C989] font-bold">
+                    {activeComp ? 'Selected Map Pin' : 'No Comps Plotted'}
+                  </div>
+                  {activeComp ? (
+                    <>
+                      <div className="text-xs font-extrabold leading-snug">
+                        {activeComp.comp.regionLabel}
+                      </div>
+                      <div className="flex flex-wrap gap-1">
+                        <span
+                          className={`px-1.5 py-0.5 rounded text-[9px] font-mono font-bold uppercase ${
+                            !activeComp.comp.sizeComparable
+                              ? 'bg-amber-400/20 text-amber-200 border border-amber-400/40'
+                              : !activeComp.meta.isModeled
+                                ? 'bg-emerald-400/20 text-emerald-200 border border-emerald-400/40'
+                                : 'bg-teal-400/20 text-teal-200 border border-teal-400/40'
+                          }`}
+                        >
+                          {!activeComp.comp.sizeComparable
+                            ? 'NOT COMPARABLE'
+                            : !activeComp.meta.isModeled
+                              ? 'LIVE CLOSING'
+                              : 'BENCHMARK'}
+                        </span>
+                        <span className="px-1.5 py-0.5 rounded bg-white/10 text-[9px] font-mono text-slate-200">
+                          {activeComp.comp.multiplePaid.toFixed(2)}x · {fmtCompactUsd(activeComp.comp.salePrice)}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-300 leading-snug">
+                        Gross {fmtCompactUsd(activeComp.comp.annualGross)} · SDE {fmtCompactUsd(activeComp.comp.annualSde)} · {activeComp.comp.machineCount} machines · {activeComp.comp.leaseYearsAtSale}yr lease
+                      </p>
+                      {!summary.hasCloseComps && (
+                        <p className="text-[10px] text-amber-200 leading-snug">
+                          Shown for national context only — not used to price your store because size differs by &gt;2x.
+                        </p>
+                      )}
+                    </>
+                  ) : null}
+                </div>
+              </div>
+            );
+          })()}
+        </div>
       </div>
 
       {/* Admin-Only Log New Closed Comp Drawer */}
@@ -486,9 +755,18 @@ export default function BovClosedCompsCard({
           return (
           <div
             key={comp.id}
-            className="rounded-lg border border-slate-200 bg-[#F8FAFC] p-3.5 flex flex-col justify-between gap-2.5 min-w-0"
+            className={`rounded-lg border p-3.5 flex flex-col justify-between gap-2.5 min-w-0 ${
+              comp.sizeComparable
+                ? 'border-slate-200 bg-[#F8FAFC]'
+                : 'border-amber-200 bg-amber-50/40'
+            }`}
           >
             <div className="space-y-1.5 min-w-0">
+              {!comp.sizeComparable && (
+                <div className="inline-flex items-center px-1.5 py-0.5 rounded bg-amber-100 border border-amber-300 text-[9px] font-mono font-extrabold uppercase tracking-wider text-amber-950">
+                  NOT COMPARABLE · Larger Store (Not Applied)
+                </div>
+              )}
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
                   <div className="text-xs font-extrabold text-[#0A1628] leading-snug break-words">
@@ -533,6 +811,12 @@ export default function BovClosedCompsCard({
                 </div>
               </div>
 
+              {comp.sizeMismatchReason && (
+                <p className="text-[10px] font-semibold text-amber-900 leading-snug">
+                  {comp.sizeMismatchReason}
+                </p>
+              )}
+
               {display.showNotes && (
                 <p className="text-[11px] text-slate-600 leading-snug">
                   {comp.notes}
@@ -546,7 +830,7 @@ export default function BovClosedCompsCard({
                 {comp.machineCount} mach · {comp.leaseYearsAtSale}yr lease
               </span>
               <span className="font-mono font-bold text-[#1B7A78] tabular-nums">
-                {comp.similarityScore}% match
+                {comp.sizeComparable ? `${comp.similarityScore}% match` : 'Scale mismatch'}
               </span>
             </div>
           </div>

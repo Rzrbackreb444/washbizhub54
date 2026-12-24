@@ -75,6 +75,7 @@ import {
   type PublicErrorCodeRecord,
 } from '../../src/config/error-code-slugs.ts';
 import { STATE_DATA, type StateData } from '../../src/data/state-laundromat-data.ts';
+import { getEiaStateBaseline } from '../../shared/data/eiaStateBaselines.ts';
 import {
   getMetroMarketBySlug,
   METRO_MARKET_GUIDES,
@@ -226,7 +227,7 @@ function renderSiteShell(bodyHtml: string): string {
     '    <div style="max-width:1120px;margin:0 auto;display:flex;flex-wrap:wrap;justify-content:space-between;gap:16px;">',
     `      <p>&copy; ${new Date().getUTCFullYear()} ${escapeHtml(BRAND_NAME)}. Founded by ${escapeHtml(OPERATOR_NAME)}. Contact: <a href="mailto:${escapeHtml(SUPPORT_EMAIL)}" style="color:#C8A661;">${escapeHtml(SUPPORT_EMAIL)}</a></p>`,
     '      <nav aria-label="Footer navigation" style="display:flex;flex-wrap:wrap;gap:16px;">',
-    '        <a href="/buy-a-laundromat" style="color:#CBD5E1;">Buy a Laundromat</a>',
+    '        <a href="/buy" style="color:#CBD5E1;">Buy a Laundromat</a>',
     '        <a href="/sell-your-laundromat" style="color:#CBD5E1;">Sell Your Laundromat</a>',
     '        <a href="/markets" style="color:#CBD5E1;">U.S. Markets</a>',
     '        <a href="/error-codes" style="color:#CBD5E1;">Error Codes</a>',
@@ -246,7 +247,8 @@ function renderSiteShell(bodyHtml: string): string {
 
 function renderHomepageSsr(publishedPosts: readonly BlogPostRecord[]): string {
   const workbooks = getPublicOperatorWorkbooks();
-  const topPosts = publishedPosts.filter((p) => p.status === 'published').slice(0, 6);
+  const topPosts = publishedPosts.filter((p) => p.status === 'published').slice(0, 30);
+  const featuredErrorCodes = PUBLIC_ERROR_CODES.slice(0, 12);
 
   const distributionLine = DISTRIBUTION_GROUPS.map(
     (g) =>
@@ -275,14 +277,26 @@ function renderHomepageSsr(publishedPosts: readonly BlogPostRecord[]): string {
     `  <p><a href="${escapeHtml(CLEANBI_SCORECARD_FREE_PDF_URL)}">Download the Free Chapter 4 CLEANBI™ 100-Point Field Scorecard PDF</a></p>`,
     '</section>',
     '<section>',
-    '  <h2>Core Laundromat Underwriting &amp; Brokerage Tools</h2>',
+    '  <h2>Core Laundromat Underwriting, Operations &amp; Brokerage Tools</h2>',
     '  <ul>',
     '    <li><a href="/laundromat-valuation-calculator">Laundromat Valuation Calculator &amp; Deal Simulator Pro</a> — Calculate Max SBA-Bankable Offer at 1.25x DSCR, SDE vs. EBITDA above $1M, Asset Floor value, and 4 SBA underwriting guardrails.</li>',
+    '    <li><a href="/deal-analyzer">SBA 7(a) Deal Analyzer</a> — Stress-test asking prices, lease escalators, and water-verified gross revenue before signing an LOI.</li>',
+    '    <li><a href="/due-diligence">30-Day Laundromat Due Diligence Vault</a> — Step-by-step escrow verification covering water-bill audits, lease assignment, and equipment inspections.</li>',
     '    <li><a href="/laundromat-buildout-calculator">Commercial Mechanical &amp; Buildout Sizing Suite</a> — Size 199,000 BTU tankless water heaters, dryer exhaust manifolds, make-up air, Schedule 40 gas loops, 200G concrete slabs, and ADA clearances.</li>',
-    '    <li><a href="/marketplace">Off-Market Laundromat Alerts &amp; Confidential Deal Flow</a> — Register your state, budget, and financing criteria for off-market alerts, sign Mutual NDAs, and test 1.25x DSCR live in Deal Simulator Pro.</li>',
-    '    <li><a href="/templates">Lender-Ready PDF Workbooks &amp; 13-Workbook Excel Vault</a> — Download fillable SBA business plan workbooks and 13 live-formula spreadsheets (2,738 formulas).</li>',
-    '    <li><a href="/funding">Commercial Funding &amp; Equipment Hub</a> — Connect with SBA 7(a) acquisition lenders, working capital partners, and nationwide Dexter / Continental equipment distributors.</li>',
+    '    <li><a href="/marketplace">Off-Market Laundromat Marketplace &amp; Confidential Deal Flow</a> — Register your state, budget, and financing criteria for off-market alerts, sign Mutual NDAs, and test 1.25x DSCR live.</li>',
+    '    <li><a href="/buy">Buy a Laundromat — Buyer Advisory &amp; NDA Intake</a> — Get matched with vetted off-market laundromats across the U.S.</li>',
     '    <li><a href="/sell-your-laundromat">Sell Your Laundromat</a> — Request a free confidential Broker Opinion of Value (BOV), walk through our 4-step exit timeline with Nick Kremers, and reach NDA + proof-of-funds buyers.</li>',
+    '    <li><a href="/funding">Commercial Funding &amp; SBA 7(a) Lending Hub</a> — Connect with SBA 7(a) acquisition lenders, working capital partners, and nationwide Dexter / Continental equipment distributors.</li>',
+    '    <li><a href="/templates">Lender-Ready PDF Workbooks &amp; 13-Workbook Excel Vault</a> — Download fillable SBA business plan workbooks and 13 live-formula spreadsheets (2,738 formulas).</li>',
+    '    <li><a href="/store-command">Store Command Operations Suite</a> — Track weekly turns per day, utility ratios, machine downtime, and wash-dry-fold margins.</li>',
+    '    <li><a href="/utility-bill-scanner">Utility Bill Revenue Audit Scanner</a> — Cross-check seller-claimed gross revenue against municipal water, sewer, gas, and electric bills.</li>',
+    '    <li><a href="/machine-scanner">Commercial Machine Depreciation Scanner</a> — Identify equipment fleet age, residual Asset Floor value, and retool CapEx across 11 commercial brands.</li>',
+    '    <li><a href="/equipment">Commercial Laundry Equipment Guide</a> &amp; <a href="/equipment/compare/speed-queen-vs-maytag-commercial">Speed Queen vs. Maytag Commercial Comparison</a> — Compare 200G extractors, stack dryers, and distributor warranties.</li>',
+    '    <li><a href="/superstore">Operator Superstore &amp; Parts Directory</a> — Source commercial coin-op supplies, signage, vending, and replacement parts.</li>',
+    '    <li><a href="/doctrine">The Laundromat Doctrine</a> — Complete 312-page acquisition, underwriting, and multi-store scaling framework.</li>',
+    '    <li><a href="/markets">U.S. Laundromat Market Benchmarks (50 States &amp; 25 Metros)</a> — Compare state EIA commercial utility rates, renter density, and SDE multiples.</li>',
+    '    <li><a href="/error-codes">Commercial Laundry Error Codes Library</a> — Diagnose Dexter, Speed Queen, Huebsch, Electrolux, Wascomat, Maytag, and ADC fault codes.</li>',
+    '    <li><a href="/pricing">WashBizHub Pricing &amp; Operator Plans</a> — Compare Free, Operator Pro, and Advisory tiers.</li>',
     '  </ul>',
     '</section>',
     '<section>',
@@ -299,16 +313,36 @@ function renderHomepageSsr(publishedPosts: readonly BlogPostRecord[]): string {
     topPosts.length > 0
       ? [
           '<section>',
-          '  <h2>Latest Laundromat Valuation &amp; SBA Due Diligence Guides</h2>',
+          '  <h2>Laundromat Valuation, SBA 7(a) &amp; Exit Strategy Guides</h2>',
           '  <ul>',
-          ...topPosts.map(
-            (post) =>
-              `    <li><a href="/blog/${encodeURIComponent(post.slug)}">${escapeHtml(post.seoTitle || post.title)}</a> — ${escapeHtml(post.metaDescription || post.excerpt)}</li>`
-          ),
+          ...topPosts.map((post) => {
+            const canonicalPath = getArticleCanonicalPath(post.slug);
+            return `    <li><a href="${escapeHtml(canonicalPath)}">${escapeHtml(post.seoTitle || post.title)}</a> — ${escapeHtml(post.metaDescription || post.excerpt)}</li>`;
+          }),
           '  </ul>',
           '</section>',
         ].join('\n')
       : '',
+    '<section>',
+    '  <h2>Top U.S. Laundromat Metro Market Guides</h2>',
+    '  <p>Underwriting benchmarks, renter density, commercial utility tariffs, and SBA 7(a) 1.25x DSCR sample deals across 25 major U.S. metros (<a href="/markets">view all 50 states</a>):</p>',
+    '  <ul>',
+    ...METRO_MARKET_GUIDES.map(
+      (metro) =>
+        `    <li><a href="/markets/${encodeURIComponent(metro.slug)}">${escapeHtml(metro.city)}, ${escapeHtml(metro.state)} Laundromat Market Guide</a> — ${metro.renterSharePct}% renters, ${escapeHtml(metro.sdeMultipleBand)}, avg 20 lb wash ${escapeHtml(metro.avgVendWash20lb)}</li>`
+    ),
+    '  </ul>',
+    '</section>',
+    '<section>',
+    '  <h2>Popular Commercial Washer &amp; Dryer Error Codes</h2>',
+    '  <p>Step-by-step technician diagnostics and OEM parts lookup (<a href="/error-codes">browse all 39 commercial error codes</a>):</p>',
+    '  <ul>',
+    ...featuredErrorCodes.map(
+      (ec) =>
+        `    <li><a href="/error-codes/${encodeURIComponent(ec.slug)}">${escapeHtml(ec.manufacturer)} ${escapeHtml(ec.code)} (${escapeHtml(ec.machineType)})</a> — ${escapeHtml(ec.title)}</li>`
+    ),
+    '  </ul>',
+    '</section>',
     renderFaqSection('How laundromat valuation works', HOMEPAGE_AEO_FAQS),
     renderFaqSection('Questions people ask first', HOMEPAGE_FAQS),
   ].join('\n');
@@ -843,19 +877,50 @@ function renderTrustPageSsr(route: 'contact' | 'privacy' | 'tos' | 'refund-polic
 }
 
 function renderErrorCodesHubSsr(): string {
+  const highFrequencyCodes: ReadonlyArray<readonly [string, string, string, string]> = [
+    ['Speed Queen OFFLINE', 'Network / Card Reader', 'Quantum control lost connection to card reader or gateway', 'Cycle power at breaker, verify RJ45/RS-485 harness, and confirm gateway router uplink.'],
+    ['Speed Queen EC03 / E:03', 'Commercial Washer', 'Drain timeout or slow drain detected', 'Clean coin trap and lint strainer, inspect 3-inch drain valve motor, and check standpipe blockage.'],
+    ['Speed Queen 5L / SL', 'Commercial Washer', 'Door lock / latch sensing fault', 'Verify door strike alignment, inspect door lock solenoid coil resistance, and check harness continuity.'],
+    ['Speed Queen E2 / E:02', 'Commercial Washer / Dryer', 'Temperature thermistor or water-fill sensor error', 'Test NTC thermistor resistance at room temp (~10kΩ) and inspect inlet valve screens for sediment.'],
+    ['Speed Queen E07 / E:07', 'Commercial Washer', 'Drive motor inverter or communication fault', 'Check VFD inverter LED status, inspect belt tension and motor bearings, and reset main control.'],
+    ['Speed Queen DECLINED / CARD BAD', 'Payment System', 'Card read failure or declined authorization', 'Clean magnetic/NFC reader head, verify merchant processor uptime, and confirm machine ID mapping.'],
+    ['Speed Queen SR / 5R / E:P5', 'Quantum Control', 'Switch / memory / EEPROM configuration alert', 'Inspect control overlay ribbon cable, verify dip-switch/program settings, and check 24V transformer output.'],
+    ['Dexter F2 / DF05', 'Dexter Washer / Dryer', 'Drain or airflow / temperature sensor fault', 'Clear drain valve diaphragm (F2) or vacuum lint compartment, verify sail switch and exhaust airflow (DF05).'],
+    ['ADC ROTATION', 'ADC Commercial Dryer', 'Basket rotation sensor did not detect drum movement', 'Inspect drive belt and idler pulley, check rotation sensor gap/magnet, and verify tumbler motor relay.'],
+    ['Greenwald OFFLINE / EC-01', 'Greenwald Card System', 'SmartCard reader offline or communication timeout', 'Reseat reader interface cable, check local hub power supply, and verify machine address firmware.'],
+    ['Milnor E4', 'Milnor Commercial Washer', 'Water level or drain timeout fault', 'Inspect air-dome pressure tube for clogs, test drain valve actuator, and verify water inlet pressure.'],
+  ];
+
   return [
     '<section>',
     '  <h1>Commercial Laundromat Error Code Lookup &amp; Repair Guide</h1>',
     `  <p>${escapeHtml(SEO_METADATA.errorCodes.directAnswer || SEO_METADATA.errorCodes.description)}</p>`,
     '</section>',
     '<section>',
-    `  <h2>All ${PUBLIC_ERROR_CODES.length} Verified Commercial Laundry Fault Codes</h2>`,
+    '  <h2>High-Frequency Speed Queen, Dexter, ADC &amp; Card-Reader Fault Quick Reference</h2>',
+    '  <p>Instant field diagnostics for the most searched commercial washer, dryer, and payment-system error codes across self-serve laundromats:</p>',
+    '  <table>',
+    '    <thead><tr><th>Brand &amp; Code</th><th>System</th><th>Meaning</th><th>First Technician Check</th></tr></thead>',
+    '    <tbody>',
+    ...highFrequencyCodes.map(
+      ([code, sys, meaning, fix]) =>
+        `      <tr><td><strong>${escapeHtml(code)}</strong></td><td>${escapeHtml(sys)}</td><td>${escapeHtml(meaning)}</td><td>${escapeHtml(fix)}</td></tr>`
+    ),
+    '    </tbody>',
+    '  </table>',
+    '</section>',
+    '<section>',
+    `  <h2>All ${PUBLIC_ERROR_CODES.length} Full Step-by-Step Commercial Laundry Fault Guides</h2>`,
     '  <ul>',
     ...PUBLIC_ERROR_CODES.map(
       (item) =>
         `    <li><h3><a href="/error-codes/${encodeURIComponent(item.slug)}" style="color:#E5C989;">${escapeHtml(item.manufacturer)} ${escapeHtml(item.code)} — ${escapeHtml(item.title)}</a></h3><p>${escapeHtml(item.description)} (${escapeHtml(item.machineType)}, ~${item.estimatedRepairTime} min, ${escapeHtml(item.severity)} severity)</p></li>`
     ),
     '  </ul>',
+    '</section>',
+    '<section>',
+    '  <h2>Connected Equipment Diagnostics &amp; Replacement Parts</h2>',
+    '  <p><a href="/superstore">Shop OEM Dryer Belts, Drain Valves &amp; Field Tech Tools</a> &middot; <a href="/machine-scanner">Check Machine Residual Value vs. Repair Cost</a> &middot; <a href="/equipment">Price a Full Commercial Retool</a> &middot; <a href="/store-command">Track Machine Downtime in Store Command</a></p>',
     '</section>',
   ].join('\n');
 }
@@ -917,6 +982,7 @@ function renderErrorCodeDetailSsr(item: PublicErrorCodeRecord): string {
 }
 
 function renderMarketsHubSsr(): string {
+  const allStates = Object.values(STATE_DATA).sort((a, b) => a.name.localeCompare(b.name));
   return [
     '<section>',
     '  <h1>U.S. Laundromat Market Guides: Rent Ratios, SDE Multiples &amp; Utility Benchmarks</h1>',
@@ -927,7 +993,17 @@ function renderMarketsHubSsr(): string {
     '  <ul>',
     ...METRO_MARKET_GUIDES.map(
       (m) =>
-        `    <li><h3><a href="/markets/${encodeURIComponent(m.slug)}" style="color:#E5C989;">${escapeHtml(m.city)}, ${escapeHtml(m.state)} Laundromat Market Guide (${escapeHtml(m.sdeMultipleBand)})</a></h3><p>${m.renterSharePct}% renter share &middot; Rent ${escapeHtml(m.avgCommercialRentSqFt)} &middot; Electric ${m.commercialElectricCentsKwh}&cent;/kWh &middot; Gas $${m.commercialGasPerMcf}/Mcf &middot; Inlet Water ${m.groundwaterTempF}&deg;F. ${escapeHtml(m.localUnderwritingNotes[0])}</p></li>`
+        `    <li><h3><a href="/markets/${encodeURIComponent(m.slug)}" style="color:#E5C989;">${escapeHtml(m.city)}, ${escapeHtml(m.state)} Laundromats for Sale &amp; Market Guide (${escapeHtml(m.sdeMultipleBand)})</a></h3><p>${m.renterSharePct}% renter share &middot; Rent ${escapeHtml(m.avgCommercialRentSqFt)} &middot; Electric ${m.commercialElectricCentsKwh}&cent;/kWh &middot; Gas $${m.commercialGasPerMcf}/Mcf &middot; Inlet Water ${m.groundwaterTempF}&deg;F. ${escapeHtml(m.localUnderwritingNotes[0])}</p></li>`
+    ),
+    '  </ul>',
+    '</section>',
+    '<section>',
+    `  <h2>All ${allStates.length} U.S. State Laundromat Valuation &amp; Utility Guides</h2>`,
+    '  <p>Browse state-by-state U.S. EIA commercial electricity and natural gas baselines, mapped laundromat counts, average sale prices, and renter demographics:</p>',
+    '  <ul>',
+    ...allStates.map(
+      (s) =>
+        `    <li><a href="/markets/${encodeURIComponent(s.slug)}" style="color:#E5C989;">${escapeHtml(s.name)} (${escapeHtml(s.abbr)}) Laundromat Market Guide</a> — ${escapeHtml(s.laundromatCount)} stores &middot; Avg Sale ${escapeHtml(s.avgSalePrice)} &middot; ${escapeHtml(s.demographics.renterPercentage)} renters</li>`
     ),
     '  </ul>',
     '</section>',
@@ -938,14 +1014,17 @@ function renderMetroMarketDetailSsr(metro: MetroMarketGuide): string {
   const related = METRO_MARKET_GUIDES.filter(
     (m) => m.slug !== metro.slug && m.region === metro.region
   ).slice(0, 4);
+  const parentState = Object.values(STATE_DATA).find(
+    (s) => s.abbr.toUpperCase() === metro.state.toUpperCase()
+  );
   const rentPct = Math.round(
     ((metro.sampleSbaDeal.monthlyRent * 12) / metro.sampleSbaDeal.annualGross) * 100
   );
   return [
     '<article>',
-    '  <nav aria-label="Breadcrumb"><a href="/">Home</a> / <a href="/markets">U.S. Markets</a></nav>',
+    `  <nav aria-label="Breadcrumb"><a href="/">Home</a> / <a href="/markets">U.S. Markets</a>${parentState ? ` / <a href="/markets/${encodeURIComponent(parentState.slug)}">${escapeHtml(parentState.name)}</a>` : ''}</nav>`,
     `  <h1>Buying &amp; Valuing a Laundromat in ${escapeHtml(metro.city)}, ${escapeHtml(metro.state)}</h1>`,
-    `  <p>2026 operator benchmarks for ${escapeHtml(metro.metroLabel)}, ${escapeHtml(metro.stateName)}: ${metro.renterSharePct}% renter share, $${metro.medianHouseholdIncome.toLocaleString()} median household income, ${escapeHtml(metro.sdeMultipleBand)} typical SDE multiple, ${escapeHtml(metro.avgCommercialRentSqFt)} commercial rent, ${metro.commercialElectricCentsKwh}&cent;/kWh commercial electricity, $${metro.commercialGasPerMcf}/Mcf commercial gas, and ${metro.groundwaterTempF}&deg;F inlet groundwater temperature.</p>`,
+    `  <p>2026 operator benchmarks for ${escapeHtml(metro.metroLabel)}, ${escapeHtml(metro.stateName)}: ${metro.renterSharePct}% renter share, $${metro.medianHouseholdIncome.toLocaleString()} median household income, ${escapeHtml(metro.sdeMultipleBand)} typical SDE multiple, ${escapeHtml(metro.avgCommercialRentSqFt)} commercial rent, ${metro.commercialElectricCentsKwh}&cent;/kWh commercial electricity, $${metro.commercialGasPerMcf}/Mcf commercial gas, and ${metro.groundwaterTempF}&deg;F inlet groundwater temperature.${parentState ? ` Compare statewide benchmarks in our <a href="/markets/${encodeURIComponent(parentState.slug)}">${escapeHtml(parentState.name)} Laundromat Market Guide</a>.` : ''}</p>`,
     '  <section>',
     `    <h2>Operator Underwriting Realities in ${escapeHtml(metro.city)}, ${escapeHtml(metro.state)}</h2>`,
     '    <ul>',
@@ -967,7 +1046,7 @@ function renderMetroMarketDetailSsr(metro: MetroMarketGuide): string {
     `      <li><strong>Monthly Rent + NNN:</strong> $${metro.sampleSbaDeal.monthlyRent.toLocaleString()} (${rentPct}% of gross)</li>`,
     `      <li><strong>Max SBA 7(a) Offer at 1.25x DSCR:</strong> $${metro.sampleSbaDeal.maxSbaOffer125Dscr.toLocaleString()}</li>`,
     '    </ul>',
-    '    <p><a href="/laundromat-valuation-calculator">Model a custom deal in Deal Simulator Pro</a> or <a href="/marketplace">browse the Laundromat Marketplace</a>.</p>',
+    `    <p><a href="/buy">Register for Off-Market ${escapeHtml(metro.city)} Laundromat Alerts</a> &middot; <a href="/laundromat-valuation-calculator">Model a Custom Deal in Deal Simulator Pro</a> &middot; <a href="/marketplace">Browse Laundromats for Sale</a></p>`,
     '  </section>',
     renderFaqSection(`${metro.city}, ${metro.state} Laundromat Acquisition FAQ`, metro.faqs),
     '</article>',
@@ -1089,21 +1168,65 @@ function renderStateMarketDetailSsr(state: StateData): string {
     question: item.q,
     answer: item.a,
   }));
+  const eia = getEiaStateBaseline(state.abbr as Parameters<typeof getEiaStateBaseline>[0]);
+  const matchingMetros = METRO_MARKET_GUIDES.filter(
+    (m) => m.state.toUpperCase() === state.abbr.toUpperCase()
+  );
+  const recentSalesRows = (state.recentSales || [])
+    .map(
+      (sale) =>
+        `        <tr><td>${escapeHtml(sale.city)}</td><td>${escapeHtml(sale.price)}</td><td>${escapeHtml(sale.sqft)} sq ft</td><td>${sale.machines}</td><td>${sale.daysOnMarket} days</td></tr>`
+    )
+    .join('\n');
+
   return [
     '<article>',
     `  <p><a href="/">WashBizHub</a> / <a href="/markets">U.S. Laundromat Market Guides</a> / ${escapeHtml(state.name)}</p>`,
     `  <h1>${escapeHtml(state.name)} Laundromat Valuation, Vend &amp; Utility Benchmarks</h1>`,
-    `  <p>Underwriting benchmarks for ${escapeHtml(state.name)} (${escapeHtml(state.abbr)}): ${escapeHtml(state.laundromatCount)} mapped laundromats, ${escapeHtml(state.avgSalePrice)} average sale price, ${escapeHtml(state.avgRevenue)} average annual revenue, ${escapeHtml(state.demographics.renterPercentage)} renter share, and ${escapeHtml(state.demographics.medianIncome)} median household income.</p>`,
+    `  <p>Institutional laundromat acquisition and underwriting benchmarks for ${escapeHtml(state.name)} (${escapeHtml(state.abbr)}): ${escapeHtml(state.laundromatCount)} mapped laundromats serving ${escapeHtml(state.population)} residents (${escapeHtml(state.demographics.populationDensity)}), ${escapeHtml(state.avgSalePrice)} average sale price, ${escapeHtml(state.avgRevenue)} average annual gross revenue, ${escapeHtml(state.marketGrowth)} annual market growth, ${escapeHtml(state.demographics.renterPercentage)} renter-occupied households, and ${escapeHtml(state.demographics.medianIncome)} median household income.</p>`,
+    '  <section>',
+    `    <h2>${escapeHtml(state.name)} Commercial Utility &amp; SBA 7(a) Underwriting Benchmarks</h2>`,
+    `    <p>Published U.S. EIA commercial utility tariff baselines for ${escapeHtml(state.name)} average ${eia.electricCentsPerKwh.toFixed(2)}¢/kWh for commercial electricity and $${eia.gasDollarsPerMcf.toFixed(2)}/Mcf for commercial natural gas (${escapeHtml(eia.period)}). Under SBA SOP 50 10 8.1, buyers underwriting a ${escapeHtml(state.name)} laundromat should verify utilities stay inside 18%–25% of gross revenue, rent stays at or below 20% of gross, and tax-verified SDE supports at least 1.25x DSCR on a 10-year business-only (or 25-year real-estate-included) loan.</p>`,
+    '  </section>',
     '  <section>',
     `    <h2>${escapeHtml(state.name)} Market Insights</h2>`,
     '    <ul>',
     ...state.marketInsights.map((insight) => `      <li>${escapeHtml(insight)}</li>`),
     '    </ul>',
     '  </section>',
+    state.recentSales && state.recentSales.length > 0
+      ? [
+          '  <section>',
+          `    <h2>Representative ${escapeHtml(state.name)} Laundromat Transaction Benchmarks</h2>`,
+          '    <table>',
+          '      <thead><tr><th>City</th><th>Sale Price</th><th>Size</th><th>Machines</th><th>Days on Market</th></tr></thead>',
+          '      <tbody>',
+          recentSalesRows,
+          '      </tbody>',
+          '    </table>',
+          '  </section>',
+        ].join('\n')
+      : '',
+    state.sellerTips && state.sellerTips.length > 0
+      ? [
+          '  <section>',
+          `    <h2>Exit &amp; Valuation Tips for ${escapeHtml(state.name)} Laundromat Owners</h2>`,
+          '    <ul>',
+          ...state.sellerTips.map((tip) => `      <li>${escapeHtml(tip)}</li>`),
+          '    </ul>',
+          '  </section>',
+        ].join('\n')
+      : '',
+    state.expertQuote?.text
+      ? `  <blockquote><p>&ldquo;${escapeHtml(state.expertQuote.text)}&rdquo;</p><footer>— ${escapeHtml(state.expertQuote.author)}, ${escapeHtml(state.expertQuote.title)}</footer></blockquote>`
+      : '',
     '  <section>',
     `    <h2>Priority ${escapeHtml(state.name)} Laundromat Cities</h2>`,
     `    <p>${escapeHtml(state.topCities.join(', '))}</p>`,
-    '    <p><a href="/">Run a Free CLEANBI™ Location Grade</a> · <a href="/laundromat-valuation-calculator">Open the Laundromat Valuation Calculator</a> · <a href="/markets">All U.S. Market Guides</a></p>',
+    matchingMetros.length > 0
+      ? `    <p>Deep-dive ${escapeHtml(state.name)} metro guides: ${matchingMetros.map((m) => `<a href="/markets/${encodeURIComponent(m.slug)}">${escapeHtml(m.city)}, ${escapeHtml(m.state)}</a>`).join(' · ')}</p>`
+      : '',
+    '    <p><a href="/">Run a Free CLEANBI™ Location Grade</a> · <a href="/laundromat-valuation-calculator">Open the Laundromat Valuation Calculator</a> · <a href="/funding">Compare SBA 7(a) Lenders</a> · <a href="/sell-your-laundromat">Request a Confidential BOV</a> · <a href="/markets">All U.S. Market Guides</a></p>',
     '  </section>',
     faqPairs.length > 0 ? renderFaqSection(`${state.name} Laundromat Market FAQ`, faqPairs) : '',
     '</article>',
@@ -1294,14 +1417,14 @@ export function buildSsrBodyHtml(
     case '/supplies':
     case '/parts-store':
       return renderSiteShell(`
-<article style="max-width:960px;margin:0 auto;padding:32px 20px;font-family:system-ui,sans-serif;color:#0F172A;">
+<article style="max-width:960px;margin:0 auto;padding:32px 20px;font-family:system-ui,sans-serif;color:#E2E8F0;">
   <h1>WashBizHub Laundromat Operator Superstore</h1>
   <p>Shop live commercial laundry repair parts (Speed Queen, Alliance, Dexter, Huebsch), field technician diagnostic tools, single-load soap vending boxes, Wash-Dry-Fold (WDF) scales and carts, commercial coin and bill counters, and one-click operator kits with live Amazon catalog pricing.</p>
   <ul>
     <li><strong>OEM &amp; Universal Repair Parts:</strong> Dryer drive belts, braided stainless hoses, drain valves, thermal fuses, and door switches.</li>
     <li><strong>Field Tech Toolkit:</strong> True-RMS clamp multimeters, hollow-shaft nut drivers, thermal cameras, and commercial lint brushes.</li>
     <li><strong>Vend &amp; WDF Supplies:</strong> Single-load detergent boxes, rolling wire laundry carts, digital scales, poly bags, and thermal receipt printers.</li>
-    <li><strong>Heavy Iron &amp; Capital Desk:</strong> Direct commercial distributor quotes at <a href="/equipment">/equipment</a>, <a href="/funding">SBA 7(a) &amp; equipment financing</a>, and <a href="/templates">lender-ready operator templates</a>.</li>
+    <li><strong>Heavy Iron &amp; Capital Desk:</strong> Direct commercial distributor quotes at <a href="/equipment">Commercial Laundry Equipment</a>, <a href="/funding">SBA 7(a) &amp; equipment financing</a>, and <a href="/templates">lender-ready operator templates</a>.</li>
   </ul>
 </article>`);
     case '/doctrine':
@@ -1324,29 +1447,78 @@ export function buildSsrBodyHtml(
     <li><a href="/about" style="color:#E5C989;">About WashBizHub &amp; Three Generations on the Laundromat Floor</a></li>
   </ul>
 </article>`);
-    case '/equipment':
+    case '/equipment': {
+      const commercialUnits = EQUIPMENT_DATABASE_2025.filter((m) => m.category === 'equipment').slice(0, 12);
+      const brandRows = EQUIPMENT_BRAND_ORDER.map((brandId) => {
+        const p = EQUIPMENT_BRAND_PROFILES[brandId];
+        return `      <tr><td><strong>${escapeHtml(p.label)}</strong></td><td>${p.usefulLife} yrs</td><td>${Math.round(p.residualAt5 * 100)}%</td><td>${Math.round(p.residualAt10 * 100)}%</td><td>${(p.annualMaintenance * 100).toFixed(1)}%/yr</td></tr>`;
+      }).join('\n');
+      const modelItems = commercialUnits
+        .map(
+          (m) =>
+            `    <li><strong>${escapeHtml(m.brand)} ${escapeHtml(m.model)}</strong> (${escapeHtml(m.type)} &middot; ${escapeHtml(m.capacity)}${m.gForce ? ` &middot; ${m.gForce}G` : ''}) — Est. New Price: $${(m.pricing?.new ?? 0).toLocaleString()}</li>`
+        )
+        .join('\n');
+      const equipmentFaqs: SchemaFaqPair[] = [
+        {
+          question: 'How much does commercial laundromat equipment cost in 2026?',
+          answer:
+            'New commercial 20 lb front-load washers run roughly $7,500–$10,500, 40 lb washers $13,500–$17,500, 60 lb–80 lb mega-washers $22,000–$36,000, and 30 lb–45 lb stack dryers $8,500–$12,500 per stack before shipping, rigging, and tax.',
+        },
+        {
+          question: 'Dexter vs. Speed Queen vs. Continental Girbau vs. Maytag: which brand holds resale value best?',
+          answer:
+            'Dexter Laundry, Speed Queen, and Huebsch lead Tier 1 U.S. resale liquidity (58%–70% fair-market residual at Year 5) due to nationwide distributor parts availability and cast-iron bearing longevity, while Continental Girbau excels in high-G soft-mount extraction.',
+        },
+        {
+          question: 'Can I finance commercial laundry equipment and claim Section 179 depreciation?',
+          answer:
+            'Yes. Commercial laundry distributors and specialty lenders offer 60- to 84-month equipment financing with 0%–20% down, and qualifying new or used commercial washers and dryers placed in service during the tax year are eligible for Section 179 bonus depreciation (confirm with your CPA).',
+        },
+      ];
       return renderSiteShell(`
 <article style="max-width:960px;margin:0 auto;padding:32px 20px;font-family:system-ui,sans-serif;color:#E2E8F0;">
-  <h1>Plan an Equipment Retool &amp; Price Your Commercial Laundry Fleet</h1>
-  <p>Configure a Dexter Laundry, Continental Girbau, LG Commercial, or B&amp;C Technologies commercial laundromat retool with transparent New, Refurbished, and Used planning prices, monthly commercial financing payments, dryer-to-washer balance checks, and Section 179 bonus depreciation tax savings via Official Partner AAdvantage Laundry Systems.</p>
-  <h2>Core Equipment Planning &amp; Sizing Benchmarks</h2>
-  <ul>
-    <li><strong>High-Spin Washer-Extractors (20 lb to 100 lb):</strong> Balance small, medium, and mega-capacity cylinders to maximize vend price per turn while cutting hot-water and gas drying costs with 200G–400G extraction.</li>
-    <li><strong>Stack Dryer Capacity Ratio:</strong> Maintain a 1.15x to 1.35x drying pocket-to-washer ratio so weekend peak bottlenecks never stall customer turns or suppress store gross revenue.</li>
-    <li><strong>Financing, Payback &amp; Section 179 Planning:</strong> Stress-test 60- to 84-month manufacturer equipment notes against projected vend-price lifts and utility savings before locking in a distributor order.</li>
-    <li><strong>Direct Distributor Sizing &amp; Parts Support:</strong> Request a turnkey store layout and official commercial quote, or source OEM repair kits for existing floors.</li>
-  </ul>
-  <h2>Connected Equipment &amp; Acquisition Tools</h2>
-  <ul>
-    <li><a href="/funding" style="color:#E5C989;">SBA 7(a) &amp; Commercial Equipment Financing Desk</a></li>
-    <li><a href="/deal-analyzer" style="color:#E5C989;">Model Your Retool Note in Deal Simulator Pro</a></li>
-    <li><a href="/equipment/compare/speed-queen-vs-maytag-commercial" style="color:#E5C989;">Speed Queen vs. Maytag Commercial Comparison Guide</a></li>
-    <li><a href="/store" style="color:#E5C989;">WashBizHub Operator Superstore &amp; OEM Repair Kits</a></li>
-  </ul>
+  <h1>Commercial Laundry Equipment: 2026 Prices, Brand Comparison &amp; Retool Builder</h1>
+  <p>Configure a Dexter Laundry, Continental Girbau, Speed Queen, Huebsch, LG Commercial, or B&amp;C Technologies commercial laundromat retool with transparent New, Refurbished, and Used planning prices, 60- to 84-month equipment financing payments, dryer-to-washer capacity balance checks, and Section 179 tax savings via Official Partner AAdvantage Laundry Systems.</p>
+  <section>
+    <h2>11-Brand Commercial Laundry Residual Value &amp; Useful Life Benchmarks (2026)</h2>
+    <table>
+      <thead><tr><th>Manufacturer</th><th>Useful Life</th><th>Year-5 Residual</th><th>Year-10 Residual</th><th>Maint. Ratio</th></tr></thead>
+      <tbody>
+${brandRows}
+      </tbody>
+    </table>
+  </section>
+  <section>
+    <h2>Popular Commercial Washer &amp; Stack Dryer Reference Pricing</h2>
+    <ul>
+${modelItems}
+    </ul>
+  </section>
+  <section>
+    <h2>Core Equipment Planning &amp; Sizing Benchmarks</h2>
+    <ul>
+      <li><strong>High-Spin Washer-Extractors (20 lb to 100 lb):</strong> Balance 20 lb, 40 lb, 60 lb, and 80 lb+ cylinders to raise average vend per turn while cutting hot-water and gas drying costs with 200G–400G extraction.</li>
+      <li><strong>Stack Dryer Capacity Ratio:</strong> Maintain 1.5–2.0 lb of dryer capacity per 1 lb of washer capacity (1.15x–1.35x pocket ratio) so weekend peaks never stall customer turns.</li>
+      <li><strong>Financing, Payback &amp; Section 179 Planning:</strong> Stress-test 60- to 84-month equipment notes against projected vend-price lifts and utility savings before locking in a distributor order.</li>
+    </ul>
+  </section>
+  <section>
+    <h2>Connected Equipment &amp; Acquisition Tools</h2>
+    <ul>
+      <li><a href="/funding" style="color:#E5C989;">SBA 7(a) &amp; Commercial Laundry Equipment Financing Hub</a></li>
+      <li><a href="/machine-scanner" style="color:#E5C989;">Commercial Laundry Machine Scanner &amp; FMV Lookup</a></li>
+      <li><a href="/equipment/compare/speed-queen-vs-maytag-commercial" style="color:#E5C989;">Speed Queen vs. Maytag Commercial Washer Comparison</a></li>
+      <li><a href="/blog/laundromat-equipment-depreciation-dexter-vs-speed-queen-retool-math" style="color:#E5C989;">Dexter vs. Speed Queen Depreciation &amp; Retool ROI Guide</a></li>
+      <li><a href="/superstore" style="color:#E5C989;">WashBizHub Operator Superstore &amp; OEM Repair Kits</a></li>
+    </ul>
+  </section>
+  ${renderFaqSection('Commercial Laundry Equipment Pricing & Financing FAQ', equipmentFaqs)}
 </article>`);
+    }
     case '/about':
       return renderSiteShell(`
-<article style="max-width:960px;margin:0 auto;padding:32px 20px;font-family:system-ui,sans-serif;color:#0F172A;">
+<article style="max-width:960px;margin:0 auto;padding:32px 20px;font-family:system-ui,sans-serif;color:#E2E8F0;">
   <h1>Three Generations on the Laundromat Floor</h1>
   <p>WashBizHub was built by Nicholas Kremers and a three-generation laundromat operator family—spanning bare-concrete buildouts, hands-on Dexter and Huebsch equipment rebuilds, water-bill forensic audits, and institutional SBA 7(a) acquisition underwriting—endorsed by Lawrence &ldquo;Laundromat Larry&rdquo; Larsen. Brokerage and exit advisory is handled personally by Nick Kremers as an independently contracted broker with Grand Stage Exits.</p>
   <h2>Why First-Time Buyers &amp; Multi-Store Operators Trust WashBizHub</h2>
@@ -1358,10 +1530,10 @@ export function buildSsrBodyHtml(
     <li><strong>Confidential Exit &amp; Buyer Representation:</strong> Direct introductions to SBA 7(a) lenders, national commercial laundry distributors, and vetted laundromat buyers nationwide.</li>
   </ul>
   <ul>
-    <li><a href="/sell-your-laundromat">Confidential Laundromat Seller Valuation &amp; Exit Intake</a></li>
-    <li><a href="/buyers">Buyer Mandate &amp; Off-Market Deal Intake</a></li>
-    <li><a href="/doctrine">The Laundromat Doctrine (25-Chapter Field Manual)</a></li>
-    <li><a href="/contact">Contact WashBizHub Advisory Desk</a></li>
+    <li><a href="/sell-your-laundromat" style="color:#E5C989;">Confidential Laundromat Seller Valuation &amp; Exit Intake</a></li>
+    <li><a href="/buy" style="color:#E5C989;">Buyer Mandate &amp; Off-Market Deal Intake</a></li>
+    <li><a href="/doctrine" style="color:#E5C989;">The Laundromat Doctrine (25-Chapter Field Manual)</a></li>
+    <li><a href="/contact" style="color:#E5C989;">Contact WashBizHub Advisory Desk</a></li>
   </ul>
 </article>`);
     case '/pricing':
@@ -1376,6 +1548,8 @@ export function buildSsrBodyHtml(
     case '/utility-bill-scanner':
     case '/buy':
       return renderSiteShell(renderToolPageSsr(TOOL_PAGES[lower]));
+    case '/buyer-intake':
+      return renderSiteShell(renderToolPageSsr(TOOL_PAGES['/buy']));
     case '/error-codes':
       return renderSiteShell(renderErrorCodesHubSsr());
     case '/markets':

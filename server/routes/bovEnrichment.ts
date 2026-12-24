@@ -393,13 +393,28 @@ async function synthesizeGeminiPreListingMoves(
   }
 }
 
+const inFlightBaseEnrich = new Map<
+  string,
+  Promise<Omit<BovEnrichmentResponse, 'aiPreListingMoves' | 'geminiLive'>>
+>();
+
+function normalizeEnrichCacheKey(raw: string): string {
+  return raw
+    .trim()
+    .toLowerCase()
+    .replace(/,?\s*(?:usa|united states)$/i, '')
+    .replace(/\b(\d{5})-\d{4}\b/g, '$1')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
 export async function runSilentBovEnrichment(
   rawAddress: string,
   sellerContext?: BovEnrichSellerContext,
   fetchImpl: typeof fetch = fetch
 ): Promise<BovEnrichmentResponse> {
   const cleanAddr = rawAddress.trim();
-  const cacheKey = cleanAddr.toLowerCase();
+  const cacheKey = normalizeEnrichCacheKey(cleanAddr);
   const now = Date.now();
   const cachedBase = baseEnrichCache.get(cacheKey);
 
@@ -409,7 +424,20 @@ export async function runSilentBovEnrichment(
   if (cachedBase && cachedBase.expiresAt > now) {
     basePayload = cachedBase.payload;
     wasCached = true;
+  } else if (inFlightBaseEnrich.has(cacheKey)) {
+    basePayload = await inFlightBaseEnrich.get(cacheKey)!;
+    wasCached = true;
   } else {
+    let resolveInFlight!: (val: Omit<BovEnrichmentResponse, 'aiPreListingMoves' | 'geminiLive'>) => void;
+    let rejectInFlight!: (err: unknown) => void;
+    const inflightPromise = new Promise<Omit<BovEnrichmentResponse, 'aiPreListingMoves' | 'geminiLive'>>(
+      (res, rej) => {
+        resolveInFlight = res;
+        rejectInFlight = rej;
+      }
+    );
+    inFlightBaseEnrich.set(cacheKey, inflightPromise);
+    try {
     // Every configured Maps key, tried in order: one key can be restricted while another works
     const mapsKeys = resolveMapsApiKeyCandidates();
     const mapsKey = mapsKeys[0] ?? '';
@@ -502,9 +530,6 @@ export async function runSilentBovEnrichment(
 
     const telemetryRows: BovTelemetryRow[] = [];
     let liveProvidersCount = 0;
-    // Maps Places/Routes, Census, HUD FMR, Walk Score, Aerial/Street View, EIA rates, Solar offset,
-    // Solar footprint, ATTOM records, FEMA flood zone, FHWA traffic counts, Perplexity Sonar, Gemini
-    const totalProvidersChecked = 13;
 
     // ------------------------------------------------------------------
     // INDEX 1: Demand & Pricing Power (Census ACS + HUD SAFMR + Walk Score)
@@ -794,12 +819,9 @@ export async function runSilentBovEnrichment(
       roofAreaSqFt: solarData?.roofAreaSqFt ?? null,
     });
     const solarFootprintLive = Boolean(solarData && solarData.roofAreaSqFt > 0);
-    if (solarFootprintLive) liveProvidersCount += 1;
-    if (perplexityData) liveProvidersCount += 1;
 
     // ATTOM county records (when ATTOM_API_KEY is set) beat the roof-footprint estimate
     const attomData = recon?.attomParcel?.status === 'live' ? recon.attomParcel.data : null;
-    if (attomData) liveProvidersCount += 1;
     const attomSqFt =
       attomData && typeof attomData.buildingSqFt === 'number' && attomData.buildingSqFt > 0
         ? Math.round(attomData.buildingSqFt)
@@ -807,6 +829,9 @@ export async function runSilentBovEnrichment(
     const buildingSqFt = attomSqFt ?? footprintAnalysis.estimatedSqFt;
     const yearBuilt: number | null = attomData?.yearBuilt ?? null;
     const perplexityRentRange = perplexityData?.retailNnnRentRange ?? null;
+    const perplexityHasLiveComps = Boolean(
+      perplexityData && perplexityRentRange && perplexityRentRange.trim().length > 0
+    );
     const perplexityMidpoint = parsePerplexityRentMidpoint(perplexityRentRange);
     const benchmarkRentPerSqFtAnnual =
       perplexityMidpoint ?? estimateBenchmarkRentPerSqFt(resolvedState, medianIncome);
@@ -840,9 +865,23 @@ export async function runSilentBovEnrichment(
       recon?.cleanbi?.censusGeography && recon.cleanbi.locationPrecision && recon.cleanbi.locationPrecision !== 'area'
     );
 
+    telemetryRows.push({
+      provider: 'ATTOM County Parcel Records',
+      signal: 'Assessor Sq Ft, Year Built & Assessed Value',
+      value: attomData
+        ? [
+            attomSqFt ? `${attomSqFt.toLocaleString()} sq ft` : null,
+            yearBuilt ? `Built ${yearBuilt}` : null,
+            attomData.assessedTotalValue ? `Assessed $${Math.round(attomData.assessedTotalValue).toLocaleString()}` : null,
+          ]
+            .filter(Boolean)
+            .join(' · ') || 'County parcel record loaded'
+        : 'County assessor feed not configured — roof footprint used as baseline',
+      status: attomData ? 'live' : 'benchmark',
+    });
+
     // FHWA HPMS traffic counts (keyless): reported, never used to move the multiple
     const trafficData = recon?.trafficCounts?.status === 'live' ? recon.trafficCounts.data : null;
-    if (trafficData) liveProvidersCount += 1;
     telemetryRows.push({
       provider: 'FHWA Highway Performance Monitoring System',
       signal: 'Road Traffic Near the Site (AADT)',
@@ -854,7 +893,6 @@ export async function runSilentBovEnrichment(
 
     // FEMA flood zone (keyless). SBA requires flood insurance on financed equipment in an SFHA.
     const floodData = recon?.floodZone?.status === 'live' ? recon.floodZone.data : null;
-    if (floodData) liveProvidersCount += 1;
     telemetryRows.push({
       provider: 'FEMA National Flood Hazard Layer',
       signal: 'Flood Zone & SBA Flood Insurance Rule',
@@ -869,10 +907,10 @@ export async function runSilentBovEnrichment(
     telemetryRows.push({
       provider: 'Perplexity Sonar Market Comps',
       signal: 'Local Strip-Center NNN Rent Comps',
-      value: perplexityRentRange
+      value: perplexityHasLiveComps
         ? `${perplexityRentRange} (midpoint ~$${benchmarkRentPerSqFtAnnual}/sf)`
-        : `~$${benchmarkRentPerSqFtAnnual}/sq ft/yr regional retail NNN comp`,
-      status: perplexityData ? 'live' : 'benchmark',
+        : `~$${benchmarkRentPerSqFtAnnual}/sq ft/yr regional retail NNN comp (benchmark)`,
+      status: perplexityHasLiveComps ? 'live' : 'benchmark',
     });
 
     // The badge shows the same blended CLEANBI score the valuation engine uses
@@ -894,12 +932,17 @@ export async function runSilentBovEnrichment(
       solarOffsetAnnualUsd ? `$${Math.round(solarOffsetAnnualUsd / 1000)}k/yr Solar` : `${electricCents.toFixed(1)}¢/kWh`,
     ];
 
+    // Derive canonical provider counts directly from telemetryRows (+1 for Gemini row appended below)
+    const baseLiveCount = telemetryRows.filter((r) => r.status === 'live').length;
+    const baseTotalWithGemini = telemetryRows.length + 1;
+    liveProvidersCount = baseLiveCount;
+
     const rawCleanbiGradeScore = recon?.cleanbi?.gradeResult?.score ?? null;
     const sourceDisagreementNote =
       rawCleanbiGradeScore !== null && Math.abs(rawCleanbiGradeScore - compositeScore) >= 8
         ? `Quick address screen scored ${rawCleanbiGradeScore}/100 while the 4-factor CLEANBI composite (demographics, rivals, utility/solar, building fit) scored ${compositeScore}/100; all views use the canonical ${compositeGrade} (${compositeScore}/100) composite.`
-        : liveProvidersCount < totalProvidersChecked
-          ? `${liveProvidersCount} of ${totalProvidersChecked} live providers returned data; remaining factors use state benchmarks.`
+        : baseLiveCount < baseTotalWithGemini
+          ? `${baseLiveCount} of ${baseTotalWithGemini} live providers returned data; remaining factors use state benchmarks.`
           : null;
 
     basePayload = {
@@ -911,8 +954,8 @@ export async function runSilentBovEnrichment(
       state: resolvedState,
       zipCode: recon?.zipCode || parsed.zipCode,
       coordinates: recon?.coordinates ?? null,
-      liveProvidersCount,
-      totalProvidersChecked,
+      liveProvidersCount: baseLiveCount,
+      totalProvidersChecked: baseTotalWithGemini,
       summaryBadgeText: badgeParts.join(' · '),
       canonicalCleanbiScore: compositeScore,
       canonicalCleanbiGrade: compositeGrade,
@@ -1001,7 +1044,7 @@ export async function runSilentBovEnrichment(
           perplexitySummary: perplexityData?.summary ?? null,
           localDemandSignals: perplexityData?.localDemandSignals ?? [],
           solarFootprintLive,
-          perplexityLive: Boolean(perplexityData),
+          perplexityLive: perplexityHasLiveComps,
           floodZone: floodData?.floodZone ?? null,
           floodRiskLabel: floodData?.riskLabel ?? null,
           inSpecialFloodHazardArea: floodData?.inSpecialFloodHazardArea ?? null,
@@ -1013,18 +1056,26 @@ export async function runSilentBovEnrichment(
       telemetryRows,
     };
 
-    baseEnrichCache.set(cacheKey, {
-      expiresAt: now + ENRICH_CACHE_TTL_MS,
-      payload: basePayload,
-    });
+      const entry = {
+        expiresAt: now + ENRICH_CACHE_TTL_MS,
+        payload: basePayload,
+      };
+      baseEnrichCache.set(cacheKey, entry);
+      const formattedKey = normalizeEnrichCacheKey(basePayload.formattedAddress);
+      if (formattedKey && formattedKey !== cacheKey) {
+        baseEnrichCache.set(formattedKey, entry);
+      }
+      resolveInFlight(basePayload);
+    } catch (err) {
+      rejectInFlight(err);
+      throw err;
+    } finally {
+      inFlightBaseEnrich.delete(cacheKey);
+    }
   }
 
-  // Synthesize store-specific Pre-Listing Value-Add Moves with Gemini (10th provider)
+  // Synthesize store-specific Pre-Listing Value-Add Moves with Gemini
   const geminiResult = await synthesizeGeminiPreListingMoves(basePayload, sellerContext);
-  const finalLiveCount = Math.min(
-    basePayload.totalProvidersChecked,
-    basePayload.liveProvidersCount + (geminiResult.live ? 1 : 0)
-  );
 
   const telemetryRows: BovTelemetryRow[] = [
     ...basePayload.telemetryRows,
@@ -1037,6 +1088,15 @@ export async function runSilentBovEnrichment(
       status: geminiResult.live ? 'live' : 'benchmark',
     },
   ];
+  // Canonical counts strictly equal telemetryRows (zero 6↔7/13 flip, zero 12-row vs 13-denominator mismatch)
+  const finalTotalProvidersChecked = telemetryRows.length;
+  const finalLiveCount = telemetryRows.filter((r) => r.status === 'live').length;
+  const finalSourceDisagreementNote =
+    basePayload.sourceDisagreementNote && !basePayload.sourceDisagreementNote.includes('live providers returned data')
+      ? basePayload.sourceDisagreementNote
+      : finalLiveCount < finalTotalProvidersChecked
+        ? `${finalLiveCount} of ${finalTotalProvidersChecked} live providers returned data; remaining factors use state benchmarks.`
+        : null;
 
   if (basePayload.state) {
     recordStateUnderwritingHit(basePayload.state);
@@ -1046,6 +1106,8 @@ export async function runSilentBovEnrichment(
     ...basePayload,
     cached: wasCached,
     liveProvidersCount: finalLiveCount,
+    totalProvidersChecked: finalTotalProvidersChecked,
+    sourceDisagreementNote: finalSourceDisagreementNote,
     geminiLive: geminiResult.live,
     aiPreListingMoves: geminiResult.moves,
     telemetryRows,

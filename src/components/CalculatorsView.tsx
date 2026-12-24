@@ -399,6 +399,7 @@ export default function CalculatorsView({
     financialsConfirmed,
     sellerMinimumPrice,
     noSellerFinancing,
+    clearCanonicalBovDeal,
   } = useActiveDeal();
 
   const [dealPacket, setDealPacket] = useState<ParsedDealPacket | null>(() =>
@@ -596,7 +597,15 @@ export default function CalculatorsView({
       }
       return;
     }
-    // Fallback: hydrate from sessionStorage funnel handoff when navigating via top nav
+    // Fallback: hydrate from sessionStorage funnel handoff ONLY when no real store is already active
+    const hasActiveRealStore =
+      !isExample &&
+      (financialsConfirmed ||
+        Boolean(syncedLocation?.address) ||
+        Boolean(proInput.propertyLabel?.trim()) ||
+        proInput.monthlyGrossRevenue > 0);
+    if (hasActiveRealStore) return;
+
     const session = readFunnelHandoffSession();
     const fallbackPatch: Partial<DealSimulatorProInput> = {};
     if (session.address && !syncedLocation?.address) {
@@ -604,7 +613,7 @@ export default function CalculatorsView({
     }
     if (session.askingPrice) fallbackPatch.askingPrice = session.askingPrice;
     if (session.annualGrossRevenue) {
-      fallbackPatch.monthlyGrossRevenue = Math.round(session.annualGrossRevenue / 12);
+      fallbackPatch.monthlyGrossRevenue = Number((session.annualGrossRevenue / 12).toFixed(4));
     }
     if (session.monthlyRent) fallbackPatch.monthlyRent = session.monthlyRent;
     if (session.downPaymentPercent) fallbackPatch.downPaymentPercent = session.downPaymentPercent;
@@ -1181,6 +1190,27 @@ export default function CalculatorsView({
             )}
 
             {/* Active Mode + Example Store Banner */}
+            {isExample && (
+              <div
+                role="status"
+                data-testid="deal-analyzer-example-banner"
+                className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs text-amber-950"
+              >
+                <div>
+                  <span className="font-extrabold uppercase tracking-wider">EXAMPLE STORE:</span>{' '}
+                  You are viewing sample figures ({exampleLabel || 'Fort Smith Showcase Example'}). Clear to enter your own store or open Deal Analyzer from your valued store in the Valuation Calculator.
+                </div>
+                <button
+                  type="button"
+                  data-testid="deal-analyzer-clear-example-btn"
+                  onClick={() => clearCanonicalBovDeal()}
+                  className="px-3 py-1.5 rounded-md border border-amber-400 bg-white hover:bg-amber-100 text-amber-950 font-bold whitespace-nowrap cursor-pointer"
+                >
+                  Clear example &amp; start blank
+                </button>
+              </div>
+            )}
+
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-xs">
               <div className="flex flex-wrap items-center gap-2">
                 <span
@@ -1200,8 +1230,12 @@ export default function CalculatorsView({
               </div>
               {canonicalBovResult && (
                 <span className="font-mono text-[11px] font-bold text-slate-600 tabular-nums">
-                  CLEANBI™ {canonicalBovResult.canonicalMarket.cleanbiGrade} ({canonicalBovResult.canonicalMarket.cleanbiScore}) ·{' '}
-                  Confidence {canonicalBovResult.explainableConfidence.scorePct}% ({canonicalBovResult.explainableConfidence.tierLabel})
+                  {canonicalBovResult.cleanbiGradeReady &&
+                  canonicalBovResult.canonicalMarket.cleanbiScore > 0
+                    ? `CLEANBI™ ${canonicalBovResult.canonicalMarket.cleanbiGrade} (${canonicalBovResult.canonicalMarket.cleanbiScore})`
+                    : canonicalBovResult.canonicalMarket.cleanbiGradeLabel}{' '}
+                  · Confidence {canonicalBovResult.explainableConfidence.scorePct}% (
+                  {canonicalBovResult.explainableConfidence.tierLabel})
                 </span>
               )}
             </div>
@@ -1322,7 +1356,7 @@ export default function CalculatorsView({
                           type="text"
                           value={proInput.propertyLabel ?? ''}
                           onChange={(e) => updatePro('propertyLabel', e.target.value)}
-                          placeholder="e.g. 3113 Phoenix Ave, Fort Smith, AR 72903"
+                          placeholder="Enter store street address, city, and state"
                           maxLength={120}
                           className="w-full min-h-[36px] px-3 py-1.5 text-xs text-[#1B365D] border border-slate-200 rounded-md focus:outline-none focus:ring-2 focus:ring-[#2BB3A3]"
                         />
@@ -1367,8 +1401,8 @@ export default function CalculatorsView({
                                   ? 'Asking / Offer Price (up to $3.5M)'
                                   : 'Asking / Offer Price ($750k Free Cap · $3.5M Pro)'
                               }
-                              value={Math.min(proAskingCap, Math.max(50_000, proInput.askingPrice))}
-                              min={50_000}
+                              value={Math.min(proAskingCap, Math.max(0, Math.round(proInput.askingPrice)))}
+                              min={0}
                               max={proAskingCap}
                               step={proAccess.unlocked ? 10_000 : 5_000}
                               accentTone={dscrTone}
@@ -1390,7 +1424,7 @@ export default function CalculatorsView({
                                     ]
                                   : undefined
                               }
-                              helperLeft="$50k"
+                              helperLeft="$0"
                               helperCenter={proAccess.unlocked ? '$1.0M (Auto-EBITDA)' : undefined}
                               helperRight={proAccess.unlocked ? '$3.5M' : '$750k Cap'}
                             />
@@ -1400,9 +1434,9 @@ export default function CalculatorsView({
                               label="Annual Gross Revenue (up to $2.5M)"
                               value={Math.min(
                                 MAX_MONTHLY_GROSS_REVENUE * 12,
-                                Math.max(60_000, proInput.monthlyGrossRevenue * 12)
+                                Math.max(0, Math.round(proInput.monthlyGrossRevenue * 12))
                               )}
-                              min={60_000}
+                              min={0}
                               max={MAX_MONTHLY_GROSS_REVENUE * 12}
                               step={5_000}
                               accentTone="navy"
@@ -1412,9 +1446,9 @@ export default function CalculatorsView({
                               }
                               onDragStateChange={setIsAdjustingDeal}
                               onChange={(v) =>
-                                updatePro('monthlyGrossRevenue', Math.round(v / 12))
+                                updatePro('monthlyGrossRevenue', Number((v / 12).toFixed(4)))
                               }
-                              helperLeft="$60k/yr"
+                              helperLeft="$0/yr"
                               helperCenter="$1.25M/yr"
                               helperRight="$2.5M/yr"
                             />

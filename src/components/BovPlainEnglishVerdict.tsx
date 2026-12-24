@@ -90,6 +90,26 @@ export default function BovPlainEnglishVerdict({
     }
   }
 
+  // Warnings from inputSanityChecks ARE flags — verdict must never say "0 items flagged" when warnings fired
+  for (const check of result.inputSanityChecks) {
+    if (check.severity !== 'danger' && check.severity !== 'warning') continue;
+    const alreadyCovered = pushbackItems.some((item) => {
+      if (item.id === check.id) return true;
+      if (check.id === 'rent_to_sde_high' && /rent eats|rent exceeds|rent-to-sde/i.test(item.title)) return true;
+      if (check.id === 'rent_burden_high' && /rent burden|rent-to-revenue/i.test(item.title)) return true;
+      return false;
+    });
+    if (!alreadyCovered) {
+      pushbackItems.push({
+        id: check.id,
+        severity: check.severity === 'danger' ? 'critical' : 'warning',
+        title: check.title,
+        explanation: check.detail,
+        source: 'Financial Reality Check',
+      });
+    }
+  }
+
   // Build Top 3 Plain-English Moves
   const topMoves: Array<{
     title: string;
@@ -142,9 +162,10 @@ export default function BovPlainEnglishVerdict({
 
   const cm = result.canonicalMarket;
   const rivalsSummary =
-    cm.competitorsWithin1_5Miles !== null
+    cm.rivalsRadiusStory ||
+    (cm.competitorsWithin1_5Miles !== null
       ? `${cm.competitorsWithin1_5Miles} rival${cm.competitorsWithin1_5Miles === 1 ? '' : 's'} (1.5 mi)`
-      : 'Rivals pending scan';
+      : 'Rivals pending scan');
   const liveSourcesLabel =
     cm.totalProvidersChecked > 0
       ? `${cm.liveProvidersCount}/${cm.totalProvidersChecked} sources live`
@@ -155,9 +176,17 @@ export default function BovPlainEnglishVerdict({
     year: 'numeric',
   });
 
+  const leaseConfirmed = Boolean(input.leaseTermConfirmed) || result.isExample;
+  const topFlagTitle = pushbackItems[0]?.title ?? null;
+
+  const cleanbiSummaryText =
+    result.cleanbiGradeReady && cm.cleanbiScore > 0
+      ? `CLEANBI™ ${cm.cleanbiGrade} ${cm.cleanbiScore}/100`
+      : cm.cleanbiGradeLabel || 'Grade pending full inputs';
+
   const worthRightNowCopy =
     packet?.plainEnglishVerdict.worthRightNowSummary ||
-    `${result.isExample ? 'EXAMPLE STORE: ' : ''}If you put this store on the market as-is today, a realistic buyer or SBA bank will value it around ${fmtUsd(result.asIsTarget)} (range ${fmtUsd(result.asIsLow)}–${fmtUsd(result.asIsHigh)}) based on ${fmtUsd(recastSde)}/yr in Recast SDE at ${result.impliedMultiple.toFixed(2)}x SDE (CLEANBI™ ${cm.cleanbiGrade} ${cm.cleanbiScore}/100 · ${rivalsSummary} · band ${cm.multipleBandLabel}).${
+    `${result.isExample ? 'EXAMPLE STORE: ' : ''}If you put this store on the market as-is today, a realistic buyer or SBA bank will value it around ${fmtUsd(result.asIsTarget)} (range ${fmtUsd(result.asIsLow)}–${fmtUsd(result.asIsHigh)}) based on ${fmtUsd(recastSde)}/yr in Recast SDE at ${result.impliedMultiple.toFixed(2)}x SDE (${cleanbiSummaryText} · ${rivalsSummary} · band ${cm.multipleBandLabel}).${
       input.dealStructure === 'business_and_real_estate'
         ? ' Real estate value is estimated separately via NOI/cap rate and requires an MAI appraisal and Phase I environmental review.'
         : ''
@@ -209,7 +238,11 @@ export default function BovPlainEnglishVerdict({
           <div className="text-[11px] font-mono tabular-nums text-slate-300 flex flex-wrap items-center gap-x-2 gap-y-0.5">
             <span className="text-[#E5C989] font-bold">MODE: {result.underwritingModeLabel}</span>
             <span className="text-slate-500">·</span>
-            <span>CLEANBI™ {cm.cleanbiGrade} ({cm.cleanbiScore}/100)</span>
+            <span>
+              {result.cleanbiGradeReady && cm.cleanbiScore > 0
+                ? `CLEANBI™ ${cm.cleanbiGrade} (${cm.cleanbiScore}/100)`
+                : cm.cleanbiGradeLabel || 'Grade pending full inputs'}
+            </span>
             <span className="text-slate-500">·</span>
             <span>{rivalsSummary}</span>
             <span className="text-slate-500">·</span>
@@ -268,6 +301,32 @@ export default function BovPlainEnglishVerdict({
                 {result.impliedMultiple.toFixed(2)}x SDE
               </span>
             </div>
+            {result.dscrMathAudit.loanAmountUsd > 0 && (
+              <div
+                data-testid="verdict-dscr-math-line"
+                className={`text-[11px] leading-snug rounded-md border px-2.5 py-1.5 ${
+                  isDark
+                    ? 'bg-[#0F1E36] border-slate-700 text-slate-300'
+                    : 'bg-white border-slate-200 text-slate-600'
+                }`}
+              >
+                <span className="font-bold text-[#0A1628] dark:text-white">
+                  SBA Math ({result.dscrMathAudit.dscr.toFixed(2)}x DSCR):
+                </span>{' '}
+                {fmtUsd(result.dscrMathAudit.loanAmountUsd)} loan (
+                {Math.max(0, Math.round(100 - result.dscrMathAudit.downPaymentPct))}% LTV
+                {result.dscrMathAudit.sbaStatutoryCapApplied ? ' · $5M Cap' : ''}) +{' '}
+                {fmtUsd(result.dscrMathAudit.downPaymentUsd)} down ({result.dscrMathAudit.downPaymentPct}%) ·{' '}
+                {result.dscrMathAudit.ratePct}% / {result.dscrMathAudit.termYears}yr ={' '}
+                {fmtUsd(result.dscrMathAudit.monthlyPaymentUsd)}/mo against{' '}
+                {fmtUsd(result.dscrMathAudit.sdeUsedUsd)}/yr SDE.
+                {result.dscrMathAudit.sbaLimitCappedByValue && result.dscrMathAudit.sbaLimitDisplayNote && (
+                  <span className="block text-[10px] text-amber-800 mt-0.5">
+                    {result.dscrMathAudit.sbaLimitDisplayNote}
+                  </span>
+                )}
+              </div>
+            )}
             {cimAsk && cimGap !== null && Math.abs(cimGap) >= 15_000 && (
               <div
                 className={`text-[11px] font-semibold px-2.5 py-1.5 rounded border ${
@@ -319,19 +378,22 @@ export default function BovPlainEnglishVerdict({
 
         {/* 2. Why Buyers or Banks Will Push Back */}
         <div className="space-y-2.5">
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h4 className={`text-xs font-extrabold flex items-center gap-1.5 ${isDark ? 'text-[#E5C989]' : 'text-[#0A1628]'}`}>
               <ShieldAlert className="w-4 h-4 text-amber-500" aria-hidden="true" />
-              <span>Why Buyers or Banks Will Push Back</span>
+              <span>
+                Why Buyers or Banks Will Push Back
+                {topFlagTitle ? ` — Top Flag: ${topFlagTitle}` : ''}
+              </span>
             </h4>
-            <span className={`text-[11px] ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+            <span className={`text-[11px] font-semibold ${pushbackItems.length > 0 ? 'text-amber-700' : isDark ? 'text-slate-400' : 'text-slate-500'}`}>
               {pushbackItems.length} item{pushbackItems.length === 1 ? '' : 's'} flagged
             </span>
           </div>
 
           {pushbackItems.length > 0 ? (
             <div className="space-y-2">
-              {pushbackItems.slice(0, 6).map((item) => (
+              {pushbackItems.slice(0, 8).map((item) => (
                 <div
                   key={item.id}
                   className={`rounded-lg border px-3.5 py-3 flex items-start gap-2.5 text-xs ${
@@ -379,8 +441,10 @@ export default function BovPlainEnglishVerdict({
               <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" aria-hidden="true" />
               <span>
                 {input.dealStructure === 'business_and_real_estate'
-                  ? 'No major SBA financing blockers detected—owned real estate (0.0% rent-to-revenue) and cash-flow margins clear 25-year SBA 7(a)/504 lender guardrails.'
-                  : `No major SBA financing blockers detected—your lease length (${input.leaseTermBand.replace('_', '–').replace('plus', '+')} yrs) and cash-flow margins clear lender guardrails.`}
+                  ? 'Financeable at this value based on entered inputs — owned real estate (0.0% rent-to-revenue) and entered cash flow clear 25-year SBA 7(a)/504 coverage guardrails, subject to MAI appraisal and Phase I environmental review.'
+                  : leaseConfirmed
+                    ? `Financeable at this value based on entered inputs — your entered lease term (${input.leaseTermBand.replace('_', '–').replace('plus', '+')} yrs) and entered cash-flow margins clear baseline SBA 7(a) coverage guardrails.`
+                    : 'Lease term not provided yet — SBA lenders will ask for 10+ years remaining including options before underwriting. Enter your lease term above to verify financing eligibility.'}
               </span>
             </div>
           )}

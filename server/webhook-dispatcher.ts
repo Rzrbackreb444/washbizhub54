@@ -5,7 +5,7 @@
 
 import dns from 'node:dns/promises';
 import net from 'node:net';
-import { ADMIN_ALERT_EMAIL } from '../src/config/brand-constants.ts';
+import { DEFAULT_ADMIN_ALERT_TO } from './services/emailService.ts';
 
 export interface LeadRoutingSettings {
   alertEmail: string;
@@ -35,7 +35,11 @@ export interface WebhookDispatchResult {
 
 // In-memory runtime cache synced from admin /broker settings (and env fallback)
 let activeLeadRoutingSettings: LeadRoutingSettings = {
-  alertEmail: process.env.ALERT_EMAIL_TO?.trim() || ADMIN_ALERT_EMAIL,
+  alertEmail: (
+    process.env.BUYER_INTAKE_PRIMARY_EMAIL ||
+    process.env.ALERT_EMAIL_TO ||
+    DEFAULT_ADMIN_ALERT_TO
+  ).trim(),
   webhookUrl: process.env.LEAD_WEBHOOK_URL?.trim() || '',
   webhookEnabled: Boolean(process.env.LEAD_WEBHOOK_URL?.trim()),
   alertOnCleanbiScan: true,
@@ -64,7 +68,7 @@ export function setActiveLeadRoutingSettings(input: {
 }): LeadRoutingSettings {
   const nextAlertEmail =
     input.alertEmail !== undefined
-      ? input.alertEmail.trim() || ADMIN_ALERT_EMAIL
+      ? input.alertEmail.trim() || DEFAULT_ADMIN_ALERT_TO
       : activeLeadRoutingSettings.alertEmail;
   const nextWebhookUrl =
     input.webhookUrl !== undefined

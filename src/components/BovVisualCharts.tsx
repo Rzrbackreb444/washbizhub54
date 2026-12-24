@@ -188,10 +188,10 @@ export default function BovVisualCharts({
         note: `${result.impliedMultiple.toFixed(2)}x Recast SDE`,
       },
       {
-        label: 'SBA Ceiling',
-        value: result.maxSbaSupportablePurchasePrice,
+        label: 'Max SBA Loan',
+        value: result.dscrMathAudit.loanAmountUsd,
         fill: '#1D3461',
-        note: '1.25x DSCR @ 90% LTV',
+        note: `${Math.max(0, Math.round(100 - result.dscrMathAudit.downPaymentPct))}% LTV${result.dscrMathAudit.sbaStatutoryCapApplied ? ' · $5M Cap' : ''} · ${result.dscrMathAudit.dscr.toFixed(2)}x DSCR`,
       },
     ];
 

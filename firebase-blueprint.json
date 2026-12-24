@@ -634,7 +634,7 @@
         "workspaceScope": { "type": "string", "enum": ["broker_admin"] },
         "ownerUid": { "type": "string", "maxLength": 128 },
         "buyerName": { "type": "string", "minLength": 2, "maxLength": 120 },
-        "buyerEmail": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "buyerEmail": { "type": "string", "maxLength": 160 },
         "buyerPhone": { "type": "string", "maxLength": 40 },
         "archetypes": { "type": "array" },
         "minPrice": { "type": "number" },
@@ -679,6 +679,20 @@
         "primaryGoal", "financingTypes", "liquidCapital", "timeline",
         "preApproved", "customNotes", "createdAt"
       ]
+    },
+    "StripeWebhookEvent": {
+      "title": "StripeWebhookEvent",
+      "description": "Retry-safe Stripe webhook idempotency ledger tracking processing, fulfilled, and retryable failed claim states.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "eventType": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "status": { "type": "string", "enum": ["processing", "fulfilled", "failed"] },
+        "processedAtMs": { "type": "integer" },
+        "lastError": { "type": "string", "maxLength": 300 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "eventType", "processedAtMs", "updatedAt"]
     },
     "BuyerDemandSignal": {
       "title": "BuyerDemandSignal",
@@ -1142,6 +1156,10 @@
     "/scout_leads/{leadId}": {
       "schema": { "$ref": "#/entities/ScoutLead" },
       "description": "Grand Stage Exits off-market seller outreach pipeline leads from Territory Deal Scout. Strictly Admin/Broker-only read, create, update, and delete."
+    },
+    "/stripe_webhook_events/{eventId}": {
+      "schema": { "$ref": "#/entities/StripeWebhookEvent" },
+      "description": "Persistent Stripe webhook idempotency ledger supporting processing -> fulfilled/failed state transitions and safe retries on failed or stale claims."
     }
   }
 }

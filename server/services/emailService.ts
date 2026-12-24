@@ -52,8 +52,8 @@ export interface RenderedEmail {
 
 export const DEFAULT_RESEND_FROM_EMAIL = 'WashBizHub <nick@washbizhub.com>';
 export const RESEND_SANDBOX_FROM_EMAIL = 'WashBizHub <onboarding@resend.dev>';
-export const DEFAULT_ADMIN_ALERT_TO = 'thelaundromatfb@gmail.com';
-export const DEFAULT_ADMIN_ALERT_CC = 'nick@washbizhub.com';
+export const DEFAULT_ADMIN_ALERT_TO = 'n.kremers@grandstageexits.com';
+export const DEFAULT_ADMIN_ALERT_CC = 'nick@washbizhub.com,rzrbackreb444@gmail.com';
 export const PRIVACY_POLICY_URL = 'https://washbizhub.com/privacy';
 
 const UNVERIFIABLE_PUBLIC_EMAIL_DOMAINS = new Set([
@@ -263,8 +263,16 @@ export type PaymentFailedDunningInput = z.infer<typeof paymentFailedDunningSchem
 export function getResendConfig() {
   const apiKey = (process.env.RESEND_API_KEY || '').trim();
   const resolvedFrom = resolveVerifiedFromEmail(process.env.RESEND_FROM_EMAIL);
-  const adminAlertTo = (process.env.ALERT_EMAIL_TO || DEFAULT_ADMIN_ALERT_TO).trim();
-  const adminAlertCc = (process.env.ALERT_EMAIL_CC || DEFAULT_ADMIN_ALERT_CC).trim();
+  const adminAlertTo = (
+    process.env.BUYER_INTAKE_PRIMARY_EMAIL ||
+    process.env.ALERT_EMAIL_TO ||
+    DEFAULT_ADMIN_ALERT_TO
+  ).trim();
+  const adminAlertCc = (
+    process.env.BUYER_INTAKE_CC_EMAILS ??
+    process.env.ALERT_EMAIL_CC ??
+    DEFAULT_ADMIN_ALERT_CC
+  ).trim();
   return {
     apiKey,
     configured: Boolean(apiKey),
@@ -278,13 +286,18 @@ export function getResendConfig() {
 
 export function getAdminAlertRecipients(): { to: string; cc: string[] } {
   const { adminAlertTo, adminAlertCc } = getResendConfig();
-  const normalizedTo = adminAlertTo.toLowerCase();
-  const ccList = adminAlertCc
-    .split(',')
-    .map((entry) => entry.trim())
-    .filter((entry) => entry.includes('@') && entry.toLowerCase() !== normalizedTo);
+  const primary = adminAlertTo && adminAlertTo.includes('@') ? adminAlertTo : DEFAULT_ADMIN_ALERT_TO;
+  const normalizedTo = primary.toLowerCase();
+  const ccList = Array.from(
+    new Set(
+      adminAlertCc
+        .split(',')
+        .map((entry) => entry.trim())
+        .filter((entry) => entry.includes('@') && entry.toLowerCase() !== normalizedTo)
+    )
+  );
   return {
-    to: adminAlertTo || DEFAULT_ADMIN_ALERT_TO,
+    to: primary,
     cc: ccList,
   };
 }
@@ -1510,7 +1523,8 @@ export function getAllSampleTemplates(appBaseUrl: string): SampleTemplatePreview
     {
       templateKey: 'buyer_intake_admin_alert',
       label: 'Buyer Lead Admin Alert (to + CC)',
-      trigger: 'Instant on /buyers submit (to thelaundromatfb@gmail.com, CC nick@washbizhub.com)',
+      trigger:
+        'Instant on /buy or /buyers submit (to n.kremers@grandstageexits.com, CC nick@washbizhub.com, rzrbackreb444@gmail.com)',
       ...renderBuyerIntakeAdminAlert(
         {
           buyerId: 'pub-buyer-sample',
@@ -1554,7 +1568,8 @@ export function getAllSampleTemplates(appBaseUrl: string): SampleTemplatePreview
     {
       templateKey: 'seller_intake_admin_alert',
       label: 'Seller Lead Admin Alert (to + CC)',
-      trigger: 'Instant on /sellers submit (to thelaundromatfb@gmail.com, CC nick@washbizhub.com)',
+      trigger:
+        'Instant on /sell or /sellers submit (to n.kremers@grandstageexits.com, CC nick@washbizhub.com, rzrbackreb444@gmail.com)',
       ...renderSellerIntakeAdminAlert(
         {
           dealId: 'pub-seller-sample',

@@ -133,6 +133,7 @@ export default function DueDiligencePage({
   const {
     syncedLocation,
     simProInput,
+    canonicalBovResult,
     levers,
     updateSimProInput,
     setWorkingCapitalReserve,
@@ -165,12 +166,16 @@ export default function DueDiligencePage({
   const [propertyLabel, setPropertyLabel] = useState<string>(
     () =>
       initialHandoff.address ||
+      (canonicalBovResult?.valuationReady ? canonicalBovResult.locationLabel : '') ||
       syncedLocation?.address ||
       simProInput.propertyLabel ||
       ''
   );
   const [askingPrice, setAskingPrice] = useState<number>(
-    () => initialHandoff.askingPrice || simProInput.askingPrice || 425_000
+    () =>
+      initialHandoff.askingPrice ||
+      simProInput.askingPrice ||
+      (canonicalBovResult?.valuationReady ? Math.round(canonicalBovResult.asIsTarget) : 0)
   );
 
   const {
@@ -628,7 +633,10 @@ export default function DueDiligencePage({
                   {syncedLocation ? (
                     <div className="mt-1 flex items-center justify-between gap-2 text-xs">
                       <span className="truncate font-mono font-bold text-white tabular-nums">
-                        Grade {syncedLocation.grade} ({syncedLocation.score}/100) &middot;{' '}
+                        {syncedLocation.score > 0
+                          ? `Grade ${syncedLocation.grade} (${syncedLocation.score}/100)`
+                          : 'Grade pending full inputs'}{' '}
+                        &middot;{' '}
                         {syncedLocation.competitorsWithin1_5Miles === null
                           ? 'rivals not scanned'
                           : `${syncedLocation.competitorsWithin1_5Miles} nearby rivals`}

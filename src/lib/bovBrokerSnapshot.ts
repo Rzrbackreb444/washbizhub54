@@ -40,6 +40,15 @@ export function readBovEnrichmentSession(): BovEnrichmentResponse | null {
   }
 }
 
+export function clearBovEnrichmentSession(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.sessionStorage.removeItem(BOV_ENRICHMENT_STORAGE_KEY);
+  } catch {
+    // Non-blocking sessionStorage cleanup
+  }
+}
+
 function fmtCompactUsd(value: number): string {
   const abs = Math.abs(value);
   const sign = value < 0 ? '-' : '';

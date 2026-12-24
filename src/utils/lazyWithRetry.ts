@@ -1,4 +1,7 @@
-import { lazy, type ComponentType, type LazyExoticComponent } from 'react';
+import { lazy, type LazyExoticComponent } from 'react';
+
+type LazyComponentConstraint =
+  Parameters<typeof lazy>[0] extends () => Promise<{ default: infer C }> ? C : never;
 
 const RELOAD_COOLDOWN_MS = 15_000;
 const RELOAD_STORAGE_KEY = 'wbh_chunk_reload_ts';
@@ -34,7 +37,7 @@ function attemptGuardedReload(): boolean {
  * hard reload when a stale dev dep hash or production chunk hash causes a
  * module fetch failure.
  */
-export function lazyWithRetry<T extends ComponentType<any>>(
+export function lazyWithRetry<T extends LazyComponentConstraint>(
   factory: () => Promise<{ default: T }>
 ): LazyExoticComponent<T> {
   return lazy(async () => {

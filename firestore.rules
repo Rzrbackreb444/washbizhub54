@@ -738,8 +738,9 @@ service cloud.firestore {
       data.workspaceScope == 'broker_admin' &&
       data.ownerUid is string && data.ownerUid.size() <= 128 &&
       data.buyerName is string && data.buyerName.size() >= 2 && data.buyerName.size() <= 120 &&
-      data.buyerEmail is string && data.buyerEmail.size() >= 3 && data.buyerEmail.size() <= 160 &&
+      data.buyerEmail is string && data.buyerEmail.size() <= 160 &&
       data.buyerPhone is string && data.buyerPhone.size() <= 40 &&
+      (data.buyerEmail.size() >= 3 || data.buyerPhone.size() >= 7) &&
       data.archetypes is list && data.archetypes.size() <= 5 &&
       data.minPrice is number && data.minPrice >= 0 && data.minPrice <= 100000000 &&
       data.maxPrice is number && data.maxPrice >= 0 && data.maxPrice <= 100000000 &&
@@ -1389,9 +1390,11 @@ service cloud.firestore {
 
     function isValidStripeWebhookEvent(data) {
       return data.keys().hasAll(['id', 'eventType', 'processedAtMs', 'updatedAt']) &&
-        data.keys().hasOnly(['id', 'eventType', 'processedAtMs', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'eventType', 'status', 'processedAtMs', 'lastError', 'updatedAt']) &&
         isValidId(data.id) &&
         data.eventType is string && data.eventType.size() >= 1 && data.eventType.size() <= 80 &&
+        (!('status' in data) || data.status in ['processing', 'fulfilled', 'failed']) &&
+        (!('lastError' in data) || (data.lastError is string && data.lastError.size() <= 300)) &&
         data.processedAtMs is int && data.processedAtMs > 0 &&
         data.updatedAt is timestamp;
     }
@@ -1448,15 +1451,27 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
-    // 26. Persistent Stripe Webhook Idempotency Ledger (Immutable append-only; no list, update, or delete)
+    // 26. Persistent Stripe Webhook Idempotency Ledger (processing -> fulfilled/failed; retries allowed only on failed or stale >5m processing; never out of fulfilled)
     match /stripe_webhook_events/{eventId} {
       allow get: if isValidId(eventId);
       allow list: if false;
       allow create: if isValidId(eventId) &&
         isValidStripeWebhookEvent(incoming()) &&
         incoming().id == eventId &&
+        (!('status' in incoming()) || incoming().status == 'processing') &&
         incoming().updatedAt == request.time;
-      allow update, delete: if false;
+      allow update: if isValidId(eventId) &&
+        isValidStripeWebhookEvent(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().updatedAt == request.time &&
+        ('status' in existing()) &&
+        existing().status != 'fulfilled' && (
+          (existing().status == 'processing' && incoming().status in ['fulfilled', 'failed']) ||
+          (existing().status == 'failed' && incoming().status == 'processing') ||
+          (existing().status == 'processing' && incoming().status == 'processing' &&
+            incoming().processedAtMs >= existing().processedAtMs + 300000)
+        );
+      allow delete: if false;
     }
 
     // Analytics, Abandoned Cart Recovery & Real-Time Activity Alert Validators

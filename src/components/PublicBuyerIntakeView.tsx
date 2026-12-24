@@ -262,10 +262,7 @@ export default function PublicBuyerIntakeView({
         notes: notes.trim().slice(0, 2000),
       };
 
-      // 1. Dispatch email + optional webhook first so we persist the honest delivery status
-      const delivery = await dispatchBuyerEmail(dispatchPayload);
-
-      // 2. Persist buyer lead directly to Firestore (WashBizHub Only)
+      // 1. Persist buyer lead FIRST to Firestore (WashBizHub /broker CRM) so no lead is ever lost
       await setDoc(doc(db, 'verified_buyers', buyerId), {
         id: buyerId,
         workspaceScope: WORKSPACE_SCOPE,
@@ -289,12 +286,15 @@ export default function PublicBuyerIntakeView({
         crmSyncStatus: 'washbizhub_only',
         gseDealId: '',
         source: 'public_intake',
-        emailDeliveryStatus: delivery.status,
-        emailDeliveryError: delivery.errorMessage,
+        emailDeliveryStatus: 'pending',
+        emailDeliveryError: '',
         notes: dispatchPayload.notes,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
+
+      // 2. Dispatch Resend email + optional CRM webhook after lead is safely persisted
+      const delivery = await dispatchBuyerEmail(dispatchPayload);
 
       setSubmitted({
         buyerId,
