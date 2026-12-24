@@ -26,6 +26,13 @@ if (!rootElement) {
   throw new Error('Root mount element "#root" was not found in index.html.');
 }
 
+// Failsafe: App removes the branded boot splash (#wbh-boot-splash from
+// index.html) in a layout effect on mount. If the tree fails before that,
+// never leave the splash covering the screen (e.g. over the ErrorBoundary).
+window.setTimeout(() => {
+  document.getElementById('wbh-boot-splash')?.remove();
+}, 3000);
+
 createRoot(rootElement).render(
   <StrictMode>
     <ErrorBoundary>

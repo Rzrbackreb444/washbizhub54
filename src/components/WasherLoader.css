@@ -1,0 +1,177 @@
+/*
+ * WashBizHub Washer Loader — brand v2 (matches the WashBizHub logo:
+ * navy line-art washer #1d3f63, teal location pin #17b3a6 / #0e8f84).
+ *
+ * The pin is the brand mark: it stays upright and centered while water and
+ * laundry move around it, and does one soft "drop-in" bounce at the settle.
+ * One seamless ~6s cycle: FILL 0-25% / WASH-TUMBLE 25-55% / SPIN 55-90% /
+ * SETTLE 90-100%. Pure SVG + CSS (transform/opacity only), no JS loop.
+ * Size via --wbh2-size. Honors prefers-reduced-motion (static washer +
+ * a single "LOADING" caption, no spin, no vibration).
+ */
+.wbh2 {
+  --wbh2-size: 180px;
+  --wbh2-navy: #1d3f63;
+  --wbh2-teal: #17b3a6;
+  --wbh2-teal-dark: #0e8f84;
+  --wbh2-paper: #ffffff;
+  width: var(--wbh2-size);
+  margin: 0 auto;
+  text-align: center;
+  font-family: inherit;
+}
+.wbh2 svg {
+  width: 100%;
+  height: auto;
+  display: block;
+  overflow: visible;
+}
+.wbh2 .wbh2-label {
+  position: relative;
+  height: 1.3em;
+  margin-top: 8px;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--wbh2-navy);
+}
+.wbh2-on-dark .wbh2-label,
+html[data-theme='dark'] .wbh2 .wbh2-label {
+  color: #e8eef4;
+}
+.wbh2-label > span {
+  position: absolute;
+  left: 0;
+  right: 0;
+}
+.wbh2-pl {
+  display: none;
+}
+
+/* Simplified small size: drum + water + pin only, no panel/frame details. */
+.wbh2-simple .wbh2-frame,
+.wbh2-simple .wbh2-panel,
+.wbh2-simple .wbh2-handle,
+.wbh2-simple .wbh2-shadow {
+  display: none;
+}
+
+.wbh2-water {
+  animation: wbh2Fill 6s ease-in-out infinite;
+}
+@keyframes wbh2Fill {
+  0% { transform: translateY(58px); }
+  25% { transform: translateY(8px); }
+  32% { transform: translateY(12px); }
+  40% { transform: translateY(9px); }
+  48% { transform: translateY(13px); }
+  55% { transform: translateY(11px); }
+  70% { transform: translateY(20px); }
+  85% { transform: translateY(38px); }
+  100% { transform: translateY(58px); }
+}
+.wbh2-wave {
+  animation: wbh2Wave 6s ease-in-out infinite;
+}
+@keyframes wbh2Wave {
+  0%, 25% { transform: translateX(0); }
+  35% { transform: translateX(-7px); }
+  45% { transform: translateX(6px); }
+  55% { transform: translateX(-4px); }
+  70%, 100% { transform: translateX(0); }
+}
+.wbh2-load {
+  transform-origin: 100px 112px;
+  animation: wbh2Tumble 6s linear infinite;
+}
+@keyframes wbh2Tumble {
+  0%, 25% { transform: rotate(0); }
+  33% { transform: rotate(120deg); }
+  41% { transform: rotate(60deg); }
+  49% { transform: rotate(190deg); }
+  55% { transform: rotate(150deg); }
+  63% { transform: rotate(420deg); }
+  71% { transform: rotate(760deg); }
+  79% { transform: rotate(1150deg); }
+  87% { transform: rotate(1470deg); }
+  93% { transform: rotate(1560deg); }
+  100% { transform: rotate(1600deg); }
+}
+.wbh2-pin {
+  transform-origin: 100px 104px;
+  animation: wbh2Pin 6s ease-in-out infinite;
+}
+@keyframes wbh2Pin {
+  0%, 88% { transform: translateY(0) scale(1); }
+  93% { transform: translateY(-7px) scale(1.04); }
+  97% { transform: translateY(1px) scale(1); }
+  100% { transform: translateY(0); }
+}
+.wbh2-body {
+  animation: wbh2Vibe 6s linear infinite;
+}
+@keyframes wbh2Vibe {
+  0%, 58% { transform: translate(0, 0); }
+  64% { transform: translate(0.7px, -0.5px); }
+  68% { transform: translate(-0.7px, 0.5px); }
+  73% { transform: translate(0.7px, 0.5px); }
+  78% { transform: translate(-0.6px, -0.4px); }
+  83% { transform: translate(0.4px, -0.3px); }
+  88%, 100% { transform: translate(0, 0); }
+}
+.wbh2-bubbles circle {
+  opacity: 0;
+  animation: wbh2Bub 6s ease-in infinite;
+}
+.wbh2-bubbles circle:nth-child(2) { animation-delay: 0.4s; }
+.wbh2-bubbles circle:nth-child(3) { animation-delay: 0.8s; }
+.wbh2-bubbles circle:nth-child(4) { animation-delay: 1.2s; }
+@keyframes wbh2Bub {
+  0%, 4% { opacity: 0; transform: translateY(10px); }
+  12% { opacity: 0.95; }
+  24% { opacity: 0; transform: translateY(-18px); }
+  100% { opacity: 0; }
+}
+.wbh2-glow {
+  opacity: 0;
+  animation: wbh2Glow 6s linear infinite;
+}
+@keyframes wbh2Glow {
+  0%, 89% { opacity: 0; }
+  94% { opacity: 0.85; }
+  100% { opacity: 0; }
+}
+.wbh2-pf { animation: wbh2PA 6s linear infinite; }
+.wbh2-pw { animation: wbh2PB 6s linear infinite; }
+.wbh2-ps { animation: wbh2PC 6s linear infinite; }
+@keyframes wbh2PA {
+  0%, 24% { opacity: 1; }
+  25%, 100% { opacity: 0; }
+}
+@keyframes wbh2PB {
+  0%, 24% { opacity: 0; }
+  25%, 54% { opacity: 1; }
+  55%, 100% { opacity: 0; }
+}
+@keyframes wbh2PC {
+  0%, 54% { opacity: 0; }
+  55%, 92% { opacity: 1; }
+  93%, 100% { opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wbh2 * {
+    animation: none !important;
+  }
+  .wbh2-water {
+    transform: translateY(16px);
+  }
+  .wbh2-pf,
+  .wbh2-pw,
+  .wbh2-ps {
+    display: none;
+  }
+  .wbh2-pl {
+    display: block;
+  }
+}

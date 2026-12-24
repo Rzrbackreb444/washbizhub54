@@ -1,4 +1,4 @@
-import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import {
   auth,
@@ -9,6 +9,7 @@ import {
 import { recordSiteVisitBeacon } from './lib/site-analytics';
 import ErrorBoundary from './components/ErrorBoundary';
 import OfflineIndicator from './components/OfflineIndicator';
+import WasherLoader from './components/WasherLoader';
 import SeoHead from './components/SeoHead';
 import { getRouteSeoMetadataByPath, SEO_METADATA } from './config/seoMetadata';
 import { buildBuyerIntakeJsonLd, buildSuperstoreJsonLd } from './lib/seo-schemas';
@@ -129,22 +130,23 @@ function RouteLoadingFallback({ pathname }: { pathname: string }) {
       className="min-h-screen bg-[#07101F] text-slate-300 flex items-center justify-center p-6"
     >
       <div className="flex flex-col items-center gap-3 text-center max-w-xl">
-        <div
-          className="w-8 h-8 rounded-full border-2 border-[#C8A661]/30 border-t-[#C8A661] animate-spin"
-          aria-hidden="true"
-        />
+        <WasherLoader size="medium" announce={false} className="wbh2-on-dark" />
         <h1 className="text-lg sm:text-xl font-bold tracking-tight text-white">
           {heading}
         </h1>
-        <span className="text-xs font-mono uppercase tracking-widest text-slate-400">
-          Loading WashBizHub...
-        </span>
       </div>
     </main>
   );
 }
 
 export default function App() {
+  // Remove the branded boot splash shipped in index.html. A layout effect
+  // runs in the same commit that first paints the app (or its Suspense
+  // fallback WasherLoader), so the boot washer hands off with no flash.
+  useLayoutEffect(() => {
+    document.getElementById('wbh-boot-splash')?.remove();
+  }, []);
+
   const { updateSimProInput, updateLevers, levers } = useActiveDeal();
   const { otpUser, isOtpAuthenticated, getUnifiedAuthToken } = useOtpAuth();
   const [pathname, setPathname] = useState<string>(() => window.location.pathname);

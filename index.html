@@ -41,9 +41,97 @@
     <meta name="twitter:image" content="https://washbizhub.com/og-default.png" />
     <meta name="twitter:image:alt" content="WashBizHub | Laundromat Valuation, Site Selection &amp; CLEANBI™" />
     <link rel="icon" type="image/png" href="/assets/aistudio/Untitled_design__7__b0a8918b.png" />
+    <!--
+      WashBizHub branded washer boot splash (brand v2): renders the logo-faithful
+      animated washer on the very first paint, before the JS bundle boots.
+      Markup/CSS mirror src/components/WasherLoader.tsx + WasherLoader.css —
+      keep them in sync. The splash is a sibling overlay, NOT inside #root:
+      the server's SSR snapshot injector requires an empty <div id="root"></div>.
+      App removes the overlay in a layout effect on mount (main.tsx carries a
+      timed failsafe), handing off to the in-app WasherLoader fallbacks.
+    -->
+    <noscript><style>.wbh-boot{display:none!important}</style></noscript>
+    <style>
+      html,body{margin:0;padding:0;background:#07101f}
+      .wbh-boot{position:fixed;inset:0;z-index:2147483000;background:#07101f;display:flex;align-items:center;justify-content:center;font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+      .wbh-boot .wbh2-label{color:#e8eef4}
+      .wbh2{--wbh2-size:180px;--wbh2-navy:#1d3f63;--wbh2-teal:#17b3a6;--wbh2-teal-dark:#0e8f84;--wbh2-paper:#ffffff;width:var(--wbh2-size);margin:0 auto;text-align:center;font-family:inherit}
+      .wbh2 svg{width:100%;height:auto;display:block;overflow:visible}
+      .wbh2 .wbh2-label{position:relative;height:1.3em;margin-top:8px;font-size:14px;font-weight:700;letter-spacing:.04em;color:var(--wbh2-navy)}
+      .wbh2-label>span{position:absolute;left:0;right:0}
+      .wbh2-pl{display:none}
+      .wbh2-water{animation:wbh2Fill 6s ease-in-out infinite}
+      @keyframes wbh2Fill{0%{transform:translateY(58px)}25%{transform:translateY(8px)}32%{transform:translateY(12px)}40%{transform:translateY(9px)}48%{transform:translateY(13px)}55%{transform:translateY(11px)}70%{transform:translateY(20px)}85%{transform:translateY(38px)}100%{transform:translateY(58px)}}
+      .wbh2-wave{animation:wbh2Wave 6s ease-in-out infinite}
+      @keyframes wbh2Wave{0%,25%{transform:translateX(0)}35%{transform:translateX(-7px)}45%{transform:translateX(6px)}55%{transform:translateX(-4px)}70%,100%{transform:translateX(0)}}
+      .wbh2-load{transform-origin:100px 112px;animation:wbh2Tumble 6s linear infinite}
+      @keyframes wbh2Tumble{0%,25%{transform:rotate(0)}33%{transform:rotate(120deg)}41%{transform:rotate(60deg)}49%{transform:rotate(190deg)}55%{transform:rotate(150deg)}63%{transform:rotate(420deg)}71%{transform:rotate(760deg)}79%{transform:rotate(1150deg)}87%{transform:rotate(1470deg)}93%{transform:rotate(1560deg)}100%{transform:rotate(1600deg)}}
+      .wbh2-pin{transform-origin:100px 104px;animation:wbh2Pin 6s ease-in-out infinite}
+      @keyframes wbh2Pin{0%,88%{transform:translateY(0) scale(1)}93%{transform:translateY(-7px) scale(1.04)}97%{transform:translateY(1px) scale(1)}100%{transform:translateY(0)}}
+      .wbh2-body{animation:wbh2Vibe 6s linear infinite}
+      @keyframes wbh2Vibe{0%,58%{transform:translate(0,0)}64%{transform:translate(.7px,-.5px)}68%{transform:translate(-.7px,.5px)}73%{transform:translate(.7px,.5px)}78%{transform:translate(-.6px,-.4px)}83%{transform:translate(.4px,-.3px)}88%,100%{transform:translate(0,0)}}
+      .wbh2-bubbles circle{opacity:0;animation:wbh2Bub 6s ease-in infinite}
+      .wbh2-bubbles circle:nth-child(2){animation-delay:.4s}.wbh2-bubbles circle:nth-child(3){animation-delay:.8s}.wbh2-bubbles circle:nth-child(4){animation-delay:1.2s}
+      @keyframes wbh2Bub{0%,4%{opacity:0;transform:translateY(10px)}12%{opacity:.95}24%{opacity:0;transform:translateY(-18px)}100%{opacity:0}}
+      .wbh2-glow{opacity:0;animation:wbh2Glow 6s linear infinite}
+      @keyframes wbh2Glow{0%,89%{opacity:0}94%{opacity:.85}100%{opacity:0}}
+      .wbh2-pf{animation:wbh2PA 6s linear infinite}.wbh2-pw{animation:wbh2PB 6s linear infinite}.wbh2-ps{animation:wbh2PC 6s linear infinite}
+      @keyframes wbh2PA{0%,24%{opacity:1}25%,100%{opacity:0}}
+      @keyframes wbh2PB{0%,24%{opacity:0}25%,54%{opacity:1}55%,100%{opacity:0}}
+      @keyframes wbh2PC{0%,54%{opacity:0}55%,92%{opacity:1}93%,100%{opacity:0}}
+      @media (prefers-reduced-motion: reduce){.wbh2 *{animation:none!important}.wbh2-water{transform:translateY(16px)}.wbh2-pf,.wbh2-pw,.wbh2-ps{display:none}.wbh2-pl{display:block}}
+    </style>
   </head>
   <body>
     <div id="root"></div>
+    <div id="wbh-boot-splash" class="wbh-boot">
+        <div class="wbh2" role="status" aria-label="Loading WashBizHub">
+          <svg viewBox="0 0 200 216" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+            <ellipse cx="100" cy="204" rx="62" ry="6" fill="var(--wbh2-navy)" opacity=".12"/>
+            <g class="wbh2-body">
+              <rect x="32" y="14" width="136" height="182" rx="10" fill="var(--wbh2-paper)" stroke="var(--wbh2-navy)" stroke-width="6"/>
+              <line x1="32" y1="52" x2="168" y2="52" stroke="var(--wbh2-navy)" stroke-width="6"/>
+              <line x1="86" y1="14" x2="86" y2="52" stroke="var(--wbh2-navy)" stroke-width="6"/>
+              <rect x="46" y="29" width="26" height="7" rx="3.5" fill="var(--wbh2-navy)"/>
+              <circle cx="106" cy="33" r="9" fill="none" stroke="var(--wbh2-navy)" stroke-width="5"/>
+              <rect x="128" y="26" width="30" height="14" rx="2" fill="var(--wbh2-navy)"/>
+              <circle class="wbh2-glow" cx="106" cy="33" r="13" fill="none" stroke="var(--wbh2-teal)" stroke-width="3"/>
+              <circle cx="100" cy="118" r="57" fill="none" stroke="var(--wbh2-navy)" stroke-width="6"/>
+              <clipPath id="wbh2Clip"><circle cx="100" cy="118" r="50"/></clipPath>
+              <g clip-path="url(#wbh2Clip)">
+                <circle cx="100" cy="118" r="50" fill="#f4f8fa"/>
+                <g class="wbh2-water">
+                  <g class="wbh2-wave">
+                    <path d="M30 74 Q 55 64 80 74 T 130 74 T 180 74 V 180 H 30 Z" fill="var(--wbh2-teal)" opacity=".85"/>
+                    <path d="M30 80 Q 55 72 80 80 T 130 80 T 180 80 V 180 H 30 Z" fill="var(--wbh2-teal-dark)" opacity=".55"/>
+                  </g>
+                </g>
+                <g class="wbh2-load">
+                  <circle cx="100" cy="118" r="41" fill="none" stroke="var(--wbh2-navy)" stroke-width="3" stroke-dasharray="4 8" opacity=".65"/>
+                  <path d="M70 132 q9 -15 24 -8 q13 6 4 17 q-15 7 -28 -9" fill="#f59e0b" opacity=".9"/>
+                  <path d="M104 96 q15 -6 21 7 q4 11 -9 15 q-13 2 -15 -9 q-1 -9 3 -13" fill="#7dd3fc" opacity=".9"/>
+                  <path d="M80 100 q-11 2 -11 11 q0 8 9 9 q9 0 10 -8 q0 -10 -8 -12" fill="#ffffff" opacity=".95"/>
+                </g>
+                <g class="wbh2-bubbles" fill="#ffffff">
+                  <circle cx="80" cy="142" r="3.4"/><circle cx="98" cy="148" r="2.5"/><circle cx="116" cy="140" r="3"/><circle cx="90" cy="152" r="2.2"/>
+                </g>
+                <path d="M64 88 A 48 48 0 0 1 94 70" fill="none" stroke="#ffffff" stroke-opacity=".5" stroke-width="6" stroke-linecap="round"/>
+              </g>
+              <g class="wbh2-pin">
+                <path d="M100 84 C 84 84 74 95 74 108 C 74 126 100 148 100 148 C 100 148 126 126 126 108 C 126 95 116 84 100 84 Z" fill="var(--wbh2-teal)" stroke="#ffffff" stroke-width="3"/>
+                <circle cx="100" cy="107" r="10" fill="#ffffff"/>
+              </g>
+              <path d="M168 96 a 22 26 0 0 1 0 44" fill="none" stroke="var(--wbh2-navy)" stroke-width="6"/>
+            </g>
+          </svg>
+          <div class="wbh2-label" aria-hidden="true">
+            <span class="wbh2-pf">FILLING</span>
+            <span class="wbh2-pw">WASHING</span>
+            <span class="wbh2-ps">SPINNING</span>
+            <span class="wbh2-pl">LOADING</span>
+          </div>
+        </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
