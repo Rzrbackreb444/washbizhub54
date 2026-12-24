@@ -71,12 +71,12 @@ export default function BovExplainableConfidenceCard({
             <ShieldCheck className="w-4 h-4 text-[#1D3461]" aria-hidden="true" />
             <h2 className="text-sm font-extrabold text-[#0A1628]">
               Confidence {confidence.scorePct}% ({confidence.tierLabel}) · Max Reachable{' '}
-              {confidence.maxReachablePct ?? 100}%
+              {confidence.maxReachablePct ?? 96}%
             </h2>
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
             <span className={`rounded-md border px-2 py-0.5 text-[11px] font-bold ${tierColors}`}>
-              {confidence.scorePct}% / {confidence.maxReachablePct ?? 100}% · {confidence.tierLabel}
+              {confidence.scorePct}% / {confidence.maxReachablePct ?? 96}% · {confidence.tierLabel}
             </span>
             <span className="rounded-md bg-[#0A1628] px-2 py-0.5 text-[10px] font-bold text-[#E5C989]">
               Mode: {underwritingModeLabel}
@@ -214,7 +214,7 @@ export default function BovExplainableConfidenceCard({
           </div>
           {confidence.whatWouldMakeThisStronger.length === 0 ? (
             <p className="text-xs font-semibold text-emerald-800 py-2">
-              All optional verification boxes are provided (100% confidence).
+              All optional verification boxes are provided — this is the digital maximum (96%). The last few points to 100% require a physical site inspection and certified bank appraisal.
             </p>
           ) : (
             <>

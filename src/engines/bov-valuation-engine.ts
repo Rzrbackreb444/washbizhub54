@@ -19,6 +19,7 @@
 
 import { evaluateAddressFreeGrade, type FreeLetterGrade } from './cleanbi-free-grade';
 import { cleanbiCompositeScore, cleanbiLetterGrade } from '../../shared/utils/cleanbiComposite';
+import { DATA_CONFIDENCE_MAX_PCT } from '../../shared/utils/confidenceMeter';
 import {
   evaluateAssetWeightedFleetDepreciation,
   type AssetWeightedFleetDepreciationResult,
@@ -1394,7 +1395,7 @@ export function evaluateBovInputSanityChecks(
       id: 'sde_exceeds_gross',
       severity: 'danger',
       title: `SDE ($${Math.round(rawSde).toLocaleString()}) Exceeds Gross Revenue ($${Math.round(gross).toLocaleString()})`,
-      metricLabel: `${((rawSde / gross) * 100).toFixed(0)}% SDE / Gross`,
+      metricLabel: `${pctOfBase(rawSde, gross).toFixed(0)}% SDE / Gross`,
       detail: `Net cash flow (SDE) cannot exceed total gross revenue ($${Math.round(gross).toLocaleString()}/yr). Check whether gross was entered monthly instead of annually, or whether Gross and SDE were swapped.`,
       actionHint: 'Verify both Gross Revenue and SDE are annual figures with Gross > SDE.',
     });
@@ -1404,18 +1405,18 @@ export function evaluateBovInputSanityChecks(
       id: 'rent_exceeds_gross',
       severity: 'danger',
       title: `Annual Rent ($${Math.round(rent).toLocaleString()}) Meets or Exceeds Gross Revenue ($${Math.round(gross).toLocaleString()})`,
-      metricLabel: `${((rent / gross) * 100).toFixed(0)}% Rent / Gross`,
+      metricLabel: `${pctOfBase(rent, gross).toFixed(0)}% Rent / Gross`,
       detail: `Annual rent is 100% or more of total store revenue. Confirm whether Gross was entered monthly or whether Rent was multiplied twice.`,
       actionHint: 'Verify monthly vs. annual rent and gross revenue inputs.',
     });
   }
 
   const rentBasis: BovSdeRentBasis = input.sdeRentBasis ?? 'after_rent';
-  const rentPct = (rent / gross) * 100;
+  const rentPct = pctOfBase(rent, gross);
   const effectiveAfterRentSde =
     rentBasis === 'before_rent' ? Math.max(0, rawSde - rent) : rawSde;
-  const rawSdeMarginPct = (rawSde / gross) * 100;
-  const afterRentSdeMarginPct = (effectiveAfterRentSde / gross) * 100;
+  const rawSdeMarginPct = pctOfBase(rawSde, gross);
+  const afterRentSdeMarginPct = pctOfBase(effectiveAfterRentSde, gross);
   const monthlyRent = Math.round(rent / 12);
 
   // 1. Rent % of Gross warning / danger flag
@@ -1451,7 +1452,7 @@ export function evaluateBovInputSanityChecks(
       id: 'rent_plus_sde_exceeds_gross',
       severity: 'danger',
       title: 'Rent + SDE Exceeds Gross Revenue — Confirm Before-Rent vs. After-Rent SDE',
-      metricLabel: `${(((rawSde + rent) / gross) * 100).toFixed(0)}% Combined`,
+      metricLabel: `${pctOfBase(rawSde + rent, gross).toFixed(0)}% Combined`,
       detail: `Entered SDE ($${Math.round(rawSde).toLocaleString()}) + Rent ($${Math.round(rent).toLocaleString()}) = $${Math.round(rawSde + rent).toLocaleString()}, which exceeds $${Math.round(gross).toLocaleString()} gross revenue. If your SDE is BEFORE rent, switch to "SDE is BEFORE rent" so rent is deducted before applying the business multiple.`,
       actionHint: 'Select "SDE is BEFORE rent" or verify annual gross revenue and P&L expenses.',
     });
@@ -1480,7 +1481,7 @@ export function evaluateBovInputSanityChecks(
 
   // 4. Rent-to-SDE burden check (e.g., $60k rent vs $76.6k SDE = 78.3%, or $28.8k vs $24k = 120%)
   if (input.dealStructure === 'business_only' && rent > 0 && effectiveAfterRentSde > 0) {
-    const rentToSdePct = (rent / effectiveAfterRentSde) * 100;
+    const rentToSdePct = pctOfBase(rent, effectiveAfterRentSde);
     if (rentToSdePct >= 70) {
       checks.push({
         id: 'rent_to_sde_high',
@@ -1495,7 +1496,7 @@ export function evaluateBovInputSanityChecks(
   // 4b. Market-Calibrated Margin Sanity Check (#15): cross-check implied non-rent operating costs against market floor
   if (input.dealStructure === 'business_only' && gross > 0 && effectiveAfterRentSde > 0) {
     const impliedOtherCosts = gross - rent - effectiveAfterRentSde;
-    const impliedOtherCostsPct = (impliedOtherCosts / gross) * 100;
+    const impliedOtherCostsPct = pctOfBase(impliedOtherCosts, gross);
     const tariffTier = deriveUtilityBenchmarkTier(input.locationQuery);
     const minOperatingFloorPct =
       tariffTier === 'High Tariff' ? 34 : tariffTier === 'Moderate Tariff' ? 29 : 26;
@@ -1588,7 +1589,7 @@ export function evaluateBovInputSanityChecks(
           id: 'market_rent_noi_mismatch',
           severity: 'warning',
           title: `Market Rent ($${Math.round(enteredMarketRent).toLocaleString()}/yr) Differs From Building NNN NOI ($${Math.round(enteredReNoi).toLocaleString()}/yr)`,
-          metricLabel: `${Math.round((Math.abs(enteredMarketRent - enteredReNoi) / Math.max(1, enteredReNoi)) * 100)}% Gap`,
+          metricLabel: `${Math.round(pctOfBase(Math.abs(enteredMarketRent - enteredReNoi), enteredReNoi))}% Gap`,
           detail: `Building value capitalizes entered NNN NOI ($${Math.round(enteredReNoi).toLocaleString()}/yr), while before-rent SDE deducts Market Rent ($${Math.round(enteredMarketRent).toLocaleString()}/yr). Confirm whether non-laundromat tenant income or landlord expenses explain the gap.`,
           actionHint: 'Align Market Rent and Building NNN NOI unless the building has additional retail/apartment tenants.',
         });
@@ -1614,6 +1615,28 @@ const MAINTENANCE_RESERVE_RATE = 0.06;
 function clamp(val: number, min: number, max: number): number {
   if (!Number.isFinite(val)) return min;
   return Math.min(max, Math.max(min, val));
+}
+
+/**
+ * Display ceiling for "percent of a base" readouts (percent of gross, percent
+ * of SDE, percent of NOI, …). A real laundromat ratio never legitimately
+ * exceeds a few hundred percent; anything larger is a near-zero denominator
+ * artifact (e.g. SDE $138,000 against $1 of gross printed "13800000.0%").
+ * Every threshold comparison in this engine tops out at 100%, so capping the
+ * stored ratio at 999.9 preserves all decision logic while guaranteeing no
+ * surface — UI, PDF, or email — can ever render a five-figure percent.
+ */
+export const PCT_OF_BASE_DISPLAY_CAP = 999.9;
+
+/**
+ * Safe percent-of-base: returns 0 when the base is zero/negative/non-finite
+ * (never NaN/Infinity), and caps the result at PCT_OF_BASE_DISPLAY_CAP.
+ */
+export function pctOfBase(numerator: number, base: number): number {
+  if (!Number.isFinite(numerator) || !Number.isFinite(base) || base <= 0) return 0;
+  const pct = (numerator / base) * 100;
+  if (!Number.isFinite(pct)) return 0;
+  return Math.min(pct, PCT_OF_BASE_DISPLAY_CAP);
 }
 
 function roundToHundred(val: number): number {
@@ -1875,11 +1898,11 @@ function runCoreValuationMath(
         maintenanceCapexReserve6Pct
     )
   );
-  const normalizedSdeMarginPct = gross > 0 ? (normalizedSde / gross) * 100 : 0;
+  const normalizedSdeMarginPct = pctOfBase(normalizedSde, gross);
 
-  const rentToRevenuePct = gross > 0 ? (annualRent / gross) * 100 : 0;
-  const utilityToRevenuePct = gross > 0 ? (annualUtilities / gross) * 100 : 0;
-  const payrollToRevenuePct = gross > 0 ? (attendantPayroll / gross) * 100 : 0;
+  const rentToRevenuePct = pctOfBase(annualRent, gross);
+  const utilityToRevenuePct = pctOfBase(annualUtilities, gross);
+  const payrollToRevenuePct = pctOfBase(attendantPayroll, gross);
 
   // ------------------------------------------------------------------
   // 2. DYNAMIC CLEANBI™ MULTIPLE (M_CLEANBI — Base 3.50x, Clamped 2.40x–5.25x)
@@ -2644,7 +2667,7 @@ function runCoreValuationMath(
         : null;
     const cardShareOfGrossPct =
       cardDeposits !== null && gross > 0
-        ? Number(((cardDeposits / gross) * 100).toFixed(1))
+        ? Number(pctOfBase(cardDeposits, gross).toFixed(1))
         : null;
 
     const taxMatches = taxVariancePct !== null && Math.abs(taxVariancePct) <= 8;
@@ -3670,7 +3693,11 @@ export function evaluateExplainableConfidence(
   };
 
   // Exact integer scoring: Core = 50% (when ready), 0% when financials are missing (blank OR address-only!).
-  // Guarantees: scorePct + sum(whatWouldMakeThisStronger.impactPct) === 100 ALWAYS when ready!
+  // Guarantees: on the raw 100-point scale, earned points + remaining impact points === 100
+  // when ready. The DISPLAYED scorePct is additionally capped at the canonical 96% digital
+  // ceiling (DATA_CONFIDENCE_MAX_PCT in shared/utils/confidenceMeter.ts — the same ceiling
+  // the Deal Advisor schema enforces): 100% is reserved for physical site inspection and a
+  // certified bank appraisal, which no digital surface may claim.
   const corePts = readiness.ready ? 50 : 0;
   const earnedOptionalPts =
     waterEarnedPts +
@@ -3697,7 +3724,7 @@ export function evaluateExplainableConfidence(
   const scorePct = Math.max(
     0,
     Math.min(
-      100,
+      DATA_CONFIDENCE_MAX_PCT,
       corePts +
         earnedOptionalPts -
         implausibleMarginConfidenceHit -
@@ -3826,9 +3853,9 @@ export function evaluateExplainableConfidence(
 
   let plainEnglishSummary: string;
   if (!readiness.ready) {
-    plainEnglishSummary = `Confidence is ${scorePct}% (${tierLabel}) out of 100% because we only have the store address so far. Enter annual gross revenue, SDE, and ${mode === 'business_and_building_clean_exit' ? 'building NOI or appraisal' : 'monthly rent'}${mode === 'buyer_underwriting' ? ' + asking price' : ''} to unlock a real valuation.`;
+    plainEnglishSummary = `Confidence is ${scorePct}% (${tierLabel}) out of ${DATA_CONFIDENCE_MAX_PCT}% reachable digitally because we only have the store address so far. Enter annual gross revenue, SDE, and ${mode === 'business_and_building_clean_exit' ? 'building NOI or appraisal' : 'monthly rent'}${mode === 'buyer_underwriting' ? ' + asking price' : ''} to unlock a real valuation.`;
   } else if (missingRanked.length === 0) {
-    plainEnglishSummary = `Confidence is ${scorePct}% (${tierLabel}) out of 100% because we have your core financials plus every verified diligence record (water bills, P&L/tax returns, lease/building docs, machine audit, card statements, cost stack, and store details).`;
+    plainEnglishSummary = `Confidence is ${scorePct}% (${tierLabel}) — the digital maximum — because we have your core financials plus every verified diligence record (water bills, P&L/tax returns, lease/building docs, machine audit, card statements, cost stack, and store details). The last few points to 100% require a physical site inspection and certified bank appraisal.`;
   } else {
     const topThree = missingRanked.slice(0, 3);
     const topBoosts = topThree
@@ -3845,12 +3872,12 @@ export function evaluateExplainableConfidence(
         `Confidence is trimmed by ${rentExceedsSdeConfidenceHit}% because annual rent equals or exceeds 100% of SDE (thin buyer cushion).`
       );
     }
-    plainEnglishSummary = `Confidence is ${scorePct}% (${tierLabel}) out of 100% reachable. Biggest boosts: add ${topBoosts}.${riskNotes.length > 0 ? ` ${riskNotes.join(' ')}` : ''}`;
+    plainEnglishSummary = `Confidence is ${scorePct}% (${tierLabel}) out of ${DATA_CONFIDENCE_MAX_PCT}% reachable digitally. Biggest boosts: add ${topBoosts}.${riskNotes.length > 0 ? ` ${riskNotes.join(' ')}` : ''}`;
   }
 
   return {
     scorePct,
-    maxReachablePct: 100,
+    maxReachablePct: DATA_CONFIDENCE_MAX_PCT,
     tierLabel,
     plainEnglishSummary,
     whatWeUsed,

@@ -832,7 +832,14 @@ export function evaluateConsultantDossier(
   let askingAudit: AskingPriceRealityAudit | null = null;
   if (askingPrice) {
     const spreadUsd = askingPrice - result.asIsTarget;
-    const spreadPct = Number(((spreadUsd / Math.max(1, result.asIsTarget)) * 100).toFixed(1));
+    // A $0 defensible target has no meaningful percent spread — dividing by
+    // Math.max(1, target) printed artifacts like "75000000.0% above defensible
+    // reality ($0)". Report 0% and let the thesis fall back to the dollar
+    // spread wording instead.
+    const spreadPct =
+      result.asIsTarget > 0
+        ? Number(((spreadUsd / result.asIsTarget) * 100).toFixed(1))
+        : 0;
     const askingMultiple = Number(
       (Math.max(0, askingPrice - result.realEstateValue) / recastSde).toFixed(2)
     );

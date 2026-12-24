@@ -145,11 +145,13 @@ export default function GrandStageExitsAdvisoryView({
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState(userEmail ?? '');
   const [storeLocation, setStoreLocation] = useState(() => syncedBov?.locationQuery ?? '');
+  // Never seed a seller's own financials with the Dallas example figures
+  // ($384,000 / $138,000) — with no synced valuation the fields start empty.
   const [annualGross, setAnnualGross] = useState<number>(
-    () => syncedBov?.annualGrossRevenue ?? 384_000
+    () => syncedBov?.annualGrossRevenue ?? 0
   );
   const [annualCashFlow, setAnnualCashFlow] = useState<number>(
-    () => syncedBov?.sellerReportedSde ?? 138_000
+    () => syncedBov?.sellerReportedSde ?? 0
   );
   const [propertyType, setPropertyType] = useState<BrokerInquiryPropertyType>(() =>
     syncedBov?.dealStructure === 'business_and_real_estate'

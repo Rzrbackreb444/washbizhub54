@@ -33,6 +33,7 @@ import {
   deriveOwnerInvolvementFromHours,
   equipmentAgeBandToYears,
   evaluateBovValuation,
+  pctOfBase,
   formatMissingCoreInputsPrompt,
   isKnownExampleAddress,
   normalizeBovAddressKey,
@@ -491,12 +492,26 @@ export default function BovValuationCalculatorView({
     [input, matchedEnrichment]
   );
 
-  // Publish canonical deal & market snapshot to ActiveDealContext so Homepage, CLEANBI, Deal Simulator, and PDFs never diverge
+  // Publish canonical deal & market snapshot to ActiveDealContext so Homepage, CLEANBI, Deal Simulator, and PDFs never diverge.
+  // When the address is wiped (editing any field of a seeded example zeroes the form to a
+  // blank store), the canonical deal must be CLEARED — otherwise every context-fed surface
+  // (analyzer, MetricInspector, homepage workbench, dossier) keeps displaying the previous
+  // example's metrics ($384,000/yr Dallas) next to the user's zeroed inputs.
   useEffect(() => {
-    if (!input.locationQuery.trim()) return;
+    if (!input.locationQuery.trim()) {
+      clearCanonicalBovDeal();
+      return;
+    }
     syncCanonicalBovMarket(matchedEnrichment, result.canonicalMarket);
     syncCanonicalBovDeal(input, result, matchedEnrichment);
-  }, [input, result, matchedEnrichment, syncCanonicalBovMarket, syncCanonicalBovDeal]);
+  }, [
+    input,
+    result,
+    matchedEnrichment,
+    syncCanonicalBovMarket,
+    syncCanonicalBovDeal,
+    clearCanonicalBovDeal,
+  ]);
 
   // Pillar 7: Debounced server IP quota, automatic grace run & lead signal logging (real runs only, never examples)
   useEffect(() => {
@@ -1050,10 +1065,7 @@ export default function BovValuationCalculatorView({
   );
 
   const monthlyRentDisplay = Math.round(input.annualRent / 12);
-  const liveRentToGrossPct =
-    input.annualGrossRevenue > 0 && input.annualRent > 0
-      ? (input.annualRent / input.annualGrossRevenue) * 100
-      : 0;
+  const liveRentToGrossPct = pctOfBase(input.annualRent, input.annualGrossRevenue);
   const exportBlocked = Boolean(
     result.blockingExportErrors && result.blockingExportErrors.length > 0
   );
