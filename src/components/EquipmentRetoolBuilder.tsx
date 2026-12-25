@@ -382,10 +382,10 @@ export default function EquipmentRetoolBuilder({
     let balanceLabel = 'Add washers & dryers';
     let balanceTone: 'neutral' | 'good' | 'warn' = 'neutral';
     if (washerLbs > 0 && dryerLbs > 0) {
-      if (dryerToWasherRatio >= 1.35 && dryerToWasherRatio <= 2.35) {
+      if (dryerToWasherRatio >= 1.5 && dryerToWasherRatio <= 2.0) {
         balanceLabel = 'Balanced Dryer Ratio';
         balanceTone = 'good';
-      } else if (dryerToWasherRatio < 1.35) {
+      } else if (dryerToWasherRatio < 1.5) {
         balanceLabel = 'Dryer-Light (Add Tumblers)';
         balanceTone = 'warn';
       } else {

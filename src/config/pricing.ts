@@ -281,7 +281,7 @@ export const PRICING_TIERS: Record<PricingTierId, PricingTier> = {
     summary: 'Operator-grade floor space allocation, washer-to-dryer mix ratios, payment tech, daily vend projections, and 11-week install schedule.',
     features: [
       '17 pages · 3 Parts · 12 fleet & layout sections',
-      'Space allocation rules (~80–100 sq ft/washer, 1:2–2.5 dryers)',
+      'Space allocation rules (~80–100 sq ft/washer, 1:1.5–2 dryers)',
       'Washer/dryer decision grids, WDF multiplier & payment telemetry',
       '11-week install timeline + 3 turnkey budget scenarios',
     ],

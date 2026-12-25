@@ -78,7 +78,7 @@ const WORKBOOK_VISUAL_SPEC: Record<
   'equipment-planning-worksheet': {
     code: 'WBH-03 · FLEET BLUEPRINT',
     accent: 'from-[#222238] via-[#131D34] to-[#0A1628]',
-    secondaryStat: '1:2.5 Dryer Mix · 11-Wk Install',
+    secondaryStat: '1:1.5–2 Dryer Mix · 11-Wk Install',
   },
 };
 
