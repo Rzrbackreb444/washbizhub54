@@ -224,7 +224,7 @@ export const OPERATOR_WORKBOOKS: readonly OperatorWorkbook[] = [
     summary:
       'Operator-grade fleet specification workbook covering floor space allocation, washer-to-dryer mix ratios, payment tech, daily vend projections, and an 11-week install schedule.',
     highlights: [
-      'Facility space analysis (~80–100 sq ft/washer, 1:2–2.5 dryer ratio) & floor blueprint',
+      'Facility space analysis (~80–100 sq ft/washer, 1:1.5–2 dryer ratio) & floor blueprint',
       'Payment telemetry comparison (coin, card, hybrid, loyalty) & 95%+ uptime service plan',
       'Worked $600/day revenue model, 11-week install timeline & 3 turnkey budget scenarios',
     ],
@@ -261,7 +261,7 @@ export const OPERATOR_WORKBOOKS: readonly OperatorWorkbook[] = [
     sampleInsights: [
       {
         label: 'Floor Allocation Rule',
-        value: '1 : 2–2.5',
+        value: '1 : 1.5–2',
         note: 'Washer-to-dryer ratio with ~80–100 sq ft per washer & ~40–50 sq ft per dryer',
       },
       {
