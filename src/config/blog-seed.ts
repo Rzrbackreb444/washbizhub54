@@ -140,9 +140,9 @@ export const SEEDED_BLOG_POSTS: readonly BlogPostRecord[] = [
     slug: 'what-is-my-laundromat-worth-2026',
     title:
       'What Is My Laundromat Worth in 2026? Real Multiples (4.12x SDE), Texas/Florida/NY Benchmarks & CLEANBI™ Math',
-    seoTitle: 'What Is My Laundromat Worth in 2026? Multiples by State',
+    seoTitle: 'What Is My Laundromat Worth in 2026? 4.12x SDE, $287k Median',
     metaDescription:
-      'Discover what laundromats actually sold for in 2025/2026: $287k median sale, 4.12x SDE multiple, 91% of asking price, TX/FL/NY medians, and CLEANBI™ BOV math.',
+      'Laundromats sold for a $287k median at 4.12x SDE in 2025/26 — 91% of asking. See TX, FL & NY medians and run the CLEANBI™ BOV math on your store, free.',
     directAnswer:
       'In 2026, established U.S. laundromats command an average multiple of 4.12x verified annual cash flow (SDE), with sellers receiving 91% of asking price on average and a national median closed sale price of $287,000. High-demand Sunbelt and metro markets show 2026 asking medians of $560,000 in Texas, $500,000 in Florida, and up to $650,000 in New York.',
     category: 'Exit Strategy',
@@ -728,9 +728,9 @@ Start by grading the exact street address with CLEANBI™ to verify renter densi
     slug: 'laundromat-equipment-depreciation-dexter-vs-speed-queen-retool-math',
     title:
       'Laundromat Equipment Depreciation Guide: Dexter vs. Speed Queen Residual Values & Retool Math',
-    seoTitle: 'Laundromat Equipment Depreciation: Dexter vs. Speed Queen',
+    seoTitle: 'Dexter vs Speed Queen: Resale Value & Depreciation Math',
     metaDescription:
-      'Compare 11-brand commercial laundromat equipment depreciation curves, Dexter vs. Speed Queen residual values, 200G high-spin savings, and retool ROI.',
+      'Dexter & Speed Queen washers hold 58–70% of value at years 3–5 — then fall off a cliff. 11-brand depreciation curves, 200G savings & retool ROI math.',
     directAnswer:
       'Commercial Dexter and Speed Queen front-load washers retain 58%–70% of replacement cost at years 3–5 and 38%–50% at years 6–9, dropping to 5%–14% past 15 years. Retooling aging 100G washers to 200G high-spin units cuts utility ratios 4–7 percentage points while expanding both monthly SDE and exit valuation multiples.',
     category: 'Equipment & Retools',
@@ -1084,9 +1084,9 @@ Looking for vetted acquisition opportunities or a confidential valuation before 
     slug: 'identifying-a-grade-laundromat-locations-renter-density-competition',
     title:
       'Identifying A-Grade Laundromat Corridors: Renter Density, Household Income & 1.5-Mile Saturation',
-    seoTitle: 'Laundromat Site Selection: Demographics & A-Grade Guide',
+    seoTitle: 'Laundromat Site Selection: Renter Density, Income & Parking',
     metaDescription:
-      'Master laundromat site selection & demographics: find A-grade locations with 1,500+ renter households, income fit, parking ratios & CLEANBI™ scoring.',
+      'A-grade laundromat sites share hard numbers: 50–65% renters within 1.5 miles, $35k–$68k household income, 1,500+ renter households. The CLEANBI™ checklist.',
     directAnswer:
       'Top-performing self-serve laundromat corridors combine 50%–65%+ renter-occupied housing within 1.5 miles, $35,000–$68,000 median household income, accessible front-door parking (1 space per 1.5–2.0 washers), and low modern competitor saturation. Higher-income neighborhoods ($75,000+) outperform when positioned for Wash-Dry-Fold service and pickup-and-delivery subscriptions.',
     category: 'Market Guides',
@@ -1632,9 +1632,9 @@ Download [XLS-13 Wash-Dry-Fold & PUD P&L](/templates#excel-vault) to test your e
     id: 'seed-laundromat-due-diligence-checklist-2026',
     slug: 'laundromat-due-diligence-checklist-30-day-schedule',
     title: 'Laundromat Due Diligence Checklist: The 30-Day Pre-Closing Audit Schedule',
-    seoTitle: 'Laundromat Due Diligence Checklist (30-Day Audit Schedule)',
+    seoTitle: 'Laundromat Due Diligence Checklist: 30-Day Audit Schedule',
     metaDescription:
-      'Complete 30-day laundromat due diligence checklist: 24-month water-bill audit, IRS 4506-C, 10-year lease review, machine spin tests & closing day.',
+      'Do not release earnest money blind. The 30-day laundromat due diligence checklist: 24-month water-bill audit, IRS 4506-C transcripts, lease traps & spin tests.',
     directAnswer:
       'A disciplined 30-day laundromat due diligence schedule verifies four pillars in strict order: financial reality (24 months of water bills, card reports, and IRS Form 4506-C tax transcripts), 10+ year transferable lease control, physical machine/mechanical testing, and clean escrow/title transfer before releasing earnest money.',
     category: 'Due Diligence',
@@ -1709,9 +1709,9 @@ Run the address first in [CLEANBI™](/), download [XLS-02 Due Diligence & Water
     id: 'seed-sba-7a-loan-equipment-financing-2026',
     slug: 'sba-7a-laundromat-loan-requirements-equipment-financing',
     title: 'SBA 7(a) Laundromat Loan Requirements & Commercial Equipment Financing (2026)',
-    seoTitle: 'SBA 7(a) Laundromat Loans & Equipment Financing (2026)',
+    seoTitle: 'SBA Laundromat Loan Requirements 2026: 10% Down, 1.25x DSCR',
     metaDescription:
-      '2026 SBA 7(a) laundromat loan requirements (10% down, 1.25x DSCR, 10-year lease) vs. 60–84 month commercial laundry equipment financing & distributor terms.',
+      'How to qualify for an SBA 7(a) laundromat loan in 2026: 10–20% down, 680+ credit, 1.25x DSCR, 10-year lease — plus 60–84-month equipment financing compared.',
     directAnswer:
       'To qualify for an SBA 7(a) laundromat loan in 2026, buyers typically need 10% to 20% down, a 680+ credit score, 10 years of transferable lease control, and IRS tax-verified cash flow covering debt service at 1.25x DSCR. For store retools, commercial laundry equipment financing offers 60- to 84-month terms with faster approvals.',
     category: 'SBA Financing',
@@ -1780,9 +1780,9 @@ Model your SBA 7(a) debt service in our [Laundromat Valuation Calculator](/laund
     id: 'seed-laundromat-cap-rate-multiples-2026',
     slug: 'laundromat-cap-rate-sde-valuation-multiples-guide',
     title: 'Laundromat Cap Rate vs. SDE Valuation Multiples: 2026 Profit & ROI Guide',
-    seoTitle: 'Laundromat Cap Rate, Valuation Multiples & ROI (2026)',
+    seoTitle: 'Laundromat Valuation Multiples (2026): 3.5x–4.5x SDE',
     metaDescription:
-      'How laundromat cap rates (7%–9% real estate) differ from SDE valuation multiples (3.5x–4.5x), plus cash-on-cash ROI & profit calculator benchmarks.',
+      'What multiple do laundromats sell for in 2026? 3.5x–4.5x verified SDE (7%–9% cap rates with real estate) — and how to convert between them without overpaying.',
     directAnswer:
       'Stabilized U.S. laundromats typically trade at 3.5x to 4.5x verified annual SDE (a 22% to 28% unlevered cash-on-cash yield) rather than pure real-estate cap rates. When real estate is included, commercial buildings typically trade at 7.0% to 9.0% cap rates while the operating business trades separately on tax-verified SDE or EBITDA multiples.',
     category: 'Valuation',
