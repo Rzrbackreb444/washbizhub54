@@ -78,6 +78,7 @@ export type SeoRouteKey =
   | 'buy'
   | 'buyers'
   | 'sellers'
+  | 'businessValuation'
   | 'funding'
   | 'advertise'
   | 'templates'
@@ -220,6 +221,18 @@ export const SEO_METADATA: Record<SeoRouteKey, RouteSeoMetadata> = {
     directAnswerHeading: 'Key Takeaway: Defending Your Laundromat Asking Price',
     directAnswer:
       'Defending your laundromat sale price starts with checkable math: tax-verified SDE (switching to EBITDA above $1M), <=20% rent-to-revenue, 18%-25% utility verification, 10-year transferable lease control, and SBA 7(a) 1.25x DSCR coverage. Submit confidentially for a free BOV call with Nick Kremers and Mutual NDA plus proof-of-funds buyer screening.',
+  },
+  businessValuation: {
+    key: 'businessValuation',
+    canonicalPath: '/business-valuation',
+    title: "What's Your Business Worth? | Free Valuation Tool",
+    description:
+      'Free any-business valuation: SDE multiples from closed-sale bands for 25+ industries, an honest Kremers Score, value range and an SBA coverage read.',
+    ogType: 'website',
+    ogImage: DEFAULT_OG_IMAGE_URL,
+    directAnswerHeading: "Direct Answer: How a Small Business Is Valued",
+    directAnswer:
+      "Most small owner-operated businesses sell for a multiple of SDE (seller's discretionary earnings) set by their industry's closed-sale band — roughly 1.3x to 4.5x — then adjusted for owner involvement, lease runway, revenue trend and earnings size, with real estate priced separately and SBA buyers needing 1.25x debt coverage.",
   },
   funding: {
     key: 'funding',
@@ -461,6 +474,7 @@ export const PUBLIC_INDEXABLE_SEO_ROUTES: readonly RouteSeoMetadata[] = [
   SEO_METADATA.buy,
   SEO_METADATA.buyers,
   SEO_METADATA.sellers,
+  SEO_METADATA.businessValuation,
   SEO_METADATA.funding,
   SEO_METADATA.advertise,
   SEO_METADATA.templates,
@@ -682,6 +696,9 @@ export function getRouteSeoMetadataByPath(pathname: string): RouteSeoMetadata {
     case '/sell-your-laundromat':
     case '/sellers':
       return SEO_METADATA.sellers;
+    case '/business-valuation':
+    case '/business-valuation-calculator':
+      return SEO_METADATA.businessValuation;
     case '/funding':
       return SEO_METADATA.funding;
     case '/advertise':

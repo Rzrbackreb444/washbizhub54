@@ -227,6 +227,8 @@ export default function Header({
   const isAboutActive = cleanPath === '/about';
   const isBuildoutActive = cleanPath === '/laundromat-buildout-calculator';
   const isFundingActive = cleanPath === '/funding';
+  const isBusinessValuationActive =
+    cleanPath === '/business-valuation' || cleanPath === '/business-valuation-calculator';
   const isPricingActive = cleanPath === '/pricing';
   const isBlogActive = cleanPath === '/blog' || cleanPath.startsWith('/blog/');
 
@@ -245,7 +247,8 @@ export default function Header({
     isAboutActive ||
     isMarketsActive ||
     isBuildoutActive ||
-    isBlogActive;
+    isBlogActive ||
+    isBusinessValuationActive;
 
   const dealToolsColumns = [
     {
@@ -315,6 +318,12 @@ export default function Header({
           desc: 'Parts kits, tools & Grand Stage Exits bio',
           path: '/superstore',
           active: isSuperstoreActive || isAboutActive,
+        },
+        {
+          label: 'Any-Business Valuation',
+          desc: "What's your business worth? Kremers Score range",
+          path: '/business-valuation',
+          active: isBusinessValuationActive,
         },
       ],
     },

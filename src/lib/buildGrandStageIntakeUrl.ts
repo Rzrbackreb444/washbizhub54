@@ -7,7 +7,8 @@ export type GrandStageIntakeSource =
   | 'utility_audit'
   | 'service_guy'
   | 'deal_analyzer'
-  | 'comp_card';
+  | 'comp_card'
+  | 'business_valuation';
 
 export type GrandStageLeaseBucket = '<7' | '7-10' | '10-15' | '15+' | 'owned_re';
 
@@ -55,6 +56,7 @@ const VALID_SOURCES = new Set<GrandStageIntakeSource>([
   'service_guy',
   'deal_analyzer',
   'comp_card',
+  'business_valuation',
 ]);
 
 const MAX_ADDRESS_LEN = 160;
@@ -355,6 +357,8 @@ export function resolveGrandStageIntakeCopy(params: GrandStageIntakeParams): str
       return 'Looking for SBA-ready deals instead? Check off-market inventory →';
     case 'comp_card':
       return 'Own a store like this? Confidential valuation check →';
+    case 'business_valuation':
+      return 'Want a confidential broker valuation of your business with Grand Stage Exits? →';
     default:
       return 'Want a confidential market check with Grand Stage Exits? →';
   }

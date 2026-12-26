@@ -29,6 +29,7 @@ export type RouteJsonLdRequest =
   | { kind: 'about'; description: string }
   | { kind: 'brokerage'; page: 'buyers' | 'sellers' }
   | { kind: 'calculator'; canonicalPath: '/deal-analyzer' | '/laundromat-valuation-calculator' }
+  | { kind: 'business-valuation' }
   | { kind: 'trust'; page: 'privacy' | 'tos' | 'refundPolicy' | 'contact' };
 
 type JsonLdPayload = Record<string, unknown> | Array<Record<string, unknown>>;
@@ -64,6 +65,8 @@ async function loadRouteJsonLd(request: RouteJsonLdRequest): Promise<JsonLdPaylo
       return builders.buildBrokeragePageJsonLd(request.page);
     case 'calculator':
       return builders.buildCalculatorJsonLd(request.canonicalPath);
+    case 'business-valuation':
+      return builders.buildBusinessValuationJsonLd();
     case 'trust':
       return builders.buildTrustPageJsonLd(request.page);
   }
