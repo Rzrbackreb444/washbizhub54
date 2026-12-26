@@ -160,7 +160,7 @@ export function generateScoutTearSheetPdfBytes(
   });
   if (sheet.sellerArchetype) {
     p.rect(352, 679, 208, 16, NAVY);
-    p.text(360, 684, `PROFILE: ${sheet.sellerArchetype.toUpperCase()}`.slice(0, 34), {
+    p.text(360, 684, `PROFILE: ${sheet.sellerArchetype.toUpperCase()}`.slice(0, 50), {
       font: 'F2',
       size: 7.1,
       rgb: GOLD,
@@ -193,16 +193,16 @@ export function generateScoutTearSheetPdfBytes(
     52,
     604,
     sheet.complimentaryOfferBody ||
-      'Receive a full commercial underwriting package showing your 2026 market multiple, live SBA 7(a) buyer demand in your ZIP, and pre-listing adjustments that maximize your retirement walk-away number.',
+      'Receive a full commercial underwriting package showing an estimated 2026 market multiple range based on regional data, live SBA 7(a) buyer demand in your ZIP, and pre-listing adjustments that maximize your retirement walk-away number. A confidential valuation with your real numbers is the accurate version.',
     { font: 'F1', size: 8.2, rgb: SLATE_DARK, maxChars: 98, lineHeight: 10.6, maxLines: 3 }
   );
 
   // 2-Column Executive Valuation & Market Catalyst Cards
   p.rect(40, 480, 258, 90, WHITE, BORDER_LIGHT, 0.9);
   p.rect(40, 552, 258, 18, NAVY);
-  p.text(52, 558, '2026 PRELIMINARY MARKET BOV RANGE', { font: 'F2', size: 7.6, rgb: GOLD });
+  p.text(52, 558, '2026 PRELIMINARY ESTIMATED BOV RANGE (REGIONAL MODEL)', { font: 'F2', size: 7.6, rgb: GOLD });
   p.text(52, 528, sheet.valuationRangeLabel, { font: 'F2', size: 16.5, rgb: NAVY });
-  p.text(52, 512, `Corridor Multiple Band: ${sheet.multipleLabel}`, {
+  p.text(52, 512, `Estimated Corridor Multiple Band: ${sheet.multipleLabel}`, {
     font: 'F2',
     size: 8.5,
     rgb: TEAL,

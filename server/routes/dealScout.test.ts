@@ -54,7 +54,7 @@ test('Deal Scout endpoints strictly reject unauthenticated requests with 401', a
   });
 });
 
-test('scoutTerritoryTargets triangulates archetypes, squeeze vs monopoly, and long tenure filters', async () => {
+test('scoutTerritoryTargets triangulates archetypes, squeeze vs monopoly, and long review history filters', async () => {
   const fakeBuyerSignals: BuyerDemandSignal[] = [
     {
       id: 'bm_1',
@@ -124,9 +124,9 @@ test('scoutTerritoryTargets triangulates archetypes, squeeze vs monopoly, and lo
         roofAreaSqFt: 3500,
         buildingFormat: 'standalone' as const,
         buildingFormatReason: 'Standalone roof via Google Solar',
-        operatingAgeYears: 12,
+        reviewHistoryYears: 12,
         oldestReviewDateIso: '2014-03-11T12:00:00.000Z',
-        ownerSilenceMonths: 2,
+        reviewInactivityMonths: 2,
         webFootprintStatus: 'active_web_presence' as const,
         perplexitySummary: 'Established family-run standalone laundromat.',
         localMarketMentions: [],
@@ -144,7 +144,7 @@ test('scoutTerritoryTargets triangulates archetypes, squeeze vs monopoly, and lo
         highMultipleSbaOnly: false,
         archetype: 'all',
         competitionMode: 'all',
-        longTenureOnly: false,
+        longReviewHistoryOnly: false,
       },
       maxResults: 20,
     },
@@ -164,11 +164,14 @@ test('scoutTerritoryTargets triangulates archetypes, squeeze vs monopoly, and lo
   assert.equal(squeezed.sellerArchetype, 'Squeezed Coin Operator');
   assert.equal(squeezed.competitionProfile, 'squeezed');
   assert.equal(squeezed.squeezedByRivalName, 'SpinZone Express Super Laundromat');
-  assert.equal(legacy.sellerArchetype, 'Legacy Retiring Winner');
-  assert.equal(legacy.isLongTenureMatch, true);
+  assert.equal(legacy.sellerArchetype, 'Established Store — Long Review History');
+  assert.equal(legacy.isLongReviewHistoryMatch, true);
+  // Automated pipeline never fabricates ownership evidence.
+  assert.equal(legacy.ownershipEvidence, null);
+  assert.equal(squeezed.ownershipEvidence, null);
 
-  // Filter strictly for Long-Tenure Ownership
-  const longTenureOnly = await scoutTerritoryTargets(
+  // Filter strictly for Long Review History (real review-date evidence only)
+  const longReviewHistoryOnly = await scoutTerritoryTargets(
     {
       query: 'Fayetteville, AR',
       radiusMiles: 30,
@@ -178,7 +181,7 @@ test('scoutTerritoryTargets triangulates archetypes, squeeze vs monopoly, and lo
         highMultipleSbaOnly: false,
         archetype: 'all',
         competitionMode: 'all',
-        longTenureOnly: true,
+        longReviewHistoryOnly: true,
       },
       maxResults: 20,
     },
@@ -188,8 +191,8 @@ test('scoutTerritoryTargets triangulates archetypes, squeeze vs monopoly, and lo
       disableGeminiForTests: true,
     }
   );
-  assert.equal(longTenureOnly.targets.length, 1);
-  assert.equal(longTenureOnly.targets[0].placeId, 'place_legacy_monopoly');
+  assert.equal(longReviewHistoryOnly.targets.length, 1);
+  assert.equal(longReviewHistoryOnly.targets[0].placeId, 'place_legacy_monopoly');
 });
 
 test('Authenticated Deal Scout outreach persists sellerArchetype & evidenceTags and enforces rate limit', async () => {
@@ -285,6 +288,53 @@ test('Authenticated Deal Scout outreach persists sellerArchetype & evidenceTags 
     assert.equal(patchResp.status, 200);
     const patchJson = (await patchResp.json()) as { lead: { stage: string } };
     assert.equal(patchJson.lead.stage, 'Warm Reply');
+
+    // Ownership evidence: null by default, settable only via a real-source record
+    const leadsBefore = (await (
+      await fetch(`${baseUrl}/api/broker/scout-leads`)
+    ).json()) as { leads: Array<{ id: string; ownershipEvidence: unknown }> };
+    const savedLead = leadsBefore.leads.find((l) => l.id === sendJson.lead.id);
+    assert.ok(savedLead);
+    assert.equal(savedLead.ownershipEvidence, null);
+
+    const evidenceResp = await fetch(
+      `${baseUrl}/api/broker/scout-leads/${encodeURIComponent(sendJson.lead.id)}`,
+      {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ownershipEvidence: {
+            sourceType: 'deed_property_record',
+            yearsOwned: 17,
+            sourceNote: 'Washington County deed verified',
+            verifiedAtIso: '2026-12-26T00:00:00.000Z',
+          },
+        }),
+      }
+    );
+    assert.equal(evidenceResp.status, 200);
+    const evidenceJson = (await evidenceResp.json()) as {
+      lead: { ownershipEvidence: { sourceType: string; yearsOwned: number } | null };
+    };
+    assert.equal(evidenceJson.lead.ownershipEvidence?.sourceType, 'deed_property_record');
+    assert.equal(evidenceJson.lead.ownershipEvidence?.yearsOwned, 17);
+
+    const bogusEvidenceResp = await fetch(
+      `${baseUrl}/api/broker/scout-leads/${encodeURIComponent(sendJson.lead.id)}`,
+      {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ownershipEvidence: {
+            sourceType: 'google_reviews',
+            yearsOwned: 17,
+            sourceNote: 'inferred',
+            verifiedAtIso: '2026-12-26T00:00:00.000Z',
+          },
+        }),
+      }
+    );
+    assert.equal(bogusEvidenceResp.status, 400);
 
     const delResp = await fetch(
       `${baseUrl}/api/broker/scout-leads/${encodeURIComponent(sendJson.lead.id)}`,

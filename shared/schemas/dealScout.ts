@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-export const SCOUT_RADIUS_OPTIONS = [15, 30, 50] as const;
+export const SCOUT_RADIUS_OPTIONS = [15, 30, 50, 75, 100] as const;
 export type ScoutRadiusMiles = (typeof SCOUT_RADIUS_OPTIONS)[number];
 
 export const SCOUT_LEAD_STAGES = [
@@ -15,7 +15,7 @@ export type ScoutLeadStage = (typeof SCOUT_LEAD_STAGES)[number];
 export const SELLER_ARCHETYPES = [
   'Burned-Out Value-Add',
   'Squeezed Coin Operator',
-  'Legacy Retiring Winner',
+  'Established Store — Long Review History',
 ] as const;
 export type SellerArchetype = (typeof SELLER_ARCHETYPES)[number];
 
@@ -38,6 +38,34 @@ export const GRAND_STAGE_CAN_SPAM_FOOTER = [
   'Confidential Owner Outreach: This is a private, one-to-one inquiry — never a public listing. Reply "STOP" or "Opt Out" anytime and we will immediately remove your store from future market updates.',
 ].join('\n');
 
+/**
+ * Verified ownership evidence. This is the ONLY place "years owned" may live.
+ * It is null/empty by default and may only be populated from a real source
+ * (county deed / property record, state business registration) or a manual
+ * admin verification entry — NEVER from Google review math. Review history
+ * is a listing-age hint, not ownership tenure.
+ */
+export const OWNERSHIP_EVIDENCE_SOURCES = [
+  'deed_property_record',
+  'business_registration',
+  'manual_verification',
+] as const;
+export type OwnershipEvidenceSource = (typeof OWNERSHIP_EVIDENCE_SOURCES)[number];
+
+export interface ScoutOwnershipEvidence {
+  sourceType: OwnershipEvidenceSource;
+  yearsOwned: number;
+  sourceNote: string;
+  verifiedAtIso: string;
+}
+
+export const scoutOwnershipEvidenceSchema = z.object({
+  sourceType: z.enum(OWNERSHIP_EVIDENCE_SOURCES),
+  yearsOwned: z.number().min(0).max(120),
+  sourceNote: z.string().trim().max(500).default(''),
+  verifiedAtIso: z.string().trim().max(64),
+});
+
 export const scoutTargetsRequestSchema = z.object({
   query: z
     .string()
@@ -45,7 +73,7 @@ export const scoutTargetsRequestSchema = z.object({
     .min(2, 'Enter a U.S. city, ZIP code, or state to scout.')
     .max(140),
   radiusMiles: z
-    .union([z.literal(15), z.literal(30), z.literal(50)])
+    .union([z.literal(15), z.literal(30), z.literal(50), z.literal(75), z.literal(100)])
     .default(30),
   filters: z
     .object({
@@ -54,7 +82,7 @@ export const scoutTargetsRequestSchema = z.object({
       highMultipleSbaOnly: z.boolean().default(false),
       archetype: z.enum(['all', ...SELLER_ARCHETYPES]).default('all'),
       competitionMode: z.enum(['all', 'high_squeeze', 'low_monopoly']).default('all'),
-      longTenureOnly: z.boolean().default(false),
+      longReviewHistoryOnly: z.boolean().default(false),
     })
     .default({
       buyerOverlapOnly: false,
@@ -62,7 +90,7 @@ export const scoutTargetsRequestSchema = z.object({
       highMultipleSbaOnly: false,
       archetype: 'all',
       competitionMode: 'all',
-      longTenureOnly: false,
+      longReviewHistoryOnly: false,
     }),
   maxResults: z.number().int().min(5).max(30).default(24),
 });
@@ -110,6 +138,7 @@ export const scoutLeadCreateSchema = z.object({
   ownerPhone: z.string().trim().max(40).default(''),
   ownerContactNotes: z.string().trim().max(2000).default(''),
   lastContactedAt: z.string().trim().max(64).default(''),
+  ownershipEvidence: scoutOwnershipEvidenceSchema.nullable().default(null),
 });
 
 export type ScoutLeadCreateInput = z.infer<typeof scoutLeadCreateSchema>;
@@ -132,6 +161,7 @@ export const scoutLeadUpdateSchema = z
     ownerPhone: z.string().trim().max(40).optional(),
     ownerContactNotes: z.string().trim().max(2000).optional(),
     lastContactedAt: z.string().trim().max(64).optional(),
+    ownershipEvidence: scoutOwnershipEvidenceSchema.nullable().optional(),
   })
   .refine((obj) => Object.keys(obj).length > 0, {
     message: 'Provide at least one field to update.',
@@ -180,7 +210,7 @@ export interface ScoutDimensionScore {
 
 export interface ScoutSixDimensions {
   reviewFatigue: ScoutDimensionScore;
-  ownershipTenure: ScoutDimensionScore;
+  reviewHistory: ScoutDimensionScore;
   locationDivergence: ScoutDimensionScore;
   competitiveDynamics: ScoutDimensionScore;
   utilitySolarStress: ScoutDimensionScore;
@@ -199,9 +229,20 @@ export interface ScoutBuildingFootprintTelemetry {
   roofAreaSqFt: number | null;
   buildingFormat: BuildingFormatType;
   buildingFormatReason: string;
-  operatingAgeYears: number | null;
+  /**
+   * Years spanned by the Google reviews Google returned (oldest sampled
+   * review). This is Google LISTING history — a store-age hint only. It is
+   * NOT ownership tenure: reviews survive a sale.
+   */
+  reviewHistoryYears: number | null;
   oldestReviewDateIso: string | null;
-  ownerSilenceMonths: number | null;
+  /**
+   * Months since the newest sampled CUSTOMER review. Owner responses to
+   * reviews are never fetched, so this measures customer review inactivity
+   * only — never "owner silence". Null when it cannot be computed from real
+   * review dates.
+   */
+  reviewInactivityMonths: number | null;
   webFootprintStatus: WebFootprintStatus;
   perplexitySummary: string | null;
   localMarketMentions: string[];
@@ -247,6 +288,8 @@ export interface ScoutLeadRecord {
   ownerPhone: string;
   ownerContactNotes: string;
   lastContactedAt: string;
+  /** Verified ownership evidence only (deed / registration / manual). Null until a real source is entered. */
+  ownershipEvidence: ScoutOwnershipEvidence | null;
   createdAtIso: string;
   updatedAtIso: string;
 }
@@ -278,13 +321,17 @@ export interface ScoutTargetResult {
   isBuyerOverlapMatch: boolean;
   isValueAddAgingMatch: boolean;
   isHighMultipleSbaMatch: boolean;
-  isLongTenureMatch: boolean;
+  /** True ONLY when real review-date evidence exists (reviewHistoryYears >= 8). Never fires on footprint/review-count signals alone. */
+  isLongReviewHistoryMatch: boolean;
   competitionProfile: CompetitionProfile;
   squeezedByRivalName: string | null;
   squeezedByRivalDistanceMi: number | null;
   squeezedByRivalRating: number | null;
   agingReviewSignals: string[];
-  ownerSilenceDetected: boolean;
+  /** Customer review inactivity (>= 12 months since newest sampled review). Owner responses are never fetched. */
+  reviewInactivityDetected: boolean;
+  /** Always null from the automated pipeline — populated only from a real ownership source or manual admin entry on a saved lead. */
+  ownershipEvidence: ScoutOwnershipEvidence | null;
   geminiReviewSummary: string | null;
   nearbyRivalCount: number;
   rivalsWithin15MiCount: number;
@@ -349,7 +396,7 @@ export interface ScoutTargetsResponse {
 export interface GeminiReviewAnalysisInput {
   fatigueScore: number; // 0..100
   signals: string[];
-  ownerSilenceDetected: boolean;
+  reviewInactivityDetected: boolean;
   summary: string;
 }
 
@@ -406,10 +453,10 @@ export interface ScoredScoutTargetMetrics {
   isBuyerOverlapMatch: boolean;
   isValueAddAgingMatch: boolean;
   isHighMultipleSbaMatch: boolean;
-  isLongTenureMatch: boolean;
+  isLongReviewHistoryMatch: boolean;
   competitionProfile: CompetitionProfile;
   agingReviewSignals: string[];
-  ownerSilenceDetected: boolean;
+  reviewInactivityDetected: boolean;
   bovLowUsd: number;
   bovMidUsd: number;
   bovHighUsd: number;
@@ -531,28 +578,38 @@ export function detectBuildingFormatAndSqFt(params: {
 }
 
 /**
- * Derives store operating tenure (years) and owner silence duration (months)
- * directly from Google Places review publish timestamps.
+ * Derives GOOGLE REVIEW HISTORY signals from Google Places review publish
+ * timestamps — and nothing more.
+ *
+ * - `reviewHistoryYears`: years since the OLDEST review among the handful
+ *   Google returns (at most ~5, relevance-sampled). It is a lower-bound hint
+ *   on how long the Google listing has existed. It is NOT ownership tenure
+ *   and NOT the store's true age: reviews survive a sale.
+ * - `reviewInactivityMonths`: months since the NEWEST sampled customer
+ *   review. Owner responses to reviews are never fetched, so this measures
+ *   customer review inactivity only — never "owner silence".
+ *
+ * Both values are computed strictly from real review dates. When no usable
+ * dates exist both are null and no evidence chip may render for them. There
+ * is deliberately NO heuristic fallback number.
  */
-export function computeOperatingAgeAndSilence(
-  reviewPublishDatesIso: string[] | undefined,
-  rating: number,
-  reviewCount: number
+export function computeReviewHistoryAndInactivity(
+  reviewPublishDatesIso: string[] | undefined
 ): {
-  operatingAgeYears: number | null;
+  reviewHistoryYears: number | null;
   oldestReviewDateIso: string | null;
-  ownerSilenceMonths: number | null;
-  ownerSilenceDetected: boolean;
+  reviewInactivityMonths: number | null;
+  reviewInactivityDetected: boolean;
 } {
   const now = Date.now();
   const parsedDates = (reviewPublishDatesIso ?? [])
     .map((iso) => ({ iso, ms: Date.parse(iso) }))
     .filter((entry) => Number.isFinite(entry.ms) && entry.ms <= now + 86_400_000);
 
-  let operatingAgeYears: number | null = null;
+  let reviewHistoryYears: number | null = null;
   let oldestReviewDateIso: string | null = null;
-  let ownerSilenceMonths: number | null = null;
-  let ownerSilenceDetected = false;
+  let reviewInactivityMonths: number | null = null;
+  let reviewInactivityDetected = false;
 
   if (parsedDates.length > 0) {
     parsedDates.sort((a, b) => a.ms - b.ms);
@@ -561,39 +618,30 @@ export function computeOperatingAgeAndSilence(
     oldestReviewDateIso = oldest.iso;
     const yearsSpan = (now - oldest.ms) / (1000 * 60 * 60 * 24 * 365.25);
     if (yearsSpan >= 0.5) {
-      operatingAgeYears = Math.max(1, Math.round(yearsSpan));
+      reviewHistoryYears = Math.max(1, Math.round(yearsSpan));
     }
     const monthsSinceNewest = Math.max(
       0,
       Math.round((now - newest.ms) / (1000 * 60 * 60 * 24 * 30.4))
     );
-    ownerSilenceMonths = monthsSinceNewest;
+    reviewInactivityMonths = monthsSinceNewest;
     if (monthsSinceNewest >= 12) {
-      ownerSilenceDetected = true;
+      reviewInactivityDetected = true;
     }
   }
 
-  // Secondary silence heuristic when rating is low with accumulated reviews and owner shows no engagement
-  if (!ownerSilenceDetected && rating > 0 && rating < 3.6 && reviewCount >= 25) {
-    ownerSilenceDetected = true;
-    ownerSilenceMonths = ownerSilenceMonths ?? 14;
-  }
-
   return {
-    operatingAgeYears,
+    reviewHistoryYears,
     oldestReviewDateIso,
-    ownerSilenceMonths,
-    ownerSilenceDetected,
+    reviewInactivityMonths,
+    reviewInactivityDetected,
   };
 }
 
-export function detectOwnerSilenceFromReviews(
-  reviewPublishDatesIso: string[] | undefined,
-  rating: number,
-  reviewCount: number
+export function detectReviewInactivityFromReviews(
+  reviewPublishDatesIso: string[] | undefined
 ): boolean {
-  return computeOperatingAgeAndSilence(reviewPublishDatesIso, rating, reviewCount)
-    .ownerSilenceDetected;
+  return computeReviewHistoryAndInactivity(reviewPublishDatesIso).reviewInactivityDetected;
 }
 
 export function formatShortUsd(amount: number): string {
@@ -622,7 +670,7 @@ function clamp100(n: number): number {
  *
  * Weighted Dimensions:
  *  1. Review Fatigue & Maintenance Stress (22%)
- *  2. Ownership Tenure & Real Estate Equity (16%)
+ *  2. Review History & Listing Age (16%) — Google review history only; NOT ownership tenure
  *  3. Location-vs-Store Divergence (20%)
  *  4. Competitive Squeeze vs. Monopoly Detector (14%)
  *  5. Utility Tariff & Solar Margin Stress (10%)
@@ -650,22 +698,19 @@ export function scoreScoutTarget(input: ScoreScoutTargetInput): ScoredScoutTarge
       ? Math.round(input.solarAnnualOffsetUsd)
       : null;
 
-  // Combine deterministic regex signals + Gemini review analysis + review timestamp tenure/silence
+  // Combine deterministic regex signals + Gemini review analysis + review timestamp history/inactivity
   const regexSignals = detectAgingReviewSignals(input.reviewSnippets || []);
   const geminiSignals = input.geminiReviewAnalysis?.signals ?? [];
   const agingReviewSignals = Array.from(new Set([...geminiSignals, ...regexSignals])).slice(0, 4);
-  const ageSilence = computeOperatingAgeAndSilence(
-    input.reviewPublishDatesIso,
-    rating,
-    reviewCount
-  );
+  const reviewHistory = computeReviewHistoryAndInactivity(input.reviewPublishDatesIso);
   const fp = input.buildingFootprint ?? null;
-  const operatingAgeYears = fp?.operatingAgeYears ?? ageSilence.operatingAgeYears;
-  const ownerSilenceMonths = fp?.ownerSilenceMonths ?? ageSilence.ownerSilenceMonths;
-  const ownerSilenceDetected =
-    Boolean(input.geminiReviewAnalysis?.ownerSilenceDetected) ||
-    ageSilence.ownerSilenceDetected ||
-    (ownerSilenceMonths !== null && ownerSilenceMonths >= 12);
+  const reviewHistoryYears = fp?.reviewHistoryYears ?? reviewHistory.reviewHistoryYears;
+  const reviewInactivityMonths =
+    fp?.reviewInactivityMonths ?? reviewHistory.reviewInactivityMonths;
+  const reviewInactivityDetected =
+    Boolean(input.geminiReviewAnalysis?.reviewInactivityDetected) ||
+    reviewHistory.reviewInactivityDetected ||
+    (reviewInactivityMonths !== null && reviewInactivityMonths >= 12);
 
   // Dimension 1: Review Fatigue & Maintenance Stress (22%)
   let d1Score = 24;
@@ -673,48 +718,49 @@ export function scoreScoutTarget(input: ScoreScoutTargetInput): ScoredScoutTarge
     d1Score = clamp100(
       input.geminiReviewAnalysis.fatigueScore * 0.72 +
         (rating > 0 && rating < 3.8 ? 22 : rating > 0 && rating < 4.1 ? 10 : 0) +
-        (ownerSilenceDetected ? 12 : 0)
+        (reviewInactivityDetected ? 12 : 0)
     );
   } else {
     if (rating > 0 && rating < 3.4) d1Score += 36;
     else if (rating > 0 && rating < 3.8) d1Score += 26;
     else if (rating > 0 && rating < 4.1) d1Score += 12;
     d1Score += Math.min(30, agingReviewSignals.length * 14);
-    if (ownerSilenceDetected) d1Score += 14;
+    if (reviewInactivityDetected) d1Score += 14;
     if (!input.hasWebsite) d1Score += 8;
     d1Score = clamp100(d1Score);
   }
   const d1Summary =
     agingReviewSignals.length > 0
       ? `${agingReviewSignals.slice(0, 2).join(', ')}${
-          ownerSilenceDetected
-            ? ` · ${ownerSilenceMonths && ownerSilenceMonths >= 12 ? `${ownerSilenceMonths}mo` : '>12mo'} silent`
+          reviewInactivityDetected
+            ? ` · no new reviews in ${reviewInactivityMonths && reviewInactivityMonths >= 12 ? `${reviewInactivityMonths}mo` : '12mo+'}`
             : ''
         }`
       : rating > 0 && rating < 3.8
-        ? `${rating.toFixed(1)}★ rating across ${reviewCount} reviews${ownerSilenceDetected ? ' · owner silent' : ''}`
+        ? `${rating.toFixed(1)}★ rating across ${reviewCount} reviews${reviewInactivityDetected ? ' · reviews gone quiet' : ''}`
         : rating >= 4.2
           ? `Well-maintained ${rating.toFixed(1)}★ reputation (${reviewCount} reviews)`
           : 'Moderate operational rating signal';
 
-  // Dimension 2: Store Operating Age, Building Footprint & Web Presence (16%)
-  // Powered 100% by Google Places review tenure, Google Solar roof footprint, and Perplexity Sonar
+  // Dimension 2: Review History & Listing Age, Building Footprint & Web Presence (16%)
+  // Powered by Google Places review history (oldest sampled review — a listing-age
+  // hint, NEVER ownership tenure), Google Solar roof footprint, and Perplexity Sonar.
+  // Standalone format / review count / missing website remain footprint signals in
+  // this dimension's score, but they can NEVER produce the long-review-history flag.
   const buildingFormat: BuildingFormatType = fp?.buildingFormat ?? 'unknown';
   const buildingSqFt = fp?.estimatedSqFt ?? input.roofAreaSqFt ?? null;
   const webFootprintStatus: WebFootprintStatus =
     fp?.webFootprintStatus ?? (!input.hasWebsite ? 'missing_website' : 'active_web_presence');
   const perplexityMentions = fp?.localMarketMentions ?? [];
 
-  const isLongTenureMatch =
-    (operatingAgeYears !== null && operatingAgeYears >= 8) ||
-    (buildingFormat === 'standalone' && (reviewCount >= 40 || !input.hasWebsite)) ||
-    (reviewCount >= 95 && !input.hasWebsite);
+  // GATED: the long-review-history flag fires ONLY on real review-date evidence.
+  const isLongReviewHistoryMatch = reviewHistoryYears !== null && reviewHistoryYears >= 8;
 
   let d2Score = 36;
-  if (operatingAgeYears !== null) {
-    if (operatingAgeYears >= 10) d2Score += 34;
-    else if (operatingAgeYears >= 7) d2Score += 24;
-    else if (operatingAgeYears >= 4) d2Score += 12;
+  if (reviewHistoryYears !== null) {
+    if (reviewHistoryYears >= 10) d2Score += 34;
+    else if (reviewHistoryYears >= 7) d2Score += 24;
+    else if (reviewHistoryYears >= 4) d2Score += 12;
   } else if (reviewCount >= 100) {
     d2Score += 18;
   }
@@ -732,8 +778,8 @@ export function scoreScoutTarget(input: ScoreScoutTargetInput): ScoredScoutTarge
         ? 'Strip-Center Suite'
         : 'Commercial Parcel';
   const d2Summary =
-    operatingAgeYears !== null && operatingAgeYears >= 5
-      ? `Est. ${operatingAgeYears}yr age · ${formatLabel}${
+    reviewHistoryYears !== null && reviewHistoryYears >= 5
+      ? `Reviews span ~${reviewHistoryYears} yrs · ${formatLabel}${
           buildingSqFt ? ` (~${buildingSqFt.toLocaleString()} sf)` : ''
         }`
       : buildingFormat === 'standalone'
@@ -741,7 +787,7 @@ export function scoreScoutTarget(input: ScoreScoutTargetInput): ScoredScoutTarge
         : buildingSqFt
           ? `${formatLabel} (~${buildingSqFt.toLocaleString()} sf via Solar)`
           : !input.hasWebsite
-            ? 'No website · legacy operator footprint'
+            ? 'No website · minimal web footprint'
             : `${formatLabel} · Google Places verified`;
 
   // Dimension 3: Location-vs-Store Divergence — "A+ Dirt, C- Store" (20%)
@@ -846,7 +892,7 @@ export function scoreScoutTarget(input: ScoreScoutTargetInput): ScoredScoutTarge
     (isAPlusDirtCMinusStore ? 42 : 0) +
     (agingReviewSignals.length * 16) +
     (rating > 0 && rating < 3.8 ? 26 : 0) +
-    (ownerSilenceDetected ? 16 : 0);
+    (reviewInactivityDetected ? 16 : 0);
 
   const squeezedPoints =
     (isSqueezed ? 54 : 0) +
@@ -854,41 +900,44 @@ export function scoreScoutTarget(input: ScoreScoutTargetInput): ScoredScoutTarge
     (!input.hasWebsite ? 10 : 0) +
     (agingReviewSignals.some((s) => /coin/i.test(s)) ? 18 : 0);
 
-  const legacyWinnerPoints =
-    (isLongTenureMatch ? 42 : 0) +
+  const establishedPoints =
+    (isLongReviewHistoryMatch ? 42 : 0) +
     (buildingFormat === 'standalone' ? 24 : 0) +
     (rating >= 4.0 || rating === 0 ? 22 : 0) +
     (isMonopoly ? 24 : 0) +
     (reviewCount >= 55 && rating >= 4.0 ? 12 : 0);
 
+  const hasFatigueSignal = agingReviewSignals.length > 0 || (rating > 0 && rating < 3.9);
+
   let sellerArchetype: SellerArchetype;
   let archetypeReason: string;
-  if (squeezedPoints >= burnedOutPoints && squeezedPoints >= legacyWinnerPoints && isSqueezed) {
+  if (squeezedPoints >= burnedOutPoints && squeezedPoints >= establishedPoints && isSqueezed) {
     sellerArchetype = 'Squeezed Coin Operator';
     archetypeReason = rival
       ? `${rival.rating.toFixed(1)}★ rival ${rival.distanceMiles.toFixed(1)}mi away + ${electricCents.toFixed(
           1
         )}¢/kWh ${tariffTier.toLowerCase()} margin pressure.`
       : `Elevated ${tariffTier.toLowerCase()} utility squeeze against newer nearby competition.`;
-  } else if (burnedOutPoints >= legacyWinnerPoints && (agingReviewSignals.length > 0 || (rating > 0 && rating < 3.9))) {
+  } else if (burnedOutPoints >= establishedPoints && hasFatigueSignal) {
     sellerArchetype = 'Burned-Out Value-Add';
     archetypeReason = isAPlusDirtCMinusStore
       ? `A+ ${renterPct}% renter dirt paired with ${
           agingReviewSignals[0]?.toLowerCase() || `${rating.toFixed(1)}★ maintenance fatigue`
         }.`
       : `Maintenance & operational fatigue signals create prime as-is retool buyer demand.`;
+  } else if (isLongReviewHistoryMatch) {
+    // GATED: this archetype is named for review history, so it may only be
+    // assigned when real review-date evidence exists (see isLongReviewHistoryMatch).
+    sellerArchetype = 'Established Store — Long Review History';
+    archetypeReason = `Google reviews span ${reviewHistoryYears}+ years (oldest sampled review)${
+      buildingFormat === 'standalone' ? ' in a standalone building' : ''
+    } in a ${isMonopoly ? 'low-competition' : 'proven'} corridor. Review history shows listing age only — ownership tenure is unverified.`;
+  } else if (hasFatigueSignal) {
+    sellerArchetype = 'Burned-Out Value-Add';
+    archetypeReason = `Maintenance & operational fatigue signals create prime as-is retool buyer demand.`;
   } else {
-    sellerArchetype = 'Legacy Retiring Winner';
-    archetypeReason =
-      operatingAgeYears !== null && operatingAgeYears >= 8
-        ? `${operatingAgeYears}yr+ operating track record${buildingFormat === 'standalone' ? ' in standalone building' : ''} in a ${
-            isMonopoly ? 'low-competition' : 'proven'
-          } corridor.`
-        : buildingFormat === 'standalone'
-          ? `Standalone laundromat footprint in a ${renterPct}% renter corridor — prime SBA 7(a)/504 exit.`
-          : isMonopoly
-            ? `Strong reputation in a low-competition ${renterPct}% renter pocket — prime SBA trophy exit.`
-            : `Established operator profile suited for a confidential SBA 7(a)/504 retirement exit.`;
+    sellerArchetype = 'Burned-Out Value-Add';
+    archetypeReason = `Balanced local signals — standard off-market buyer-demand angle; no single dominant exit trigger identified.`;
   }
 
   // Filter flags
@@ -953,11 +1002,11 @@ export function scoreScoutTarget(input: ScoreScoutTargetInput): ScoredScoutTarge
   }
   if (agingReviewSignals.length > 0) {
     evidenceChips.push(agingReviewSignals[0]);
-  } else if (ownerSilenceDetected) {
+  } else if (reviewInactivityDetected) {
     evidenceChips.push(
-      ownerSilenceMonths && ownerSilenceMonths >= 12
-        ? `Owner ${ownerSilenceMonths}mo Silent`
-        : 'Owner >12mo Silent'
+      reviewInactivityMonths && reviewInactivityMonths >= 12
+        ? `No New Reviews in ${reviewInactivityMonths}mo`
+        : 'No New Reviews in 12mo+'
     );
   }
   if (isSqueezed && rival) {
@@ -965,9 +1014,9 @@ export function scoreScoutTarget(input: ScoreScoutTargetInput): ScoredScoutTarge
   } else if (isMonopoly) {
     evidenceChips.push(`Low Competition (${rivalsWithin15MiCount} <=1.5mi)`);
   }
-  if (operatingAgeYears !== null && operatingAgeYears >= 7) {
+  if (reviewHistoryYears !== null && reviewHistoryYears >= 7) {
     evidenceChips.push(
-      `${operatingAgeYears}yr+ Operating Age${buildingFormat === 'standalone' ? ' · Standalone' : ''}`
+      `${reviewHistoryYears}yr+ Review History${buildingFormat === 'standalone' ? ' · Standalone' : ''}`
     );
   } else if (buildingFormat === 'standalone') {
     evidenceChips.push(
@@ -989,7 +1038,7 @@ export function scoreScoutTarget(input: ScoreScoutTargetInput): ScoredScoutTarge
   if (isValueAddAgingMatch) triggerTags.push('Retool / Value-Add');
   if (isSqueezed) triggerTags.push('Squeezed Coin');
   if (isMonopoly) triggerTags.push('Low Competition');
-  if (isLongTenureMatch) triggerTags.push('Long-Tenure / Standalone');
+  if (isLongReviewHistoryMatch) triggerTags.push('Long Review History');
   if (isHighMultipleSbaMatch) triggerTags.push('High-Multiple SBA');
 
   let triggerLabel: string;
@@ -1002,8 +1051,8 @@ export function scoreScoutTarget(input: ScoreScoutTargetInput): ScoredScoutTarge
     triggerLabel = `Squeezed by ${rival.rating.toFixed(1)}★ Rival (${rival.distanceMiles.toFixed(1)}mi) · ${electricCents.toFixed(1)}¢/kWh`;
   } else if (sellerArchetype === 'Burned-Out Value-Add' && rating > 0) {
     triggerLabel = `${rating.toFixed(1)}★ in ${renterPct}% Renter ZIP — Prime Retool Exit`;
-  } else if (operatingAgeYears !== null && operatingAgeYears >= 8) {
-    triggerLabel = `${operatingAgeYears}yr+ Operating History${buildingFormat === 'standalone' ? ' · Standalone Bldg' : ''} · Est. ${estMultiple.toFixed(1)}x SDE`;
+  } else if (reviewHistoryYears !== null && reviewHistoryYears >= 8) {
+    triggerLabel = `${reviewHistoryYears}yr+ Google Review History${buildingFormat === 'standalone' ? ' · Standalone Bldg' : ''} · Est. ${estMultiple.toFixed(1)}x SDE`;
   } else if (isHighMultipleSbaMatch) {
     triggerLabel = `High-Demand Metro · Est. ${estMultiple.toFixed(1)}x+ SDE`;
   } else {
@@ -1017,10 +1066,10 @@ export function scoreScoutTarget(input: ScoreScoutTargetInput): ScoredScoutTarge
       label: 'Review Fatigue',
       summary: d1Summary,
     },
-    ownershipTenure: {
+    reviewHistory: {
       score: d2Score,
       weightPct: 16,
-      label: 'Age & Footprint',
+      label: 'Review History & Footprint',
       summary: d2Summary,
     },
     locationDivergence: {
@@ -1060,10 +1109,10 @@ export function scoreScoutTarget(input: ScoreScoutTargetInput): ScoredScoutTarge
     isBuyerOverlapMatch,
     isValueAddAgingMatch,
     isHighMultipleSbaMatch,
-    isLongTenureMatch,
+    isLongReviewHistoryMatch,
     competitionProfile,
     agingReviewSignals,
-    ownerSilenceDetected,
+    reviewInactivityDetected,
     bovLowUsd,
     bovMidUsd,
     bovHighUsd,
@@ -1215,14 +1264,14 @@ export function buildFeelingOutTemplates(
   const walkClause =
     typeof target.walkScore === 'number' ? `, Walk Score ${target.walkScore}` : '';
   const isStandalone = target.buildingFootprint?.buildingFormat === 'standalone';
-  const ageYears = target.buildingFootprint?.operatingAgeYears ?? null;
-  const tenureClause =
-    ageYears && ageYears >= 8
-      ? `Long-established stores (${ageYears}+ years) in ${cityLabel}`
+  const reviewHistoryYears = target.buildingFootprint?.reviewHistoryYears ?? null;
+  const reviewHistoryClause =
+    reviewHistoryYears && reviewHistoryYears >= 8
+      ? `Stores with long Google review histories (${reviewHistoryYears}+ years of reviews) in ${cityLabel}`
       : `Established stores in ${cityLabel}`;
 
   // Complimentary $2,500+ Institutional BOV & Retirement Exit Roadmap Offer
-  const complimentaryOfferCore = `We'd like to prepare a complimentary Institutional Broker Opinion of Value (BOV) & Retirement Exit Roadmap for ${target.storeName} (normally $2,500+ in commercial underwriting, $0 obligation)—showing your exact 2026 market multiple, verified SBA 7(a) buyer demand in ${zipLabel}, and the specific pre-listing adjustments that maximize your retirement walk-away number.`;
+  const complimentaryOfferCore = `We'd like to prepare a complimentary Institutional Broker Opinion of Value (BOV) & Retirement Exit Roadmap for ${target.storeName} (normally $2,500+ in commercial underwriting, $0 obligation)—showing an estimated 2026 market multiple range based on regional data, live SBA 7(a) buyer demand in ${zipLabel}, and the specific pre-listing adjustments that maximize your retirement walk-away number. The estimate is a starting point — a confidential valuation with your real numbers is the accurate version.`;
 
   // Archetype-specific respectful positioning anchored around the complimentary BOV & Retirement Exit Roadmap
   let archetypeBuyerHook: string;
@@ -1235,7 +1284,7 @@ export function buildFeelingOutTemplates(
     archetypeBuyerHook = `Specifically, our active buyers in ${cityState} are actively pursuing well-located ${target.renterPct}% renter corridors${walkClause} where they can acquire as-is and handle future equipment or card upgrades after closing—so your complimentary Retirement Exit Roadmap will show both your as-is exit value today and which low-cost pre-listing adjustments maximize your retirement walk-away number without funding a costly retool.`;
     archetypeMarketInsight = `Because ${target.storeName} sits in a strong ${target.renterPct}% renter trade area (~${formatFullUsd(
       target.hudTwoBrFmrUsd
-    )}/mo 2BR rent benchmark${walkClause}), SBA 7(a) and multi-store buyers are paying solid multiples as-is. Your complimentary Institutional BOV & Retirement Exit Roadmap ($2,500+ underwriting value) maps your exact 2026 multiple and lease/documentation moves so you keep every dollar at retirement.`;
+    )}/mo 2BR rent benchmark${walkClause}), SBA 7(a) and multi-store buyers are paying solid multiples as-is. Your complimentary Institutional BOV & Retirement Exit Roadmap ($2,500+ underwriting value) maps an estimated 2026 multiple range from regional data — your real numbers set the final figure — plus the lease/documentation moves so you keep every dollar at retirement.`;
     archetypeTearSheetAngle =
       'As-Is Retirement Exit Advantage: Multi-store & SBA 7(a) buyers pay for strong renter dirt and fund future machine/card upgrades after closing.';
   } else if (archetype === 'Squeezed Coin Operator') {
@@ -1245,23 +1294,23 @@ export function buildFeelingOutTemplates(
     )}¢/kWh and newer capital entering ${cityLabel}, regional multi-store buyers who spread route labor${solarClause} are paying strong 2026 multiples to acquire established locations quietly today. Your complimentary Institutional BOV & Retirement Exit Roadmap breaks down your exact margin levers and exit timing so you lock in peak retirement equity before competition compresses multiples.`;
     archetypeMarketInsight = `In ${cityState}, elevated utility tariffs (${target.utilitySolar.electricCentsKwh.toFixed(
       1
-    )}¢/kWh) and nearby competitors make pre-exit planning critical. Your complimentary BOV & Retirement Exit Roadmap ($2,500+ value) pinpoints your ~${target.estMultiple.toFixed(
+    )}¢/kWh) and nearby competitors make pre-exit planning critical. Your complimentary BOV & Retirement Exit Roadmap ($2,500+ value) estimates your ~${target.estMultiple.toFixed(
       1
-    )}x SDE valuation band, live SBA 7(a) buyer demand in ${zipLabel}, and exact pre-listing moves that protect your retirement walk-away number.`;
+    )}x SDE valuation band from regional data, shows live SBA 7(a) buyer demand in ${zipLabel}, and lays out the pre-listing moves that protect your retirement walk-away number.`;
     archetypeTearSheetAngle =
       'Margin & Timing Protection: Multi-unit buyers absorb high utility tariffs and local competition—protecting your retirement equity today.';
   } else {
-    // Legacy Retiring Winner
+    // Established Store — Long Review History
     buyerEmailSubject = `Complimentary Institutional BOV & Retirement Exit Roadmap — ${target.storeName}`;
     const reNote = isStandalone
       ? '—and with a standalone building footprint, SBA 504 25-year financing lets buyers stretch to top-tier multiples'
       : '—and SBA 7(a) lenders are aggressively funding clean, established stores at premium 2026 multiples';
-    archetypeBuyerHook = `${tenureClause} with your reputation and low nearby competition are the single hardest assets for SBA 7(a) buyers to find${reNote}. Your complimentary Institutional BOV & Retirement Exit Roadmap maps out your exact 2026 market multiple, ZIP-level SBA buyer demand, and 12–24 month pre-listing adjustments that add six figures to your retirement walk-away number.`;
-    archetypeMarketInsight = `Your store's track record in a tight-supply ${target.renterPct}% renter corridor puts ${target.storeName} in the top tier of SBA-bankable laundromats (~${target.estMultiple.toFixed(
+    archetypeBuyerHook = `${reviewHistoryClause} with your reputation and low nearby competition are the single hardest assets for SBA 7(a) buyers to find${reNote}. Your complimentary Institutional BOV & Retirement Exit Roadmap maps out an estimated 2026 market multiple range based on regional data, ZIP-level SBA buyer demand, and 12–24 month pre-listing adjustments that add six figures to your retirement walk-away number.`;
+    archetypeMarketInsight = `Your store's long public track record in a tight-supply ${target.renterPct}% renter corridor is exactly what SBA-bankable buyers look for — our regional model estimates ${target.storeName} around ~${target.estMultiple.toFixed(
       1
-    )}x SDE${isStandalone ? ' plus standalone real-estate upside' : ''}). Our complimentary $2,500+ BOV & Retirement Exit Roadmap gives you an institutional baseline and tax/lease game plan well before you decide to list.`;
+    )}x SDE${isStandalone ? ' plus standalone real-estate upside' : ''}, and a confidential valuation with your verified financials is the accurate version. Our complimentary $2,500+ BOV & Retirement Exit Roadmap gives you an institutional baseline and tax/lease game plan well before you decide to list.`;
     archetypeTearSheetAngle =
-      'Trophy Retirement Succession: Established goodwill and tight-supply corridor unlock top-tier SBA 7(a)/504 multiples with full confidential representation.';
+      'Trophy Retirement Succession: A long Google review history and tight-supply corridor position the store for top-tier SBA 7(a)/504 interest with full confidential representation.';
   }
 
   const buyerEmailBody = [
@@ -1273,9 +1322,9 @@ export function buildFeelingOutTemplates(
     '',
     `${buyerClause}. ${archetypeBuyerHook}`,
     '',
-    `Preliminary ${cityState} corridor indicators (${target.renterPct}% renter density and 2026 buyer multiples near ${target.estMultiple.toFixed(
+    `Preliminary ${cityState} corridor indicators (${target.renterPct}% renter density and estimated 2026 buyer multiples near ${target.estMultiple.toFixed(
       1
-    )}x SDE) place comparable laundromats in your footprint around ${bovRange} depending on remaining lease term and verified net cash flow.`,
+    )}x SDE) put laundromats in your footprint in an estimated range of ${bovRange}. That's a regional model estimate, not a comparable-sales appraisal of your store — your actual number depends on remaining lease term and verified net cash flow, which is exactly what the complimentary BOV works out with your real figures.`,
     '',
     `Whenever you're ready to explore a quiet sale or plan ahead for retirement, you receive full confidential representation through Nick Kremers at Grand Stage Exits (${GSE_TOLL_FREE_PHONE}) — zero public listing and zero disruption to staff or customers.`,
     '',
@@ -1298,7 +1347,7 @@ export function buildFeelingOutTemplates(
         ? `Multi-unit buyers paying strong 2026 multiples in ${cityLabel}`
         : `SBA 7(a) buyers seeking established stores in ${cityLabel}`;
 
-  const smsBody = `Hi ${greetingName} — Nick Kremers w/ Grand Stage Exits (${GSE_TOLL_FREE_PHONE}). ${smsAngle}. Can I send you a complimentary Institutional BOV & Retirement Exit Roadmap ($2,500+ value, $0 obligation) showing your 2026 multiple, ${zipLabel} SBA buyer demand & walk-away maximizers for ${target.storeName}? Instant Free BOV: ${WBH_BOV_URL} | Private Intake: ${GSE_INTAKE_BASE_URL} Reply STOP to opt out.`;
+  const smsBody = `Hi ${greetingName} — Nick Kremers w/ Grand Stage Exits (${GSE_TOLL_FREE_PHONE}). ${smsAngle}. Can I send you a complimentary Institutional BOV & Retirement Exit Roadmap ($2,500+ value, $0 obligation) showing your estimated 2026 multiple range, ${zipLabel} SBA buyer demand & walk-away maximizers for ${target.storeName}? Instant Free BOV: ${WBH_BOV_URL} | Private Intake: ${GSE_INTAKE_BASE_URL} Reply STOP to opt out.`;
 
   const marketEmailSubject = `Complimentary $2,500+ Institutional BOV & 2026 Retirement Exit Roadmap — ${target.storeName}`;
 
@@ -1311,7 +1360,7 @@ export function buildFeelingOutTemplates(
     `• Trade Area Renter Base: ~${target.renterPct}% renter-occupied corridor (2BR benchmark rent ~${formatFullUsd(
       target.hudTwoBrFmrUsd
     )}/mo${walkClause})`,
-    `• Current 2026 Buyer Multiple Band: ~${target.estMultiple.toFixed(2)}x recast SDE (preliminary corridor range ${bovRange})`,
+    `• Estimated 2026 Buyer Multiple Band (regional model — not an appraisal): ~${target.estMultiple.toFixed(2)}x SDE (preliminary estimated range ${bovRange})`,
     `• Utility & Building Context: ~${target.utilitySolar.electricCentsKwh.toFixed(1)}¢/kWh commercial electric (${
       target.utilitySolar.tariffTier
     })${
@@ -1371,7 +1420,7 @@ export function buildFeelingOutTemplates(
       subheadline: `Prepared privately for the owner of ${target.address}`,
       complimentaryOfferHeadline:
         'COMPLIMENTARY $2,500+ INSTITUTIONAL BOV & RETIREMENT EXIT ROADMAP ($0 OBLIGATION)',
-      complimentaryOfferBody: `Receive a full commercial underwriting package showing your 2026 market multiple, live SBA 7(a) buyer demand in ${zipLabel}, and pre-listing adjustments that maximize your retirement walk-away number — backed by full confidential representation through Nick Kremers at Grand Stage Exits when you're ready to list.`,
+      complimentaryOfferBody: `Receive a full commercial underwriting package showing an estimated 2026 market multiple range based on regional data, live SBA 7(a) buyer demand in ${zipLabel}, and pre-listing adjustments that maximize your retirement walk-away number — backed by full confidential representation through Nick Kremers at Grand Stage Exits when you're ready to list. A confidential valuation with your real numbers is the accurate version.`,
       sellerArchetype: archetype,
       archetypeAngle: archetypeTearSheetAngle,
       evidenceChips: (target.evidenceChips ?? []).slice(0, 4),
@@ -1391,8 +1440,8 @@ export function buildFeelingOutTemplates(
       )}/mo 2BR rent benchmark and ${target.utilitySolar.electricCentsKwh.toFixed(
         1
       )}¢/kWh commercial tariff.`,
-      valuationRangeLabel: bovRange,
-      multipleLabel: `~${target.estMultiple.toFixed(2)}x Recast SDE`,
+      valuationRangeLabel: `Est. ${bovRange} (Regional Model)`,
+      multipleLabel: `~${target.estMultiple.toFixed(2)}x SDE (Est. — Regional Model)`,
       triggerInsight: target.triggerLabel,
       noPressureOptions: [
         `Option 1 — Run Instant Free BOV Online: Get your private 2026 valuation range in 2 minutes at ${WBH_BOV_URL} (zero public listing).`,
@@ -1447,6 +1496,8 @@ export function buildScoutLeadsCsv(leads: ScoutLeadRecord[]): string {
     'Est Multiple',
     'Matched Buyers',
     'Renter %',
+    'Verified Years Owned',
+    'Ownership Evidence Source',
     'Owner Name',
     'Owner Email',
     'Owner Phone',
@@ -1474,6 +1525,8 @@ export function buildScoutLeadsCsv(leads: ScoutLeadRecord[]): string {
       lead.estMultiple.toFixed(2),
       lead.matchedBuyerCount,
       lead.renterPct,
+      lead.ownershipEvidence ? lead.ownershipEvidence.yearsOwned : '',
+      lead.ownershipEvidence ? lead.ownershipEvidence.sourceType : '',
       lead.ownerName,
       lead.ownerEmail,
       lead.ownerPhone,

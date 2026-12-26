@@ -50,12 +50,15 @@ import {
   GSE_BROKER_NAME,
   GSE_INTAKE_BASE_URL,
   GSE_TOLL_FREE_PHONE,
+  OWNERSHIP_EVIDENCE_SOURCES,
   SCOUT_LEAD_STAGES,
   SCOUT_RADIUS_OPTIONS,
   SELLER_ARCHETYPES,
   WBH_BOV_URL,
+  type OwnershipEvidenceSource,
   type ScoutLeadRecord,
   type ScoutLeadStage,
+  type ScoutOwnershipEvidence,
   type ScoutRadiusMiles,
   type ScoutTargetResult,
   type ScoutTargetsResponse,
@@ -141,10 +144,34 @@ function normalizeFirestoreScoutLead(
     ownerPhone: String(d.ownerPhone ?? ''),
     ownerContactNotes: String(d.ownerContactNotes ?? ''),
     lastContactedAt: String(d.lastContactedAt ?? ''),
+    ownershipEvidence: parseOwnershipEvidence(d.ownershipEvidence),
     createdAtIso: timestampToIso(d.createdAt),
     updatedAtIso: timestampToIso(d.updatedAt),
   };
 }
+
+function parseOwnershipEvidence(raw: unknown): ScoutLeadRecord['ownershipEvidence'] {
+  if (!raw || typeof raw !== 'object') return null;
+  const ev = raw as Record<string, unknown>;
+  const sourceType = String(ev.sourceType ?? '');
+  if (!OWNERSHIP_EVIDENCE_SOURCES.includes(sourceType as OwnershipEvidenceSource)) {
+    return null;
+  }
+  const yearsOwned = Number(ev.yearsOwned ?? NaN);
+  if (!Number.isFinite(yearsOwned) || yearsOwned < 0) return null;
+  return {
+    sourceType: sourceType as OwnershipEvidenceSource,
+    yearsOwned,
+    sourceNote: String(ev.sourceNote ?? ''),
+    verifiedAtIso: String(ev.verifiedAtIso ?? ''),
+  };
+}
+
+const OWNERSHIP_SOURCE_LABELS: Record<OwnershipEvidenceSource, string> = {
+  deed_property_record: 'Deed / Property Record',
+  business_registration: 'Business Registration',
+  manual_verification: 'Manual Verification',
+};
 
 function scoreToneClass(score: number): string {
   if (score >= 80) return 'text-emerald-700 bg-emerald-50 border-emerald-200';
@@ -158,7 +185,7 @@ function archetypeToneClass(archetype: SellerArchetype): string {
       return 'text-rose-800 bg-rose-50 border-rose-200';
     case 'Squeezed Coin Operator':
       return 'text-amber-900 bg-amber-50 border-amber-300';
-    case 'Legacy Retiring Winner':
+    case 'Established Store — Long Review History':
       return 'text-emerald-800 bg-emerald-50 border-emerald-200';
   }
 }
@@ -169,7 +196,7 @@ function ArchetypeIcon({ archetype }: { archetype: SellerArchetype }) {
       return <Flame className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />;
     case 'Squeezed Coin Operator':
       return <ShieldAlert className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />;
-    case 'Legacy Retiring Winner':
+    case 'Established Store — Long Review History':
       return <Award className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />;
   }
 }
@@ -215,7 +242,7 @@ export default function DealScoutOutreachTab({
   const [highMultipleSbaOnly, setHighMultipleSbaOnly] = useState(false);
   const [archetypeFilter, setArchetypeFilter] = useState<'all' | SellerArchetype>('all');
   const [competitionMode, setCompetitionMode] = useState<CompetitionModeFilter>('all');
-  const [longTenureOnly, setLongTenureOnly] = useState(false);
+  const [longReviewHistoryOnly, setLongReviewHistoryOnly] = useState(false);
 
   const [scouting, setScouting] = useState(false);
   const [scoutError, setScoutError] = useState<string | null>(null);
@@ -234,7 +261,15 @@ export default function DealScoutOutreachTab({
   const [leadDrafts, setLeadDrafts] = useState<
     Record<
       string,
-      { ownerName: string; ownerEmail: string; ownerPhone: string; ownerContactNotes: string }
+      {
+        ownerName: string;
+        ownerEmail: string;
+        ownerPhone: string;
+        ownerContactNotes: string;
+        ownershipSource: string;
+        ownershipYears: string;
+        ownershipNote: string;
+      }
     >
   >({});
 
@@ -420,7 +455,7 @@ export default function DealScoutOutreachTab({
       highMultipleSbaOnly?: boolean;
       archetype?: 'all' | SellerArchetype;
       competitionMode?: CompetitionModeFilter;
-      longTenureOnly?: boolean;
+      longReviewHistoryOnly?: boolean;
     }) => {
       const qText = (overrides?.query ?? territoryQuery).trim();
       if (qText.length < 2) {
@@ -447,7 +482,7 @@ export default function DealScoutOutreachTab({
               highMultipleSbaOnly: overrides?.highMultipleSbaOnly ?? highMultipleSbaOnly,
               archetype: overrides?.archetype ?? archetypeFilter,
               competitionMode: overrides?.competitionMode ?? competitionMode,
-              longTenureOnly: overrides?.longTenureOnly ?? longTenureOnly,
+              longReviewHistoryOnly: overrides?.longReviewHistoryOnly ?? longReviewHistoryOnly,
             },
             maxResults: 24,
           }),
@@ -472,7 +507,7 @@ export default function DealScoutOutreachTab({
       competitionMode,
       getIdToken,
       highMultipleSbaOnly,
-      longTenureOnly,
+      longReviewHistoryOnly,
       radiusMiles,
       territoryQuery,
       valueAddAgingOnly,
@@ -560,6 +595,7 @@ export default function DealScoutOutreachTab({
             matchedBuyerCount: target.matchedBuyerCount,
             matchedBudgetSummary: target.matchedBudgetSummary,
             renterPct: target.renterPct,
+            ownershipEvidence: target.ownershipEvidence ?? null,
             stage: 'Scouted',
           }),
         });
@@ -676,6 +712,7 @@ export default function DealScoutOutreachTab({
         ownerPhone: string;
         ownerContactNotes: string;
         lastContactedAt: string;
+        ownershipEvidence: ScoutOwnershipEvidence | null;
       }>
     ) => {
       setSavingLeadId(leadId);
@@ -783,11 +820,21 @@ export default function DealScoutOutreachTab({
       ownerEmail: lead.ownerEmail,
       ownerPhone: lead.ownerPhone,
       ownerContactNotes: lead.ownerContactNotes,
+      ownershipSource: lead.ownershipEvidence?.sourceType ?? '',
+      ownershipYears: lead.ownershipEvidence ? String(lead.ownershipEvidence.yearsOwned) : '',
+      ownershipNote: lead.ownershipEvidence?.sourceNote ?? '',
     };
 
   const updateLeadDraft = (
     lead: ScoutLeadRecord,
-    field: 'ownerName' | 'ownerEmail' | 'ownerPhone' | 'ownerContactNotes',
+    field:
+      | 'ownerName'
+      | 'ownerEmail'
+      | 'ownerPhone'
+      | 'ownerContactNotes'
+      | 'ownershipSource'
+      | 'ownershipYears'
+      | 'ownershipNote',
     value: string
   ) => {
     setLeadDrafts((prev) => ({
@@ -812,7 +859,7 @@ export default function DealScoutOutreachTab({
               Territory Deal Scout &amp; Feeling-Out Outreach Engine
             </h1>
             <p className="text-sm text-slate-300 max-w-2xl">
-              Triangulates Google Places operating age &amp; Gemini review fatigue, Google Solar
+              Triangulates Google Places review history &amp; Gemini review fatigue, Google Solar
               standalone/strip-center footprint, Perplexity Sonar web intelligence, Census ACS, HUD
               SAFMR, Walk Score, NREL/EIA tariffs, and active{' '}
               <span className="font-mono text-[#E5C989]">/buy</span> mandates to classify seller
@@ -1026,7 +1073,7 @@ export default function DealScoutOutreachTab({
                 })}
               </div>
 
-              {/* Row 2: Competition, Long-Tenure, Buyer Match & Classic Exit Filters */}
+              {/* Row 2: Competition, Long Review History, Buyer Match & Classic Exit Filters */}
               <div className="flex flex-col xl:flex-row xl:items-center xl:justify-between gap-2.5">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-500 mr-1">
@@ -1053,17 +1100,17 @@ export default function DealScoutOutreachTab({
                   <button
                     type="button"
                     onClick={() => {
-                      const next = !longTenureOnly;
-                      setLongTenureOnly(next);
-                      if (territory && !scouting) void runTerritoryScout({ longTenureOnly: next });
+                      const next = !longReviewHistoryOnly;
+                      setLongReviewHistoryOnly(next);
+                      if (territory && !scouting) void runTerritoryScout({ longReviewHistoryOnly: next });
                     }}
                     className={`px-3 py-1.5 rounded-md border text-xs font-semibold whitespace-nowrap transition-colors ${
-                      longTenureOnly
+                      longReviewHistoryOnly
                         ? 'bg-[#0A1628] text-[#E5C989] border-[#0A1628]'
                         : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
                     }`}
                   >
-                    Long-Tenure / Standalone Bldg
+                    Long Review History (8yr+)
                   </button>
 
                   <button
@@ -1292,8 +1339,8 @@ export default function DealScoutOutreachTab({
                     No stores matched all active filters in {territory.displayName}.
                   </p>
                   <p className="text-xs text-slate-500">
-                    Try expanding the radius to 50 miles or clearing one of the archetype or signal
-                    filters.
+                    Try expanding the radius (up to 100 miles) or clearing one of the archetype or
+                    signal filters.
                   </p>
                 </div>
               ) : (
@@ -1305,7 +1352,7 @@ export default function DealScoutOutreachTab({
                     const safeSite = safeExternalUrl(target.website);
                     const dimensionList = [
                       target.dimensions.reviewFatigue,
-                      target.dimensions.ownershipTenure,
+                      target.dimensions.reviewHistory,
                       target.dimensions.locationDivergence,
                       target.dimensions.competitiveDynamics,
                       target.dimensions.utilitySolarStress,
@@ -1445,11 +1492,11 @@ export default function DealScoutOutreachTab({
                             )}
                           </div>
 
-                          {/* Row 6: Gemini Review Analysis, Places Operating Age, Solar Building Footprint & Perplexity Sonar */}
+                          {/* Row 6: Gemini Review Analysis, Places Review History, Solar Building Footprint & Perplexity Sonar */}
                           {(target.geminiReviewSummary ||
                             target.agingReviewSignals.length > 0 ||
-                            target.ownerSilenceDetected ||
-                            target.buildingFootprint.operatingAgeYears !== null ||
+                            target.reviewInactivityDetected ||
+                            target.buildingFootprint.reviewHistoryYears !== null ||
                             target.buildingFootprint.buildingFormat !== 'unknown' ||
                             target.buildingFootprint.estimatedSqFt !== null ||
                             target.buildingFootprint.perplexitySummary ||
@@ -1468,19 +1515,19 @@ export default function DealScoutOutreachTab({
                                   </span>
                                 )
                               )}
-                              {target.ownerSilenceDetected && (
+                              {target.reviewInactivityDetected && (
                                 <span className="inline-flex items-center gap-1 text-rose-700 font-medium">
                                   <Clock className="w-3 h-3" aria-hidden="true" />
-                                  Owner &gt;12mo Silent
+                                  No New Reviews in 12mo+
                                 </span>
                               )}
-                              {(target.buildingFootprint.operatingAgeYears !== null ||
+                              {(target.buildingFootprint.reviewHistoryYears !== null ||
                                 target.buildingFootprint.buildingFormat !== 'unknown' ||
                                 target.buildingFootprint.estimatedSqFt !== null) && (
                                 <span className="font-mono text-slate-700">
                                   Footprint:
-                                  {target.buildingFootprint.operatingAgeYears !== null
-                                    ? ` Est. ${target.buildingFootprint.operatingAgeYears}yr+ age`
+                                  {target.buildingFootprint.reviewHistoryYears !== null
+                                    ? ` Reviews span ~${target.buildingFootprint.reviewHistoryYears} yrs`
                                     : ''}
                                   {target.buildingFootprint.buildingFormat === 'standalone'
                                     ? ' · Standalone Bldg'
@@ -1521,12 +1568,12 @@ export default function DealScoutOutreachTab({
                         <div className="lg:w-72 shrink-0 flex flex-col justify-between gap-3 lg:border-l lg:border-slate-100 lg:pl-4">
                           <div className="flex items-baseline justify-between lg:block">
                             <div className="text-[11px] font-mono uppercase tracking-wider text-slate-500">
-                              Est. Market BOV Range
+                              Est. Market BOV Range (Regional Model)
                             </div>
                             <div className="text-base font-bold text-[#0A1628] tabular-nums">
                               {formatShortUsd(target.bovLowUsd)}–{formatShortUsd(target.bovHighUsd)}
                               <span className="ml-1.5 text-xs font-mono font-medium text-teal-700">
-                                (~{target.estMultiple.toFixed(1)}x SDE)
+                                (~{target.estMultiple.toFixed(1)}x SDE est.)
                               </span>
                             </div>
                           </div>
@@ -1748,7 +1795,7 @@ export default function DealScoutOutreachTab({
                   evidenceChips: lead.evidenceTags,
                   dimensions: {
                     reviewFatigue: fallbackDim('Review Fatigue', 22, lead.exitScore, 'Saved pipeline record'),
-                    ownershipTenure: fallbackDim('Age & Footprint', 16, lead.exitScore, 'Saved pipeline record'),
+                    reviewHistory: fallbackDim('Review History & Footprint', 16, lead.exitScore, 'Saved pipeline record'),
                     locationDivergence: fallbackDim('Dirt vs. Store', 20, lead.exitScore, `${lead.renterPct || 52}% renter corridor`),
                     competitiveDynamics: fallbackDim('Competition', 14, lead.exitScore, 'Saved pipeline record'),
                     utilitySolarStress: fallbackDim('Utility & Solar', 10, lead.exitScore, 'Saved pipeline record'),
@@ -1759,14 +1806,17 @@ export default function DealScoutOutreachTab({
                     lead.sellerArchetype === 'Burned-Out Value-Add' ||
                     (lead.googleRating > 0 && lead.googleRating < 3.8),
                   isHighMultipleSbaMatch: lead.estMultiple >= 3.8,
-                  isLongTenureMatch: lead.sellerArchetype === 'Legacy Retiring Winner',
+                  // A saved lead carries no review-date evidence here, so the
+                  // long-review-history flag must NOT be inferred from its archetype.
+                  isLongReviewHistoryMatch: false,
                   competitionProfile:
                     lead.sellerArchetype === 'Squeezed Coin Operator' ? 'squeezed' : 'balanced',
                   squeezedByRivalName: null,
                   squeezedByRivalDistanceMi: null,
                   squeezedByRivalRating: null,
                   agingReviewSignals: [],
-                  ownerSilenceDetected: false,
+                  reviewInactivityDetected: false,
+                  ownershipEvidence: lead.ownershipEvidence ?? null,
                   geminiReviewSummary: null,
                   nearbyRivalCount: 0,
                   rivalsWithin15MiCount: 0,
@@ -1790,9 +1840,9 @@ export default function DealScoutOutreachTab({
                     roofAreaSqFt: null,
                     buildingFormat: 'unknown',
                     buildingFormatReason: 'Saved pipeline record',
-                    operatingAgeYears: null,
+                    reviewHistoryYears: null,
                     oldestReviewDateIso: null,
-                    ownerSilenceMonths: null,
+                    reviewInactivityMonths: null,
                     webFootprintStatus: lead.website ? 'active_web_presence' : 'missing_website',
                     perplexitySummary: null,
                     localMarketMentions: [],
@@ -2024,12 +2074,113 @@ export default function DealScoutOutreachTab({
                         <button
                           type="button"
                           disabled={savingLeadId === lead.id}
-                          onClick={() => void handleUpdateLead(lead.id, draft)}
+                          onClick={() => {
+                            const years = Number(draft.ownershipYears);
+                            const ownershipEvidence: ScoutOwnershipEvidence | null =
+                              draft.ownershipSource &&
+                              OWNERSHIP_EVIDENCE_SOURCES.includes(
+                                draft.ownershipSource as OwnershipEvidenceSource
+                              ) &&
+                              Number.isFinite(years) &&
+                              years > 0
+                                ? {
+                                    sourceType: draft.ownershipSource as OwnershipEvidenceSource,
+                                    yearsOwned: years,
+                                    sourceNote: draft.ownershipNote.trim(),
+                                    verifiedAtIso: new Date().toISOString(),
+                                  }
+                                : null;
+                            void handleUpdateLead(lead.id, {
+                              ownerName: draft.ownerName,
+                              ownerEmail: draft.ownerEmail,
+                              ownerPhone: draft.ownerPhone,
+                              ownerContactNotes: draft.ownerContactNotes,
+                              ownershipEvidence,
+                            });
+                          }}
                           className="w-full px-2.5 py-1.5 rounded-md bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold flex items-center justify-center gap-1 whitespace-nowrap"
                         >
                           <Save className="w-3 h-3" aria-hidden="true" />
                           <span>Save</span>
                         </button>
+                      </div>
+                    </div>
+
+                    {/* Verified Ownership Evidence (manual entry — deed / registration / verified source only; never review math) */}
+                    <div className="pt-3 border-t border-slate-100 space-y-2">
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                        <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                          Verified Ownership Evidence
+                        </span>
+                        {lead.ownershipEvidence ? (
+                          <span className="text-[11px] font-medium text-emerald-700">
+                            {lead.ownershipEvidence.yearsOwned} yrs owned —{' '}
+                            {OWNERSHIP_SOURCE_LABELS[lead.ownershipEvidence.sourceType]}
+                            {lead.ownershipEvidence.verifiedAtIso
+                              ? ` · verified ${lead.ownershipEvidence.verifiedAtIso.slice(0, 10)}`
+                              : ''}
+                            {lead.ownershipEvidence.sourceNote
+                              ? ` · ${lead.ownershipEvidence.sourceNote}`
+                              : ''}
+                          </span>
+                        ) : (
+                          <span className="text-[11px] text-slate-400">
+                            Not recorded — Google review history is not ownership evidence.
+                          </span>
+                        )}
+                      </div>
+                      <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
+                        <div className="md:col-span-3">
+                          <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                            Evidence Source
+                          </label>
+                          <select
+                            aria-label={`Ownership evidence source for ${lead.storeName}`}
+                            value={draft.ownershipSource}
+                            onChange={(e) =>
+                              updateLeadDraft(lead, 'ownershipSource', e.target.value)
+                            }
+                            className="w-full px-2.5 py-1.5 text-xs rounded-md border border-slate-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#C8A661]"
+                          >
+                            <option value="">Not recorded</option>
+                            {OWNERSHIP_EVIDENCE_SOURCES.map((src) => (
+                              <option key={src} value={src}>
+                                {OWNERSHIP_SOURCE_LABELS[src]}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        <div className="md:col-span-2">
+                          <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                            Years Owned
+                          </label>
+                          <input
+                            type="number"
+                            min={0}
+                            max={120}
+                            step="0.5"
+                            value={draft.ownershipYears}
+                            onChange={(e) =>
+                              updateLeadDraft(lead, 'ownershipYears', e.target.value)
+                            }
+                            placeholder="e.g., 14"
+                            className="w-full px-2.5 py-1.5 text-xs rounded-md border border-slate-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#C8A661]"
+                          />
+                        </div>
+                        <div className="md:col-span-7">
+                          <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                            Source Note (deed book/page, SOS filing, county, etc.)
+                          </label>
+                          <input
+                            type="text"
+                            value={draft.ownershipNote}
+                            onChange={(e) =>
+                              updateLeadDraft(lead, 'ownershipNote', e.target.value)
+                            }
+                            placeholder="Where the ownership record was verified…"
+                            className="w-full px-2.5 py-1.5 text-xs rounded-md border border-slate-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#C8A661]"
+                          />
+                        </div>
                       </div>
                     </div>
                   </div>
