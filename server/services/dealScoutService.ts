@@ -2,8 +2,8 @@
  * Grand Stage Exits Multi-API Territory Deal Scout & Off-Market Outreach Pipeline Service
  *
  * Triangulates all live intelligence APIs:
- *  1. Google Places API (New) `places:searchText` + Place Details (ratings, reviews, oldest review tenure, owner silence, address subpremise/types)
- *  2. Gemini 4 Flash (`gemini-4-hydrogen`) structured review-fatigue & owner-silence analyzer
+ *  1. Google Places API (New) `places:searchText` + Place Details (ratings, reviews, review-history dates, customer-review inactivity, address subpremise/types)
+ *  2. Gemini 4 Flash (`gemini-4-hydrogen`) structured review-fatigue & review-inactivity analyzer
  *  3. Google Solar API `buildingInsights:findClosest` (roof area, standalone vs. strip-center footprint, kW capacity, annual utility offset)
  *  4. Perplexity Sonar (`sonar`) local web presence & listing footprint intelligence
  *  5. U.S. Census ACS 5-Year Tract Demographics (renter density, median household income)
@@ -20,16 +20,19 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 import {
-  computeOperatingAgeAndSilence,
+  computeReviewHistoryAndInactivity,
   detectBuildingFormatAndSqFt,
   formatShortUsd,
+  OWNERSHIP_EVIDENCE_SOURCES,
   scoreScoutTarget,
   SELLER_ARCHETYPES,
   type GeminiReviewAnalysisInput,
+  type OwnershipEvidenceSource,
   type ScoutBuildingFootprintTelemetry,
   type ScoutLeadCreateInput,
   type ScoutLeadRecord,
   type ScoutLeadUpdateInput,
+  type ScoutOwnershipEvidence,
   type ScoutTargetResult,
   type ScoutTargetsRequest,
   type ScoutTargetsResponse,
@@ -235,6 +238,40 @@ async function searchLiveGooglePlacesLaundromats(params: {
   }
 
   const radiusMeters = Math.min(50_000, Math.max(5_000, Math.round(params.radiusMiles * 1609.34)));
+  // Google Places locationBias circles cap at 50,000m (~31mi). For radii above
+  // 50 miles, sweep a ring of sub-centers around the true center (generic
+  // queries, max-size bias circles) and let the haversine distance filter
+  // against the true center enforce the requested radius exactly.
+  const sweepPoints: Array<{
+    lat: number;
+    lng: number;
+    biasRadiusMeters: number;
+    queries: string[];
+  }> = [
+    {
+      lat: params.centerLat,
+      lng: params.centerLng,
+      biasRadiusMeters: radiusMeters,
+      queries: [
+        `laundromat near ${params.displayName}`,
+        `coin laundry near ${params.displayName}`,
+      ],
+    },
+  ];
+  if (params.radiusMiles > 50) {
+    const ringMiles = params.radiusMiles * 0.55;
+    const ringCount = params.radiusMiles >= 100 ? 8 : 6;
+    const cosLat = Math.cos((params.centerLat * Math.PI) / 180);
+    for (let i = 0; i < ringCount; i++) {
+      const bearing = (2 * Math.PI * i) / ringCount;
+      sweepPoints.push({
+        lat: params.centerLat + (ringMiles * Math.cos(bearing)) / 69.0,
+        lng: params.centerLng + (ringMiles * Math.sin(bearing)) / (69.0 * cosLat),
+        biasRadiusMeters: 50_000,
+        queries: ['laundromat', 'coin laundry'],
+      });
+    }
+  }
   const fieldMask = [
     'places.id',
     'places.displayName',
@@ -250,18 +287,14 @@ async function searchLiveGooglePlacesLaundromats(params: {
     'places.reviews',
   ].join(',');
 
-  const queries = [
-    `laundromat near ${params.displayName}`,
-    `coin laundry near ${params.displayName}`,
-  ];
-
   const deduped = new Map<string, RawScoutPlace>();
   let anySuccess = false;
   let lastError = '';
 
   for (const apiKey of keys) {
     let keyWorked = false;
-    for (const textQuery of queries) {
+    for (const sweepPoint of sweepPoints) {
+    for (const textQuery of sweepPoint.queries) {
       try {
         const resp = await fetchWithTimeout(
           params.fetchImpl,
@@ -279,10 +312,10 @@ async function searchLiveGooglePlacesLaundromats(params: {
               locationBias: {
                 circle: {
                   center: {
-                    latitude: params.centerLat,
-                    longitude: params.centerLng,
+                    latitude: sweepPoint.lat,
+                    longitude: sweepPoint.lng,
                   },
-                  radius: radiusMeters,
+                  radius: sweepPoint.biasRadiusMeters,
                 },
               },
             }),
@@ -351,6 +384,7 @@ async function searchLiveGooglePlacesLaundromats(params: {
       } catch (err) {
         lastError = err instanceof Error ? err.message : 'Network error';
       }
+    }
     }
     if (keyWorked) break;
   }
@@ -748,7 +782,7 @@ async function analyzeReviewsWithGemini(
 
     const callPromise = ai.models.generateContent({
       model: GEMINI_REVIEW_MODEL,
-      contents: `Analyze these laundromat Google reviews for operator fatigue and maintenance stress. For each store, score fatigueScore (0-100, higher = more broken washers/dryers, coin jams, dirty floors, missing attendants, or >12mo owner silence), extract up to 3 concise signals (<=32 chars each), detect ownerSilenceDetected (boolean), and write a 1-sentence objective summary.\n\nStores JSON:\n${JSON.stringify(
+      contents: `Analyze these laundromat Google reviews for operator fatigue and maintenance stress. For each store, score fatigueScore (0-100, higher = more broken washers/dryers, coin jams, dirty floors, or missing attendants), extract up to 3 concise signals (<=32 chars each), detect reviewInactivityDetected (boolean — true only when the review dates provided show no new customer reviews in 12+ months; owner responses are never available, so never claim owner silence), and write a 1-sentence objective summary.\n\nStores JSON:\n${JSON.stringify(
         compactPayload
       )}`,
       config: {
@@ -762,10 +796,10 @@ async function analyzeReviewsWithGemini(
               placeId: { type: Type.STRING },
               fatigueScore: { type: Type.INTEGER },
               signals: { type: Type.ARRAY, items: { type: Type.STRING } },
-              ownerSilenceDetected: { type: Type.BOOLEAN },
+              reviewInactivityDetected: { type: Type.BOOLEAN },
               summary: { type: Type.STRING },
             },
-            required: ['placeId', 'fatigueScore', 'signals', 'ownerSilenceDetected', 'summary'],
+            required: ['placeId', 'fatigueScore', 'signals', 'reviewInactivityDetected', 'summary'],
           },
         },
       },
@@ -780,7 +814,7 @@ async function analyzeReviewsWithGemini(
       placeId?: string;
       fatigueScore?: number;
       signals?: string[];
-      ownerSilenceDetected?: boolean;
+      reviewInactivityDetected?: boolean;
       summary?: string;
     }>;
 
@@ -792,7 +826,7 @@ async function analyzeReviewsWithGemini(
           signals: Array.isArray(item.signals)
             ? item.signals.map((s) => String(s).trim().slice(0, 44)).filter(Boolean).slice(0, 3)
             : [],
-          ownerSilenceDetected: Boolean(item.ownerSilenceDetected),
+          reviewInactivityDetected: Boolean(item.reviewInactivityDetected),
           summary: String(item.summary || '').trim().slice(0, 180),
         });
       }
@@ -1117,11 +1151,7 @@ export async function scoutTerritoryTargets(
     );
     const hasSubpremise = Boolean(place.hasSubpremise || details?.hasSubpremise);
 
-    const ageSilence = computeOperatingAgeAndSilence(
-      mergedReviewDates,
-      place.rating,
-      place.reviewCount
-    );
+    const reviewHistory = computeReviewHistoryAndInactivity(mergedReviewDates);
     const formatDetect = detectBuildingFormatAndSqFt({
       address: place.address,
       roofAreaSqFt: place.footprintOverride?.roofAreaSqFt ?? solar?.roofAreaSqFt ?? null,
@@ -1136,12 +1166,13 @@ export async function scoutTerritoryTargets(
       buildingFormat: place.footprintOverride?.buildingFormat ?? formatDetect.buildingFormat,
       buildingFormatReason:
         place.footprintOverride?.buildingFormatReason ?? formatDetect.reason,
-      operatingAgeYears:
-        place.footprintOverride?.operatingAgeYears ?? ageSilence.operatingAgeYears,
+      reviewHistoryYears:
+        place.footprintOverride?.reviewHistoryYears ?? reviewHistory.reviewHistoryYears,
       oldestReviewDateIso:
-        place.footprintOverride?.oldestReviewDateIso ?? ageSilence.oldestReviewDateIso,
-      ownerSilenceMonths:
-        place.footprintOverride?.ownerSilenceMonths ?? ageSilence.ownerSilenceMonths,
+        place.footprintOverride?.oldestReviewDateIso ?? reviewHistory.oldestReviewDateIso,
+      reviewInactivityMonths:
+        place.footprintOverride?.reviewInactivityMonths ??
+        reviewHistory.reviewInactivityMonths,
       webFootprintStatus:
         place.footprintOverride?.webFootprintStatus ??
         perplexityIntel?.webFootprintStatus ??
@@ -1224,7 +1255,7 @@ export async function scoutTerritoryTargets(
       isBuyerOverlapMatch: scored.isBuyerOverlapMatch,
       isValueAddAgingMatch: scored.isValueAddAgingMatch,
       isHighMultipleSbaMatch: scored.isHighMultipleSbaMatch,
-      isLongTenureMatch: scored.isLongTenureMatch,
+      isLongReviewHistoryMatch: scored.isLongReviewHistoryMatch,
       competitionProfile: scored.competitionProfile,
       squeezedByRivalName:
         scored.competitionProfile === 'squeezed' && strongestCloseRival
@@ -1239,7 +1270,8 @@ export async function scoutTerritoryTargets(
           ? strongestCloseRival.rating
           : null,
       agingReviewSignals: scored.agingReviewSignals,
-      ownerSilenceDetected: scored.ownerSilenceDetected,
+      reviewInactivityDetected: scored.reviewInactivityDetected,
+      ownershipEvidence: null,
       geminiReviewSummary: geminiAnalysis?.summary || null,
       nearbyRivalCount,
       rivalsWithin15MiCount,
@@ -1275,7 +1307,7 @@ export async function scoutTerritoryTargets(
   const archetypeCounts: Record<SellerArchetype, number> = {
     'Burned-Out Value-Add': 0,
     'Squeezed Coin Operator': 0,
-    'Legacy Retiring Winner': 0,
+    'Established Store — Long Review History': 0,
   };
   for (const t of allScoredTargets) {
     archetypeCounts[t.sellerArchetype] = (archetypeCounts[t.sellerArchetype] || 0) + 1;
@@ -1290,7 +1322,7 @@ export async function scoutTerritoryTargets(
     if (f.archetype !== 'all' && t.sellerArchetype !== f.archetype) return false;
     if (f.competitionMode === 'high_squeeze' && t.competitionProfile !== 'squeezed') return false;
     if (f.competitionMode === 'low_monopoly' && t.competitionProfile !== 'monopoly') return false;
-    if (f.longTenureOnly && !t.isLongTenureMatch) return false;
+    if (f.longReviewHistoryOnly && !t.isLongReviewHistoryMatch) return false;
     return true;
   });
 
@@ -1416,6 +1448,37 @@ function encodeScoutLeadFields(lead: ScoutLeadRecord): Record<string, unknown> {
     ownerPhone: { stringValue: lead.ownerPhone.slice(0, 40) },
     ownerContactNotes: { stringValue: lead.ownerContactNotes.slice(0, 2000) },
     lastContactedAt: { stringValue: lead.lastContactedAt.slice(0, 64) },
+    ownershipEvidence: lead.ownershipEvidence
+      ? {
+          mapValue: {
+            fields: {
+              sourceType: { stringValue: lead.ownershipEvidence.sourceType },
+              yearsOwned: { doubleValue: lead.ownershipEvidence.yearsOwned },
+              sourceNote: { stringValue: lead.ownershipEvidence.sourceNote.slice(0, 500) },
+              verifiedAtIso: { stringValue: lead.ownershipEvidence.verifiedAtIso.slice(0, 64) },
+            },
+          },
+        }
+      : { nullValue: null },
+  };
+}
+
+function decodeOwnershipEvidence(
+  fields: Record<string, Record<string, unknown>>
+): ScoutOwnershipEvidence | null {
+  const map = fields['ownershipEvidence']?.mapValue as
+    | { fields?: Record<string, Record<string, unknown>> }
+    | undefined;
+  if (!map?.fields) return null;
+  const sourceType = readFsStr(map.fields, 'sourceType');
+  if (!OWNERSHIP_EVIDENCE_SOURCES.includes(sourceType as OwnershipEvidenceSource)) {
+    return null;
+  }
+  return {
+    sourceType: sourceType as OwnershipEvidenceSource,
+    yearsOwned: readFsNum(map.fields, 'yearsOwned'),
+    sourceNote: readFsStr(map.fields, 'sourceNote'),
+    verifiedAtIso: readFsStr(map.fields, 'verifiedAtIso'),
   };
 }
 
@@ -1472,6 +1535,7 @@ function decodeScoutLeadDoc(
     ownerPhone: readFsStr(fields, 'ownerPhone'),
     ownerContactNotes: readFsStr(fields, 'ownerContactNotes'),
     lastContactedAt: readFsStr(fields, 'lastContactedAt'),
+    ownershipEvidence: decodeOwnershipEvidence(fields),
     createdAtIso: readFsTs(fields, 'createdAt') || new Date().toISOString(),
     updatedAtIso: readFsTs(fields, 'updatedAt') || new Date().toISOString(),
   };
@@ -1582,6 +1646,7 @@ export async function upsertScoutLead(
     ownerPhone: input.ownerPhone || existing?.ownerPhone || '',
     ownerContactNotes: input.ownerContactNotes || existing?.ownerContactNotes || '',
     lastContactedAt: input.lastContactedAt || existing?.lastContactedAt || '',
+    ownershipEvidence: input.ownershipEvidence ?? existing?.ownershipEvidence ?? null,
     createdAtIso: existing?.createdAtIso || nowIso,
     updatedAtIso: nowIso,
   };
@@ -1710,6 +1775,10 @@ export async function updateScoutLead(
     ownerPhone: patch.ownerPhone ?? existing.ownerPhone,
     ownerContactNotes: patch.ownerContactNotes ?? existing.ownerContactNotes,
     lastContactedAt: patch.lastContactedAt ?? existing.lastContactedAt,
+    ownershipEvidence:
+      patch.ownershipEvidence !== undefined
+        ? patch.ownershipEvidence
+        : existing.ownershipEvidence,
     updatedAtIso: new Date().toISOString(),
   };
 

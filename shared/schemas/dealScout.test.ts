@@ -1,34 +1,42 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
   buildFeelingOutTemplates,
   buildScoutGseIntakeUrl,
   buildScoutLeadsCsv,
-  computeOperatingAgeAndSilence,
+  computeReviewHistoryAndInactivity,
   detectAgingReviewSignals,
   detectBuildingFormatAndSqFt,
   scoreScoutTarget,
   scoutLeadCreateSchema,
+  scoutLeadUpdateSchema,
   scoutOutreachSendSchema,
   scoutTargetsRequestSchema,
   type ScoutLeadRecord,
 } from './dealScout.ts';
 
-test('scoutTargetsRequestSchema validates radius, archetype, competition, and tenure filters', () => {
+test('scoutTargetsRequestSchema validates radius, archetype, competition, and review-history filters', () => {
   const parsed = scoutTargetsRequestSchema.parse({
     query: 'Fayetteville, AR',
     radiusMiles: 30,
     filters: {
       archetype: 'Burned-Out Value-Add',
       competitionMode: 'low_monopoly',
-      longTenureOnly: true,
+      longReviewHistoryOnly: true,
     },
   });
   assert.equal(parsed.query, 'Fayetteville, AR');
   assert.equal(parsed.radiusMiles, 30);
   assert.equal(parsed.filters.archetype, 'Burned-Out Value-Add');
   assert.equal(parsed.filters.competitionMode, 'low_monopoly');
-  assert.equal(parsed.filters.longTenureOnly, true);
+  assert.equal(parsed.filters.longReviewHistoryOnly, true);
+
+  // Extended sweep radii (75 / 100 miles) are supported
+  for (const radiusMiles of [75, 100] as const) {
+    const wide = scoutTargetsRequestSchema.safeParse({ query: 'Lexington, KY', radiusMiles });
+    assert.equal(wide.success, true, `radius ${radiusMiles} should parse`);
+  }
 
   const badRadius = scoutTargetsRequestSchema.safeParse({
     query: 'Dallas, TX',
@@ -47,7 +55,7 @@ test('detectAgingReviewSignals extracts dryer, out-of-order, and coin-only cues'
   assert.ok(signals.includes('Coin-jam / legacy payment'));
 });
 
-test('detectBuildingFormatAndSqFt & computeOperatingAgeAndSilence derive footprint and tenure from Google APIs', () => {
+test('detectBuildingFormatAndSqFt & computeReviewHistoryAndInactivity derive footprint and review history from Google APIs', () => {
   const standalone = detectBuildingFormatAndSqFt({
     address: '4200 S School Ave, Fayetteville, AR 72701',
     roofAreaSqFt: 3600,
@@ -66,13 +74,14 @@ test('detectBuildingFormatAndSqFt & computeOperatingAgeAndSilence derive footpri
   assert.equal(stripCenter.buildingFormat, 'strip_center');
   assert.ok((stripCenter.estimatedSqFt ?? 0) <= 4500);
 
-  const age = computeOperatingAgeAndSilence(
-    ['2014-04-12T10:00:00Z', '2024-02-01T10:00:00Z'],
-    new Date('2026-06-01T00:00:00Z')
-  );
-  assert.ok((age.operatingAgeYears ?? 0) >= 12);
+  const age = computeReviewHistoryAndInactivity([
+    '2014-04-12T10:00:00Z',
+    '2024-02-01T10:00:00Z',
+  ]);
+  assert.ok((age.reviewHistoryYears ?? 0) >= 12);
   assert.equal(age.oldestReviewDateIso, '2014-04-12T10:00:00Z');
-  assert.ok((age.ownerSilenceMonths ?? 0) >= 24);
+  assert.ok((age.reviewInactivityMonths ?? 0) >= 24);
+  assert.equal(age.reviewInactivityDetected, true);
 });
 
 test('scoreScoutTarget classifies all 3 Seller Archetypes accurately across 6 dimensions', () => {
@@ -149,7 +158,7 @@ test('scoreScoutTarget classifies all 3 Seller Archetypes accurately across 6 di
   assert.ok(squeezed.evidenceChips.some((c) => /Rival 0\.7mi/.test(c)));
   assert.ok(squeezed.evidenceChips.some((c) => /Solar Upside/.test(c)));
 
-  // 3. Legacy Retiring Winner (long operating age + standalone Google Solar footprint + strong rating + low competition)
+  // 3. Established Store — Long Review History (long review history + standalone Google Solar footprint + strong rating + low competition)
   const legacy = scoreScoutTarget({
     storeName: 'Heritage Family Laundromat',
     city: 'Plano',
@@ -172,9 +181,9 @@ test('scoreScoutTarget classifies all 3 Seller Archetypes accurately across 6 di
       roofAreaSqFt: 3650,
       buildingFormat: 'standalone',
       buildingFormatReason: 'Standalone roof footprint via Google Solar',
-      operatingAgeYears: 12,
+      reviewHistoryYears: 12,
       oldestReviewDateIso: '2014-05-14T12:00:00.000Z',
-      ownerSilenceMonths: 2,
+      reviewInactivityMonths: 2,
       webFootprintStatus: 'active_web_presence',
       perplexitySummary: 'Established neighborhood laundromat operating over a decade.',
       localMarketMentions: [],
@@ -188,17 +197,19 @@ test('scoreScoutTarget classifies all 3 Seller Archetypes accurately across 6 di
     searchRadiusMiles: 30,
   });
 
-  assert.equal(legacy.sellerArchetype, 'Legacy Retiring Winner');
-  assert.equal(legacy.isLongTenureMatch, true);
+  assert.equal(legacy.sellerArchetype, 'Established Store — Long Review History');
+  assert.equal(legacy.isLongReviewHistoryMatch, true);
   assert.equal(legacy.competitionProfile, 'monopoly');
-  assert.ok(legacy.evidenceChips.some((c) => /Standalone/i.test(c) || /Age/i.test(c)));
+  assert.equal(legacy.dimensions.reviewHistory.label, 'Review History & Footprint');
+  assert.ok(legacy.evidenceChips.some((c) => /Review History/i.test(c)));
+  assert.ok(legacy.triggerTags.includes('Long Review History'));
 });
 
 test('buildFeelingOutTemplates anchors all 3 Seller Archetypes around complimentary $2,500+ BOV & Retirement Exit Roadmap', () => {
   const archetypes = [
     'Burned-Out Value-Add',
     'Squeezed Coin Operator',
-    'Legacy Retiring Winner',
+    'Established Store — Long Review History',
   ] as const;
 
   for (const sellerArchetype of archetypes) {
@@ -227,9 +238,9 @@ test('buildFeelingOutTemplates anchors all 3 Seller Archetypes around compliment
           roofAreaSqFt: 3300,
           buildingFormat: 'standalone',
           buildingFormatReason: 'Standalone roof via Google Solar',
-          operatingAgeYears: 11,
+          reviewHistoryYears: 11,
           oldestReviewDateIso: '2015-03-01T00:00:00.000Z',
-          ownerSilenceMonths: 15,
+          reviewInactivityMonths: 15,
           webFootprintStatus: 'missing_website',
           perplexitySummary: null,
           localMarketMentions: [],
@@ -272,6 +283,21 @@ test('buildFeelingOutTemplates anchors all 3 Seller Archetypes around compliment
     assert.match(bundle.marketMultipleBov.emailBody, /https:\/\/washbizhub\.com\/laundromat-valuation-calculator/);
     assert.match(bundle.marketMultipleBov.emailBody, /https:\/\/grandstageexitscrm\.com\/intake\.html\?b=Nick%20Kremers/);
 
+    // Honest BOV copy: the modeled range is always labeled an estimate —
+    // never an "exact" multiple and never "comparable" sales.
+    for (const body of [
+      bundle.buyerDemandMatch.emailBody,
+      bundle.buyerDemandMatch.smsBody,
+      bundle.marketMultipleBov.emailBody,
+      bundle.printableTearSheet.complimentaryOfferBody,
+    ]) {
+      assert.doesNotMatch(body, /exact 2026 market multiple/i);
+      assert.doesNotMatch(body, /comparable laundromats/i);
+      assert.match(body, /estimat/i);
+    }
+    assert.match(bundle.printableTearSheet.valuationRangeLabel, /^Est\. /);
+    assert.match(bundle.printableTearSheet.multipleLabel, /Est\./);
+
     assert.equal(bundle.printableTearSheet.sellerArchetype, sellerArchetype);
     assert.match(bundle.printableTearSheet.complimentaryOfferHeadline, /\$2,500\+/);
     assert.match(bundle.printableTearSheet.complimentaryOfferBody, /Retirement Exit Roadmap|retirement walk-away/i);
@@ -312,6 +338,7 @@ test('buildScoutLeadsCsv includes Seller Archetype & Multi-API Evidence while ne
     ownerPhone: '',
     ownerContactNotes: '+SUM(A1:A2)',
     lastContactedAt: '',
+    ownershipEvidence: null,
     createdAtIso: '2026-01-01T00:00:00.000Z',
     updatedAtIso: '2026-01-01T00:00:00.000Z',
   };
@@ -340,8 +367,8 @@ test('buildScoutLeadsCsv includes Seller Archetype & Multi-API Evidence while ne
   const validLead = scoutLeadCreateSchema.safeParse({
     storeName: 'Clean Spin',
     address: '123 Oak St, Austin, TX 78701',
-    sellerArchetype: 'Legacy Retiring Winner',
-    evidenceTags: ['18yr Tenure · Owned RE'],
+    sellerArchetype: 'Established Store — Long Review History',
+    evidenceTags: ['18yr Review History'],
     triggerLabel: 'High-Demand Metro',
   });
   assert.equal(validLead.success, true);
@@ -353,8 +380,168 @@ test('buildScoutLeadsCsv includes Seller Archetype & Multi-API Evidence while ne
     templateType: 'buyer_demand_match',
     subject: 'Private inquiry for Clean Spin',
     bodyText: 'Hello, we have pre-vetted buyers looking in Austin right now.',
-    sellerArchetype: 'Legacy Retiring Winner',
-    evidenceTags: ['18yr Tenure · Owned RE'],
+    sellerArchetype: 'Established Store — Long Review History',
+    evidenceTags: ['18yr Review History'],
   });
   assert.equal(validSend.success, true);
+});
+
+test('accuracy guards: no invented silence, gated long-review-history flag, honest labels', () => {
+  // 1. No hard-coded silence value exists anywhere in the schema source,
+  //    and the dishonest labels are gone from the source entirely.
+  const source = readFileSync(new URL('./dealScout.ts', import.meta.url), 'utf8');
+  assert.doesNotMatch(source, /ownerSilence/);
+  assert.doesNotMatch(source, /operatingAge/);
+  assert.doesNotMatch(source, /isLongTenure/);
+  assert.doesNotMatch(source, /Legacy Retiring/);
+  assert.doesNotMatch(source, /Long-Tenure/);
+  assert.doesNotMatch(source, /\?\? 14/);
+  assert.doesNotMatch(source, /exact 2026 market multiple/i);
+  assert.doesNotMatch(source, /comparable laundromats/i);
+  assert.match(source, /Review History & Listing Age/);
+
+  // 2. Review inactivity is computed ONLY from real review dates:
+  //    no dates -> null + not detected (never an invented number).
+  const noDates = computeReviewHistoryAndInactivity(undefined);
+  assert.equal(noDates.reviewHistoryYears, null);
+  assert.equal(noDates.reviewInactivityMonths, null);
+  assert.equal(noDates.reviewInactivityDetected, false);
+  const emptyDates = computeReviewHistoryAndInactivity([]);
+  assert.equal(emptyDates.reviewInactivityMonths, null);
+  assert.equal(emptyDates.reviewInactivityDetected, false);
+
+  // Recent reviews -> small inactivity, not detected.
+  const recentIso = new Date(Date.now() - 30 * 86_400_000).toISOString();
+  const recent = computeReviewHistoryAndInactivity([recentIso]);
+  assert.ok((recent.reviewInactivityMonths ?? 99) <= 2);
+  assert.equal(recent.reviewInactivityDetected, false);
+
+  // 3. The long-review-history flag CANNOT fire without review-date evidence:
+  //    standalone building + 200 reviews + no website used to trigger it.
+  const noEvidence = scoreScoutTarget({
+    storeName: 'Big Standalone Wash',
+    city: 'Plano',
+    stateCode: 'TX',
+    rating: 4.6,
+    reviewCount: 210,
+    reviewSnippets: ['Spotless and well run.'],
+    hasWebsite: false,
+    hasPhone: true,
+    nearbyRivalCount: 1,
+    rivalsWithin15MiCount: 1,
+    renterPct: 56,
+    medianIncomeUsd: 78_000,
+    hudTwoBrFmrUsd: 1_650,
+    electricCentsKwh: 12.1,
+    tariffTier: 'Low Tariff',
+    buildingFootprint: {
+      estimatedSqFt: 3400,
+      roofAreaSqFt: 3800,
+      buildingFormat: 'standalone',
+      buildingFormatReason: 'Standalone roof via Google Solar',
+      reviewHistoryYears: null,
+      oldestReviewDateIso: null,
+      reviewInactivityMonths: null,
+      webFootprintStatus: 'missing_website',
+      perplexitySummary: null,
+      localMarketMentions: [],
+    },
+    stateAvgSalePriceUsd: 495_000,
+    stateBaselineMultiple: 3.9,
+    matchedBuyerCount: 1,
+    readyNowBuyerCount: 0,
+    matchedBudgetSummary: '$500k–$750k',
+    closestBuyerMiles: 12,
+    searchRadiusMiles: 30,
+  });
+  assert.equal(noEvidence.isLongReviewHistoryMatch, false);
+  assert.notEqual(noEvidence.sellerArchetype, 'Established Store — Long Review History');
+  assert.ok(!noEvidence.triggerTags.includes('Long Review History'));
+  assert.ok(!noEvidence.evidenceChips.some((c) => /Review History/i.test(c)));
+
+  // 4. Labels say review history — never tenure / operating age / owner silence.
+  const withHistory = scoreScoutTarget({
+    storeName: 'Heritage Family Laundromat',
+    city: 'Plano',
+    stateCode: 'TX',
+    rating: 4.5,
+    reviewCount: 145,
+    reviewSnippets: ['Spotless store.'],
+    reviewPublishDatesIso: ['2014-05-14T12:00:00Z', '2026-01-10T12:00:00Z'],
+    hasWebsite: true,
+    hasPhone: true,
+    nearbyRivalCount: 1,
+    rivalsWithin15MiCount: 1,
+    renterPct: 56,
+    medianIncomeUsd: 78_000,
+    hudTwoBrFmrUsd: 1_650,
+    stateAvgSalePriceUsd: 495_000,
+    stateBaselineMultiple: 3.9,
+    matchedBuyerCount: 0,
+    readyNowBuyerCount: 0,
+    matchedBudgetSummary: '',
+    closestBuyerMiles: null,
+    searchRadiusMiles: 30,
+  });
+  const labelSurfaces = [
+    withHistory.triggerLabel,
+    ...withHistory.triggerTags,
+    ...withHistory.evidenceChips,
+    withHistory.dimensions.reviewHistory.label,
+    withHistory.dimensions.reviewHistory.summary,
+    withHistory.dimensions.reviewFatigue.summary,
+  ];
+  for (const surface of labelSurfaces) {
+    assert.doesNotMatch(surface, /tenure|operating age|owner silent|owner \d+mo/i);
+  }
+  assert.ok(labelSurfaces.some((s) => /Review History/i.test(s)));
+});
+
+test('ownershipEvidence defaults to null and only accepts real-source records', () => {
+  const bare = scoutLeadCreateSchema.parse({
+    storeName: 'Clean Spin',
+    address: '123 Oak St, Austin, TX 78701',
+    triggerLabel: 'High-Demand Metro',
+  });
+  assert.equal(bare.ownershipEvidence, null);
+
+  const withEvidence = scoutLeadCreateSchema.parse({
+    storeName: 'Clean Spin',
+    address: '123 Oak St, Austin, TX 78701',
+    triggerLabel: 'High-Demand Metro',
+    ownershipEvidence: {
+      sourceType: 'deed_property_record',
+      yearsOwned: 14,
+      sourceNote: 'Fayette County deed book 412 / page 88',
+      verifiedAtIso: '2026-12-26T00:00:00.000Z',
+    },
+  });
+  assert.equal(withEvidence.ownershipEvidence?.sourceType, 'deed_property_record');
+  assert.equal(withEvidence.ownershipEvidence?.yearsOwned, 14);
+
+  const bogusSource = scoutLeadCreateSchema.safeParse({
+    storeName: 'Clean Spin',
+    address: '123 Oak St, Austin, TX 78701',
+    triggerLabel: 'High-Demand Metro',
+    ownershipEvidence: {
+      sourceType: 'google_reviews',
+      yearsOwned: 14,
+      sourceNote: 'inferred from reviews',
+      verifiedAtIso: '2026-12-26T00:00:00.000Z',
+    },
+  });
+  assert.equal(bogusSource.success, false);
+
+  // Updates may set it or clear it back to null.
+  const setPatch = scoutLeadUpdateSchema.safeParse({
+    ownershipEvidence: {
+      sourceType: 'business_registration',
+      yearsOwned: 9,
+      sourceNote: 'KY SOS org #0123456',
+      verifiedAtIso: '2026-12-26T00:00:00.000Z',
+    },
+  });
+  assert.equal(setPatch.success, true);
+  const clearPatch = scoutLeadUpdateSchema.safeParse({ ownershipEvidence: null });
+  assert.equal(clearPatch.success, true);
 });

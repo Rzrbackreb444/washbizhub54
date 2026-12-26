@@ -231,6 +231,9 @@ export function createDealScoutRouter(options: DealScoutRouterOptions): Router {
           ownerPhone: data.storePhone,
           ownerContactNotes: `Sent "${data.subject}" (${data.templateType}) via Resend on ${nowIso.slice(0, 10)}.`,
           lastContactedAt: nowIso,
+          // Outreach sends never carry ownership evidence; null preserves any
+          // evidence already recorded on the lead (upsert falls back to existing).
+          ownershipEvidence: null,
         },
         adminToken
       );
