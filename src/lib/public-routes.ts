@@ -3,6 +3,7 @@ export type PublicRouteId =
   | 'buy'
   | 'buyers'
   | 'sellers'
+  | 'business-valuation'
   | 'funding'
   | 'advertise'
   | 'templates'
@@ -109,6 +110,7 @@ export function resolvePublicRoute(pathname: string): PublicRouteId {
   if (clean === '/buy' || clean === '/buyer-intake') return 'buy';
   if (clean === '/buy-a-laundromat' || clean === '/marketplace' || clean === '/buyers') return 'buyers';
   if (clean === '/sell-your-laundromat' || clean === '/sellers' || clean === '/sell') return 'sellers';
+  if (clean === '/business-valuation' || clean === '/business-valuation-calculator') return 'business-valuation';
   if (clean === '/funding') return 'funding';
   if (
     clean === '/advertise' ||

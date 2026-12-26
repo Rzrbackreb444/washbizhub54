@@ -43,6 +43,7 @@ const PLATFORM_LINKS = [
   { label: 'U.S. Markets', href: '/markets' },
   { label: 'Insights & Guides', href: '/insights' },
   { label: 'Grand Stage Exits', href: '/broker' },
+  { label: "What's Your Business Worth?", href: '/business-valuation' },
 ] as const;
 
 const TOP_METRO_LINKS = [

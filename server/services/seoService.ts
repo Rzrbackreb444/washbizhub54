@@ -44,6 +44,7 @@ import {
   buildUtilityBillScannerJsonLd,
   buildBrokeragePageJsonLd,
   buildBuildoutCalculatorJsonLd,
+  buildBusinessValuationJsonLd,
   buildCalculatorJsonLd,
   buildDueDiligenceJsonLd,
   buildEquipmentComparisonJsonLd,
@@ -97,6 +98,7 @@ export const STATIC_SITEMAP_ROUTES: readonly StaticSitemapRoute[] = [
   { path: '/marketplace', changefreq: 'daily', priority: '0.95', lastmod: '2026-12-01' },
   { path: '/buy', changefreq: 'weekly', priority: '0.95', lastmod: '2026-12-14' },
   { path: '/sell-your-laundromat', changefreq: 'weekly', priority: '0.9', lastmod: '2026-11-28' },
+  { path: '/business-valuation', changefreq: 'weekly', priority: '0.9', lastmod: '2026-12-26' },
   { path: '/funding', changefreq: 'weekly', priority: '0.9', lastmod: '2026-12-14' },
   { path: '/advertise', changefreq: 'weekly', priority: '0.88', lastmod: '2026-12-17' },
   { path: '/pricing', changefreq: 'weekly', priority: '0.9', lastmod: '2026-12-14' },
@@ -193,7 +195,7 @@ export function sitemapSectionForPath(path: string): SitemapSectionId | null {
   const p = path.split('?')[0].replace(/\/+$/, '') || '/';
   const under = (prefix: string) => p === prefix || p.startsWith(`${prefix}/`);
   if (
-    ['/', '/laundromat-valuation-calculator', '/laundromat-buildout-calculator', '/pricing', '/advertise', '/about', '/contact', '/privacy', '/tos', '/refund-policy'].includes(p)
+    ['/', '/laundromat-valuation-calculator', '/business-valuation', '/laundromat-buildout-calculator', '/pricing', '/advertise', '/about', '/contact', '/privacy', '/tos', '/refund-policy'].includes(p)
   ) {
     return 'valuation';
   }
@@ -1365,6 +1367,8 @@ export const VALID_SPA_ROUTES: ReadonlySet<string> = new Set([
   '/buyer-intake',
   '/buy-a-laundromat',
   '/sell-your-laundromat',
+  '/business-valuation',
+  '/business-valuation-calculator',
   '/funding',
   '/advertise',
   '/templates',
@@ -1746,6 +1750,9 @@ export function resolveServerRouteSeo(
       break;
     case 'sellers':
       jsonLd = buildBrokeragePageJsonLd('sellers');
+      break;
+    case 'businessValuation':
+      jsonLd = buildBusinessValuationJsonLd();
       break;
     case 'blog':
       jsonLd = buildBlogIndexJsonLd(publishedPosts);

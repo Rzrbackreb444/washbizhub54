@@ -681,6 +681,48 @@ const TOOL_PAGES = {
       { href: '/blog/laundromat-due-diligence-checklist-30-day-schedule', label: '30-day laundromat due diligence checklist' },
     ],
   },
+  '/business-valuation': {
+    h1: "What's Your Business Worth?",
+    intro:
+      'The same SDE discipline behind the WashBizHub laundromat calculator, applied to almost any small business: pick your industry, enter the earnings you know, and get an honest value range with the multiple behind it and a Kremers Score that says how much of the picture the estimate actually has.',
+    checksHeading: 'What the tool shows',
+    checks: [
+      'A value range — low, most likely, high — from the published closed-sale multiple band for your industry, never a single invented number.',
+      'The Kremers Score: a 0 to 100 confidence grade that rises with documented financials, revenue, lease runway and track record, and falls when the picture is thin.',
+      'The factors moving your value up or down, in plain language: owner involvement, lease years remaining, revenue trend, rent load and earnings size.',
+      'An SBA bankability screen at the standard 1.25x coverage test, with the highest price the earnings can support when coverage falls short.',
+      'Real estate priced as its own line when it is in the deal — never blended into the earnings multiple.',
+    ],
+    steps: [
+      'Pick your type of business from the industry list.',
+      'Enter your SDE or EBITDA — or build SDE from net income plus the standard owner add-backs.',
+      'Add the optional pieces you know: revenue, rent, lease years, years in business, owner involvement.',
+      'Review the range and the Kremers Score, then request the full confidential broker report if you want it pressure-tested.',
+    ],
+    faqs: [
+      {
+        question: 'How are small businesses usually valued?',
+        answer:
+          'Most small owner-operated businesses sell for a multiple of SDE (seller discretionary earnings) set by their industry. Closed-sale data from sources like DealStats and BizBuySell puts most industries between roughly 1.3x and 4.5x, adjusted for owner involvement, lease runway, revenue trend and earnings size.',
+      },
+      {
+        question: 'What is the Kremers Score?',
+        answer:
+          'A plain 0 to 100 confidence grade for the estimate itself. A high score means the range rests on documented financials and a complete picture; a low score means the range is wide and a broker review would tighten it. It grades the estimate, not the business.',
+      },
+      {
+        question: 'Is the real estate included in the value?',
+        answer:
+          'Only as its own line, at a value you supply from an appraisal or comparable sales. The business multiple is never applied to real estate, and the tool never estimates property value for you.',
+      },
+    ],
+    related: [
+      { href: '/laundromat-valuation-calculator', label: 'Laundromat valuation calculator with CLEANBI grade' },
+      { href: '/sell-your-laundromat', label: 'Sell your laundromat confidentially' },
+      { href: '/deal-analyzer', label: 'Deal analyzer and SBA 7(a) simulator' },
+      { href: '/funding', label: 'Business financing options' },
+    ],
+  },
   '/deal-analyzer': {
     h1: 'Laundromat Deal Analyzer and SBA 7(a) Simulator',
     intro:
@@ -1544,6 +1586,7 @@ ${modelItems}
       return renderSiteShell(renderInsightsIndexSsr(publishedPosts));
     case '/due-diligence':
     case '/deal-analyzer':
+    case '/business-valuation':
     case '/store-command':
     case '/utility-bill-scanner':
     case '/buy':

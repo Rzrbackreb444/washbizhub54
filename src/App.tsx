@@ -44,6 +44,7 @@ const GrandStageExitsAdvisoryView = lazyWithRetry(
 );
 const BuyerIntakePage = lazyWithRetry(() => import('./pages/BuyerIntakePage'));
 const FundingPage = lazyWithRetry(() => import('./pages/FundingPage'));
+const BusinessValuationView = lazyWithRetry(() => import('./components/BusinessValuationView'));
 const AdvertisePage = lazyWithRetry(() => import('./pages/AdvertisePage'));
 const TemplatesPage = lazyWithRetry(() => import('./pages/TemplatesPage'));
 const SuperstorePage = lazyWithRetry(() => import('./pages/SuperstorePage'));
@@ -471,6 +472,34 @@ export default function App() {
               userEmail={effectiveUserEmail}
             />
           </>
+        );
+
+      case 'business-valuation':
+        return (
+          <div className="min-h-screen flex flex-col bg-[#F4F7FA] text-slate-900">
+            <RouteSeoHead
+              title={SEO_METADATA.businessValuation.title}
+              description={SEO_METADATA.businessValuation.description}
+              canonicalPath={SEO_METADATA.businessValuation.canonicalPath}
+              jsonLdRequest={{ kind: 'business-valuation' }}
+            />
+            <Header
+              activePath="/business-valuation"
+              onNavigate={navigateTo}
+              isAdmin={isAdmin}
+              userEmail={effectiveUserEmail}
+            />
+            <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-10 space-y-8">
+              <BusinessValuationView onNavigate={navigateTo} />
+              {SEO_METADATA.businessValuation.directAnswer && (
+                <DirectAnswerBox
+                  heading={SEO_METADATA.businessValuation.directAnswerHeading}
+                  summary={SEO_METADATA.businessValuation.directAnswer}
+                />
+              )}
+            </main>
+            <GlobalPublicFooter onNavigate={navigateTo} />
+          </div>
         );
 
       case 'funding':

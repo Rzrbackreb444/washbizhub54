@@ -569,6 +569,29 @@ export function buildDueDiligenceJsonLd(): Record<string, unknown> {
   };
 }
 
+export function buildBusinessValuationJsonLd(): Record<string, unknown> {
+  const pageUrl = `${CANONICAL_SITE_URL}/business-valuation`;
+  return {
+    '@context': 'https://schema.org',
+    '@graph': [
+      buildOrganizationNode(),
+      {
+        '@type': 'WebApplication',
+        '@id': `${pageUrl}#webapp`,
+        name: "What's Your Business Worth? — Any-Business Valuation Tool",
+        url: pageUrl,
+        applicationCategory: 'FinanceApplication',
+        operatingSystem: 'Web',
+        browserRequirements: 'Requires JavaScript',
+        description:
+          'Free any-business valuation tool: SDE multiples from published closed-sale bands for 25+ industries, an explainable Kremers Score confidence grade, and an SBA 7(a) coverage screen at 1.25x DSCR.',
+        creator: { '@id': `${CANONICAL_SITE_URL}/#organization` },
+        offers: buildCoreOffersArray(),
+      },
+    ],
+  };
+}
+
 export function buildBuildoutCalculatorJsonLd(): Record<string, unknown> {
   const pageUrl = `${CANONICAL_SITE_URL}/laundromat-buildout-calculator`;
   return {
